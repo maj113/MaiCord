@@ -65,8 +65,7 @@ constexpr u32 va_fourcc(u32 drm) noexcept {
 // packed headers): EncSlice, else EncSliceLP; 0 for none.
 i32 encode_entrypoint(const Driver& d, i32 profile, u32 packed = 0) noexcept {
     for (const i32 entrypoint : kEncodeEntrypoints) {
-        if (!has_entrypoint(d, profile, entrypoint))
-            continue;
+        if (!has_entrypoint(d, profile, entrypoint)) continue;
         ConfigAttrib attributes[3]{{kConfigAttribRtFormat, 0}, {kConfigAttribRateControl, 0},
                                    {kConfigAttribEncPackedHeaders, 0}};
         if (d.api.vaGetConfigAttributes(d.display, profile, entrypoint, attributes, 3) == kStatusSuccess &&
@@ -92,10 +91,8 @@ void av1_tools(const Driver& d, i32 entrypoint, Choice* choice) noexcept {
                           kStatusSuccess;
     EncAv1Ext1 ext1{};
     EncAv1Ext2 ext2{};
-    if (reported && attributes[0].value != kAttribNotSupported)
-        ext1.value = attributes[0].value;
-    if (reported && attributes[1].value != kAttribNotSupported)
-        ext2.value = attributes[1].value;
+    if (reported && attributes[0].value != kAttribNotSupported) ext1.value = attributes[0].value;
+    if (reported && attributes[1].value != kAttribNotSupported) ext2.value = attributes[1].value;
     // Switchable filters unless the driver names the ones it takes without them.
     const u32 filters = ext1.bits.interpolation_filter;
     choice->av1_filter = 4;
@@ -111,12 +108,10 @@ void av1_tools(const Driver& d, i32 entrypoint, Choice* choice) noexcept {
 
 // What the display encodes `codec` with; profile 0 when it does not (or has no video processing to feed it).
 Choice choose(const Driver& d, GpuStreamCodec codec) noexcept {
-    if (!has_entrypoint(d, kProfileNone, kEntrypointVideoProc))
-        return {};
+    if (!has_entrypoint(d, kProfileNone, kEntrypointVideoProc)) return {};
     if (codec == GpuStreamCodec::av1) {
         Choice choice{kProfileAv1Profile0, encode_entrypoint(d, kProfileAv1Profile0, kAv1PackedHeaders), 0, 0, false};
-        if (!choice.entrypoint)
-            return {};
+        if (!choice.entrypoint) return {};
         av1_tools(d, choice.entrypoint, &choice);
         return choice;
     }
@@ -125,8 +120,7 @@ Choice choose(const Driver& d, GpuStreamCodec codec) noexcept {
         return entrypoint ? Choice{kProfileHevcMain, entrypoint, 0, 0, false} : Choice{};
     }
     for (const i32 profile : kH264Profiles)
-        if (const i32 entrypoint = encode_entrypoint(d, profile))
-            return {profile, entrypoint, 0, 0, false};
+        if (const i32 entrypoint = encode_entrypoint(d, profile)) return {profile, entrypoint, 0, 0, false};
     return {};
 }
 #pragma clang attribute pop
@@ -189,9 +183,7 @@ struct GpuStreamEncoder {
 namespace {
 
 // Under the lock: wakes the encoder thread for the pending picture.
-void feed(GpuStreamEncoder* e) noexcept {
-    event_set(e->wake);
-}
+void feed(GpuStreamEncoder* e) noexcept { event_set(e->wake); }
 
 // The matrix of the converted pictures: AV1 signals BT.709 in its sequence header. H.264 and H.265 streams carry no
 // colour description (the driver writes their parameter sets), and the decoders assume BT.709 from 720 lines and
@@ -219,20 +211,14 @@ template <typename T> inline T* parameter_buffer(GpuStreamEncoder* e, u32 index)
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 void release_pipeline(GpuStreamEncoder* e) noexcept {
     const Driver* d = e->driver;
-    if (e->coded != kInvalidId)
-        d->api.vaDestroyBuffer(d->display, e->coded);
-    if (e->encode_context != kInvalidId)
-        d->api.vaDestroyContext(d->display, e->encode_context);
-    if (e->vpp_context != kInvalidId)
-        d->api.vaDestroyContext(d->display, e->vpp_context);
+    if (e->coded != kInvalidId) d->api.vaDestroyBuffer(d->display, e->coded);
+    if (e->encode_context != kInvalidId) d->api.vaDestroyContext(d->display, e->encode_context);
+    if (e->vpp_context != kInvalidId) d->api.vaDestroyContext(d->display, e->vpp_context);
     for (Slot& slot : e->slots)
-        if (slot.surface != kInvalidId)
-            d->api.vaDestroySurfaces(d->display, &slot.surface, 1);
+        if (slot.surface != kInvalidId) d->api.vaDestroySurfaces(d->display, &slot.surface, 1);
     for (SurfaceId& surface : e->reconstructed)
-        if (surface != kInvalidId)
-            d->api.vaDestroySurfaces(d->display, &surface, 1);
-    for (Slot& slot : e->slots)
-        slot = {kInvalidId, 0, false};
+        if (surface != kInvalidId) d->api.vaDestroySurfaces(d->display, &surface, 1);
+    for (Slot& slot : e->slots) slot = {kInvalidId, 0, false};
     e->reconstructed[0] = e->reconstructed[1] = kInvalidId;
     e->coded = kInvalidId;
     e->encode_context = e->vpp_context = kInvalidId;
@@ -254,10 +240,8 @@ bool create_pipeline(GpuStreamEncoder* e) noexcept {
     for (u32 count = 2; count && !ok; --count)
         ok = d->api.vaCreateSurfaces(d->display, kRtFormatYuv420, width, height, surfaces, kSlots + 2,
                                      const_cast<SurfaceAttrib*>(attributes), count) == kStatusSuccess;
-    if (!ok)
-        return false;
-    for (u32 i = 0; i < kSlots; ++i)
-        e->slots[i] = {surfaces[i], 0, false};
+    if (!ok) return false;
+    for (u32 i = 0; i < kSlots; ++i) e->slots[i] = {surfaces[i], 0, false};
     e->reconstructed[0] = surfaces[kSlots];
     e->reconstructed[1] = surfaces[kSlots + 1];
     e->width = width;
@@ -268,8 +252,7 @@ bool create_pipeline(GpuStreamEncoder* e) noexcept {
                                 kProgressive, surfaces, kSlots + 2, &e->encode_context) == kStatusSuccess &&
          d->api.vaCreateBuffer(d->display, e->encode_context, kEncCodedBuffer, width * height * 3 / 2 + 65536, 1,
                                nullptr, &e->coded) == kStatusSuccess;
-    if (!ok)
-        release_pipeline(e);
+    if (!ok) release_pipeline(e);
     e->keyframe_requested = true; // A new extent starts a new stream.
     return ok;
 }
@@ -300,8 +283,7 @@ bool convert(GpuStreamEncoder* e, const CaptureFrame& frame, Slot* slot) noexcep
     const bool aux = plane.aux_pitch != 0;
     const bool aux_object = aux && plane.aux_fd >= 0 && plane.aux_fd != plane.fd;
     const long aux_size = aux_object ? sys_seek(plane.aux_fd, 0, kSeekEnd) : 0;
-    if (syscall_failed(size) || syscall_failed(aux_size))
-        return false;
+    if (syscall_failed(size) || syscall_failed(aux_size)) return false;
     DrmPrimeDescriptor descriptor{};
     descriptor.fourcc = fourcc;
     descriptor.width = plane.width;
@@ -413,8 +395,7 @@ bool h264_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
         sequence->vui_fields.bits.motion_vectors_over_pic_boundaries_flag = 1;
         sequence->num_units_in_tick = 1;
         sequence->time_scale = 2 * fps;
-        if (!render(e, kEncSequenceParameterBuffer, sequence, sizeof(*sequence)))
-            return false;
+        if (!render(e, kEncSequenceParameterBuffer, sequence, sizeof(*sequence))) return false;
     }
     auto* picture = parameter_buffer<EncPictureParameterH264>(e, 0);
     auto* slice = parameter_buffer<EncSliceParameterH264>(e, 1);
@@ -422,8 +403,7 @@ bool h264_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
     for (PictureH264& reference : picture->reference_frames)
         reference = h264_picture(kInvalidId, 0, 0, kPictureH264Invalid);
     const PictureH264 last = h264_picture(previous, (frame_num + 255) % 256, order - 2, kPictureH264ShortTermReference);
-    if (!idr)
-        picture->reference_frames[0] = last;
+    if (!idr) picture->reference_frames[0] = last;
     picture->coded_buf = e->coded;
     picture->frame_num = static_cast<u16>(frame_num);
     picture->pic_init_qp = 26;
@@ -438,8 +418,7 @@ bool h264_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
     slice->pic_order_cnt_lsb = static_cast<u16>(order % 256);
     for (u32 i = 0; i < 32; ++i)
         slice->ref_pic_list0[i] = slice->ref_pic_list1[i] = h264_picture(kInvalidId, 0, 0, kPictureH264Invalid);
-    if (!idr)
-        slice->ref_pic_list0[0] = last;
+    if (!idr) slice->ref_pic_list0[0] = last;
     return render(e, kEncPictureParameterBuffer, picture, sizeof(*picture)) &&
            render(e, kEncSliceParameterBuffer, slice, sizeof(*slice));
 }
@@ -479,8 +458,7 @@ bool hevc_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
         sequence.vui_fields.bits.log2_max_mv_length_vertical = 15;
         sequence.vui_num_units_in_tick = 1;
         sequence.vui_time_scale = fps;
-        if (!render(e, kEncSequenceParameterBuffer, &sequence, sizeof(sequence)))
-            return false;
+        if (!render(e, kEncSequenceParameterBuffer, &sequence, sizeof(sequence))) return false;
     }
     auto* picture = parameter_buffer<EncPictureParameterHevc>(e, 0);
     auto* slice = parameter_buffer<EncSliceParameterHevc>(e, 1);
@@ -488,8 +466,7 @@ bool hevc_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
     for (PictureHevc& reference : picture->reference_frames)
         reference = hevc_picture(kInvalidId, 0, kPictureHevcInvalid);
     const PictureHevc last = hevc_picture(previous, order - 1, 0);
-    if (!idr)
-        picture->reference_frames[0] = last;
+    if (!idr) picture->reference_frames[0] = last;
     picture->coded_buf = e->coded;
     picture->collocated_ref_pic_index = 0xFF;
     picture->pic_init_qp = 30;
@@ -502,8 +479,7 @@ bool hevc_parameters(GpuStreamEncoder* e, bool idr, u32 bitrate, u32 fps, Surfac
     slice->slice_type = idr ? kHevcSliceI : kHevcSliceP;
     for (u32 i = 0; i < 15; ++i)
         slice->ref_pic_list0[i] = slice->ref_pic_list1[i] = hevc_picture(kInvalidId, 0, kPictureHevcInvalid);
-    if (!idr)
-        slice->ref_pic_list0[0] = last;
+    if (!idr) slice->ref_pic_list0[0] = last;
     slice->max_num_merge_cand = 5;
     slice->slice_fields.bits.last_slice_of_pic_flag = 1;
     slice->slice_fields.bits.slice_loop_filter_across_slices_enabled_flag = 1;
@@ -555,15 +531,13 @@ bool av1_parameters(GpuStreamEncoder* e, bool key, u32 bitrate, SurfaceId curren
     u8 header[256];
     Av1FrameHeaderLayout layout{};
     const u32 bytes = av1_write_frame_header(sequence, frame, e->choice.av1_size_bytes, header, sizeof(header), &layout);
-    if (!bytes)
-        return false;
+    if (!bytes) return false;
     auto* picture = parameter_buffer<EncPictureParameterAv1>(e, 0);
     picture->frame_width_minus_1 = static_cast<u16>(e->width - 1);
     picture->frame_height_minus_1 = static_cast<u16>(e->height - 1);
     picture->reconstructed_frame = current;
     picture->coded_buf = e->coded;
-    for (SurfaceId& slot : picture->reference_frames)
-        slot = key ? kInvalidId : previous;
+    for (SurfaceId& slot : picture->reference_frames) slot = key ? kInvalidId : previous;
     picture->primary_ref_frame = frame.primary_ref_frame;
     picture->order_hint = frame.order_hint;
     picture->refresh_frame_flags = 0xFF;
@@ -612,8 +586,7 @@ void keep_parameters(GpuStreamEncoder* e, ConstSlice<u8> unit) noexcept {
             continue;
         }
         const u8 type = h264 ? unit.data[i + 4] & 0x1F : (unit.data[i + 4] >> 1) & 0x3F;
-        if (h264 ? type != 7 && type != 8 : type < 32 || type > 34)
-            break;
+        if (h264 ? type != 7 && type != 8 : type < 32 || type > 34) break;
         end = i += 4;
         while (end < unit.count && !(end + 3 < unit.count && unit.data[end] == 0 && unit.data[end + 1] == 0 &&
                                      unit.data[end + 2] == 0 && unit.data[end + 3] == 1))
@@ -655,8 +628,7 @@ bool encode(GpuStreamEncoder* e, u8 index, GpuStreamEncoderSettings settings, bo
     void* mapped = nullptr;
     ok = ok && d->api.vaSyncSurface(d->display, slot.surface) == kStatusSuccess &&
          d->api.vaMapBuffer(d->display, e->coded, &mapped) == kStatusSuccess;
-    if (!ok)
-        return false;
+    if (!ok) return false;
     // The coded segments, joined.
     e->unit.count = e->joined.count = 0;
     EncodedUnitBuffer& joined = e->joined;
@@ -675,13 +647,11 @@ bool encode(GpuStreamEncoder* e, u8 index, GpuStreamEncoderSettings settings, bo
         written = encoded_av1_unit({joined.data, joined.count}, {e->parameters, e->parameter_bytes}, idr, &e->unit,
                                    &found);
     } else if (ok) {
-        if (idr)
-            keep_parameters(e, {joined.data, joined.count});
+        if (idr) keep_parameters(e, {joined.data, joined.count});
         written = encoded_annexb_unit(e->options.codec, {joined.data, joined.count},
                                       {e->parameters, e->parameter_bytes}, idr, &e->unit);
     }
-    if (!ok)
-        return false;
+    if (!ok) return false;
     e->current ^= 1;
     ++e->frames_since_idr;
     if (!written)
@@ -720,15 +690,12 @@ u32 encoder_main(void* parameter) noexcept {
             e->keyframe_requested = false;
         }
         ReleaseSRWLockExclusive(&e->lock);
-        if (index == kNone)
-            continue;
+        if (index == kNone) continue;
         const bool ok = encode(e, index, settings, idr);
         AcquireSRWLockExclusive(&e->lock);
         e->slots[index].in_flight = false;
-        if (!ok)
-            e->ended = true;
-        else
-            repeat_newest(e);
+        if (!ok) e->ended = true;
+        else repeat_newest(e);
         ReleaseSRWLockExclusive(&e->lock);
         if (!ok) {
             e->options.sink.ended(e->options.sink.context,
@@ -745,13 +712,10 @@ void release(GpuStreamEncoder* e) noexcept {
     const Driver* d = e->driver;
     if (d) {
         release_pipeline(e);
-        if (e->encode_config != kInvalidId)
-            d->api.vaDestroyConfig(d->display, e->encode_config);
-        if (e->vpp_config != kInvalidId)
-            d->api.vaDestroyConfig(d->display, e->vpp_config);
+        if (e->encode_config != kInvalidId) d->api.vaDestroyConfig(d->display, e->encode_config);
+        if (e->vpp_config != kInvalidId) d->api.vaDestroyConfig(d->display, e->vpp_config);
     }
-    if (e->wake)
-        waitable_close(e->wake);
+    if (e->wake) waitable_close(e->wake);
     encoded_unit_release(&e->unit);
     encoded_unit_release(&e->joined);
     pages_release(e, sizeof(GpuStreamEncoder));
@@ -761,25 +725,20 @@ void release(GpuStreamEncoder* e) noexcept {
 
 u32 gpu_stream_encoder_codecs(GpuDevice* device) noexcept {
     const Driver* d = driver(device);
-    if (!d)
-        return 0;
+    if (!d) return 0;
     u32 codecs = 0;
     for (const GpuStreamCodec codec : kEncodedCodecs)
-        if (choose(*d, codec).profile)
-            codecs |= gpu_stream_codec_bit(codec);
+        if (choose(*d, codec).profile) codecs |= gpu_stream_codec_bit(codec);
     return codecs;
 }
 
 GpuStreamEncoder* gpu_stream_encoder_create(const GpuStreamEncoderOptions& options) noexcept {
-    if (!settings_valid(options.settings))
-        return nullptr;
+    if (!settings_valid(options.settings)) return nullptr;
     const Driver* d = driver(options.device);
     const Choice choice = d ? choose(*d, options.codec) : Choice{};
-    if (!choice.profile)
-        return nullptr;
+    if (!choice.profile) return nullptr;
     auto* e = commit_pages<GpuStreamEncoder>();
-    if (!e)
-        return nullptr;
+    if (!e) return nullptr;
     e->options = options;
     e->driver = d;
     e->device = options.device;
@@ -787,8 +746,7 @@ GpuStreamEncoder* gpu_stream_encoder_create(const GpuStreamEncoderOptions& optio
     e->vpp_config = e->encode_config = kInvalidId;
     e->vpp_context = e->encode_context = kInvalidId;
     e->coded = kInvalidId;
-    for (Slot& slot : e->slots)
-        slot.surface = kInvalidId;
+    for (Slot& slot : e->slots) slot.surface = kInvalidId;
     e->reconstructed[0] = e->reconstructed[1] = kInvalidId;
     e->newest = e->held = e->pending = kNone;
     ConfigAttrib rate{kConfigAttribRateControl, kRcCbr};
@@ -801,8 +759,7 @@ GpuStreamEncoder* gpu_stream_encoder_create(const GpuStreamEncoderOptions& optio
                                     &e->encode_config) == kStatusSuccess &&
               create_pipeline(e);
     e->wake = ok ? event_create(false, false) : nullptr;
-    if (e->wake)
-        e->thread = thread_start(encoder_main, e, kStackBytes, nullptr);
+    if (e->wake) e->thread = thread_start(encoder_main, e, kStackBytes, nullptr);
     if (!e->thread) {
         release(e);
         return nullptr;
@@ -825,8 +782,7 @@ bool gpu_stream_encoder_submit(GpuStreamEncoder* e, const CaptureFrame& frame) n
     // A new extent: the encoder thread is idle once nothing is pending or in flight; wait for it to finish its picture.
     if (accept && (width != e->width || height != e->height)) {
         bool busy = false;
-        for (const Slot& slot : e->slots)
-            busy = busy || slot.in_flight;
+        for (const Slot& slot : e->slots) busy = busy || slot.in_flight;
         if (busy) {
             accept = false;
         } else {
@@ -836,17 +792,14 @@ bool gpu_stream_encoder_submit(GpuStreamEncoder* e, const CaptureFrame& frame) n
     }
     Slot* slot = accept ? free_slot(e) : nullptr;
     const bool queued = slot && convert(e, frame, slot);
-    if (queued)
-        enqueue(e, static_cast<u8>(slot - e->slots), frame.timestamp_us);
-    else
-        saturating_increment(e->stats.dropped);
+    if (queued) enqueue(e, static_cast<u8>(slot - e->slots), frame.timestamp_us);
+    else saturating_increment(e->stats.dropped);
     ReleaseSRWLockExclusive(&e->lock);
     return queued;
 }
 
 void gpu_stream_encoder_configure(GpuStreamEncoder* e, const GpuStreamEncoderSettings& settings) noexcept {
-    if (!settings_valid(settings))
-        return;
+    if (!settings_valid(settings)) return;
     AcquireSRWLockExclusive(&e->lock);
     e->options.settings = settings;
     ReleaseSRWLockExclusive(&e->lock);
@@ -892,8 +845,7 @@ bool gpu_stream_encoder_preview(GpuStreamEncoder* e, GpuVideoFrame* frame, u32* 
 }
 
 void gpu_stream_encoder_destroy(GpuStreamEncoder* e) noexcept {
-    if (!e)
-        return;
+    if (!e) return;
     AcquireSRWLockExclusive(&e->lock);
     e->stop = true;
     ReleaseSRWLockExclusive(&e->lock);

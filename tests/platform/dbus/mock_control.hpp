@@ -6,7 +6,7 @@
 #include "maicord/platform/dbus/session.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // What the tests of the desktop services share: the control connection to the python mock (tools/test_dbus.sh), its request
 // log, text helpers, and pumping of the session bus.
@@ -15,40 +15,29 @@ namespace maicord::mock {
 
 using namespace dbus;
 
-inline u32 g_failures;
 inline Connection* g_control;
-
-inline void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 inline u32 text_length(const char* text) noexcept {
     u32 length = 0;
-    while (text[length])
-        ++length;
+    while (text[length]) ++length;
     return length;
 }
 
 inline bool text_equal(const char* a, const char* b) noexcept {
-    if (!a || !b)
-        return a == b;
-    while (*a && *a == *b)
-        ++a, ++b;
+    if (!a || !b) return a == b;
+    while (*a && *a == *b) ++a, ++b;
     return *a == *b;
 }
 
 inline bool starts_with(const char* text, const char* prefix) noexcept {
-    while (*prefix && *text == *prefix)
-        ++text, ++prefix;
+    while (*prefix && *text == *prefix) ++text, ++prefix;
     return *prefix == 0;
 }
 
 inline bool contains(const char* text, const char* needle) noexcept {
-    if (!needle[0])
-        return false;
+    if (!needle[0]) return false;
     for (u32 i = 0; text[i]; ++i)
-        if (starts_with(text + i, needle))
-            return true;
+        if (starts_with(text + i, needle)) return true;
     return false;
 }
 
@@ -68,8 +57,7 @@ inline void control(const char* member, const Builder* body) noexcept {
     Message reply;
     const Status status = connection_call_sync(g_control, target(member), body, 3000, &reply);
     check(status == Status::ok, member);
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::ok || status == Status::error_reply) message_release(&reply);
 }
 
 inline void set_mode(const char* name, bool value) noexcept {
@@ -88,18 +76,15 @@ inline u32 g_line_count;
 
 inline void take_log() noexcept {
     Message reply;
-    if (connection_call_sync(g_control, target("Take"), nullptr, 3000, &reply) != Status::ok)
-        return;
+    if (connection_call_sync(g_control, target("Take"), nullptr, 3000, &reply) != Status::ok) return;
     Reader r;
     message_reader(reply, &r);
     if (reader_enter_array(&r)) {
         while (reader_more(r) && g_line_count < kLogCapacity) {
             const char* text = nullptr;
             u32 length = 0;
-            if (!reader_string(&r, &text, &length))
-                break;
-            if (length >= sizeof(g_lines[0]))
-                length = sizeof(g_lines[0]) - 1;
+            if (!reader_string(&r, &text, &length)) break;
+            if (length >= sizeof(g_lines[0])) length = sizeof(g_lines[0]) - 1;
             copy_bytes(g_lines[g_line_count], text, length);
             g_lines[g_line_count][length] = 0;
             ++g_line_count;
@@ -121,8 +106,7 @@ inline void fresh_log() noexcept {
 
 inline const char* find_line(const char* prefix) noexcept {
     for (u32 i = 0; i < g_line_count; ++i)
-        if (starts_with(g_lines[i], prefix))
-            return g_lines[i];
+        if (starts_with(g_lines[i], prefix)) return g_lines[i];
     return nullptr;
 }
 
@@ -136,8 +120,7 @@ inline void dump_log() noexcept {
 
 inline u32 count_lines(const char* prefix) noexcept {
     u32 count = 0;
-    for (u32 i = 0; i < g_line_count; ++i)
-        count += starts_with(g_lines[i], prefix);
+    for (u32 i = 0; i < g_line_count; ++i) count += starts_with(g_lines[i], prefix);
     return count;
 }
 
@@ -145,16 +128,13 @@ inline u32 count_lines(const char* prefix) noexcept {
 inline bool pump(bool (*done)(), u32 milliseconds) noexcept {
     const u64 deadline = clock_monotonic_milliseconds() + milliseconds;
     for (;;) {
-        if (done())
-            return true;
+        if (done()) return true;
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= deadline)
-            return false;
+        if (now >= deadline) return false;
         Waitable waitable = session_bus_waitable();
         u32 wait = session_bus_wait_ms(now);
         const u32 left = static_cast<u32>(deadline - now);
-        if (wait > left)
-            wait = left;
+        if (wait > left) wait = left;
         if (wait > 50)
             wait = 50;  // the predicate may depend on something that is not bus traffic (a child process ending)
         if (waitable) {
@@ -171,8 +151,7 @@ inline void settle(u32 milliseconds) noexcept {
     const u64 until = clock_monotonic_milliseconds() + milliseconds;
     while (clock_monotonic_milliseconds() < until) {
         Waitable waitable = session_bus_waitable();
-        if (waitable)
-            wait_many(&waitable, 1, 20, 0);
+        if (waitable) wait_many(&waitable, 1, 20, 0);
         session_bus_process(clock_monotonic_milliseconds());
     }
 }
@@ -219,17 +198,7 @@ inline void arg_string(Builder* b, const char* value) noexcept {
 inline void arg_string_array(Builder* b, const char* const* values, u32 count) noexcept {
     builder_open_variant(b, "as");
     builder_open_array(b, "s");
-    for (u32 i = 0; i < count; ++i)
-        builder_string(b, values[i]);
-    builder_close_array(b);
-    builder_close_variant(b);
-}
-
-inline void arg_int_array(Builder* b, const i32* values, u32 count) noexcept {
-    builder_open_variant(b, "ai");
-    builder_open_array(b, "i");
-    for (u32 i = 0; i < count; ++i)
-        builder_i32(b, values[i]);
+    for (u32 i = 0; i < count; ++i) builder_string(b, values[i]);
     builder_close_array(b);
     builder_close_variant(b);
 }
@@ -276,10 +245,8 @@ inline const char* wait_result(const char* tag, u32 milliseconds) noexcept {
     const u64 deadline = clock_monotonic_milliseconds() + milliseconds;
     for (;;) {
         take_log();
-        if (const char* line = find_line(prefix))
-            return line;
-        if (clock_monotonic_milliseconds() >= deadline)
-            return nullptr;
+        if (const char* line = find_line(prefix)) return line;
+        if (clock_monotonic_milliseconds() >= deadline) return nullptr;
         settle(30);
     }
 }

@@ -35,7 +35,6 @@ void disconnect_bus() noexcept {
     events_reset();
 }
 
-// Calls arriving on the accessibility bus.
 bool on_call(void*, Connection* connection, const Message& call) noexcept {
     Server& s = g_server;
     Builder body;
@@ -43,12 +42,10 @@ bool on_call(void*, Connection* connection, const Message& call) noexcept {
     Failure failure{};
     const Outcome outcome = answer_call(&s.endpoint, call, &body, &failure);
     bool handled = true;
-    if (outcome == Outcome::replied)
-        connection_reply(connection, call, &body);
+    if (outcome == Outcome::replied) connection_reply(connection, call, &body);
     else if (outcome == Outcome::failed)
         connection_reply_error(connection, call, failure.name, failure.text);
-    else
-        handled = false;
+    else handled = false;
     builder_release(&body);
     return handled;
 }
@@ -75,8 +72,7 @@ void on_embed(void*, Status status, const Message* reply) noexcept {
 // The registry is (again) on the bus: hand it the application's root.
 void on_registry(bool owned) noexcept {
     Server& s = g_server;
-    if (!s.bus)
-        return;
+    if (!s.bus) return;
     if (!owned) {
         s.embedded = false;
         return;
@@ -91,8 +87,7 @@ void on_registry(bool owned) noexcept {
 
 void connect_bus(const char* address) noexcept {
     Server& s = g_server;
-    if (s.bus)
-        return;
+    if (s.bus) return;
     Connection* bus = connection_open_address(address);
     if (!bus) {
         log_write(LogLevel::warning, "atspi", "the accessibility bus cannot be reached");
@@ -108,27 +103,23 @@ void connect_bus(const char* address) noexcept {
 void on_address(void*, Status status, const Message* reply) noexcept {
     Server& s = g_server;
     s.address_pending = false;
-    if (status != Status::ok || !reply || !s.started)
-        return;
+    if (status != Status::ok || !reply || !s.started) return;
     Reader reader;
     message_reader(*reply, &reader);
     const char* address = nullptr;
-    if (reader_string(&reader, &address, nullptr) && address && *address)
-        connect_bus(address);
+    if (reader_string(&reader, &address, nullptr) && address && *address) connect_bus(address);
 }
 
 void request_address() noexcept {
     Server& s = g_server;
-    if (!s.session || s.bus || s.address_pending)
-        return;
+    if (!s.session || s.bus || s.address_pending) return;
     const CallTarget target{kStatusName, kStatusPath, kStatusName, "GetAddress"};
     s.address_pending = connection_call(s.session, target, nullptr, kCallTimeoutMs, on_address, nullptr);
 }
 
 // IsEnabled (the desktop's accessibility switch) or ScreenReaderEnabled (a screen reader runs) asks for the server.
 void on_status(void*, Status status, const Message* reply) noexcept {
-    if (status != Status::ok || !reply)
-        return;
+    if (status != Status::ok || !reply) return;
     Reader reader;
     message_reader(*reply, &reader);
     bool wanted = false;
@@ -143,22 +134,18 @@ void on_status(void*, Status status, const Message* reply) noexcept {
             if (c_string_equal(signature, "b") && reader_bool(&reader, &value) &&
                 (c_string_equal(key, "IsEnabled") || c_string_equal(key, "ScreenReaderEnabled")))
                 wanted = wanted || value;
-            if (!reader_leave(&reader) || !reader_leave(&reader))
-                break;
+            if (!reader_leave(&reader) || !reader_leave(&reader)) break;
         }
     }
-    if (wanted)
-        request_address();
-    else
-        disconnect_bus();
+    if (wanted) request_address();
+    else disconnect_bus();
 }
 
 // Without starting the service: when it is not running nobody wants accessibility, and its appearance is announced by the
 // name watch.
 void request_status() noexcept {
     Server& s = g_server;
-    if (!s.session)
-        return;
+    if (!s.session) return;
     Builder body;
     builder_init(&body);
     builder_string(&body, kStatusInterface);
@@ -167,21 +154,16 @@ void request_status() noexcept {
     builder_release(&body);
 }
 
-void on_status_changed(void*, const Message&) noexcept {
-    request_status();
-}
+void on_status_changed(void*, const Message&) noexcept { request_status(); }
 
 void on_bus_name(bool owned) noexcept {
-    if (owned)
-        request_status();
-    else
-        disconnect_bus();
+    if (owned) request_status();
+    else disconnect_bus();
 }
 
 void on_session(Connection* session) noexcept {
     Server& s = g_server;
-    if (!s.started)
-        return;
+    if (!s.started) return;
     s.session = session;
     s.address_pending = false;
     s.name_watch = connection_watch_name(session, kStatusName, on_bus_name);
@@ -194,8 +176,7 @@ void on_session(Connection* session) noexcept {
 
 bool server_start(const HostCallbacks& host) noexcept {
     Server& s = g_server;
-    if (s.started)
-        return false;
+    if (s.started) return false;
     s.endpoint.host = host;
     s.started = true;
     if (!session_bus_add_hook(on_session)) {
@@ -208,8 +189,7 @@ bool server_start(const HostCallbacks& host) noexcept {
 
 void server_stop() noexcept {
     Server& s = g_server;
-    if (!s.started)
-        return;
+    if (!s.started) return;
     s.started = false;
     disconnect_bus();
     if (s.session && connection_alive(s.session)) {
@@ -220,13 +200,9 @@ void server_stop() noexcept {
     s.name_watch = s.status_subscription = 0;
 }
 
-bool server_queried() noexcept {
-    return g_server.bus && g_server.endpoint.queried;
-}
+bool server_queried() noexcept { return g_server.bus && g_server.endpoint.queried; }
 
-Waitable server_waitable() noexcept {
-    return g_server.bus ? connection_waitable(g_server.bus) : nullptr;
-}
+Waitable server_waitable() noexcept { return g_server.bus ? connection_waitable(g_server.bus) : nullptr; }
 
 u32 server_wait_ms(u64 now_ms) noexcept {
     return g_server.bus ? connection_wait_ms(g_server.bus, now_ms) : kNoTimeout;
@@ -234,8 +210,7 @@ u32 server_wait_ms(u64 now_ms) noexcept {
 
 void server_process(u64 now_ms, bool readable) noexcept {
     Server& s = g_server;
-    if (!s.bus)
-        return;
+    if (!s.bus) return;
     connection_process(s.bus, now_ms, readable);
     if (!connection_alive(s.bus)) {
         log_write(LogLevel::warning, "atspi", "the accessibility bus connection ended");

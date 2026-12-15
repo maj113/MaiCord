@@ -25,16 +25,14 @@ u32 g_watch_serial;
 Watch* watch_of(usize token) noexcept {
     const u32 slot = static_cast<u32>(token & 0xFF);
     const u32 serial = static_cast<u32>(token >> 8);
-    if (slot == 0 || slot > kMaxWatches)
-        return nullptr;
+    if (slot == 0 || slot > kMaxWatches) return nullptr;
     Watch& watch = g_watches[slot - 1];
     return watch.used && watch.serial == serial ? &watch : nullptr;
 }
 
 void on_owner_changed(void* context, const Message& signal) noexcept {
     Watch* watch = watch_of(reinterpret_cast<usize>(context));
-    if (!watch)
-        return;
+    if (!watch) return;
     Reader r;
     message_reader(signal, &r);
     const char* name = nullptr;
@@ -48,8 +46,7 @@ void on_owner_changed(void* context, const Message& signal) noexcept {
 
 void on_owner_reply(void* context, Status status, const Message*) noexcept {
     Watch* watch = watch_of(reinterpret_cast<usize>(context));
-    if (!watch)
-        return;
+    if (!watch) return;
     if (status != Status::ok && status != Status::error_reply)
         return;  // a timeout or a lost connection says nothing about the name
     watch->handler(status == Status::ok);
@@ -57,12 +54,10 @@ void on_owner_reply(void* context, Status status, const Message*) noexcept {
 
 // The position of the property `name` of `interface` in the object's list, or ~0u when it has none such.
 u32 property_index(const ExportedObject& object, const char* interface, const char* name) noexcept {
-    if (!object.properties || !c_string_equal(object.interface, interface))
-        return ~0u;
+    if (!object.properties || !c_string_equal(object.interface, interface)) return ~0u;
     u32 index = 0;
     for (const char* property = object.properties; *property; property += c_string_length(property) + 1, ++index)
-        if (c_string_equal(property, name))
-            return index;
+        if (c_string_equal(property, name)) return index;
     return ~0u;
 }
 
@@ -70,8 +65,7 @@ u32 g_request_counter;
 
 void on_response(void* context, const Message& signal) noexcept {
     PortalRequest* request = static_cast<PortalRequest*>(context);
-    if (!request->active)
-        return;
+    if (!request->active) return;
     Reader r;
     message_reader(signal, &r);
     u32 code = 2;  // left as is when the response has no code
@@ -92,12 +86,10 @@ bool listen(PortalRequest* request) noexcept {
 
 u32 connection_watch_name(Connection* c, const char* name, NameWatchHandler handler) noexcept {
     const u32 length = c_string_length(name);
-    if (length >= sizeof(Watch::name))
-        return 0;
+    if (length >= sizeof(Watch::name)) return 0;
     for (u32 i = 0; i < kMaxWatches; ++i) {
         Watch& watch = g_watches[i];
-        if (watch.used)
-            continue;
+        if (watch.used) continue;
         watch = Watch{};
         watch.used = true;
         watch.serial = ++g_watch_serial & 0xFFFFFF;
@@ -123,15 +115,13 @@ u32 connection_watch_name(Connection* c, const char* name, NameWatchHandler hand
 
 void connection_unwatch_name(Connection* c, u32 id) noexcept {
     Watch* watch = watch_of(id);
-    if (!watch)
-        return;
+    if (!watch) return;
     connection_unsubscribe(c, watch->subscription);
     watch->used = false;
 }
 
 bool object_handle_standard(Connection* c, const Message& call, const ExportedObject& object) noexcept {
-    if (!call.interface)
-        return false;
+    if (!call.interface) return false;
     if (c_string_equal(call.interface, "org.freedesktop.DBus.Introspectable") && c_string_equal(call.member, "Introspect")) {
         // The object's own interfaces, in a node with the standard ones this file answers: Properties where the object
         // has any, and Introspectable.
@@ -156,8 +146,7 @@ bool object_handle_standard(Connection* c, const Message& call, const ExportedOb
         builder_release(&body);
         return true;
     }
-    if (!c_string_equal(call.interface, "org.freedesktop.DBus.Properties"))
-        return false;
+    if (!c_string_equal(call.interface, "org.freedesktop.DBus.Properties")) return false;
     Reader r;
     message_reader(call, &r);
     const char* interface = nullptr;
@@ -170,8 +159,7 @@ bool object_handle_standard(Connection* c, const Message& call, const ExportedOb
         Builder body;
         builder_init(&body);
         const u32 index = property_index(object, interface, name);
-        if (index != ~0u)
-            object.write(index, &body);
+        if (index != ~0u) object.write(index, &body);
         if (index == ~0u || !builder_ok(body)) {
             builder_release(&body);
             connection_reply_error(c, call, "org.freedesktop.DBus.Error.UnknownProperty", "no such property");
@@ -231,14 +219,12 @@ bool portal_request_begin(PortalRequest* request, Connection* c, PortalResponseH
     length = sizeof(base) - 1;
     const char* sender = connection_unique_name(c);
     for (const char* p = sender; *p && length < sizeof(request->path) - 48; ++p) {
-        if (*p == ':')
-            continue;
+        if (*p == ':') continue;
         request->path[length++] = *p == '.' ? '_' : *p;
     }
     request->path[length++] = '/';
     copy_bytes(request->path + length, request->token, c_string_length(request->token) + 1);
-    if (!listen(request))
-        return false;
+    if (!listen(request)) return false;
     request->active = true;
     return true;
 }
@@ -258,8 +244,7 @@ void portal_request_adopt_reply(PortalRequest* request, const Message& reply) no
         return;
     connection_unsubscribe(request->connection, request->subscription);
     copy_bytes(request->path, path, c_string_length(path) + 1);
-    if (!listen(request))
-        request->active = false;
+    if (!listen(request)) request->active = false;
 }
 
 void portal_request_append_token(Builder* options, const PortalRequest& request) noexcept {
@@ -267,8 +252,7 @@ void portal_request_append_token(Builder* options, const PortalRequest& request)
 }
 
 void portal_request_close(PortalRequest* request) noexcept {
-    if (!request->active)
-        return;
+    if (!request->active) return;
     const CallTarget target{kPortalName, request->path, "org.freedesktop.portal.Request", "Close"};
     connection_call(request->connection, target, nullptr, 0, nullptr, nullptr);
 }

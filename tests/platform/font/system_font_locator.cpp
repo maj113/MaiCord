@@ -7,6 +7,7 @@
 // argv[1]: none runs everything with fontconfig; "--scan" runs the scan lookups only; "--fonts-conf" runs the scan
 // with FONTCONFIG_FILE naming tests/fixtures/fonts/fonts.conf (a NixOS-style configuration: an xdg directory, a store
 // path that does not exist and an include directory that adds the repository's bundled fonts).
+#include "maicord/core/time.hpp"
 #include "maicord/os/ordinal.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/os/file.hpp"
@@ -24,13 +25,7 @@ u32 g_checks = 0;
 u32 g_failures = 0;
 
 void check(bool condition, const char* name) noexcept {
-    ++g_checks;
-    if (!condition) {
-        ++g_failures;
-        test_write_text("FAIL ");
-        test_write_text(name);
-        test_write_text("\n");
-    }
+    test_check_counted(&g_checks, &g_failures, condition, name);
 }
 
 bool strict_set() noexcept {
@@ -67,32 +62,27 @@ struct FaceInfo {
     SystemFontName family;
     u32 weight;
     u32 style;
-    u32 faces;
 };
 
 FaceInfo read_face(const SystemFontFile& located) noexcept {
     FaceInfo info{};
     const FileHandle file = file_open(located.path, {FileAccess::read, FileCreate::existing,
                                                      kFileShareRead | kFileShareWrite | kFileShareDelete, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return info;
+    if (file == INVALID_HANDLE_VALUE) return info;
     FileMap map{};
     const bool mapped = file_map(file, false, 0, &map);
     file_close(file);
-    if (!mapped)
-        return info;
+    if (!mapped) return info;
     SfntFace face{};
     u16 name[512];
     NativeFontFamily family{};
     if (sfnt_open({static_cast<const u8*>(map.data), static_cast<u32>(map.bytes)}, located.index, &face) ==
             SfntStatus::ok &&
         native_font_family(face, {name, 512}, &family) == SfntStatus::ok && family.units <= kSystemFontNameCapacity) {
-        for (u32 i = 0; i < family.units; ++i)
-            info.family.units[i] = name[i];
+        for (u32 i = 0; i < family.units; ++i) info.family.units[i] = name[i];
         info.family.count = family.units;
         info.weight = family.properties.weight;
         info.style = family.properties.style;
-        info.faces = face.face_count;
         info.ok = true;
     }
     file_unmap(&map);
@@ -135,7 +125,6 @@ void test_language() noexcept {
 }
 
 void test_lookups(SystemFontLocator* locator, bool fontconfig) noexcept {
-    // The interface, monospace and serif defaults resolve to families the locator can find again.
     check_role(locator, SystemFontRole::ui, nullptr, fontconfig ? "role_ui_fontconfig" : "role_ui_scan");
     check_role(locator, SystemFontRole::monospace, nullptr, fontconfig ? "role_mono_fontconfig" : "role_mono_scan");
     check_role(locator, SystemFontRole::serif, nullptr, fontconfig ? "role_serif_fontconfig" : "role_serif_scan");
@@ -205,8 +194,7 @@ void test_fallbacks(SystemFontLocator* locator) noexcept {
     SystemFontName families[8];
     // Latin: some family covers it.
     check(system_font_locator_fallbacks(locator, 'A', families, 8) >= 1, "fallback_latin");
-    if (!strict_set())
-        return;
+    if (!strict_set()) return;
     struct Case {
         u32 scalar;
         const char* prefix;
@@ -232,7 +220,6 @@ void test_fallbacks(SystemFontLocator* locator) noexcept {
                                                                       reinterpret_cast<const wchar_t*>(want.units),
                                                                       static_cast<int>(want.count), true);
         check(found, test.name);
-        // No name appears twice.
         bool unique = true;
         for (u32 i = 0; i < count; ++i)
             for (u32 j = i + 1; j < count; ++j)
@@ -258,10 +245,8 @@ void test_defaults() noexcept {
     const wchar_t* emoji = default_font_family(DefaultFont::emoji);
     const Utf16 want = utf16("Noto Color Emoji");
     bool match = true;
-    for (u32 i = 0; i < want.count; ++i)
-        match = match && emoji[i] == want.units[i];
+    for (u32 i = 0; i < want.count; ++i) match = match && emoji[i] == want.units[i];
     check(!strict_set() || (match && emoji[want.count] == 0), "default_emoji_family");
-    // The interface default is a family the locator finds.
     SystemFontLocator locator{};
     SystemFontFile file{};
     check(system_font_locator_find(&locator, {name, 400, false}, &file), "default_ui_resolves");
@@ -272,11 +257,21 @@ void test_idle_reopens() noexcept {
     SystemFontLocator locator{};
     SystemFontName ui{};
     check(system_font_locator_role(&locator, SystemFontRole::ui, &ui) != 0, "idle_first_lookup");
-    const u8 first_state = locator.state;
-    system_font_locator_idle(&locator);
-    if (first_state == 1)
-        check(locator.state == 2 && !locator.library.handle, "idle_closes_fontconfig");
     SystemFontFile file{};
+    if (locator.state == 1) {
+        // A second locator takes the open library, and fontconfig stays open while either is in use.
+        SystemFontLocator other{};
+        check(system_font_locator_find(&other, {{ui.units, ui.count}, 400, false}, &file) && other.state == 1,
+              "idle_second_locator_shares");
+        system_font_locator_idle(&locator);
+        check(locator.state == 2 && system_font_locator_close_due(~0ull) == 0, "idle_in_use_stays_open");
+        system_font_locator_release(&other);
+        const u64 now = clock_monotonic_milliseconds();
+        const u64 due = system_font_locator_close_due(now);
+        check(due > now && due <= now + 5'000, "idle_closes_later");
+        check(system_font_locator_close_due(due) == 0 && system_font_locator_close_due(~0ull) == 0,
+              "idle_closes_fontconfig");
+    }
     check(system_font_locator_find(&locator, {{ui.units, ui.count}, 400, false}, &file), "idle_reopens");
     system_font_locator_idle(&locator);
     system_font_locator_idle(&locator);

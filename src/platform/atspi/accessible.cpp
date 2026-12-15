@@ -3,6 +3,7 @@
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
+#include "maicord/core/utf.hpp"
 
 namespace maicord::atspi {
 namespace {
@@ -27,14 +28,12 @@ constexpr u32 kLayerWindow = 7;
 // The position of `name` among NUL-terminated names end to end (an empty one ends them), or ~0u.
 u32 name_index(const char* names, const char* name) noexcept {
     for (u32 index = 0; *names; ++index, names += c_string_length(names) + 1)
-        if (c_string_equal(names, name))
-            return index;
+        if (c_string_equal(names, name)) return index;
     return ~0u;
 }
 
 const char* name_at(const char* names, u32 index) noexcept {
-    for (; index; --index)
-        names += c_string_length(names) + 1;
+    for (; index; --index) names += c_string_length(names) + 1;
     return names;
 }
 
@@ -60,8 +59,7 @@ Outcome invalid(Request& r) noexcept {
 
 // The reply is complete: a builder that failed (a string with a NUL) or arguments left unread are errors.
 Outcome done(Request& r) noexcept {
-    if (r.args.failed || !builder_ok(*r.out))
-        return invalid(r);
+    if (r.args.failed || !builder_ok(*r.out)) return invalid(r);
     return Outcome::replied;
 }
 
@@ -97,17 +95,13 @@ void put_text_variant(Builder* b, Utf8View text) noexcept {
     builder_close_variant(b);
 }
 
-void put_null_reference(Builder* b) noexcept {
-    append_reference(b, "", kNullPath);
-}
+void put_null_reference(Builder* b) noexcept { append_reference(b, "", kNullPath); }
 
 void put_node(Request& r, u32 index) noexcept {
     append_node_reference(r.out, *r.endpoint, r.tree->nodes[index].key);
 }
 
-void put_application(Request& r) noexcept {
-    append_reference(r.out, r.endpoint->bus_name, kRootPath);
-}
+void put_application(Request& r) noexcept { append_reference(r.out, r.endpoint->bus_name, kRootPath); }
 
 i32 round_to_integer(float value) noexcept {
     return static_cast<i32>(value >= 0 ? value + 0.5f : value - 0.5f);
@@ -117,7 +111,6 @@ struct Extent {
     i32 x, y, width, height;
 };
 
-// The area a node covers: what is visible of it, else its rectangle.
 const UiRect& area_of(const UiAccessNode& node) noexcept {
     return ui_rect_has_area(node.visible) ? node.visible : node.rectangle;
 }
@@ -158,10 +151,8 @@ bool contains(const UiAccessNode& node, UiPoint point) noexcept {
 }
 
 u32 child_at(Request& r, i32 position) noexcept {
-    if (position < 0)
-        return kUiAccessNone;
-    if (!r.node)
-        return position == 0 && r.tree->count ? 0u : kUiAccessNone;
+    if (position < 0) return kUiAccessNone;
+    if (!r.node) return position == 0 && r.tree->count ? 0u : kUiAccessNone;
     u32 child = r.node->first_child;
     for (i32 seen = 0; child != kUiAccessNone && seen < position; ++seen)
         child = r.tree->nodes[child].next_sibling;
@@ -170,8 +161,7 @@ u32 child_at(Request& r, i32 position) noexcept {
 
 // The text a Text interface exposes: never a password's.
 Utf8View text_of(Request& r) noexcept {
-    if (!r.node || (r.node->state & ui_access_password))
-        return {};
+    if (!r.node || (r.node->state & ui_access_password)) return {};
     return ui_access_value(*r.tree, r.index);
 }
 
@@ -210,25 +200,20 @@ constexpr PropertyGroup kGroups[] = {
     {interface_selection, static_cast<u32>(Property::NSelectedChildren), 1},
 };
 
-u32 interfaces_of(Request& r) noexcept {
-    return r.node ? interfaces_for(*r.node) : interface_accessible;
-}
+u32 interfaces_of(Request& r) noexcept { return r.node ? interfaces_for(*r.node) : interface_accessible; }
 
 const PropertyGroup* group_named(Request& r, const char* interface) noexcept {
     const u32 present = interfaces_of(r);
     for (const PropertyGroup& group : kGroups) {
         if (!c_string_equal(group.bit ? interface_name(group.bit) : kApplicationInterface, interface))
             continue;
-        if (group.bit ? (present & group.bit) == 0 : r.node != nullptr)
-            return nullptr;
+        if (group.bit ? (present & group.bit) == 0 : r.node != nullptr) return nullptr;
         return &group;
     }
     return nullptr;
 }
 
-u32 child_count(Request& r) noexcept {
-    return r.node ? r.node->child_count : (r.tree->count ? 1u : 0u);
-}
+u32 child_count(Request& r) noexcept { return r.node ? r.node->child_count : (r.tree->count ? 1u : 0u); }
 
 u32 selected_children(Request& r) noexcept {
     u32 selected = 0;
@@ -242,7 +227,6 @@ u32 caret_characters(Request& r) noexcept {
     return r.node ? text_character_offset(text_of(r), r.node->placement.selection_caret) : 0u;
 }
 
-// Writes the variant of one property of a group the object has.
 void write_property(Request& r, Property property) noexcept {
     Builder* b = r.out;
     const UiAccessNode* node = r.node;
@@ -260,10 +244,8 @@ void write_property(Request& r, Property property) noexcept {
         if (!node)
             append_reference(b, r.endpoint->parent_name, r.endpoint->parent_name[0] ? r.endpoint->parent_path
                                                                                     : kNullPath);
-        else if (node->parent == kUiAccessNone)
-            put_application(r);
-        else
-            put_node(r, node->parent);
+        else if (node->parent == kUiAccessNone) put_application(r);
+        else put_node(r, node->parent);
         builder_close_variant(b);
         break;
     case ChildCount:
@@ -325,14 +307,12 @@ Outcome properties_call(Request& r, const char* member) noexcept {
         const PropertyGroup* group = group_named(r, interface);
         const u32 property = name_index(kPropertyNames, name);
         // Not found is ~0u: one unsigned compare also rejects a property of another interface.
-        if (!group || property - group->first >= group->count)
-            return invalid(r);
+        if (!group || property - group->first >= group->count) return invalid(r);
         write_property(r, static_cast<Property>(property));
         return done(r);
     }
     if (c_string_equal(member, "GetAll")) {
-        if (!reader_string(&r.args, &interface, nullptr))
-            return invalid(r);
+        if (!reader_string(&r.args, &interface, nullptr)) return invalid(r);
         const PropertyGroup* group = group_named(r, interface);
         builder_open_array(r.out, "{sv}");
         for (u32 i = 0; group && i < group->count; ++i) {
@@ -348,24 +328,20 @@ Outcome properties_call(Request& r, const char* member) noexcept {
         if (!reader_string(&r.args, &interface, nullptr) || !reader_string(&r.args, &name, nullptr))
             return invalid(r);
         const PropertyGroup* group = group_named(r, interface);
-        if (!group)
-            return invalid(r);
+        if (!group) return invalid(r);
         const char* signature = nullptr;
-        if (!reader_enter_variant(&r.args, &signature))
-            return invalid(r);
+        if (!reader_enter_variant(&r.args, &signature)) return invalid(r);
         const u32 property = name_index(kPropertyNames, name);
         if (group->bit == 0 && property == static_cast<u32>(Property::Id) && c_string_equal(signature, "i")) {
             i32 id = 0;
-            if (!reader_i32(&r.args, &id))
-                return invalid(r);
+            if (!reader_i32(&r.args, &id)) return invalid(r);
             r.endpoint->id = id;
             return done(r);
         }
         if (group->bit == interface_value && property == static_cast<u32>(Property::CurrentValue) &&
             c_string_equal(signature, "d")) {
             double value = 0;
-            if (!reader_double(&r.args, &value))
-                return invalid(r);
+            if (!reader_double(&r.args, &value)) return invalid(r);
             if (!r.endpoint->host.act(r.endpoint->host.context, r.node->key, UiAccessAction::set_range, value, {}))
                 return fail(r, "org.freedesktop.DBus.Error.Failed", "the value cannot be set");
             return done(r);
@@ -374,8 +350,6 @@ Outcome properties_call(Request& r, const char* member) noexcept {
     }
     return Outcome::unhandled;
 }
-
-// Accessible -------------------------------------------------------------------------------------------------------
 
 void put_attribute(Builder* b, const char* name, Utf8View value) noexcept {
     builder_open_entry(b);
@@ -386,8 +360,7 @@ void put_attribute(Builder* b, const char* name, Utf8View value) noexcept {
 
 u32 index_in_parent(Request& r) noexcept {
     u32 index = 0;
-    if (!r.node)
-        return 0;
+    if (!r.node) return 0;
     for (u32 sibling = r.node->previous_sibling; sibling != kUiAccessNone; sibling = r.tree->nodes[sibling].previous_sibling)
         ++index;
     return index;
@@ -406,19 +379,15 @@ Outcome accessible_call(Request& r, const char* member) noexcept {
     using enum AccessibleMethod;
     switch (static_cast<AccessibleMethod>(name_index(kAccessibleMethods, member))) {
     case GetChildAtIndex: {
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         const u32 child = child_at(r, static_cast<i32>(a[0]));
-        if (child == kUiAccessNone)
-            put_null_reference(b);
-        else
-            put_node(r, child);
+        if (child == kUiAccessNone) put_null_reference(b);
+        else put_node(r, child);
         break;
     }
     case GetChildren:
         builder_open_array(b, "(so)");
-        if (!node && r.tree->count)
-            put_node(r, 0);
+        if (!node && r.tree->count) put_node(r, 0);
         else if (node)
             for (u32 child = node->first_child; child != kUiAccessNone; child = r.tree->nodes[child].next_sibling)
                 put_node(r, child);
@@ -440,8 +409,7 @@ Outcome accessible_call(Request& r, const char* member) noexcept {
         break;
     case GetState: {
         u32 words[2]{};
-        if (node)
-            states_for(*node, r.endpoint->host.window_active(r.endpoint->host.context), words);
+        if (node) states_for(*node, r.endpoint->host.window_active(r.endpoint->host.context), words);
         else
             words[0] = (1u << state_enabled) | (1u << state_sensitive) | (1u << state_showing) | (1u << state_visible);
         builder_open_array(b, "u");
@@ -455,15 +423,13 @@ Outcome accessible_call(Request& r, const char* member) noexcept {
         put_attribute(b, "toolkit", utf8_literal("MaiCord"));
         if (node) {
             const Utf8View id = ui_access_automation_id(*r.tree, r.index);
-            if (id.bytes)
-                put_attribute(b, "id", id);
+            if (id.bytes) put_attribute(b, "id", id);
             char digits[12];
             if (node->placement.position)
                 put_attribute(b, "posinset", {digits, decimal_write(digits, node->placement.position)});
             if (node->placement.set_size)
                 put_attribute(b, "setsize", {digits, decimal_write(digits, node->placement.set_size)});
-            if (node->state & ui_access_live)
-                put_attribute(b, "live", utf8_literal("polite"));
+            if (node->state & ui_access_live) put_attribute(b, "live", utf8_literal("polite"));
         }
         builder_close_array(b);
         break;
@@ -474,15 +440,12 @@ Outcome accessible_call(Request& r, const char* member) noexcept {
         const u32 present = interfaces_of(r);
         builder_open_array(b, "s");
         for (u32 bit = 1; bit <= interface_selection; bit <<= 1)
-            if (present & bit)
-                builder_string(b, interface_name(bit));
-        if (!node)
-            builder_string(b, kApplicationInterface);
+            if (present & bit) builder_string(b, interface_name(bit));
+        if (!node) builder_string(b, kApplicationInterface);
         builder_close_array(b);
         break;
     }
-    default:
-        return Outcome::unhandled;
+    default: return Outcome::unhandled;
     }
     return done(r);
 }
@@ -490,8 +453,7 @@ Outcome accessible_call(Request& r, const char* member) noexcept {
 Outcome application_call(Request& r, const char* member) noexcept {
     if (c_string_equal(member, "GetLocale")) {
         u32 category = 0;
-        if (!reader_u32(&r.args, &category))
-            return invalid(r);
+        if (!reader_u32(&r.args, &category)) return invalid(r);
         builder_string(r.out, "en_US");
     } else if (c_string_equal(member, "GetApplicationBusAddress")) {
         builder_string(r.out, "");
@@ -500,8 +462,6 @@ Outcome application_call(Request& r, const char* member) noexcept {
     }
     return done(r);
 }
-
-// Component ---------------------------------------------------------------------------------------------------------
 
 #define ATSPI_COMPONENT_METHODS(M)                                                                                   \
     M(Contains) M(GetAccessibleAtPoint) M(GetExtents) M(GetPosition) M(GetSize) M(GetLayer) M(GetMDIZOrder)          \
@@ -526,8 +486,7 @@ Outcome component_call(Request& r, const char* member) noexcept {
     switch (method) {
     case Contains:
     case GetAccessibleAtPoint: {
-        if (!take(r, "iiu", a))
-            return invalid(r);
+        if (!take(r, "iiu", a)) return invalid(r);
         const UiPoint point = snapshot_point(r, static_cast<i32>(a[0]), static_cast<i32>(a[1]), a[2]);
         if (method == Contains) {
             builder_bool(b, contains(node, point));
@@ -535,26 +494,21 @@ Outcome component_call(Request& r, const char* member) noexcept {
             u32 hit = ui_access_hit_test(*r.tree, point.x, point.y);
             // Only a descendant (or the node itself) counts.
             u32 walk = hit;
-            while (walk != kUiAccessNone && walk != r.index)
-                walk = r.tree->nodes[walk].parent;
-            if (walk == kUiAccessNone)
-                put_null_reference(b);
-            else
-                put_node(r, hit);
+            while (walk != kUiAccessNone && walk != r.index) walk = r.tree->nodes[walk].parent;
+            if (walk == kUiAccessNone) put_null_reference(b);
+            else put_node(r, hit);
         }
         break;
     }
     case GetExtents: {
-        if (!take(r, "u", a))
-            return invalid(r);
+        if (!take(r, "u", a)) return invalid(r);
         builder_open_struct(b, "(iiii)");
         put_extents(b, extent_of(r, node, a[0] == 2));
         builder_close_struct(b);
         break;
     }
     case GetPosition: {
-        if (!take(r, "u", a))
-            return invalid(r);
+        if (!take(r, "u", a)) return invalid(r);
         const Extent e = extent_of(r, node, a[0] == 2);
         builder_i32(b, e.x);
         builder_i32(b, e.y);
@@ -581,14 +535,12 @@ Outcome component_call(Request& r, const char* member) noexcept {
         break;
     }
     case ScrollTo:
-        if (!take(r, "u", a))
-            return invalid(r);
+        if (!take(r, "u", a)) return invalid(r);
         builder_bool(b, (node.actions & ui_access_action_scroll_item) &&
                             r.endpoint->host.act(r.endpoint->host.context, node.key, UiAccessAction::scroll_into_view, 0, {}));
         break;
     case ScrollToPoint:
-        if (!take(r, "uii", a))
-            return invalid(r);
+        if (!take(r, "uii", a)) return invalid(r);
         builder_bool(b, false);
         break;
     case SetExtents:
@@ -597,13 +549,10 @@ Outcome component_call(Request& r, const char* member) noexcept {
         // The window is the compositor's; nothing inside it is placed by a client of this interface.
         builder_bool(b, false);
         break;
-    default:
-        return Outcome::unhandled;
+    default: return Outcome::unhandled;
     }
     return done(r);
 }
-
-// Action ------------------------------------------------------------------------------------------------------------
 
 #define ATSPI_ACTION_METHODS(M) M(GetActions) M(DoAction) M(GetName) M(GetLocalizedName) M(GetDescription) M(GetKeyBinding)
 enum class ActionMethod : u32 { ATSPI_ACTION_METHODS(ATSPI_ENUMERATOR) };
@@ -633,28 +582,21 @@ Outcome action_call(Request& r, const char* member) noexcept {
     case GetLocalizedName:
     case GetDescription:
     case GetKeyBinding: {
-        if (!take(r, "i", a))
-            return Outcome::unhandled;
+        if (!take(r, "i", a)) return Outcome::unhandled;
         const i32 position = static_cast<i32>(a[0]);
         const bool known = position >= 0 && static_cast<u32>(position) < count;
         if (method == DoAction)
             builder_bool(b, known && r.endpoint->host.act(r.endpoint->host.context, r.node->key,
                                                           entries[position].action, 0, {}));
-        else if (method == GetDescription)
-            builder_string(b, known ? entries[position].description : "");
-        else if (method == GetKeyBinding)
-            builder_string(b, "");
-        else
-            builder_string(b, known ? entries[position].name : "");
+        else if (method == GetDescription) builder_string(b, known ? entries[position].description : "");
+        else if (method == GetKeyBinding) builder_string(b, "");
+        else builder_string(b, known ? entries[position].name : "");
         break;
     }
-    default:
-        return Outcome::unhandled;
+    default: return Outcome::unhandled;
     }
     return done(r);
 }
-
-// Text --------------------------------------------------------------------------------------------------------------
 
 // The bounds of bytes [start, end) of the node's text, in window coordinates; the node's own bounds when the host
 // cannot tell.
@@ -662,8 +604,7 @@ Extent text_extent(Request& r, u32 start, u32 end) noexcept {
     const HostCallbacks& host = r.endpoint->host;
     UiRect lines[8];
     const u32 count = host.text_bounds ? host.text_bounds(host.context, r.node->key, start, end, lines, 8) : 0u;
-    if (!count)
-        return extent_of(r, *r.node, false);
+    if (!count) return extent_of(r, *r.node, false);
     UiRect all = lines[0];
     for (u32 i = 1; i < count; ++i) {
         all.left = minimum(all.left, lines[i].left);
@@ -681,8 +622,7 @@ void character_range(Utf8View text, i32 first, i32 last, u32* start, u32* end) n
     const u32 characters = text_character_count(text);
     u32 a = first < 0 ? characters : minimum(static_cast<u32>(first), characters);
     u32 z = last < 0 ? characters : minimum(static_cast<u32>(last), characters);
-    if (z < a)
-        a = z;
+    if (z < a) a = z;
     *start = text_byte_offset(text, a);
     *end = text_byte_offset(text, z);
 }
@@ -723,23 +663,19 @@ Outcome text_call(Request& r, const char* member) noexcept {
     const auto method = static_cast<TextMethod>(name_index(kTextMethods, member));
     switch (method) {
     case GetText:
-        if (!take(r, "ii", a))
-            return invalid(r);
+        if (!take(r, "ii", a)) return invalid(r);
         character_range(text, static_cast<i32>(a[0]), static_cast<i32>(a[1]), &start, &end);
         put_text(b, {text.data + start, end - start});
         break;
     case SetCaretOffset:
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         return select_characters(r, static_cast<i32>(a[0]), static_cast<i32>(a[0]));
     case GetCharacterAtOffset:
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         builder_i32(b, static_cast<i32>(a[0]) < 0 ? -1 : static_cast<i32>(text_scalar_at(text, text_byte_offset(text, a[0]))));
         break;
     case GetStringAtOffset:
-        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0 || a[1] > 4)
-            return invalid(r);
+        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0 || a[1] > 4) return invalid(r);
         text_span(text, text_byte_offset(text, a[0]), static_cast<TextGranularity>(a[1]), 0, &start, &end);
         put_span(r, text, start, end);
         break;
@@ -747,8 +683,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
     case GetTextBeforeOffset:
     case GetTextAfterOffset: {
         // The boundary types of the older calls: character, word start and end, sentence start and end, line start and end.
-        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0 || a[1] > 6)
-            return invalid(r);
+        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0 || a[1] > 6) return invalid(r);
         const TextGranularity granularity = a[1] == 0   ? TextGranularity::character
                                             : a[1] <= 2 ? TextGranularity::word
                                             : a[1] <= 4 ? TextGranularity::sentence
@@ -760,8 +695,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
     }
     case GetAttributeValue: {
         const char* name = nullptr;
-        if (!take(r, "i", a) || !reader_string(&r.args, &name, nullptr))
-            return invalid(r);
+        if (!take(r, "i", a) || !reader_string(&r.args, &name, nullptr)) return invalid(r);
         builder_string(b, "");
         break;
     }
@@ -783,8 +717,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
         builder_close_array(b);
         break;
     case GetCharacterExtents: {
-        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0)
-            return invalid(r);
+        if (!take(r, "iu", a) || static_cast<i32>(a[0]) < 0) return invalid(r);
         start = text_byte_offset(text, a[0]);
         end = start;
         u32 unused = start;
@@ -793,19 +726,16 @@ Outcome text_call(Request& r, const char* member) noexcept {
         break;
     }
     case GetRangeExtents:
-        if (!take(r, "iiu", a))
-            return invalid(r);
+        if (!take(r, "iiu", a)) return invalid(r);
         character_range(text, static_cast<i32>(a[0]), static_cast<i32>(a[1]), &start, &end);
         put_extents(b, text_extent(r, start, end));
         break;
     case GetOffsetAtPoint:
-        if (!take(r, "iiu", a))
-            return invalid(r);
+        if (!take(r, "iiu", a)) return invalid(r);
         builder_i32(b, -1);
         break;
     case GetBoundedRanges:
-        if (!take(r, "iiiiuuu", a))
-            return invalid(r);
+        if (!take(r, "iiiiuuu", a)) return invalid(r);
         builder_open_array(b, "(iisv)");
         builder_close_array(b);
         break;
@@ -813,8 +743,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
         builder_i32(b, node.placement.selection_anchor != node.placement.selection_caret ? 1 : 0);
         break;
     case GetSelection: {
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         if (a[0] != 0 || node.placement.selection_anchor == node.placement.selection_caret)
             return fail(r, kInvalidArguments, "no such selection");
         const u32 low = minimum(node.placement.selection_anchor, node.placement.selection_caret);
@@ -827,8 +756,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
     case SetSelection: {
         // SetSelection names the selection (only the first exists) before the range.
         const u32 shift = method == SetSelection ? 1u : 0u;
-        if (!take(r, shift ? "iii" : "ii", a))
-            return invalid(r);
+        if (!take(r, shift ? "iii" : "ii", a)) return invalid(r);
         if (shift && a[0] != 0) {
             builder_bool(b, false);
             break;
@@ -836,8 +764,7 @@ Outcome text_call(Request& r, const char* member) noexcept {
         return select_characters(r, static_cast<i32>(a[shift]), static_cast<i32>(a[shift + 1]));
     }
     case RemoveSelection:
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         if (a[0] != 0) {
             builder_bool(b, false);
             break;
@@ -848,13 +775,10 @@ Outcome text_call(Request& r, const char* member) noexcept {
         // The arguments are not used: nothing scrolls inside a text node.
         builder_bool(b, false);
         break;
-    default:
-        return Outcome::unhandled;
+    default: return Outcome::unhandled;
     }
     return done(r);
 }
-
-// EditableText ------------------------------------------------------------------------------------------------------
 
 Outcome set_contents(Request& r, Utf8View text) noexcept {
     builder_bool(r.out, editable(*r.node) &&
@@ -867,8 +791,7 @@ Outcome editable_text_call(Request& r, const char* member) noexcept {
     if (c_string_equal(member, "SetTextContents")) {
         const char* text = nullptr;
         u32 length = 0;
-        if (!reader_string(&r.args, &text, &length))
-            return invalid(r);
+        if (!reader_string(&r.args, &text, &length)) return invalid(r);
         return set_contents(r, {text, length});
     }
     char combined[kUiAccessValueMaximumBytes];
@@ -879,11 +802,7 @@ Outcome editable_text_call(Request& r, const char* member) noexcept {
         if (!reader_i32(&r.args, &position) || !reader_string(&r.args, &text, &bytes) || !reader_i32(&r.args, &length) ||
             position < 0)
             return invalid(r);
-        if (length >= 0 && static_cast<u32>(length) < bytes) {
-            bytes = static_cast<u32>(length);
-            while (bytes && (static_cast<u8>(text[bytes]) & 0xC0u) == 0x80u)
-                --bytes;
-        }
+        if (length >= 0) bytes = utf8_truncated_length({text, bytes}, static_cast<u32>(length));
         const u32 at = text_byte_offset(current, static_cast<u32>(position));
         if (current.bytes + bytes > sizeof(combined)) {
             builder_bool(r.out, false);
@@ -896,8 +815,7 @@ Outcome editable_text_call(Request& r, const char* member) noexcept {
     }
     if (c_string_equal(member, "DeleteText")) {
         i32 first = 0, last = 0;
-        if (!reader_i32(&r.args, &first) || !reader_i32(&r.args, &last))
-            return invalid(r);
+        if (!reader_i32(&r.args, &first) || !reader_i32(&r.args, &last)) return invalid(r);
         u32 start = 0, end = 0;
         character_range(current, first, last, &start, &end);
         copy_bytes(combined, current.data, start);
@@ -913,8 +831,6 @@ Outcome editable_text_call(Request& r, const char* member) noexcept {
     return Outcome::unhandled;
 }
 
-// Value and Selection -----------------------------------------------------------------------------------------------
-
 #define ATSPI_SELECTION_METHODS(M)                                                                                   \
     M(GetSelectedChild) M(SelectChild) M(IsChildSelected) M(DeselectChild) M(DeselectSelectedChild) M(SelectAll)     \
     M(ClearSelection)
@@ -928,25 +844,21 @@ Outcome selection_call(Request& r, const char* member) noexcept {
     const auto method = static_cast<SelectionMethod>(name_index(kSelectionMethods, member));
     switch (method) {
     case GetSelectedChild: {
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         i32 seen = 0;
         u32 found = kUiAccessNone;
         for (u32 child = r.node->first_child; child != kUiAccessNone && found == kUiAccessNone;
              child = r.tree->nodes[child].next_sibling)
             if ((r.tree->nodes[child].state & ui_access_selected) && seen++ == static_cast<i32>(a[0]))
                 found = child;
-        if (found == kUiAccessNone)
-            put_null_reference(b);
-        else
-            put_node(r, found);
+        if (found == kUiAccessNone) put_null_reference(b);
+        else put_node(r, found);
         break;
     }
     case SelectChild:
     case IsChildSelected:
     case DeselectChild: {
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         const u32 child = child_at(r, static_cast<i32>(a[0]));
         if (method == IsChildSelected)
             builder_bool(b, child != kUiAccessNone && (r.tree->nodes[child].state & ui_access_selected));
@@ -954,21 +866,18 @@ Outcome selection_call(Request& r, const char* member) noexcept {
             builder_bool(b, child != kUiAccessNone &&
                                 r.endpoint->host.act(r.endpoint->host.context, r.tree->nodes[child].key,
                                                      UiAccessAction::select, 0, {}));
-        else
-            builder_bool(b, false);
+        else builder_bool(b, false);
         break;
     }
     case DeselectSelectedChild:
-        if (!take(r, "i", a))
-            return invalid(r);
+        if (!take(r, "i", a)) return invalid(r);
         builder_bool(b, false);
         break;
     case SelectAll:
     case ClearSelection:
         builder_bool(b, false);
         break;
-    default:
-        return Outcome::unhandled;
+    default: return Outcome::unhandled;
     }
     return done(r);
 }
@@ -989,8 +898,7 @@ void append_node_reference(Builder* builder, const Endpoint& endpoint, u64 key) 
 }
 
 Outcome answer_call(Endpoint* endpoint, const Message& call, Builder* reply, Failure* failure) noexcept {
-    if (!call.path || !call.interface || !call.member)
-        return Outcome::unhandled;
+    if (!call.path || !call.interface || !call.member) return Outcome::unhandled;
     // Clients still ask for the object cache once: an empty one makes them query objects as they meet them.
     if (c_string_equal(call.path, "/org/a11y/atspi/cache") &&
         c_string_equal(call.interface, "org.a11y.atspi.Cache") && c_string_equal(call.member, "GetItems")) {
@@ -1007,48 +915,35 @@ Outcome answer_call(Endpoint* endpoint, const Message& call, Builder* reply, Fai
     r.node = nullptr;
     const bool root = is_root_path(call.path);
     u64 key = 0;
-    if (!root && !key_from_path(call.path, &key))
-        return Outcome::unhandled;
+    if (!root && !key_from_path(call.path, &key)) return Outcome::unhandled;
     r.tree = endpoint->host.tree(endpoint->host.context);
     if (!r.tree || !r.tree->finished || !r.tree->count)
         return fail(r, kUnknownObject, "the window has no accessible content");
     if (!root) {
         r.index = ui_access_find(*r.tree, key);
-        if (r.index == kUiAccessNone)
-            return fail(r, kUnknownObject, "the object is gone");
+        if (r.index == kUiAccessNone) return fail(r, kUnknownObject, "the object is gone");
         r.node = &r.tree->nodes[r.index];
     }
     // The registry asks about the application as it embeds it; a real client is what makes events worth sending.
-    if (!call.sender || !c_string_equal(call.sender, endpoint->registry_sender))
-        endpoint->queried = true;
+    if (!call.sender || !c_string_equal(call.sender, endpoint->registry_sender)) endpoint->queried = true;
     message_reader(call, &r.args);
     const char* interface = call.interface;
     const char* member = call.member;
-    if (c_string_equal(interface, kProperties))
-        return properties_call(r, member);
+    if (c_string_equal(interface, kProperties)) return properties_call(r, member);
     if (c_string_equal(interface, kApplicationInterface))
         return !r.node ? application_call(r, member) : Outcome::unhandled;
     u32 bit = interface_accessible;
-    while (bit <= interface_selection && !c_string_equal(interface, interface_name(bit)))
-        bit <<= 1;
-    if (bit == interface_accessible)
-        return accessible_call(r, member);
-    if (!r.node || bit > interface_selection)
-        return Outcome::unhandled;
+    while (bit <= interface_selection && !c_string_equal(interface, interface_name(bit))) bit <<= 1;
+    if (bit == interface_accessible) return accessible_call(r, member);
+    if (!r.node || bit > interface_selection) return Outcome::unhandled;
     // The other interfaces answer for the nodes that have them (every node has the Component one).
-    if (bit != interface_component && !(interfaces_of(r) & bit))
-        return Outcome::unhandled;
+    if (bit != interface_component && !(interfaces_of(r) & bit)) return Outcome::unhandled;
     switch (bit) {
-    case interface_component:
-        return component_call(r, member);
-    case interface_action:
-        return action_call(r, member);
-    case interface_text:
-        return text_call(r, member);
-    case interface_editable_text:
-        return editable_text_call(r, member);
-    case interface_selection:
-        return selection_call(r, member);
+    case interface_component: return component_call(r, member);
+    case interface_action: return action_call(r, member);
+    case interface_text: return text_call(r, member);
+    case interface_editable_text: return editable_text_call(r, member);
+    case interface_selection: return selection_call(r, member);
     default:  // Value has properties only
         return Outcome::unhandled;
     }

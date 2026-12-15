@@ -7,7 +7,7 @@
 //
 // Skips (77) without MAICORD_PIPEWIRE_TEST (the script's daemon) or libpipewire-0.3.so.0.
 #include "../../../src/platform/capture/linux/pipewire_stream.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -18,11 +18,6 @@
 namespace maicord {
 namespace {
 using namespace pipewire;
-
-u32 g_failures = 0;
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 // A player: a playback stream of its own on its own loop, writing one constant level.
 struct Player {
@@ -40,15 +35,13 @@ Player g_other, g_maicord;
 void player_process(void* data) noexcept {
     auto* p = static_cast<Player*>(data);
     Buffer* buffer = p->api->pw_stream_dequeue_buffer(p->stream);
-    if (!buffer)
-        return;
+    if (!buffer) return;
     Data& plane = buffer->buffer->datas[0];
     if (plane.data) {
         u32 frames = plane.maxsize / (2 * sizeof(i16));
         frames = frames > 1024 ? 1024 : frames;
         auto* samples = static_cast<i16*>(plane.data);
-        for (u32 i = 0; i < frames * 2; ++i)
-            samples[i] = p->level;
+        for (u32 i = 0; i < frames * 2; ++i) samples[i] = p->level;
         plane.chunk->offset = 0;
         plane.chunk->size = frames * 2 * sizeof(i16);
         plane.chunk->stride = 2 * sizeof(i16);
@@ -66,8 +59,7 @@ bool player_start(Player* p, const Api* api, const char* name, u32 client_proces
     p->events.version = 0;
     p->events.process = player_process;
     p->loop = api->pw_thread_loop_new(name, nullptr);
-    if (!p->loop || api->pw_thread_loop_start(p->loop) < 0)
-        return false;
+    if (!p->loop || api->pw_thread_loop_start(p->loop) < 0) return false;
     char client[64];
     static constexpr char kClient[] = "application.process.id=";
     copy_bytes(client, kClient, sizeof(kClient) - 1);
@@ -100,17 +92,13 @@ bool player_start(Player* p, const Api* api, const char* name, u32 client_proces
 }
 
 void player_stop(Player* p) noexcept {
-    if (!p->loop)
-        return;
+    if (!p->loop) return;
     p->api->pw_thread_loop_lock(p->loop);
-    if (p->stream)
-        p->api->pw_stream_destroy(p->stream);
-    if (p->core)
-        p->api->pw_core_disconnect(p->core);
+    if (p->stream) p->api->pw_stream_destroy(p->stream);
+    if (p->core) p->api->pw_core_disconnect(p->core);
     p->api->pw_thread_loop_unlock(p->loop);
     p->api->pw_thread_loop_stop(p->loop);
-    if (p->context)
-        p->api->pw_context_destroy(p->context);
+    if (p->context) p->api->pw_context_destroy(p->context);
     p->api->pw_thread_loop_destroy(p->loop);
     p->loop = nullptr;
 }
@@ -124,22 +112,16 @@ Heard g_heard;
 void on_block(void* context, ConstSlice<i16> stereo, u64 timestamp_us) noexcept {
     auto* h = static_cast<Heard*>(context);
     const u64 now = clock_microseconds(clock_initialize(), 0, clock_now());
-    if (!timestamp_us || timestamp_us > now || timestamp_us + 1'000'000 < now)
-        ++h->stale;
+    if (!timestamp_us || timestamp_us > now || timestamp_us + 1'000'000 < now) ++h->stale;
     for (u32 i = 0; i < stereo.count; ++i) {
         const i32 sample = stereo[i];
         const auto near = [sample](i32 level) noexcept { return sample >= level - 8 && sample <= level + 8; };
         ++h->samples;
-        if (near(1000))
-            ++h->other;
-        else if (near(20000))
-            ++h->maicord;
-        else if (near(21000))
-            ++h->mixed;
-        else if (sample == 0)
-            ++h->silent;
-        else
-            ++h->odd;
+        if (near(1000)) ++h->other;
+        else if (near(20000)) ++h->maicord;
+        else if (near(21000)) ++h->mixed;
+        else if (sample == 0) ++h->silent;
+        else ++h->odd;
     }
     InterlockedIncrement(&h->blocks);
 }

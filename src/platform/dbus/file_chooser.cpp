@@ -48,7 +48,8 @@ void read_uris(FileChooser* chooser, Reader* r) noexcept {
             if (reader_enter_array(r)) {
                 while (reader_more(*r)) {
                     const char* uri = nullptr;
-                    if (!reader_string(r, &uri, nullptr)) {
+                    u32 uri_bytes = 0;
+                    if (!reader_string(r, &uri, &uri_bytes)) {
                         chooser->state = FileChooserState::failed;
                         return;
                     }
@@ -57,9 +58,9 @@ void read_uris(FileChooser* chooser, Reader* r) noexcept {
                         chooser->count = 0;
                         return;
                     }
-                    if (!file_uri_to_path(uri, chooser->paths[chooser->count], kFileChooserPathBytes)) {
-                        chooser->state = c_string_length(uri) >= kFileChooserPathBytes ? FileChooserState::capacity
-                                                                                  : FileChooserState::failed;
+                    if (!file_uri_to_path(uri, uri_bytes, chooser->paths[chooser->count], kFileChooserPathBytes)) {
+                        chooser->state = uri_bytes >= kFileChooserPathBytes ? FileChooserState::capacity
+                                                                            : FileChooserState::failed;
                         chooser->count = 0;
                         return;
                     }
@@ -67,8 +68,7 @@ void read_uris(FileChooser* chooser, Reader* r) noexcept {
                 }
             }
         }
-        if (!reader_leave(r) || !reader_leave(r))
-            break;
+        if (!reader_leave(r) || !reader_leave(r)) break;
     }
     chooser->state = found && chooser->count ? FileChooserState::done : FileChooserState::failed;
 }
@@ -77,15 +77,13 @@ void read_uris(FileChooser* chooser, Reader* r) noexcept {
 void settle(FileChooser* chooser) noexcept {
     auto* callback = chooser->settled;
     chooser->settled = nullptr;
-    if (callback && chooser->state != FileChooserState::pending)
-        callback(chooser->settled_context);
+    if (callback && chooser->state != FileChooserState::pending) callback(chooser->settled_context);
 }
 
 void on_response(void* context, u32 code, Reader* results) noexcept {
     FileChooser* chooser = static_cast<FileChooser*>(context);
     if (chooser->released) {
-        if (!chooser->reply_pending)
-            release_memory(chooser);
+        if (!chooser->reply_pending) release_memory(chooser);
         return;
     }
     if (code == 1) {
@@ -118,14 +116,11 @@ void on_reply(void* context, Status status, const Message* reply) noexcept {
 }
 
 FileChooser* start(const FileChooserOptions& options, bool save) noexcept {
-    if (!session_bus_open())
-        return nullptr;
+    if (!session_bus_open()) return nullptr;
     Connection* c = session_bus();
-    if (!c)
-        return nullptr;
+    if (!c) return nullptr;
     FileChooser* chooser = static_cast<FileChooser*>(heap_allocate(sizeof(FileChooser), true));
-    if (!chooser)
-        return nullptr;
+    if (!chooser) return nullptr;
     chooser->state = FileChooserState::pending;
     chooser->settled = options.settled;
     chooser->settled_context = options.settled_context;
@@ -144,8 +139,7 @@ FileChooser* start(const FileChooserOptions& options, bool save) noexcept {
         builder_dict_bool(&body, "multiple", options.multiple);
         builder_dict_bool(&body, "directory", false);
     }
-    if (save && options.current_name)
-        builder_dict_string(&body, "current_name", options.current_name);
+    if (save && options.current_name) builder_dict_string(&body, "current_name", options.current_name);
     builder_close_array(&body);
     const CallTarget target{kPortalName, kPortalPath, kInterface, save ? "SaveFile" : "OpenFile"};
     chooser->reply_pending = true;
@@ -161,63 +155,39 @@ FileChooser* start(const FileChooserOptions& options, bool save) noexcept {
 
 } // namespace
 
-bool uri_percent_decode(const char* text, u32 length, char* output, u32 capacity, u32* written) noexcept {
-    u32 used = 0;
-    for (u32 i = 0; i < length; ++i) {
-        char c = text[i];
-        if (c == '%') {
-            if (i + 2 >= length)
-                return false;
-            const i32 first = ascii_hex_value(text[i + 1]);
-            const i32 second = ascii_hex_value(text[i + 2]);
-            if (first < 0 || second < 0)
-                return false;
-            c = static_cast<char>(first * 16 + second);
-            if (c == 0)
-                return false;
-            i += 2;
-        }
-        if (used + 1 > capacity)
-            return false;
-        output[used++] = c;
+bool file_uri_to_path(const char* uri, u32 length, char* path, u32 capacity) noexcept {
+    static constexpr char kScheme[] = "file://";
+    static constexpr char kHost[] = "localhost";
+    u32 at = sizeof(kScheme) - 1;
+    if (length < at || !ascii_equal_ignore_case({uri, at}, {kScheme, at})) return false;
+    if (at < length && uri[at] != '/') {
+        constexpr u32 host = sizeof(kHost) - 1;
+        if (length - at < host || !ascii_equal_ignore_case({uri + at, host}, {kHost, host})) return false;
+        at += host;
     }
-    *written = used;
+    if (at == length || uri[at] != '/') return false;
+    u32 used = 0;
+    for (; at < length; ++at) {
+        char c = uri[at];
+        if (c == '%') {
+            if (length - at < 3) return false;
+            const i32 high = ascii_hex_value(uri[at + 1]), low = ascii_hex_value(uri[at + 2]);
+            if (high < 0 || low < 0 || (high | low) == 0) return false;
+            c = static_cast<char>(high * 16 + low);
+            at += 2;
+        }
+        if (used + 1 >= capacity) return false;
+        path[used++] = c;
+    }
+    path[used] = 0;
     return true;
 }
 
-bool file_uri_to_path(const char* uri, char* path, u32 capacity) noexcept {
-    const char scheme[] = "file://";
-    for (u32 i = 0; i < sizeof(scheme) - 1; ++i)
-        if (!uri[i] || (uri[i] | 0x20) != scheme[i])
-            return false;
-    const char* rest = uri + sizeof(scheme) - 1;
-    if (*rest != '/') {
-        const char host[] = "localhost";
-        for (u32 i = 0; i < sizeof(host) - 1; ++i)
-            if ((rest[i] | 0x20) != host[i])
-                return false;
-        rest += sizeof(host) - 1;
-        if (*rest != '/')
-            return false;
-    }
-    u32 length = 0;
-    if (!uri_percent_decode(rest, c_string_length(rest), path, capacity - 1, &length))
-        return false;
-    path[length] = 0;
-    return length != 0;
-}
+FileChooser* file_chooser_open(const FileChooserOptions& options) noexcept { return start(options, false); }
 
-FileChooser* file_chooser_open(const FileChooserOptions& options) noexcept {
-    return start(options, false);
-}
+FileChooser* file_chooser_save(const FileChooserOptions& options) noexcept { return start(options, true); }
 
-FileChooser* file_chooser_save(const FileChooserOptions& options) noexcept {
-    return start(options, true);
-}
-
-FileChooserState file_chooser_state(const FileChooser* chooser) noexcept {
-    return chooser->state;
-}
+FileChooserState file_chooser_state(const FileChooser* chooser) noexcept { return chooser->state; }
 
 u32 file_chooser_count(const FileChooser* chooser) noexcept {
     return chooser->state == FileChooserState::done ? chooser->count : 0;
@@ -228,16 +198,14 @@ const char* file_chooser_path(const FileChooser* chooser, u32 index) noexcept {
 }
 
 void file_chooser_cancel(FileChooser* chooser) noexcept {
-    if (chooser->state != FileChooserState::pending)
-        return;
+    if (chooser->state != FileChooserState::pending) return;
     portal_request_close(&chooser->request);
     portal_request_end(&chooser->request);
     chooser->state = FileChooserState::cancelled;
 }
 
 void file_chooser_release(FileChooser* chooser) noexcept {
-    if (!chooser)
-        return;
+    if (!chooser) return;
     file_chooser_cancel(chooser);
     if (chooser->reply_pending) {
         chooser->released = true;  // the reply handler frees it

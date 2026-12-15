@@ -1,6 +1,5 @@
 #pragma once
 
-
 // Opening a link or a file URI in the user's browser or viewer: the OpenURI portal
 // (org.freedesktop.portal.OpenURI.OpenURI on the session bus), and only when the portal is not there or refuses the call,
 // the `xdg-open` command (started with posix_spawnp, found through PATH). UI thread.

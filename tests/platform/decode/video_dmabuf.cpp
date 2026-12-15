@@ -11,20 +11,15 @@
 //
 // Status 77: no EGL device, no dma-buf import, no DRM device this user may use, or this EGL does not import the buffers.
 #include "../../support/dumb_dmabuf.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/yuv_reference.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/gpu/video_planes.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
+#include "../../support/test_readback.hpp"
 
 namespace maicord {
 namespace {
-
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 constexpr u32 kWidth = 64, kHeight = 32;
 
@@ -91,7 +86,7 @@ struct Rig {
 u32 largest_error(Rig& rig, const Picture& picture, bool ten_bit, const GpuVideoFrame& frame) noexcept {
     static u8 rgba[kWidth * kHeight * 4];
     if (!gpu_ok(video_frame_gpu_present(&rig.converter, rig.device, rig.context, frame, rig.uav, 0, 0)) ||
-        !gpu_ok(gpu_readback(rig.device, rig.context, rig.target, {0, 0, kWidth, kHeight}, rgba, kWidth * 4)))
+        !gpu_ok(test_readback(rig.device, rig.context, rig.target, {0, 0, kWidth, kHeight}, rgba, kWidth * 4)))
         return ~0u;
     const auto reduce = [&](u32 sample) noexcept { return static_cast<i32>(ten_bit ? (sample + 2) >> 2 : sample >> 2); };
     const YuvRgbCoefficients coefficients = yuv_rgb_coefficients(frame.bt709, frame.full_range);
@@ -104,8 +99,7 @@ u32 largest_error(Rig& rig, const Picture& picture, bool ten_bit, const GpuVideo
             const u8* got = rgba + (usize{row} * kWidth + column) * 4;
             for (u32 c = 0; c < 3; ++c) {
                 const u32 difference = got[c] > expected[c] ? got[c] - expected[c] : expected[c] - got[c];
-                if (difference > largest)
-                    largest = difference;
+                if (difference > largest) largest = difference;
             }
         }
     return largest;
@@ -122,8 +116,7 @@ struct Planes {
 bool import_picture(const Rig& rig, const DumbBuffer& buffer, bool ten_bit, Planes* planes) noexcept {
     *planes = {};
     const i32 fd = dumb_export(rig.node, buffer);
-    if (fd < 0)
-        return false;
+    if (fd < 0) return false;
     const GpuDmabufPlane luma{fd, ten_bit ? kDrmFormatR16 : kDrmFormatR8, kWidth, kHeight, 0, buffer.pitch,
                               kDrmFormatModifierLinear, -1, 0, 0};
     const GpuDmabufPlane chroma{fd,

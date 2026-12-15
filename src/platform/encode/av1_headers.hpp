@@ -42,9 +42,7 @@ struct Av1FrameHeaderLayout {
 };
 
 // The superblock columns and rows of a frame (64x64 superblocks).
-constexpr u32 av1_superblocks(u32 pixels) noexcept {
-    return (2 * ((pixels + 7) >> 3) + 15) >> 4;
-}
+constexpr u32 av1_superblocks(u32 pixels) noexcept { return (2 * ((pixels + 7) >> 3) + 15) >> 4; }
 
 // The sequence header OBU (with obu_size) into `output`. The bytes written; 0 when `capacity` is too small.
 u32 av1_write_sequence_header(const Av1SequenceSettings& sequence, u8* output, u32 capacity) noexcept;

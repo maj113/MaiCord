@@ -15,8 +15,6 @@
 #include "font_scan.hpp"
 
 namespace maicord {
-
-// One face of one font file.
 struct ScanFace {
     u32 path;  // offset of the file's UTF-8 path in the string arena
     u32 name;  // offset of the family name's UTF-16 units in the string arena
@@ -50,8 +48,7 @@ struct Walk {
 };
 
 bool has_extension(const wchar_t* name, u32 units) noexcept {
-    if (units < 5 || name[units - 4] != L'.')
-        return false;
+    if (units < 5 || name[units - 4] != L'.') return false;
     const wchar_t* extension = name + units - 3;
     const wchar_t a = extension[0] | 0x20;
     const wchar_t b = extension[1] | 0x20;
@@ -62,8 +59,7 @@ bool has_extension(const wchar_t* name, u32 units) noexcept {
 bool join(wchar_t (&path)[kPathCapacity], const wchar_t* parent, const wchar_t* name) noexcept {
     u32 length = 0;
     path[0] = 0;
-    if (!wide_append(path, kPathCapacity, &length, parent))
-        return false;
+    if (!wide_append(path, kPathCapacity, &length, parent)) return false;
     if (length && path[length - 1] != L'/' && !wide_append(path, kPathCapacity, &length, L"/"))
         return false;
     return wide_append(path, kPathCapacity, &length, name);
@@ -74,11 +70,9 @@ bool store_path(SystemFontScan* scan, const wchar_t* path, u32* offset) noexcept
     char utf8[4 * kPathCapacity];
     // path_to_utf8 takes the converted length it may write: a stack buffer of the maximum.
     const u32 bytes = path_to_utf8(path, utf8, sizeof(utf8));
-    if (bytes == 0)
-        return false;
+    if (bytes == 0) return false;
     auto* stored = static_cast<u8*>(arena_allocate(&scan->strings, bytes + 1, 1));
-    if (!stored)
-        return false;
+    if (!stored) return false;
     copy_bytes(stored, utf8, bytes + 1);
     *offset = static_cast<u32>(stored - scan->strings.base);
     return true;
@@ -86,8 +80,7 @@ bool store_path(SystemFontScan* scan, const wchar_t* path, u32* offset) noexcept
 
 bool store_name(SystemFontScan* scan, const u16* units, u32 count, u32* offset) noexcept {
     auto* stored = static_cast<u16*>(arena_allocate(&scan->strings, count * sizeof(u16), alignof(u16)));
-    if (!stored)
-        return false;
+    if (!stored) return false;
     copy_bytes(stored, units, count * static_cast<u32>(sizeof(u16)));
     *offset = static_cast<u32>(reinterpret_cast<u8*>(stored) - scan->strings.base);
     return true;
@@ -97,8 +90,7 @@ bool store_name(SystemFontScan* scan, const u16* units, u32 count, u32* offset) 
 void add_file(Walk& walk, const wchar_t* path) noexcept {
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing,
                                              kFileShareRead | kFileShareWrite | kFileShareDelete, kFileRandom});
-    if (file == INVALID_HANDLE_VALUE)
-        return;
+    if (file == INVALID_HANDLE_VALUE) return;
     struct Close {
         FileHandle file;
         ~Close() noexcept { file_close(file); }
@@ -107,8 +99,7 @@ void add_file(Walk& walk, const wchar_t* path) noexcept {
     if (!file_stat(file, &stat) || stat.kind != FileKind::regular || stat.bytes < 64 || stat.bytes > 0xFFFFFFFFull)
         return;
     FileMap map{};
-    if (!file_map(file, false, 0, &map))
-        return;
+    if (!file_map(file, false, 0, &map)) return;
     struct Unmap {
         FileMap* map;
         ~Unmap() noexcept { file_unmap(map); }
@@ -117,14 +108,11 @@ void add_file(Walk& walk, const wchar_t* path) noexcept {
     u32 path_offset = 0;
     bool stored_path = false;
     SfntFace first{};
-    if (sfnt_open(bytes, 0, &first) != SfntStatus::ok)
-        return;
+    if (sfnt_open(bytes, 0, &first) != SfntStatus::ok) return;
     for (u32 index = 0; index < first.face_count && index < 0xFFFF; ++index) {
-        if (walk.scan->count >= kFaceLimit)
-            return;
+        if (walk.scan->count >= kFaceLimit) return;
         SfntFace face{};
-        if (sfnt_open(bytes, index, &face) != SfntStatus::ok)
-            continue;
+        if (sfnt_open(bytes, index, &face) != SfntStatus::ok) continue;
         u16 name[512];
         NativeFontFamily family{};
         if (native_font_family(face, {name, 512}, &family) != SfntStatus::ok || family.units == 0 ||
@@ -139,22 +127,19 @@ void add_file(Walk& walk, const wchar_t* path) noexcept {
                     sfnt_cmap_glyph(cmap, '0', 0, &c) == SfntStatus::ok && c != 0;
         }
         if (!stored_path) {
-            if (!store_path(walk.scan, path, &path_offset))
-                return;
+            if (!store_path(walk.scan, path, &path_offset)) return;
             stored_path = true;
         }
         ScanFace entry{};
-        if (!store_name(walk.scan, name, family.units, &entry.name))
-            return;
+        if (!store_name(walk.scan, name, family.units, &entry.name)) return;
         entry.path = path_offset;
         entry.name_units = static_cast<u16>(family.units);
         entry.index = static_cast<u16>(index);
-        entry.weight = static_cast<u16>(family.properties.weight);
+        entry.weight = family.properties.weight;
         entry.italic = family.properties.style != 0;
         entry.latin = latin;
         auto* slot = static_cast<ScanFace*>(arena_allocate(&walk.scan->faces, sizeof(ScanFace), alignof(ScanFace)));
-        if (!slot)
-            return;
+        if (!slot) return;
         *slot = entry;
         ++walk.scan->count;
     }
@@ -179,34 +164,27 @@ void visit(Walk& walk, const wchar_t* path, const wchar_t* name, FileKind kind, 
         return;
     }
     u32 units = 0;
-    while (name[units])
-        ++units;
-    if (!has_extension(name, units) || ++walk.files > kFileLimit)
-        return;
+    while (name[units]) ++units;
+    if (!has_extension(name, units) || ++walk.files > kFileLimit) return;
     add_file(walk, path);
 }
 
 void walk_directory(Walk& walk, const wchar_t* directory, u32 depth) noexcept {
-    if (depth > kDepthLimit || walk.files > kFileLimit)
-        return;
+    if (depth > kDepthLimit || walk.files > kFileLimit) return;
     DirIter iterator{};
-    if (!dir_open(&iterator, directory))
-        return;
+    if (!dir_open(&iterator, directory)) return;
     DirEntry entry;
     while (dir_next(&iterator, &entry)) {
         wchar_t path[kPathCapacity];
-        if (!join(path, directory, entry.name))
-            continue;
+        if (!join(path, directory, entry.name)) continue;
         visit(walk, path, entry.name, entry.kind, depth);
     }
     dir_close(&iterator);
 }
 
 SystemFontScan* build(SystemFontLocator* locator) noexcept {
-    if (locator->scan)
-        return locator->scan;
-    if (locator->scan_failed)
-        return nullptr;
+    if (locator->scan) return locator->scan;
+    if (locator->scan_failed) return nullptr;
     auto* scan = static_cast<SystemFontScan*>(pages_map(sizeof(SystemFontScan), true));
     if (!scan) {
         locator->scan_failed = true;
@@ -226,8 +204,7 @@ SystemFontScan* build(SystemFontLocator* locator) noexcept {
         if (roots) {
             font_roots_collect(&roots_arena, roots);
             Walk walk{scan, 0};
-            for (u32 i = 0; i < roots->count; ++i)
-                walk_directory(walk, roots->paths[i], 0);
+            for (u32 i = 0; i < roots->count; ++i) walk_directory(walk, roots->paths[i], 0);
         }
         arena_release(&roots_arena);
     }
@@ -236,9 +213,7 @@ SystemFontScan* build(SystemFontLocator* locator) noexcept {
     return scan;
 }
 
-const wchar_t* as_wide(const u16* units) noexcept {
-    return reinterpret_cast<const wchar_t*>(units);
-}
+const wchar_t* as_wide(const u16* units) noexcept { return reinterpret_cast<const wchar_t*>(units); }
 
 const ScanFace* best_face(const SystemFontScan& scan, ConstSlice<u16> family, u32 weight, bool italic) noexcept {
     const ScanFace* best = nullptr;
@@ -261,8 +236,7 @@ const ScanFace* best_face(const SystemFontScan& scan, ConstSlice<u16> family, u3
 bool fill(const SystemFontScan& scan, const ScanFace& face, SystemFontFile* output) noexcept {
     SystemFontFile located{};
     const char* path = reinterpret_cast<const char*>(scan.strings.base + face.path);
-    if (path_from_utf8(path, located.path, kSystemFontPathCapacity) == 0)
-        return false;
+    if (path_from_utf8(path, located.path, kSystemFontPathCapacity) == 0) return false;
     located.index = face.index;
     *output = located;
     return true;
@@ -278,10 +252,8 @@ constexpr const char* const kEmoji[] = {"Noto Color Emoji"};
 
 bool listed(const SystemFontScan& scan, const char* family, SystemFontName* name) noexcept {
     SystemFontName candidate{};
-    if (!utf8_to_name(family, &candidate))
-        return false;
-    if (!best_face(scan, {candidate.units, candidate.count}, 400, false))
-        return false;
+    if (!utf8_to_name(family, &candidate)) return false;
+    if (!best_face(scan, {candidate.units, candidate.count}, 400, false)) return false;
     *name = candidate;
     return true;
 }
@@ -289,8 +261,7 @@ bool listed(const SystemFontScan& scan, const char* family, SystemFontName* name
 template <usize Count> u32 first_listed(const SystemFontScan& scan, const char* const (&families)[Count],
                                         SystemFontName* name) noexcept {
     for (const char* family : families)
-        if (listed(scan, family, name))
-            return name->count;
+        if (listed(scan, family, name)) return name->count;
     return 0;
 }
 
@@ -298,16 +269,14 @@ template <usize Count> u32 first_listed(const SystemFontScan& scan, const char* 
 
 bool scan_find(SystemFontLocator* locator, const SystemFontRequest& request, SystemFontFile* output) noexcept {
     const SystemFontScan* scan = build(locator);
-    if (!scan)
-        return false;
+    if (!scan) return false;
     const ScanFace* face = best_face(*scan, request.family, request.weight, request.italic);
     return face && fill(*scan, *face, output);
 }
 
 u32 scan_role(SystemFontLocator* locator, SystemFontRole role, SystemFontName* output) noexcept {
     const SystemFontScan* scan = build(locator);
-    if (!scan)
-        return 0;
+    if (!scan) return 0;
     SystemFontName name{};
     u32 count = 0;
     switch (role) {
@@ -318,16 +287,14 @@ u32 scan_role(SystemFontLocator* locator, SystemFontRole role, SystemFontName* o
             const ScanFace* best = nullptr;
             for (u32 i = 0; i < scan->count; ++i) {
                 const ScanFace& face = scan->entries[i];
-                if (!face.latin || face.italic)
-                    continue;
+                if (!face.latin || face.italic) continue;
                 const u32 distance = face.weight > 400 ? face.weight - 400u : 400u - face.weight;
                 if (!best || distance < (best->weight > 400 ? best->weight - 400u : 400u - best->weight))
                     best = &face;
             }
             if (best) {
                 const u16* units = reinterpret_cast<const u16*>(scan->strings.base + best->name);
-                for (u32 i = 0; i < best->name_units; ++i)
-                    name.units[i] = units[i];
+                for (u32 i = 0; i < best->name_units; ++i) name.units[i] = units[i];
                 name.count = best->name_units;
                 count = name.count;
             }
@@ -342,18 +309,15 @@ u32 scan_role(SystemFontLocator* locator, SystemFontRole role, SystemFontName* o
     case SystemFontRole::emoji:
         count = first_listed(*scan, kEmoji, &name);
         break;
-    default:
-        break;
+    default: break;
     }
-    if (count)
-        *output = name;
+    if (count) *output = name;
     return count;
 }
 
 void scan_release(SystemFontLocator* locator) noexcept {
     SystemFontScan* scan = locator->scan;
-    if (!scan)
-        return;
+    if (!scan) return;
     locator->scan = nullptr;
     arena_release(&scan->faces);
     arena_release(&scan->strings);

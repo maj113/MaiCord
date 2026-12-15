@@ -94,7 +94,7 @@ struct ActionEntry {
     const char* description;
     UiAccessAction action;
 };
-inline constexpr u32 kActionMaximum = 4;
+inline constexpr u32 kActionMaximum = 7;
 // The AT-SPI actions of a node, in the order a screen reader offers them (the first is the default); the count.
 u32 actions_for(const UiAccessNode& node, ActionEntry (&entries)[kActionMaximum]) noexcept;
 

@@ -9,9 +9,7 @@ namespace {
 constexpr u64 kStillUs = 100'000;
 
 // The rate pictures are timed at: max_fps, or 60 without a cap.
-inline u32 fps_of(const GpuStreamEncoderSettings& s) noexcept {
-    return s.max_fps ? s.max_fps : 60;
-}
+inline u32 fps_of(const GpuStreamEncoderSettings& s) noexcept { return s.max_fps ? s.max_fps : 60; }
 
 // Under the lock: hands the pending picture on.
 void feed(GpuStreamEncoder* e) noexcept;
@@ -19,8 +17,7 @@ void feed(GpuStreamEncoder* e) noexcept;
 // Under the lock: a converted picture becomes the newest and the pending one (the newest pending wins; one replaced
 // while the encoder holds was never meant to be encoded).
 void enqueue(GpuStreamEncoder* e, u8 index, u64 timestamp_us) noexcept {
-    if (e->pending != kNone && e->pending != index && !e->holding)
-        saturating_increment(e->stats.dropped);
+    if (e->pending != kNone && e->pending != index && !e->holding) saturating_increment(e->stats.dropped);
     e->slots[index].timestamp_us = timestamp_us;
     e->newest = e->pending = index;
     e->last_accepted_us = timestamp_us;
@@ -54,8 +51,7 @@ bool settings_valid(const GpuStreamEncoderSettings& s) noexcept {
 } // namespace
 
 void gpu_stream_encoder_set_bitrate(GpuStreamEncoder* e, u32 bitrate) noexcept {
-    if (!bitrate)
-        return;
+    if (!bitrate) return;
     AcquireSRWLockExclusive(&e->lock);
     e->options.settings.bitrate = bitrate;
     ReleaseSRWLockExclusive(&e->lock);

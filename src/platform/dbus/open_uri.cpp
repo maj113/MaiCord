@@ -37,35 +37,27 @@ void on_portal_reply(void* context, Status status, const Message* reply) noexcep
 } // namespace
 
 bool open_uri_valid(const char* uri) noexcept {
-    if (!uri)
-        return false;
+    if (!uri) return false;
     const u32 length = c_string_length(uri);
-    if (length == 0 || length >= kMaxUriBytes)
-        return false;
+    if (length == 0 || length >= kMaxUriBytes) return false;
     const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-    if (!alpha(uri[0]))
-        return false;
+    if (!alpha(uri[0])) return false;
     u32 i = 1;
     while (uri[i] && (alpha(uri[i]) || (uri[i] >= '0' && uri[i] <= '9') || uri[i] == '+' || uri[i] == '-' || uri[i] == '.'))
         ++i;
-    if (uri[i] != ':')
-        return false;
+    if (uri[i] != ':') return false;
     for (; i < length; ++i)
-        if (static_cast<u8>(uri[i]) < 0x20 || uri[i] == 0x7F)
-            return false;
+        if (static_cast<u8>(uri[i]) < 0x20 || uri[i] == 0x7F) return false;
     return true;
 }
 
 bool open_uri(const char* uri, const char* activation_token) noexcept {
-    if (!open_uri_valid(uri))
-        return false;
+    if (!open_uri_valid(uri)) return false;
     Connection* c = session_bus_open() ? session_bus() : nullptr;
-    if (!c)
-        return spawn_xdg_open(uri);
+    if (!c) return spawn_xdg_open(uri);
     const u32 length = c_string_length(uri) + 1;
     char* pending = static_cast<char*>(heap_allocate(length));
-    if (!pending)
-        return false;
+    if (!pending) return false;
     copy_bytes(pending, uri, length);
     Builder body;
     builder_init(&body);

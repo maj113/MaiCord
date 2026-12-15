@@ -4,7 +4,8 @@
 #include "maicord/platform/dbus/session.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
+#include "../dbus/mock_control.hpp"
 
 // The AT-SPI server's life on a bus (tools/test_dbus.sh, the bare private bus): it stays disconnected while org.a11y.Status
 // says nobody wants accessibility, asks org.a11y.Bus for the accessibility bus when IsEnabled turns on, registers its root
@@ -19,21 +20,7 @@ namespace {
 
 using namespace dbus;
 
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-bool text_equal(const char* a, const char* b) noexcept {
-    if (!a || !b)
-        return a == b;
-    while (*a && *a == *b)
-        ++a, ++b;
-    return *a == *b;
-}
-
-// The window the server publishes ------------------------------------------------------------------------------------------
+using mock::text_equal;
 
 UiAccessNode g_nodes[16];
 char g_text[1024];
@@ -53,12 +40,10 @@ u32 add(u32 parent, u64 identity, UiAccessRole role, const char* name, UiRect re
     desc.rectangle = rectangle;
     desc.role = role;
     u32 length = 0;
-    while (name[length])
-        ++length;
+    while (name[length]) ++length;
     desc.name = {name, length};
     length = 0;
-    while (value && value[length])
-        ++length;
+    while (value && value[length]) ++length;
     desc.value = {value, length};
     desc.state = state;
     desc.actions = actions;
@@ -78,26 +63,18 @@ bool build_window() noexcept {
     return ui_access_tree_finish(&g_tree);
 }
 
-const UiAccessTree* host_tree(void*) noexcept {
-    return &g_tree;
-}
+const UiAccessTree* host_tree(void*) noexcept { return &g_tree; }
 
 bool host_act(void*, u64, UiAccessAction, double, Utf8View) noexcept {
     ++g_acts;
     return true;
 }
 
-float host_content_top(void*) noexcept {
-    return 0.0f;
-}
+float host_content_top(void*) noexcept { return 0.0f; }
 
-bool host_window_active(void*) noexcept {
-    return g_active;
-}
+bool host_window_active(void*) noexcept { return g_active; }
 
 const atspi::HostCallbacks kHost{nullptr, host_tree, host_act, host_content_top, host_window_active, nullptr};
-
-// The fake services ---------------------------------------------------------------------------------------------------------
 
 Connection* g_services;  // owns org.a11y.Bus and org.a11y.atspi.Registry
 Connection* g_client;    // the screen reader
@@ -110,8 +87,7 @@ char g_app_name[64];
 char g_app_path[96];
 
 bool services_call(void*, Connection* c, const Message& call) noexcept {
-    if (!call.path || !call.interface || !call.member)
-        return false;
+    if (!call.path || !call.interface || !call.member) return false;
     Builder body;
     builder_init(&body);
     bool handled = true;
@@ -141,12 +117,10 @@ bool services_call(void*, Connection* c, const Message& call) noexcept {
         const char* path = nullptr;
         if (reader_enter_struct(&r) && reader_string(&r, &name, nullptr) && reader_string(&r, &path, nullptr)) {
             u32 n = 0;
-            while (name[n] && n < sizeof(g_app_name) - 1)
-                g_app_name[n] = name[n], ++n;
+            while (name[n] && n < sizeof(g_app_name) - 1) g_app_name[n] = name[n], ++n;
             g_app_name[n] = 0;
             n = 0;
-            while (path[n] && n < sizeof(g_app_path) - 1)
-                g_app_path[n] = path[n], ++n;
+            while (path[n] && n < sizeof(g_app_path) - 1) g_app_path[n] = path[n], ++n;
             g_app_path[n] = 0;
         }
         ++g_embeds;
@@ -157,8 +131,7 @@ bool services_call(void*, Connection* c, const Message& call) noexcept {
     } else {
         handled = false;
     }
-    if (handled)
-        connection_reply(c, call, &body);
+    if (handled) connection_reply(c, call, &body);
     builder_release(&body);
     return handled;
 }
@@ -176,8 +149,6 @@ void announce_status() noexcept {
     builder_release(&body);
 }
 
-// The screen reader's view -------------------------------------------------------------------------------------------------
-
 struct Event {
     char member[32];
     char detail[32];
@@ -188,28 +159,24 @@ Event g_events[32];
 u32 g_event_count;
 
 void on_event(void*, const Message& signal) noexcept {
-    if (g_event_count >= 32 || !signal.member)
-        return;
+    if (g_event_count >= 32 || !signal.member) return;
     Event& e = g_events[g_event_count];
     e = Event{};
     u32 n = 0;
-    while (signal.member[n] && n < sizeof(e.member) - 1)
-        e.member[n] = signal.member[n], ++n;
+    while (signal.member[n] && n < sizeof(e.member) - 1) e.member[n] = signal.member[n], ++n;
     Reader r;
     message_reader(signal, &r);
     const char* detail = nullptr;
     if (!reader_string(&r, &detail, nullptr) || !reader_i32(&r, &e.detail1) || !reader_i32(&r, &e.detail2))
         return;
     n = 0;
-    while (detail[n] && n < sizeof(e.detail) - 1)
-        e.detail[n] = detail[n], ++n;
+    while (detail[n] && n < sizeof(e.detail) - 1) e.detail[n] = detail[n], ++n;
     const char* signature = nullptr;
     if (reader_enter_variant(&r, &signature) && signature && text_equal(signature, "s")) {
         const char* text = nullptr;
         if (reader_string(&r, &text, nullptr)) {
             n = 0;
-            while (text[n] && n < sizeof(e.text) - 1)
-                e.text[n] = text[n], ++n;
+            while (text[n] && n < sizeof(e.text) - 1) e.text[n] = text[n], ++n;
         }
     }
     ++g_event_count;
@@ -224,8 +191,7 @@ const Event* find_event(const char* member, const char* detail) noexcept {
 
 u32 g_children_reply;
 void on_children(void*, Status status, const Message* reply) noexcept {
-    if (status != Status::ok || !reply)
-        return;
+    if (status != Status::ok || !reply) return;
     Reader r;
     message_reader(*reply, &r);
     if (reader_enter_array(&r))
@@ -235,31 +201,25 @@ void on_children(void*, Status status, const Message* reply) noexcept {
 
 bool g_action_answered, g_action_result;
 void on_action(void*, Status status, const Message* reply) noexcept {
-    if (status != Status::ok || !reply)
-        return;
+    if (status != Status::ok || !reply) return;
     Reader r;
     message_reader(*reply, &r);
     g_action_answered = reader_bool(&r, &g_action_result);
 }
 
-// Pumping -------------------------------------------------------------------------------------------------------------------
-
 void step(u32 milliseconds) noexcept {
     const TimeSpec nap{0, static_cast<i64>(milliseconds) * 1000000};
     sys_ppoll(nullptr, 0, &nap);
     const u64 now = clock_monotonic_milliseconds();
-    if (g_services)
-        connection_process(g_services, now);
-    if (g_client)
-        connection_process(g_client, now);
+    if (g_services) connection_process(g_services, now);
+    if (g_client) connection_process(g_client, now);
     session_bus_process(now);  // the session connection and, through the extra, the accessibility connection
 }
 
 template <typename Done> bool pump(Done done, u32 milliseconds) noexcept {
     const u64 deadline = clock_monotonic_milliseconds() + milliseconds;
     while (!done()) {
-        if (clock_monotonic_milliseconds() >= deadline)
-            return false;
+        if (clock_monotonic_milliseconds() >= deadline) return false;
         step(5);
     }
     return true;
@@ -267,19 +227,12 @@ template <typename Done> bool pump(Done done, u32 milliseconds) noexcept {
 
 void settle(u32 milliseconds) noexcept {
     const u64 until = clock_monotonic_milliseconds() + milliseconds;
-    while (clock_monotonic_milliseconds() < until)
-        step(5);
+    while (clock_monotonic_milliseconds() < until) step(5);
 }
 
-Waitable loop_waitable() noexcept {
-    return atspi::server_waitable();
-}
-u32 loop_wait_ms(u64 now) noexcept {
-    return atspi::server_wait_ms(now);
-}
-void loop_process(u64 now, bool readable) noexcept {
-    atspi::server_process(now, readable);
-}
+Waitable loop_waitable() noexcept { return atspi::server_waitable(); }
+u32 loop_wait_ms(u64 now) noexcept { return atspi::server_wait_ms(now); }
+void loop_process(u64 now, bool readable) noexcept { atspi::server_process(now, readable); }
 
 bool skip_unless(const char* kind) noexcept {
     const char* bus = environment_get("MAICORD_DBUS_TEST_BUS");
@@ -289,41 +242,22 @@ bool skip_unless(const char* kind) noexcept {
 }
 
 // The server's connection to the accessibility bus is its waitable; its registrations are the registry's Embed calls.
-bool connected() noexcept {
-    return atspi::server_waitable() != nullptr;
-}
-bool embedded_once() noexcept {
-    return g_embeds >= 1;
-}
-bool disconnected() noexcept {
-    return !connected();
-}
-bool embedded_twice() noexcept {
-    return g_embeds >= 2;
-}
-bool embedded_thrice() noexcept {
-    return g_embeds >= 3;
-}
-bool queried() noexcept {
-    return atspi::server_queried();
-}
-bool got_children() noexcept {
-    return g_children_reply != 0;
-}
-bool got_action() noexcept {
-    return g_action_answered;
-}
-bool got_events() noexcept {
-    return find_event("TextChanged", "insert") && find_event("Announcement", "");
-}
+bool connected() noexcept { return atspi::server_waitable() != nullptr; }
+bool embedded_once() noexcept { return g_embeds >= 1; }
+bool disconnected() noexcept { return !connected(); }
+bool embedded_twice() noexcept { return g_embeds >= 2; }
+bool embedded_thrice() noexcept { return g_embeds >= 3; }
+bool queried() noexcept { return atspi::server_queried(); }
+bool got_children() noexcept { return g_children_reply != 0; }
+bool got_action() noexcept { return g_action_answered; }
+bool got_events() noexcept { return find_event("TextChanged", "insert") && find_event("Announcement", ""); }
 
 void run() noexcept {
     check(build_window(), "the synthetic window builds");
     g_services = connection_open_address(environment_get("MAICORD_DBUS_TEST_ADDRESS"));
     g_client = connection_open_address(environment_get("MAICORD_DBUS_TEST_ADDRESS"));
     check(g_services && g_client, "the services and the client connect");
-    if (!g_services || !g_client)
-        return;
+    if (!g_services || !g_client) return;
     connection_set_method_handler(g_services, services_call, nullptr);
     check(connection_request_name(g_services, "org.a11y.Bus", 3000) &&
               connection_request_name(g_services, "org.a11y.atspi.Registry", 3000),

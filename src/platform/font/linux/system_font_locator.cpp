@@ -1,4 +1,8 @@
+#include "maicord/core/heap.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/shared_library.hpp"
+#include "maicord/core/time.hpp"
+#include "maicord/platform/font/fontconfig.hpp"
 #include "maicord/platform/font/system_font_locator.hpp"
 #include "maicord/sys/linux/path.hpp"
 #include "maicord/sys/linux/process.hpp"
@@ -13,33 +17,20 @@ namespace {
 
 constexpr const char kLibrary[] = "libfontconfig.so.1";
 constexpr u32 kSortedFontLimit = 64;
+// How long fontconfig stays open after the last locator went idle (system_font_locator_close_due).
+constexpr u64 kLingerMs = 5'000;
 
-struct PatternGuard {
+// Releases a fontconfig object, when there is one, with its Api function.
+template <class T, void (*fc::Api::*release)(T*) noexcept> struct Guard {
     const fc::Api& api;
-    fc::Pattern* pattern;
-    ~PatternGuard() noexcept {
-        if (pattern)
-            api.pattern_destroy(pattern);
+    T* value;
+    ~Guard() noexcept {
+        if (value) (api.*release)(value);
     }
 };
-
-struct SetGuard {
-    const fc::Api& api;
-    fc::FontSet* set;
-    ~SetGuard() noexcept {
-        if (set)
-            api.font_set_destroy(set);
-    }
-};
-
-struct CharSetGuard {
-    const fc::Api& api;
-    fc::CharSet* set;
-    ~CharSetGuard() noexcept {
-        if (set)
-            api.char_set_destroy(set);
-    }
-};
+using PatternGuard = Guard<fc::Pattern, &fc::Api::pattern_destroy>;
+using SetGuard = Guard<fc::FontSet, &fc::Api::font_set_destroy>;
+using CharSetGuard = Guard<fc::CharSet, &fc::Api::char_set_destroy>;
 
 // The symbol of each fc::Api member, in member order.
 constexpr char kSymbols[] =
@@ -66,32 +57,51 @@ constexpr char kSymbols[] =
     "FcCharSetHasChar\0";
 static_assert(shared_library_name_count(kSymbols) * sizeof(void*) == sizeof(fc::Api), "one symbol per fc::Api member");
 
-// Opens libfontconfig and initializes it, once per use of it. False when it is not installed or unusable (then the
-// directory scan answers, and nothing tries the library again).
+// FcInit and FcFini act on one configuration for the whole process, so one load of the library serves every locator.
+// A locator that is done with its lookups (system_font_locator_idle) leaves it open for kLingerMs: the lookups of a
+// startup or a sign-in (the default families, then the batches of each text catalog, a few hundred milliseconds apart)
+// then parse the configuration once, not once a batch (4.4 ms each on Ubuntu 24.04 with 443 fonts). Open, fontconfig
+// holds about 100 KB of heap and 2.2 MB of mapped cache files (clean pages of the page cache). The UI thread is its
+// only user, as the text system's.
+struct Fontconfig {
+    SharedLibrary library;
+    fc::Api api;
+    u64 close_at_ms; // when the last locator went idle, plus kLingerMs; 0 while a locator uses it
+    u32 users;       // locators in state 1
+    bool open;
+    bool unavailable; // not installed or unusable: nothing tries the library again
+};
+
+Fontconfig g_fontconfig;
+
+// Opens libfontconfig and initializes it, or takes the open one. False when it is not installed or unusable (then the
+// directory scan answers).
 bool open_fontconfig(SystemFontLocator* locator) noexcept {
-    if (locator->state == 1)
-        return true;
-    if (locator->state == 3)
-        return false;
-    SharedLibrary library{};
-    if (!shared_library_open(&library, kLibrary)) {
-        locator->state = 3;
-        return false;
+    if (locator->state == 1) return true;
+    if (locator->state == 3) return false;
+    Fontconfig& f = g_fontconfig;
+    if (!f.open) {
+        SharedLibrary library{};
+        if (f.unavailable || !shared_library_open(&library, kLibrary)) {
+            f.unavailable = true;
+            locator->state = 3;
+            return false;
+        }
+        // Resolved in place: the table is read only while the library is open.
+        const char* missing = shared_library_resolve(library, &f.api, sizeof(f.api), kSymbols);
+        if (missing) shared_library_log_missing("fonts", kLibrary, missing);
+        if (missing || !f.api.init()) {
+            if (!missing) f.api.fini();
+            shared_library_close(&library);
+            f.unavailable = true;
+            locator->state = 3;
+            return false;
+        }
+        f.library = library;
+        f.open = true;
     }
-    // Resolved in place: the table is read only in state 1.
-    if (const char* missing = shared_library_resolve(library, &locator->api, sizeof(locator->api), kSymbols)) {
-        shared_library_log_missing("fonts", kLibrary, missing);
-        shared_library_close(&library);
-        locator->state = 3;
-        return false;
-    }
-    if (!locator->api.init()) {
-        locator->api.fini();
-        shared_library_close(&library);
-        locator->state = 3;
-        return false;
-    }
-    locator->library = library;
+    f.close_at_ms = 0;
+    ++f.users;
     locator->state = 1;
     return true;
 }
@@ -119,8 +129,7 @@ bool add_language(const fc::Api& api, fc::Pattern* pattern) noexcept {
 
 fc::Pattern* make_pattern(const fc::Api& api, const char* family) noexcept {
     fc::Pattern* pattern = api.pattern_create();
-    if (!pattern)
-        return nullptr;
+    if (!pattern) return nullptr;
     if (!api.pattern_add_string(pattern, "family", reinterpret_cast<const u8*>(family)) ||
         !api.pattern_add_bool(pattern, "outline", fc::kTrue) || !add_language(api, pattern)) {
         api.pattern_destroy(pattern);
@@ -130,57 +139,50 @@ fc::Pattern* make_pattern(const fc::Api& api, const char* family) noexcept {
 }
 
 bool substitute(const fc::Api& api, fc::Pattern* pattern) noexcept {
-    if (!api.config_substitute(nullptr, pattern, fc::kMatchPattern))
-        return false;
+    if (!api.config_substitute(nullptr, pattern, fc::kMatchPattern)) return false;
     api.default_substitute(pattern);
     return true;
 }
 
-// Whether any name of the matched font equals `family`.
 bool has_family(const fc::Api& api, const fc::Pattern* match, ConstSlice<u16> family) noexcept {
     for (int index = 0;; ++index) {
         const char* name = string_property(api, match, "family", index);
-        if (!name)
-            return false;
+        if (!name) return false;
         SystemFontName converted{};
         if (font_locator::utf8_to_name(name, &converted) && font_locator::names_equal(converted, family))
             return true;
     }
 }
 
-// The file and face the matched pattern names.
 bool locate(const fc::Api& api, const fc::Pattern* match, SystemFontFile* output) noexcept {
     const char* file = string_property(api, match, "file", 0);
-    if (!file)
-        return false;
+    if (!file) return false;
     int index = 0;
     api.pattern_get_integer(match, "index", 0, &index);
     SystemFontFile located{};
-    if (path_from_utf8(file, located.path, kSystemFontPathCapacity) == 0)
-        return false;
+    if (path_from_utf8(file, located.path, kSystemFontPathCapacity) == 0) return false;
     // fontconfig puts a named instance of a variable font in the upper 16 bits of the index.
     located.index = static_cast<u32>(index) & 0xFFFFu;
     *output = located;
     return true;
 }
 
-bool fontconfig_find(SystemFontLocator* locator, const SystemFontRequest& request, SystemFontFile* output) noexcept {
-    const fc::Api& api = locator->api;
+bool fontconfig_find(const SystemFontRequest& request, SystemFontFile* output) noexcept {
+    const fc::Api& api = g_fontconfig.api;
     char family[4 * kSystemFontNameCapacity + 1];
-    if (font_locator::utf16_to_utf8(request.family, family, sizeof(family)) == 0)
-        return false;
+    if (font_locator::utf16_to_utf8(request.family, family, sizeof(family)) == 0) return false;
     PatternGuard pattern{api, make_pattern(api, family)};
-    if (!pattern.pattern ||
-        !api.pattern_add_integer(pattern.pattern, "weight", fc::weight_from_open_type(request.weight)) ||
-        !api.pattern_add_integer(pattern.pattern, "slant", request.italic ? fc::kSlantItalic : fc::kSlantRoman) ||
-        !substitute(api, pattern.pattern))
+    if (!pattern.value ||
+        !api.pattern_add_integer(pattern.value, "weight", fc::weight_from_open_type(request.weight)) ||
+        !api.pattern_add_integer(pattern.value, "slant", request.italic ? fc::kSlantItalic : fc::kSlantRoman) ||
+        !substitute(api, pattern.value))
         return false;
     int result = 0;
-    PatternGuard match{api, api.font_match(nullptr, pattern.pattern, &result)};
-    if (!match.pattern || result != fc::kResultMatch || !readable_format(api, match.pattern) ||
-        !has_family(api, match.pattern, request.family))
+    PatternGuard match{api, api.font_match(nullptr, pattern.value, &result)};
+    if (!match.value || result != fc::kResultMatch || !readable_format(api, match.value) ||
+        !has_family(api, match.value, request.family))
         return false;
-    return locate(api, match.pattern, output);
+    return locate(api, match.value, output);
 }
 
 // The generic family names of the roles; the emoji one is fontconfig's own (45-generic.conf).
@@ -188,23 +190,19 @@ constexpr const char* const kRoleFamilies[static_cast<u32>(SystemFontRole::count
     "sans-serif", "serif", "monospace", "cursive", "emoji",
 };
 
-u32 fontconfig_role(SystemFontLocator* locator, SystemFontRole role, SystemFontName* output) noexcept {
-    const fc::Api& api = locator->api;
+u32 fontconfig_role(SystemFontRole role, SystemFontName* output) noexcept {
+    const fc::Api& api = g_fontconfig.api;
     PatternGuard pattern{api, make_pattern(api, kRoleFamilies[static_cast<u32>(role)])};
-    if (!pattern.pattern || !substitute(api, pattern.pattern))
-        return 0;
+    if (!pattern.value || !substitute(api, pattern.value)) return 0;
     int result = 0;
-    SetGuard sorted{api, api.font_sort(nullptr, pattern.pattern, fc::kFalse, nullptr, &result)};
-    if (!sorted.set)
-        return 0;
-    for (int i = 0; i < sorted.set->count && i < static_cast<int>(kSortedFontLimit); ++i) {
-        const fc::Pattern* font = sorted.set->fonts[i];
-        if (!readable_format(api, font))
-            continue;
+    SetGuard sorted{api, api.font_sort(nullptr, pattern.value, fc::kFalse, nullptr, &result)};
+    if (!sorted.value) return 0;
+    for (int i = 0; i < sorted.value->count && i < static_cast<int>(kSortedFontLimit); ++i) {
+        const fc::Pattern* font = sorted.value->fonts[i];
+        if (!readable_format(api, font)) continue;
         if (role == SystemFontRole::emoji) {
             int color = 0;
-            if (api.pattern_get_bool(font, "color", 0, &color) != fc::kResultMatch || !color)
-                continue;
+            if (api.pattern_get_bool(font, "color", 0, &color) != fc::kResultMatch || !color) continue;
         }
         SystemFontName name{};
         if (font_locator::utf8_to_name(string_property(api, font, "family", 0), &name)) {
@@ -215,33 +213,29 @@ u32 fontconfig_role(SystemFontLocator* locator, SystemFontRole role, SystemFontN
     return 0;
 }
 
-u32 fontconfig_fallbacks(SystemFontLocator* locator, u32 scalar, SystemFontName* output, u32 capacity) noexcept {
-    const fc::Api& api = locator->api;
+u32 fontconfig_fallbacks(u32 scalar, SystemFontName* output, u32 capacity) noexcept {
+    const fc::Api& api = g_fontconfig.api;
     PatternGuard pattern{api, make_pattern(api, "sans-serif")};
     CharSetGuard wanted{api, api.char_set_create()};
-    if (!pattern.pattern || !wanted.set || !api.char_set_add_char(wanted.set, scalar) ||
-        !api.pattern_add_char_set(pattern.pattern, "charset", wanted.set) || !substitute(api, pattern.pattern))
+    if (!pattern.value || !wanted.value || !api.char_set_add_char(wanted.value, scalar) ||
+        !api.pattern_add_char_set(pattern.value, "charset", wanted.value) || !substitute(api, pattern.value))
         return 0;
     int result = 0;
-    SetGuard sorted{api, api.font_sort(nullptr, pattern.pattern, fc::kFalse, nullptr, &result)};
-    if (!sorted.set)
-        return 0;
+    SetGuard sorted{api, api.font_sort(nullptr, pattern.value, fc::kFalse, nullptr, &result)};
+    if (!sorted.value) return 0;
     u32 count = 0;
-    for (int i = 0; i < sorted.set->count && i < static_cast<int>(kSortedFontLimit) && count < capacity; ++i) {
-        const fc::Pattern* font = sorted.set->fonts[i];
+    for (int i = 0; i < sorted.value->count && i < static_cast<int>(kSortedFontLimit) && count < capacity; ++i) {
+        const fc::Pattern* font = sorted.value->fonts[i];
         fc::CharSet* covered = nullptr;
         // Coverage first: a font that lacks the scalar then needs no format test.
         if (api.pattern_get_char_set(font, "charset", 0, &covered) != fc::kResultMatch || !covered ||
             !api.char_set_has_char(covered, scalar) || !readable_format(api, font))
             continue;
         SystemFontName name{};
-        if (!font_locator::utf8_to_name(string_property(api, font, "family", 0), &name))
-            continue;
+        if (!font_locator::utf8_to_name(string_property(api, font, "family", 0), &name)) continue;
         bool known = false;
-        for (u32 j = 0; j < count && !known; ++j)
-            known = font_locator::names_equal(output[j], name);
-        if (!known)
-            output[count++] = name;
+        for (u32 j = 0; j < count && !known; ++j) known = font_locator::names_equal(output[j], name);
+        if (!known) output[count++] = name;
     }
     return count;
 }
@@ -251,8 +245,7 @@ const char* language_variable() noexcept {
     const char* const names[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
     for (const char* name : names) {
         const char* value = environment_get(name);
-        if (value && *value && !c_string_equal(value, "C") && !c_string_equal(value, "POSIX"))
-            return value;
+        if (value && *value && !c_string_equal(value, "C") && !c_string_equal(value, "POSIX")) return value;
     }
     return nullptr;
 }
@@ -271,8 +264,7 @@ int weight_from_open_type(u32 weight) noexcept {
     static constexpr Point points[] = {{0, 0},   {100, 0},   {200, 40},  {300, 50},  {350, 55},  {380, 75},  {400, 80},
                                        {500, 100}, {600, 180}, {700, 200}, {800, 205}, {900, 210}, {1000, 215}};
     constexpr u32 count = sizeof(points) / sizeof(points[0]);
-    if (weight >= points[count - 1].open_type)
-        return points[count - 1].fontconfig;
+    if (weight >= points[count - 1].open_type) return points[count - 1].fontconfig;
     for (u32 i = 1; i < count; ++i) {
         if (weight <= points[i].open_type) {
             const Point& low = points[i - 1];
@@ -319,36 +311,45 @@ u32 system_font_language(char (&output)[16]) noexcept {
 
 bool system_font_locator_find(SystemFontLocator* locator, const SystemFontRequest& request,
                               SystemFontFile* output) noexcept {
-    if (request.family.count == 0 || request.weight == 0)
-        return false;
-    if (open_fontconfig(locator))
-        return fontconfig_find(locator, request, output);
+    if (request.family.count == 0 || request.weight == 0) return false;
+    if (open_fontconfig(locator)) return fontconfig_find(request, output);
     return font_locator::scan_find(locator, request, output);
 }
 
 u32 system_font_locator_role(SystemFontLocator* locator, SystemFontRole role, SystemFontName* output) noexcept {
     if (open_fontconfig(locator)) {
-        const u32 count = fontconfig_role(locator, role, output);
-        if (count)
-            return count;
+        const u32 count = fontconfig_role(role, output);
+        if (count) return count;
     }
     return font_locator::scan_role(locator, role, output);
 }
 
 u32 system_font_locator_fallbacks(SystemFontLocator* locator, u32 scalar, SystemFontName* output,
                                   u32 capacity) noexcept {
-    if (!open_fontconfig(locator))
-        return 0;
-    return fontconfig_fallbacks(locator, scalar, output, capacity);
+    if (!open_fontconfig(locator)) return 0;
+    return fontconfig_fallbacks(scalar, output, capacity);
 }
 
 void system_font_locator_idle(SystemFontLocator* locator) noexcept {
-    if (locator->state != 1)
-        return;
-    locator->api.fini();
-    shared_library_close(&locator->library);
-    clear_bytes(&locator->api, sizeof(locator->api));
+    if (locator->state != 1) return;
     locator->state = 2;
+    // Never 0: that means "in use".
+    if (--g_fontconfig.users == 0) g_fontconfig.close_at_ms = clock_monotonic_milliseconds() + kLingerMs;
+}
+
+u64 system_font_locator_close_due(u64 now_ms) noexcept {
+    Fontconfig& f = g_fontconfig;
+    if (!f.close_at_ms) return 0;
+    if (now_ms < f.close_at_ms) return f.close_at_ms;
+    f.api.fini();
+    shared_library_close(&f.library);
+    clear_bytes(&f.api, sizeof(f.api));
+    f.open = false;
+    f.close_at_ms = 0;
+    // FcFini freed the parsed configuration into the C library's heap: hand the pages back, or the freed blocks stay
+    // resident (about 600 KB on the login screen).
+    heap_trim();
+    return 0;
 }
 
 void system_font_locator_release(SystemFontLocator* locator) noexcept {

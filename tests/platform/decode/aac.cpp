@@ -15,7 +15,7 @@
 //   robustness    corrupted and truncated frames: no crash, an error value or finite output, and a decoder that
 //                 recovers: the frame after a rejected one decodes exactly as if it had been dropped
 #include "../../fixtures/aac/aac_fixtures.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/media/audio/aac.hpp"
@@ -26,17 +26,7 @@ namespace maicord {
 
 namespace {
 
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-void metric(const char* label, u64 value) noexcept {
-    test_write_metric(label, value);
-}
-
-// ---- Fixtures ----------------------------------------------------------------------------------------------------
+void metric(const char* label, u64 value) noexcept { test_write_metric(label, value); }
 
 u32 load32(const u8* at) noexcept {
     return at[0] | (u32{at[1]} << 8) | (u32{at[2]} << 16) | (u32{at[3]} << 24);
@@ -56,8 +46,7 @@ struct Fixture {
 };
 
 bool parse(const char* name, const u8* data, usize bytes, bool high_efficiency, Fixture* out) noexcept {
-    if (bytes < 20 || load32(data) != 0x4341414du)
-        return false;
+    if (bytes < 20 || load32(data) != 0x4341414du) return false;
     *out = {};
     out->name = name;
     out->high_efficiency = high_efficiency;
@@ -65,8 +54,7 @@ bool parse(const char* name, const u8* data, usize bytes, bool high_efficiency, 
     out->channels = load32(data + 8);
     out->asc_bytes = load32(data + 12);
     out->frames = load32(data + 16);
-    if (out->frames > kMaximumFrames || out->asc_bytes > 16)
-        return false;
+    if (out->frames > kMaximumFrames || out->asc_bytes > 16) return false;
     usize at = 20;
     out->asc = data + at;
     if (!aac_configuration_decode({out->asc, out->asc_bytes}, &out->configuration) ||
@@ -100,8 +88,7 @@ void compare(const Fixture& f, u32 frame, const float* pcm, Difference* diff) no
     for (u32 i = 0; i < samples; ++i) {
         const float error = pcm[i] * 32768.0f - oracle_sample(f, frame * samples + i);
         const float magnitude = error < 0 ? -error : error;
-        if (magnitude > diff->maximum)
-            diff->maximum = magnitude;
+        if (magnitude > diff->maximum) diff->maximum = magnitude;
         diff->square_sum += static_cast<double>(error) * error;
         ++diff->count;
     }
@@ -148,8 +135,7 @@ void load_fixtures() noexcept {
     for (const auto& entry : entries) {
         if (parse(entry.name, entry.data, entry.bytes, entry.high_efficiency, &g_fixtures[g_fixture_count]))
             ++g_fixture_count;
-        else
-            check(false, "AAC fixture: the file parses");
+        else check(false, "AAC fixture: the file parses");
     }
 }
 
@@ -162,27 +148,20 @@ void conformance() noexcept {
         bool ok = decoder != nullptr;
         for (u32 i = 0; i < f.frames && ok; ++i) {
             ok = aac_decode(decoder, {f.frame[i], f.size[i]}, g_pcm) == AacError::none;
-            if (ok)
-                compare(f, i, g_pcm, &diff);
+            if (ok) compare(f, i, g_pcm, &diff);
         }
-        if (decoder)
-            pages_release(decoder, bytes);
+        if (decoder) pages_release(decoder, bytes);
         char label[96];
         u32 used = 0;
-        for (const char* p = "AAC conformance: "; *p; ++p)
-            label[used++] = *p;
-        for (const char* p = f.name; *p && used + 40 < sizeof(label); ++p)
-            label[used++] = *p;
-        for (const char* p = " within its bound of the reference"; *p; ++p)
-            label[used++] = *p;
+        for (const char* p = "AAC conformance: "; *p; ++p) label[used++] = *p;
+        for (const char* p = f.name; *p && used + 40 < sizeof(label); ++p) label[used++] = *p;
+        for (const char* p = " within its bound of the reference"; *p; ++p) label[used++] = *p;
         label[used] = 0;
         check(ok && within_bounds(f, diff), label);
         metric("  max error x1000 of a step: ", static_cast<u64>(diff.maximum * 1000.0f));
         metric("  mean square error x1e6: ", static_cast<u64>(diff.square_sum / (diff.count ? diff.count : 1) * 1e6));
     }
 }
-
-// ---- Configuration -------------------------------------------------------------------------------------------------
 
 // What playback admits: a configuration the decoder covers whose output is the container's rate and channels.
 bool admitted(ConstSlice<u8> asc, u32 rate, u32 channels) noexcept {
@@ -237,8 +216,6 @@ void configurations() noexcept {
           "AAC configuration: out-of-domain SBR extension refuses rather than changing output rate silently");
 }
 
-// ---- Containers ----------------------------------------------------------------------------------------------------
-
 Mp4AudioDemuxer g_demuxer;
 
 void containers() noexcept {
@@ -256,13 +233,11 @@ void containers() noexcept {
     u32 frames = 0;
     for (;; ++frames) {
         const auto unit = mp4_audio_demux_next(&g_demuxer);
-        if (!unit.ok())
-            break;
+        if (!unit.ok()) break;
         ok = ok && frames < f.frames && unit.bytes.count == f.size[frames] &&
              bytes_equal(unit.bytes.data, f.frame[frames], unit.bytes.count) &&
              aac_decode(decoder, unit.bytes, g_pcm) == AacError::none;
-        if (ok)
-            compare(f, frames, g_pcm, &diff);
+        if (ok) compare(f, frames, g_pcm, &diff);
     }
     check(ok && frames == f.frames && within_bounds(f, diff),
           "AAC MP4: every packet the demuxer yields decodes to the reference");
@@ -271,8 +246,7 @@ void containers() noexcept {
     Difference adts_diff{};
     u32 at = 0, adts_frames = 0;
     bool adts_ok = decoder != nullptr;
-    if (decoder)
-        aac_reset(decoder);
+    if (decoder) aac_reset(decoder);
     while (at < sizeof(kAacStereo44Adts) && adts_ok) {
         MpegTsAacFrame frame{};
         adts_ok = mpeg_ts_aac_frame({kAacStereo44Adts + at, static_cast<u32>(sizeof(kAacStereo44Adts)) - at}, &frame) ==
@@ -281,40 +255,31 @@ void containers() noexcept {
                   bytes_equal(frame.payload.data, f.frame[adts_frames], frame.payload.count) &&
                   bytes_equal(frame.configuration, f.asc, 2) && frame.sample_rate == f.rate &&
                   frame.channels == f.channels && aac_decode(decoder, frame.payload, g_pcm) == AacError::none;
-        if (adts_ok)
-            compare(f, adts_frames, g_pcm, &adts_diff);
+        if (adts_ok) compare(f, adts_frames, g_pcm, &adts_diff);
         at += frame.bytes;
         ++adts_frames;
     }
-    if (decoder)
-        pages_release(decoder, bytes);
+    if (decoder) pages_release(decoder, bytes);
     check(adts_ok && adts_frames == f.frames && within_bounds(f, adts_diff),
           "AAC ADTS: every frame of the stream decodes to the reference");
 }
-
-// ---- Pulse data against the IMDCT of the standard ------------------------------------------------------------------
 
 struct BitWriter {
     u8 data[64];
     u32 bits;
     void put(u32 value, u32 count) noexcept {
         for (u32 i = 0; i < count; ++i, ++bits) {
-            if (!(bits & 7))
-                data[bits >> 3] = 0;
+            if (!(bits & 7)) data[bits >> 3] = 0;
             data[bits >> 3] = static_cast<u8>(data[bits >> 3] | (((value >> (count - 1 - i)) & 1u) << (7 - (bits & 7))));
         }
     }
-    u32 bytes() const noexcept {
-        return (bits + 7) >> 3;
-    }
+    u32 bytes() const noexcept { return (bits + 7) >> 3; }
 };
 
 double cosine(double x) noexcept {
     constexpr double kPi = 3.14159265358979323846;
-    while (x > kPi)
-        x -= 2 * kPi;
-    while (x < -kPi)
-        x += 2 * kPi;
+    while (x > kPi) x -= 2 * kPi;
+    while (x < -kPi) x += 2 * kPi;
     // Taylor series around the nearest multiple of pi / 2 keeps it short and exact enough.
     double sign = 1.0;
     if (x > kPi / 2) {
@@ -332,19 +297,15 @@ double cosine(double x) noexcept {
     return sign * sum;
 }
 
-double sine(double x) noexcept {
-    return cosine(x - 3.14159265358979323846 / 2);
-}
+double sine(double x) noexcept { return cosine(x - 3.14159265358979323846 / 2); }
 
 double power_of_two(double exponent) noexcept {
     // 2^exponent for exponents that are multiples of 1/4 in a small range.
     double result = 1.0;
     i32 quarters = static_cast<i32>(exponent * 4 + (exponent >= 0 ? 0.5 : -0.5));
     const double root = 1.18920711500272106671; // 2^(1/4)
-    for (; quarters > 0; --quarters)
-        result *= root;
-    for (; quarters < 0; ++quarters)
-        result /= root;
+    for (; quarters > 0; --quarters) result *= root;
+    for (; quarters < 0; ++quarters) result /= root;
     return result;
 }
 
@@ -398,8 +359,6 @@ void pulse_data() noexcept {
     }
 }
 
-// ---- Robustness --------------------------------------------------------------------------------------------------
-
 u32 g_random = 0x2545f491u;
 u32 random() noexcept {
     g_random ^= g_random << 13;
@@ -410,8 +369,7 @@ u32 random() noexcept {
 
 bool finite_bounded(const float* pcm, u32 count) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (!(pcm[i] >= -1024.0f && pcm[i] <= 1024.0f))
-            return false;
+        if (!(pcm[i] >= -1024.0f && pcm[i] <= 1024.0f)) return false;
     return true;
 }
 
@@ -431,12 +389,10 @@ void robustness() noexcept {
             if (i == 2)
                 rejected = aac_decode(decoder, {f.frame[i], f.size[i] / 2}, g_pcm) != AacError::none;
             ok = aac_decode(decoder, {f.frame[i], f.size[i]}, g_pcm) == AacError::none;
-            if (ok)
-                compare(f, i, g_pcm, &diff);
+            if (ok) compare(f, i, g_pcm, &diff);
         }
         recovered = recovered && ok && rejected && within_bounds(f, diff);
-        if (decoder)
-            pages_release(decoder, bytes);
+        if (decoder) pages_release(decoder, bytes);
     }
     check(recovered, "AAC robustness: a truncated frame is rejected and leaves the decoder as it was");
     // Mutations of every fixture frame, and noise: no crash, an error or finite output.
@@ -469,8 +425,7 @@ void robustness() noexcept {
                     g_scratch[random() % (size < 8 ? size : 8)] = static_cast<u8>(random());
                     break;
                 default: // noise of the same length
-                    for (u32 k = 0; k < size; ++k)
-                        g_scratch[k] = static_cast<u8>(random());
+                    for (u32 k = 0; k < size; ++k) g_scratch[k] = static_cast<u8>(random());
                     break;
                 }
                 const AacError error = aac_decode(decoder, {g_scratch, size}, g_pcm);
@@ -497,8 +452,7 @@ void robustness() noexcept {
     Aac* decoder = aac_configuration_decode({stereo44, 2}, &configuration) ? open(configuration, &bytes) : nullptr;
     u32 noise_bad = 0;
     for (u32 length = 1; decoder && length <= 700; ++length) {
-        for (u32 k = 0; k < length; ++k)
-            g_scratch[k] = static_cast<u8>(random());
+        for (u32 k = 0; k < length; ++k) g_scratch[k] = static_cast<u8>(random());
         if (aac_decode(decoder, {g_scratch, length}, g_pcm) == AacError::none)
             noise_bad += !finite_bounded(g_pcm, 2048);
     }
@@ -506,8 +460,7 @@ void robustness() noexcept {
     check(decoder && !noise_bad && aac_decode(decoder, {zeros, 64}, g_pcm) != AacError::none &&
               aac_decode(decoder, {g_scratch, 9000}, g_pcm) == AacError::invalid_input,
           "AAC robustness: noise of every length, a zero frame and an oversized frame");
-    if (decoder)
-        pages_release(decoder, bytes);
+    if (decoder) pages_release(decoder, bytes);
 }
 
 } // namespace

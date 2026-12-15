@@ -1,15 +1,15 @@
 // Go Live capture without capturing anything of the user's (src/platform/capture): the decisions every backend shares
 // (which windows the picker lists, the thumbnail reduction steps, the frame-rate cap, cut names), and per system:
-//   Windows: the WinRT and process loopback ABI against the SDK (capture_abi.cpp), what this build of Windows gets
-//            (the methods by build number), the source list's order and rules, and the thumbnail reduction on the GPU
-//            over a texture the test fills (skipped without a hardware device);
+//   Windows: the WinRT and process loopback ABI against the SDK (tests/platform/sdk_abi.cpp), what this build of
+//            Windows gets (the methods by build number), the source list's order and rules, and the thumbnail
+//            reduction on the GPU over a texture the test fills (skipped without a hardware device);
 //   Linux:   the PipeWire format negotiation PODs byte for byte against libspa's own builder (the golden words below
 //            were written by spa_pod_builder from libspa-0.2-dev 1.0.5), reading back the formats a producer settles on,
 //            and the DRM fourccs of the accepted formats.
 #include "../../../src/platform/capture/capture_policy.hpp"
 #include "maicord/platform/capture/screen_capture.hpp"
 #include "maicord/platform/audio/stream_audio.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #if defined(_WIN32)
 #include "../../../src/platform/capture/windows/thumbnail.hpp"
 #include "maicord/gpu/api.hpp"
@@ -24,12 +24,6 @@ namespace maicord {
 void test_capture_abi(void (*check)(bool, const char*) noexcept) noexcept;
 #endif
 namespace {
-
-u32 g_failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 void test_window_rules() noexcept {
     const CaptureWindowFacts app{true, false, false, false, false, false, false, 12, 800, 600};
@@ -85,8 +79,7 @@ void test_pacer() noexcept {
     pacer = {};
     // A 60 Hz source under a 30 fps cap: every second frame.
     u32 admitted = 0;
-    for (u32 i = 0; i < 60; ++i)
-        admitted += capture_pacer_admit(&pacer, 1'000'000 + i * 16'667, 30);
+    for (u32 i = 0; i < 60; ++i) admitted += capture_pacer_admit(&pacer, 1'000'000 + i * 16'667, 30);
     check(admitted == 30, "frame cap: a 60 Hz source under a 30 fps cap gives 30 frames a second");
     pacer = {};
     admitted = 0;
@@ -98,8 +91,7 @@ void test_pacer() noexcept {
     pacer = {};
     admitted = 0;
     // 144 Hz under 60: about 60 a second, never above.
-    for (u32 i = 0; i < 144; ++i)
-        admitted += capture_pacer_admit(&pacer, 3'000'000 + i * 6'944, 60);
+    for (u32 i = 0; i < 144; ++i) admitted += capture_pacer_admit(&pacer, 3'000'000 + i * 6'944, 60);
     check(admitted >= 58 && admitted <= 60, "frame cap: 144 Hz under a 60 fps cap gives at most 60 frames a second");
     // After a still screen (a gap), the cadence starts again at the next frame.
     pacer = {};
@@ -121,9 +113,7 @@ void test_names() noexcept {
 }
 
 #if defined(_WIN32)
-u32 os_build() noexcept {
-    return *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu;
-}
+u32 os_build() noexcept { return *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu; }
 
 void test_system_methods() noexcept {
     const u32 build = os_build();
@@ -226,7 +216,6 @@ bool pod_equals(const Pod* pod, const u32* golden, u32 words) noexcept {
 void test_pods() noexcept {
     const Pod* pods[4]{};
     const u32 count = build_enum_formats(g_pods, sizeof(g_pods), pods, 30, false, 0, 0);
-    check(count == 4, "pods: four packed RGB formats are offered");
     check(count == 4 && pod_equals(pods[0], kGoldenEnumBgrx, sizeof(kGoldenEnumBgrx) / 4),
           "pods: the BGRx offer (modifier choice linear or implicit, sizes, rates) is libspa's byte for byte");
     u32 formats[4]{};

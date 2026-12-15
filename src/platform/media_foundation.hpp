@@ -43,13 +43,11 @@ inline HRESULT media_foundation_start(const MediaFoundation** api) noexcept {
         for (NameList names{"MFStartup\0MFShutdown\0MFTEnum2\0MFCreateAttributes\0MFCreateMediaType\0MFCreateSample\0"
                             "MFCreateAlignedMemoryBuffer\0MFCreateDXGISurfaceBuffer\0MFCreateDXGIDeviceManager\0"};
              loaded == S_OK && names; names.next(), ++slot)
-            if (!(*slot = reinterpret_cast<void*>(GetProcAddress(library, names.at))))
-                loaded = E_NOTIMPL;
+            if (!(*slot = reinterpret_cast<void*>(GetProcAddress(library, names.at)))) loaded = E_NOTIMPL;
     }
     HRESULT h = loaded;
     ReleaseSRWLockExclusive(&lock);
-    if (SUCCEEDED(h))
-        h = table.startup(MF_VERSION, MFSTARTUP_LITE);
+    if (SUCCEEDED(h)) h = table.startup(MF_VERSION, MFSTARTUP_LITE);
     *api = SUCCEEDED(h) ? &table : nullptr;
     return h;
 }

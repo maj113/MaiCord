@@ -52,8 +52,6 @@ void portal_set_parent_window(const char* identifier) noexcept {
     g_parent_window[length] = 0;
 }
 
-const char* portal_parent_window() noexcept {
-    return g_parent_window;
-}
+const char* portal_parent_window() noexcept { return g_parent_window; }
 
 } // namespace maicord::dbus

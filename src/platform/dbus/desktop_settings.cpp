@@ -28,11 +28,10 @@ bool equals_n(const char* a, u32 a_length, const char* b) noexcept {
     return a_length == c_string_length(b) && bytes_equal(a, b, a_length);
 }
 
-// The value of a settings entry as far as this module reads it.
 struct Value {
     char type;  // the D-Bus type code of what was read, 0 for a type not read
     bool boolean;
-    i64 integer;  // every integer type
+    i64 integer;  // i or u
     const char* text;
     u32 text_length;
 };
@@ -42,80 +41,37 @@ bool read_value(Reader* r, Value* value) noexcept {
     *value = Value{};
     u32 entered = 0;
     while (reader_type(*r) == 'v' && entered < 4) {
-        if (!reader_enter_variant(r, nullptr))
-            return false;
+        if (!reader_enter_variant(r, nullptr)) return false;
         ++entered;
     }
     switch (reader_type(*r)) {
     case 'b':
         value->type = 'b';
-        if (!reader_bool(r, &value->boolean))
-            return false;
+        if (!reader_bool(r, &value->boolean)) return false;
         break;
-    case 'y': {
-        u8 v;
-        value->type = 'y';
-        if (!reader_byte(r, &v))
-            return false;
-        value->integer = v;
-        break;
-    }
-    case 'n': {
-        i16 v;
-        value->type = 'n';
-        if (!reader_i16(r, &v))
-            return false;
-        value->integer = v;
-        break;
-    }
-    case 'q': {
-        u16 v;
-        value->type = 'q';
-        if (!reader_u16(r, &v))
-            return false;
-        value->integer = v;
-        break;
-    }
     case 'i': {
         i32 v;
         value->type = 'i';
-        if (!reader_i32(r, &v))
-            return false;
+        if (!reader_i32(r, &v)) return false;
         value->integer = v;
         break;
     }
     case 'u': {
         u32 v;
         value->type = 'u';
-        if (!reader_u32(r, &v))
-            return false;
+        if (!reader_u32(r, &v)) return false;
         value->integer = v;
-        break;
-    }
-    case 'x':
-        value->type = 'x';
-        if (!reader_i64(r, &value->integer))
-            return false;
-        break;
-    case 't': {
-        u64 v;
-        value->type = 't';
-        if (!reader_u64(r, &v))
-            return false;
-        value->integer = v > 0x7FFFFFFFFFFFFFFFull ? 0x7FFFFFFFFFFFFFFFll : static_cast<i64>(v);
         break;
     }
     case 's':
         value->type = 's';
-        if (!reader_string(r, &value->text, &value->text_length))
-            return false;
+        if (!reader_string(r, &value->text, &value->text_length)) return false;
         break;
     default:
-        break;  // another type: leaving the variants skips it
+        break;  // another type (the portals send integers as i or u): leaving the variants skips it
     }
     while (entered--)
-        if (!reader_leave(r))
-            return false;
+        if (!reader_leave(r)) return false;
     return !r->failed;
 }
 
@@ -127,8 +83,7 @@ template <typename T> bool set_value(T* field, T value) noexcept {
 }
 
 bool set_text(char* field, u32 capacity, const char* text, u32 length) noexcept {
-    if (length >= capacity)
-        length = capacity - 1;
+    if (length >= capacity) length = capacity - 1;
     char next[128];
     copy_bytes(next, text, length);
     next[length] = 0;
@@ -170,16 +125,13 @@ constexpr Setting kSettings[] = {
 #undef MAICORD_SETTING
 
 bool integer_in(const Value& v, i64 low, i64 high) noexcept {
-    return (v.type == 'i' || v.type == 'u' || v.type == 'x' || v.type == 'n' || v.type == 'q' || v.type == 'y' ||
-            v.type == 't') &&
-           v.integer >= low && v.integer <= high;
+    return (v.type == 'i' || v.type == 'u') && v.integer >= low && v.integer <= high;
 }
 
 // Applies a setting of kSettings to `s`; the areas that changed.
 u32 apply_field(DesktopSettings* s, u32 space, const char* key, const Value& v) noexcept {
     for (const Setting& row : kSettings) {
-        if (row.space != space || !c_string_equal(row.key, key))
-            continue;
+        if (row.space != space || !c_string_equal(row.key, key)) continue;
         u8* field = reinterpret_cast<u8*>(s) + row.offset;
         bool changed = false;
         switch (row.kind) {
@@ -192,8 +144,7 @@ u32 apply_field(DesktopSettings* s, u32 space, const char* key, const Value& v) 
                 changed = set_value(reinterpret_cast<bool*>(field), v.integer == 1);
             break;
         case Setting::boolean:
-            if (v.type == 'b')
-                changed = set_value(reinterpret_cast<bool*>(field), v.boolean);
+            if (v.type == 'b') changed = set_value(reinterpret_cast<bool*>(field), v.boolean);
             break;
         case Setting::text:
             if (v.type == 's')
@@ -210,16 +161,13 @@ u32 apply(DesktopSettings* s, const char* ns, const char* key, const Value& v) n
     u32 space = 0;
     while (space < sizeof(kNamespaces) / sizeof(kNamespaces[0]) && !c_string_equal(ns, kNamespaces[space]))
         ++space;
-    if (const u32 areas = apply_field(s, space, key, v))
-        return areas;
+    if (const u32 areas = apply_field(s, space, key, v)) return areas;
     u32 areas = 0;
-    // What is more than one field or reads another way.
     if (space == space_appearance) {
         if (c_string_equal(key, "color-scheme") && integer_in(v, 0, 2)) {
             g.portal_scheme_seen = true;
             const auto next = static_cast<ColorScheme>(v.integer);  // the portal's numbers are ColorScheme's
-            if (s->color_scheme != next)
-                areas |= desktop_scheme;
+            if (s->color_scheme != next) areas |= desktop_scheme;
             s->color_scheme = next;
         }
     } else if (space == space_interface) {
@@ -227,8 +175,7 @@ u32 apply(DesktopSettings* s, const char* ns, const char* key, const Value& v) n
             const ColorScheme next = equals_n(v.text, v.text_length, "prefer-dark")    ? ColorScheme::dark
                                      : equals_n(v.text, v.text_length, "prefer-light") ? ColorScheme::light
                                                                                        : ColorScheme::no_preference;
-            if (s->color_scheme != next)
-                areas |= desktop_scheme;
+            if (s->color_scheme != next) areas |= desktop_scheme;
             s->color_scheme = next;
         }
     } else if (space == space_kde) {
@@ -247,17 +194,18 @@ u32 apply(DesktopSettings* s, const char* ns, const char* key, const Value& v) n
     return areas;
 }
 
+// A sequence lock: one writer (the UI thread, inside session_bus_process) and readers on any thread. The release fence
+// keeps the odd sequence ahead of the new value, and the last store publishes the value with the even sequence.
 void publish(const DesktopSettings& next) noexcept {
-    __atomic_store_n(&g.sequence, g.sequence + 1, __ATOMIC_RELEASE);  // odd: being replaced
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    const u32 sequence = g.sequence;
+    __atomic_store_n(&g.sequence, sequence + 1, __ATOMIC_RELAXED);  // odd: being replaced
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     g.value = next;
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    __atomic_store_n(&g.sequence, g.sequence + 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&g.sequence, sequence + 2, __ATOMIC_RELEASE);
 }
 
 void announce(u32 areas) noexcept {
-    if (areas && g.handler)
-        g.handler(areas);
+    if (areas && g.handler) g.handler(areas);
 }
 
 // SettingChanged(s namespace, s key, v value)
@@ -296,14 +244,12 @@ void on_read_all(void*, Status status, const Message* reply) noexcept {
             const char* key = nullptr;
             Value value;
             ok = reader_enter_struct(&r) && reader_string(&r, &key, nullptr) && read_value(&r, &value);
-            if (ok)
-                areas |= apply(&next, ns, key, value);
+            if (ok) areas |= apply(&next, ns, key, value);
             ok = ok && reader_leave(&r);
         }
         ok = ok && reader_leave(&r) && reader_leave(&r);
     }
-    if (!ok)
-        log_write(LogLevel::warning, "dbus", "the settings portal's ReadAll reply was malformed");
+    if (!ok) log_write(LogLevel::warning, "dbus", "the settings portal's ReadAll reply was malformed");
     if (!next.loaded) {
         next.loaded = true;
         areas |= desktop_all_areas;
@@ -318,19 +264,16 @@ void request_settings(Connection* c) noexcept {
     Builder body;
     builder_init(&body);
     builder_open_array(&body, "s");
-    for (const char* ns : kNamespaces)
-        builder_string(&body, ns);
+    for (const char* ns : kNamespaces) builder_string(&body, ns);
     builder_close_array(&body);
     g.read_finished = false;
     const CallTarget target{kPortalName, kPortalPath, kSettingsInterface, "ReadAll"};
-    if (!connection_call(c, target, &body, kReadTimeoutMs, on_read_all, nullptr))
-        g.read_finished = true;
+    if (!connection_call(c, target, &body, kReadTimeoutMs, on_read_all, nullptr)) g.read_finished = true;
     builder_release(&body);
 }
 
 void initialize() noexcept {
-    if (g.initialized)
-        return;
+    if (g.initialized) return;
     g.initialized = true;
     desktop_settings_defaults(&g.value);
 }
@@ -345,9 +288,7 @@ void desktop_settings_defaults(DesktopSettings* settings) noexcept {
     settings->cursor_blink_ms = 1200;
 }
 
-void desktop_settings_set_handler(DesktopSettingsHandler handler) noexcept {
-    g.handler = handler;
-}
+void desktop_settings_set_handler(DesktopSettingsHandler handler) noexcept { g.handler = handler; }
 
 bool desktop_settings_start() noexcept {
     initialize();
@@ -361,8 +302,7 @@ bool desktop_settings_start() noexcept {
 bool desktop_settings_wait_loaded(u32 timeout_ms) noexcept {
     initialize();
     const volatile bool* finished = &g.read_finished;
-    if (session_bus())
-        session_bus_wait_for(finished, timeout_ms);
+    if (session_bus()) session_bus_wait_for(finished, timeout_ms);
     return g.value.loaded;
 }
 
@@ -373,13 +313,11 @@ bool desktop_settings_get(DesktopSettings* settings) noexcept {
     }
     for (;;) {
         const u32 before = __atomic_load_n(&g.sequence, __ATOMIC_ACQUIRE);
-        if (before & 1)
-            continue;
-        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (before & 1) continue;
         *settings = g.value;
-        __atomic_thread_fence(__ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&g.sequence, __ATOMIC_ACQUIRE) == before)
-            return settings->loaded;
+        // The copy is read before the sequence is read again: an unchanged sequence means no publish overlapped it.
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&g.sequence, __ATOMIC_RELAXED) == before) return settings->loaded;
     }
 }
 

@@ -32,16 +32,14 @@ struct BitWriter {
 
 constexpr u32 bits_for(u32 value) noexcept {
     u32 bits = 1;
-    while (bits < 32 && (value >> bits))
-        ++bits;
+    while (bits < 32 && (value >> bits)) ++bits;
     return bits;
 }
 
 // The OBU header with obu_has_size_field, and an obu_size field of `size_bytes` bytes to fill once the payload is known.
 void begin_obu(BitWriter* w, u8 type, u32 size_bytes) noexcept {
     w->put(static_cast<u32>(type) << 3 | 0x02, 8);
-    for (u32 i = 0; i < size_bytes; ++i)
-        w->put(0, 8);
+    for (u32 i = 0; i < size_bytes; ++i) w->put(0, 8);
 }
 
 // Ends the payload with trailing_bits() (a one, then zeros to the byte boundary), fills the obu_size field (leb128,
@@ -49,12 +47,10 @@ void begin_obu(BitWriter* w, u8 type, u32 size_bytes) noexcept {
 u32 end_obu(BitWriter* w, u32 size_bytes) noexcept {
     w->put(1, 1);
     w->put(0, (8 - (w->position & 7)) & 7);
-    if (w->overflow)
-        return 0;
+    if (w->overflow) return 0;
     const u32 bytes = w->position >> 3;
     const u64 payload = bytes - 1 - size_bytes; // 64 bits: an 8-byte field shifts by up to 49
-    if (payload >> (7 * size_bytes))
-        return 0;
+    if (payload >> (7 * size_bytes)) return 0;
     for (u32 i = 0; i < size_bytes; ++i)
         w->data[1 + i] = static_cast<u8>((payload >> (7 * i) & 0x7f) | (i + 1 < size_bytes ? 0x80 : 0));
     return bytes;
@@ -63,8 +59,7 @@ u32 end_obu(BitWriter* w, u32 size_bytes) noexcept {
 } // namespace
 
 u32 av1_write_sequence_header(const Av1SequenceSettings& s, u8* output, u32 capacity) noexcept {
-    if (!s.width || !s.height)
-        return 0;
+    if (!s.width || !s.height) return 0;
     BitWriter w{output, capacity, 0, false};
     begin_obu(&w, kObuSequenceHeader, 1);
     // seq_profile 0 (3 bits); still_picture, reduced_still_picture_header, timing_info_present_flag and
@@ -104,10 +99,8 @@ u32 av1_write_frame_header(const Av1SequenceSettings& s, const Av1FrameSettings&
     // show_existing_frame clear; frame_type KEY_FRAME or INTER_FRAME (2 bits); show_frame set; for an inter frame
     // error_resilient_mode clear (a shown key frame has it implied); disable_cdf_update and frame_size_override_flag
     // clear.
-    if (f.key)
-        w.put(0b0'00'1'00, 6);
-    else
-        w.put(0b0'01'1'0'00, 7);
+    if (f.key) w.put(0b0'00'1'00, 6);
+    else w.put(0b0'01'1'0'00, 7);
     w.put(f.order_hint, 8);
     if (!f.key) {
         w.put(f.primary_ref_frame, 3);
@@ -120,8 +113,7 @@ u32 av1_write_frame_header(const Av1SequenceSettings& s, const Av1FrameSettings&
     if (!f.key) {
         w.put(f.allow_high_precision_mv, 1);
         w.put(f.interpolation_filter == 4, 1); // is_filter_switchable
-        if (f.interpolation_filter != 4)
-            w.put(f.interpolation_filter, 2);
+        if (f.interpolation_filter != 4) w.put(f.interpolation_filter, 2);
         w.put(0, 1); // is_motion_mode_switchable
     }
     // disable_frame_end_update_cdf clear; tile_info(): uniform_tile_spacing_flag set, then one tile, which takes an

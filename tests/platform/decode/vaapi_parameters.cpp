@@ -13,7 +13,7 @@
 // Real hardware validation of the same buffers is pending: VA-API needs a GPU, and WSL has no usable one.
 #include "../../fixtures/video/video_fixtures.hpp"
 #include "../../support/hevc_stream_fixture.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/media/video/av1.hpp"
 #include "maicord/media/video/h264_slice_detail.hpp"
@@ -32,15 +32,10 @@ namespace {
 
 using namespace vaapi;
 
-u32 g_failures, g_mismatches, g_reported;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+u32 g_mismatches, g_reported;
 
 void same(u64 a, u64 b, const char* field) noexcept {
-    if (a == b)
-        return;
+    if (a == b) return;
     ++g_mismatches;
     if (g_reported++ < 24) {
         test_write_text("  mismatch ");
@@ -57,22 +52,19 @@ void same(u64 a, u64 b, const char* field) noexcept {
 SurfaceId g_ids[32];
 
 void make_ids() noexcept {
-    for (u32 i = 0; i < 32; ++i)
-        g_ids[i] = 0x100u + i;
+    for (u32 i = 0; i < 32; ++i) g_ids[i] = 0x100u + i;
 }
-
-// ---- H.264 ------------------------------------------------------------------------------------------------------
 
 constexpr u8 kZigzag4x4[16]{0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15};
 constexpr u8 kZigzag8x8[64]{0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
                             41, 34, 27, 20, 13, 6,  7,  14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23,
                             30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
 
-H264StreamState g_h264;
+H264StreamState g_h264{};
 H264StreamPicture g_h264_picture;
 
 struct Counts {
-    u32 pictures, slices, weighted, inter, bipred, modified;
+    u32 pictures, slices, weighted, inter, bipred;
 };
 
 // The expected initial reference list of a P or B slice by repeated selection (8.2.4.2), independent of the builder.
@@ -84,18 +76,15 @@ u32 expected_list(const H264ReferenceState& dpb, const H264Sps& sps, const H264S
     u32 count = 0;
     const auto wrap = [&](u32 i) { return static_cast<i32>(dpb.pictures[i].frame_num) > first.frame_num ? static_cast<i32>(dpb.pictures[i].frame_num) - modulus : static_cast<i32>(dpb.pictures[i].frame_num); };
     const auto order_of = [&](u32 i) { return dpb.pictures[i].top < dpb.pictures[i].bottom ? dpb.pictures[i].top : dpb.pictures[i].bottom; };
-    // `pass` selects the group; `key` the order within it.
     const auto take = [&](auto allowed, auto key, bool descending) {
         for (;;) {
             i32 best = -1;
             for (u32 i = 0; i < dpb.count; ++i) {
-                if (used[i] || !allowed(i))
-                    continue;
+                if (used[i] || !allowed(i)) continue;
                 if (best < 0 || (descending ? key(i) > key(static_cast<u32>(best)) : key(i) < key(static_cast<u32>(best))))
                     best = static_cast<i32>(i);
             }
-            if (best < 0)
-                return;
+            if (best < 0) return;
             used[best] = true;
             out[count++] = static_cast<u8>(best);
         }
@@ -163,8 +152,7 @@ void h264_compare(const H264StreamPicture& p, const H264ReferenceState& dpb, con
     for (u32 i = 0; i < 16; ++i) {
         const bool used = (d.UsedForReferenceFlags >> (2 * i) & 3u) == 3u;
         SAME(v.reference_frames[i].flags & kPictureH264Invalid, used ? 0 : kPictureH264Invalid);
-        if (!used)
-            continue;
+        if (!used) continue;
         SAME(v.reference_frames[i].picture_id, g_ids[d.RefFrameList[i].Index7Bits]);
         SAME((v.reference_frames[i].flags & kPictureH264LongTermReference) != 0, d.RefFrameList[i].AssociatedFlag);
         SAME(v.reference_frames[i].frame_idx, d.FrameNumList[i]);
@@ -187,24 +175,20 @@ u32 g_h264_fixture = ~0u, g_h264_row, g_h264_checked;
 u32 g_hevc_fixture = ~0u, g_hevc_row, g_hevc_checked;
 
 void h264_oracle(const H264SliceDetail& d, const H264Pps& pps, u32 packet, u32 slice) noexcept {
-    if (g_h264_fixture == ~0u)
-        return;
+    if (g_h264_fixture == ~0u) return;
     const bool found = g_h264_row < kH264Rows && kH264SliceOracle[g_h264_row][0] == g_h264_fixture &&
                        kH264SliceOracle[g_h264_row][1] == packet && kH264SliceOracle[g_h264_row][2] == slice;
     same(found, 1, "an oracle row for the slice");
-    if (!found)
-        return;
+    if (!found) return;
     const u32* row = kH264SliceOracle[g_h264_row++] + 3;
     ++g_h264_checked;
     same(row[0], d.first_mb, "oracle first_mb");
     same(row[1] % 5u, static_cast<u32>(d.type), "oracle slice_type");
     if (row[2]) {
         same(row[3] + 1u, d.active[0], "oracle num_ref_idx_l0_active");
-        if (d.type == H264SliceType::b)
-            same(row[4] + 1u, d.active[1], "oracle num_ref_idx_l1_active");
+        if (d.type == H264SliceType::b) same(row[4] + 1u, d.active[1], "oracle num_ref_idx_l1_active");
     }
-    if (pps.cabac && d.type != H264SliceType::i)
-        same(row[5], d.cabac_init_idc, "oracle cabac_init_idc");
+    if (pps.cabac && d.type != H264SliceType::i) same(row[5], d.cabac_init_idc, "oracle cabac_init_idc");
     same(static_cast<i32>(row[6]), d.qp_delta, "oracle slice_qp_delta");
     if (pps.deblocking_control) {
         same(row[7], d.disable_deblocking_filter_idc, "oracle disable_deblocking_filter_idc");
@@ -220,8 +204,7 @@ void h264_oracle(const H264SliceDetail& d, const H264Pps& pps, u32 packet, u32 s
         }
     }
     same(row[45], d.weighted, "oracle pred_weight_table present");
-    if (!row[45] || !d.weighted)
-        return;
+    if (!row[45] || !d.weighted) return;
     same(row[46], d.luma_log2_weight_denom, "oracle luma denominator");
     same(row[47], d.chroma_log2_weight_denom, "oracle chroma denominator");
     for (u32 side = 0; side < 2; ++side)
@@ -237,13 +220,11 @@ void h264_oracle(const H264SliceDetail& d, const H264Pps& pps, u32 packet, u32 s
 }
 
 void hevc_oracle(const HevcSliceDetail& d, u32 packet, u32 slice) noexcept {
-    if (g_hevc_fixture == ~0u)
-        return;
+    if (g_hevc_fixture == ~0u) return;
     const bool found = g_hevc_row < kHevcRows && kHevcSliceOracle[g_hevc_row][0] == g_hevc_fixture &&
                        kHevcSliceOracle[g_hevc_row][1] == packet && kHevcSliceOracle[g_hevc_row][2] == slice;
     same(found, 1, "an oracle row for the slice segment");
-    if (!found)
-        return;
+    if (!found) return;
     const u32* row = kHevcSliceOracle[g_hevc_row++] + 3;
     ++g_hevc_checked;
     same(row[0], d.address, "oracle slice_segment_address");
@@ -252,8 +233,7 @@ void hevc_oracle(const HevcSliceDetail& d, u32 packet, u32 slice) noexcept {
     same(row[3], d.sao_chroma, "oracle slice_sao_chroma_flag");
     if (row[4]) {
         same(row[5] + 1u, d.active[0], "oracle num_ref_idx_l0_active");
-        if (d.slice_type == 0)
-            same(row[6] + 1u, d.active[1], "oracle num_ref_idx_l1_active");
+        if (d.slice_type == 0) same(row[6] + 1u, d.active[1], "oracle num_ref_idx_l1_active");
     }
     same(row[7], d.mvd_l1_zero, "oracle mvd_l1_zero_flag");
     same(row[8], d.cabac_init, "oracle cabac_init_flag");
@@ -279,13 +259,11 @@ void h264_slices(const H264StreamPicture& p, const H264ReferenceState& dpb, cons
         const H264Error detailed = h264_parse_slice_detail(nal, p.sps, p.pps, &detail);
         SAME(parsed, 0);
         SAME(detailed, 0);
-        if (parsed != H264Error::none || detailed != H264Error::none)
-            return;
+        if (parsed != H264Error::none || detailed != H264Error::none) return;
         SliceParameterH264 s;
         const bool built = h264_slice_parameters(p.sps, p.first, detail, dpb, order, g_ids, nal.count, &s);
         SAME(built, 1);
-        if (!built)
-            return;
+        if (!built) return;
         h264_oracle(detail, p.pps, packet, i);
         ++counts->slices;
         // What the existing slice parser (validated against the decoders) says.
@@ -305,7 +283,6 @@ void h264_slices(const H264StreamPicture& p, const H264ReferenceState& dpb, cons
         if (detail.type != H264SliceType::i) {
             ++counts->inter;
             counts->bipred += detail.type == H264SliceType::b;
-            counts->modified += detail.change_count[0] || detail.change_count[1];
             for (u32 list = 0; list < (detail.type == H264SliceType::b ? 2u : 1u); ++list) {
                 const PictureH264* entries = list ? s.ref_pic_list1 : s.ref_pic_list0;
                 if (detail.change_count[list])
@@ -318,8 +295,7 @@ void h264_slices(const H264StreamPicture& p, const H264ReferenceState& dpb, cons
                     u8 first[16];
                     const u32 n = expected_list(dpb, p.sps, p.first, order, 0, true, first);
                     bool equal = n == count;
-                    for (u32 k = 0; equal && k < n; ++k)
-                        equal = first[k] == expected[k];
+                    for (u32 k = 0; equal && k < n; ++k) equal = first[k] == expected[k];
                     if (equal) {
                         const u8 swap = expected[0];
                         expected[0] = expected[1];
@@ -356,21 +332,17 @@ Counts h264_stream(const VideoFixture& f) noexcept {
         auto scanner = h264_stream_scanner(bytes);
         for (;;) {
             const H264ScanStatus scanned = h264_stream_scan(&state->sets, &scanner, &g_h264_picture);
-            if (scanned == H264ScanStatus::end)
-                break;
+            if (scanned == H264ScanStatus::end) break;
             same(scanned == H264ScanStatus::picture, true, "an intact picture");
-            if (scanned != H264ScanStatus::picture)
-                continue;
+            if (scanned != H264ScanStatus::picture) continue;
             H264StreamDecode decode{};
             const H264StreamAction action = h264_stream_prepare(state, g_h264_picture, &decode);
             same(action == H264StreamAction::decode, true, "the picture is decodable");
-            if (action != H264StreamAction::decode)
-                continue;
+            if (action != H264StreamAction::decode) continue;
             H264StreamOutput output{};
             while (h264_stream_pop(state, &output)) {
             }
-            if (decode.reinitialize)
-                h264_stream_set_surfaces(state, decode.surfaces_needed);
+            if (decode.reinitialize) h264_stream_set_surfaces(state, decode.surfaces_needed);
             h264_compare(g_h264_picture, state->references, decode.plan.decode_order, decode.surface);
             h264_slices(g_h264_picture, state->references, decode.plan.decode_order, bytes, index, &counts);
             ++counts.pictures;
@@ -382,10 +354,8 @@ Counts h264_stream(const VideoFixture& f) noexcept {
     return counts;
 }
 
-// ---- HEVC -------------------------------------------------------------------------------------------------------
-
-HevcStreamState g_hevc;
-HevcStreamPicture g_hevc_picture;
+HevcStreamState g_hevc{};
+HevcStreamPicture g_hevc_picture{};
 
 void hevc_compare(const HevcConfiguration& c, const HevcStreamPicture& picture, const HevcReferenceState& previous,
                   const HevcReferencePlan& plan, u8 surface, HevcGpuReferences* mapped) noexcept {
@@ -395,8 +365,7 @@ void hevc_compare(const HevcConfiguration& c, const HevcStreamPicture& picture, 
     const bool mapped_ok = hevc_gpu_reference_map(previous, plan, surface, mapped);
     SAME(built, 1);
     SAME(mapped_ok, 1);
-    if (!built || !mapped_ok)
-        return;
+    if (!built || !mapped_ok) return;
     PictureParameterHevc v;
     hevc_picture_parameters(c.sps, c.pps, picture.header, picture.intra, plan, *mapped, surface, g_ids, &v);
     SAME(v.pic_width_in_luma_samples, d.PicWidthInMinCbsY << (d.log2_min_luma_coding_block_size_minus3 + 3));
@@ -468,8 +437,7 @@ void hevc_compare(const HevcConfiguration& c, const HevcStreamPicture& picture, 
     for (u32 i = 0; i < 15; ++i) {
         const bool used = d.RefPicList[i].bPicEntry != 0xff;
         SAME(v.reference_frames[i].flags & kPictureHevcInvalid, used ? 0 : kPictureHevcInvalid);
-        if (!used)
-            continue;
+        if (!used) continue;
         SAME(v.reference_frames[i].picture_id, g_ids[d.RefPicList[i].Index7Bits]);
         SAME((v.reference_frames[i].flags & kPictureHevcLongTermReference) != 0, d.RefPicList[i].AssociatedFlag);
         SAME(v.reference_frames[i].pic_order_cnt, d.PicOrderCntValList[i]);
@@ -515,8 +483,7 @@ void hevc_slices(const HevcConfiguration& c, const HevcStreamPicture& picture, c
         const HevcError detailed = hevc_parse_slice_detail(unit, c, i ? &previous : nullptr, &detail);
         SAME(existing, 0);
         SAME(detailed, 0);
-        if (existing != HevcError::none || detailed != HevcError::none)
-            return;
+        if (existing != HevcError::none || detailed != HevcError::none) return;
         SliceParameterHevc s;
         hevc_slice_parameters(detail, mapped, i + 1 == picture.slice_count, nal.count, &s);
         hevc_oracle(detail, packet, i);
@@ -533,7 +500,6 @@ void hevc_slices(const HevcConfiguration& c, const HevcStreamPicture& picture, c
         if (detail.slice_type != 2) {
             ++counts->inter;
             counts->bipred += detail.slice_type == 0;
-            counts->modified += detail.modified[0] || detail.modified[1];
             // Lists name entries of ReferenceFrames that exist.
             for (u32 list = 0; list < 2; ++list)
                 for (u32 k = 0; k < detail.active[list]; ++k) {
@@ -541,11 +507,9 @@ void hevc_slices(const HevcConfiguration& c, const HevcStreamPicture& picture, c
                     same(entry < mapped.count, true, "a list entry names a reference picture");
                 }
         }
-        if (detail.weighted)
-            ++counts->weighted;
+        if (detail.weighted) ++counts->weighted;
         previous = detail;
-        if (!detail.dependent)
-            header = parsed.header;
+        if (!detail.dependent) header = parsed.header;
     }
 }
 
@@ -560,23 +524,18 @@ Counts hevc_units(const ConstSlice<u8>* units, u32 unit_count) noexcept {
         auto scanner = hevc_stream_scanner(bytes);
         for (;;) {
             const HevcScanStatus scanned = hevc_stream_scan(&state->sets, &scanner, &g_hevc_picture);
-            if (scanned == HevcScanStatus::end)
-                break;
+            if (scanned == HevcScanStatus::end) break;
             same(scanned == HevcScanStatus::picture, true, "an intact picture");
-            if (scanned != HevcScanStatus::picture)
-                continue;
+            if (scanned != HevcScanStatus::picture) continue;
             HevcStreamDecode decode{};
             const HevcStreamAction action = hevc_stream_prepare(state, g_hevc_picture, &decode);
-            if (action == HevcStreamAction::skip)
-                continue;
+            if (action == HevcStreamAction::skip) continue;
             same(action == HevcStreamAction::decode, true, "the picture is decodable");
-            if (action != HevcStreamAction::decode)
-                continue;
+            if (action != HevcStreamAction::decode) continue;
             H264StreamOutput output{};
             while (hevc_stream_pop(state, &output)) {
             }
-            if (decode.reinitialize)
-                hevc_stream_set_surfaces(state, decode.surfaces_needed);
+            if (decode.reinitialize) hevc_stream_set_surfaces(state, decode.surfaces_needed);
             const HevcReferenceState none{};
             HevcGpuReferences mapped{};
             hevc_compare(state->sets.active, g_hevc_picture, decode.restart ? none : state->references, decode.plan,
@@ -593,8 +552,7 @@ Counts hevc_units(const ConstSlice<u8>* units, u32 unit_count) noexcept {
 
 Counts hevc_stream(const VideoFixture& f) noexcept {
     ConstSlice<u8> units[kVideoFixtureMaxPackets];
-    for (u32 i = 0; i < f.packet_count; ++i)
-        units[i] = {f.packet[i], f.packet_bytes[i]};
+    for (u32 i = 0; i < f.packet_count; ++i) units[i] = {f.packet[i], f.packet_bytes[i]};
     return hevc_units(units, f.packet_count);
 }
 
@@ -612,16 +570,13 @@ Counts hevc_synthetic_slices() noexcept {
     u32 count = 0;
     for (u32 picture = 0; picture < 5; ++picture) {
         Output out{storage[picture], sizeof(storage[picture]), 0, true};
-        if (picture == 0)
-            write_idr(&out, &bits_storage, sps, pps, 1, 4);
+        if (picture == 0) write_idr(&out, &bits_storage, sps, pps, 1, 4);
         else
             write_picture(&out, &bits_storage, sps, pps, kTrailR, static_cast<u16>(picture), picture + 1u, 6 + picture);
         units[count++] = {out.data, out.count};
     }
     return hevc_units(units, count);
 }
-
-// ---- AV1 --------------------------------------------------------------------------------------------------------
 
 Av1Tile g_tiles[128];
 
@@ -749,8 +704,7 @@ u32 av1_stream(const VideoFixture& f, u32* tiles) noexcept {
     Av1References references{};
     Av1FrameHeader header{};
     u8 slots[kAv1RefFrames];
-    for (u8& slot : slots)
-        slot = 255;
+    for (u8& slot : slots) slot = 255;
     u32 frames = 0, surface = 0;
     bool have_sequence = false;
     for (u32 index = 0; index < f.packet_count; ++index) {
@@ -768,20 +722,17 @@ u32 av1_stream(const VideoFixture& f, u32* tiles) noexcept {
                 continue;
             }
             const bool is_header = obu.type == kAv1ObuFrameHeader || obu.type == kAv1ObuFrame;
-            if (!have_sequence || (!is_header && obu.type != kAv1ObuTileGroup))
-                continue;
+            if (!have_sequence || (!is_header && obu.type != kAv1ObuTileGroup)) continue;
             ConstSlice<u8> group = obu.payload;
             if (is_header) {
                 if (av1_parse_frame_header(sequence, references, obu.payload, obu.temporal_id, obu.spatial_id, &header) != Av1Status::ok) {
                     same(0, 1, "a valid frame header");
                     break;
                 }
-                if (header.show_existing_frame)
-                    continue;
+                if (header.show_existing_frame) continue;
                 open = true;
                 tile_count = 0;
-                if (obu.type == kAv1ObuFrameHeader)
-                    continue;
+                if (obu.type == kAv1ObuFrameHeader) continue;
                 group = {obu.payload.data + header.header_bytes, obu.payload.count - header.header_bytes};
             } else if (!open) {
                 continue;
@@ -795,8 +746,7 @@ u32 av1_stream(const VideoFixture& f, u32* tiles) noexcept {
             for (u32 i = start; i <= end; ++i)
                 g_tiles[i].offset += static_cast<u32>(group.data - unit.data);
             tile_count = end + 1;
-            if (tile_count != u32{header.tile_columns} * header.tile_rows)
-                continue;
+            if (tile_count != u32{header.tile_columns} * header.tile_rows) continue;
             av1_compare(sequence, header, slots, references, static_cast<u8>(surface % 6));
             // The tiles: sizes and positions are what the parser found.
             u32 lowest = g_tiles[0].offset;
@@ -813,8 +763,7 @@ u32 av1_stream(const VideoFixture& f, u32* tiles) noexcept {
             *tiles += tile_count;
             av1_update_references(references, header);
             for (u32 i = 0; i < kAv1RefFrames; ++i)
-                if (header.refresh_frame_flags >> i & 1)
-                    slots[i] = static_cast<u8>(surface % 6);
+                if (header.refresh_frame_flags >> i & 1) slots[i] = static_cast<u8>(surface % 6);
             ++surface;
             ++frames;
             open = false;
@@ -832,8 +781,7 @@ void av1_bit_depths() noexcept {
     clear_bytes(&sequence, sizeof(sequence));
     clear_bytes(&header, sizeof(header));
     u8 slots[kAv1RefFrames];
-    for (u8& slot : slots)
-        slot = 255;
+    for (u8& slot : slots) slot = 255;
     const u8 depths[]{8, 10, 12};
     for (u32 i = 0; i < 3; ++i) {
         sequence.bit_depth = depths[i];
@@ -878,7 +826,6 @@ MAICORD_TEST_ENTRY(maicord_vaapi_parameters_entry) {
         total.slices += counts.slices;
         total.bipred += counts.bipred;
         total.weighted += counts.weighted;
-        total.inter += counts.inter;
     }
     g_h264_fixture = ~0u;
     check(total.bipred > 0, "H.264: the fixtures have B slices (two reference lists)");

@@ -2,7 +2,7 @@
 
 `include/maicord/platform/encode/gpu_stream_encoder.hpp` turns captured pictures (`platform/capture/screen_capture.hpp`)
 into the access units the stream sender packetizes. Everything stays on the GPU, and there is no software encoder: a GPU
-without hardware H.264 cannot stream.
+without hardware H.264 cannot stream (Android excepted, below).
 
 - **Tiers:** `gpu_stream_encoder_codecs` probes the hardware once per device. `gpu_stream_encoder_pick` takes the
   best of AV1, H.265 and H.264 that the stream also accepts (Discord's order).
@@ -17,8 +17,8 @@ without hardware H.264 cannot stream.
   - **Settings:** CBR with low latency and no B-frames. Keyframes come on request through
     `CODECAPI_AVEncVideoForceKeyFrame`. A new extent reopens the transform. AMD's AV1 transform runs at its speed
     preset (`CODECAPI_AVEncCommonQualityVsSpeed` 0; its default is 70): at 1440p60 and 9 Mb/s it uses the video
-    engine 14 % of the time instead of 36 %, at the same PSNR and size (`maicord_go_live_gpu_probe`, desktop and
-    panning content). The H.265 and H.264 transforms keep their defaults: their faster presets lose picture quality.
+    engine 14 % of the time instead of 36 %, at the same PSNR and size (measured on desktop and panning content). The
+    H.265 and H.264 transforms keep their defaults: their faster presets lose picture quality.
 - **Linux** (`linux/gpu_stream_encoder.cpp`):
   - **Display:** the hardware decoders' VA display (`src/platform/decode/vaapi`).
   - **Conversion:** the capture's dma-buf is imported as an RGB surface, and the driver's video processing scales and
@@ -30,6 +30,23 @@ without hardware H.264 cannot stream.
     loop filter and CDEF fields the driver rewrites after rate control (one tile; every picture refreshes every slot
     and references the one before it).
   - **H.265 extent:** the driver's SPS has no conformance window, so H.265 extents are rounded down to multiples of 8.
+- **Android** (`android/gpu_stream_encoder.cpp`, the pure rules in `android/encoder_rules.hpp`):
+  - **Input:** AMediaCodec in surface-input mode. The codec's own input window is published on the capture target
+    (`platform/capture/capture_target.hpp`), and the producer (a MediaProjection virtual display, a camera session)
+    draws into it: the system scales and converts on the way, and no picture passes through the client. A
+    `CaptureFrame` only reports the producer's extent; there is no self-preview.
+  - **Codecs:** the platform's first encoder of each type (`media_codecs.xml` lists the hardware ones first). AV1 and
+    H.265 only in hardware; H.264 also with the platform's software encoder (`c2.android.avc.encoder`) where the device
+    has no hardware one, as on the emulator.
+  - **Settings:** H.264 Constrained Baseline (Discord's profile-level-id 42e01f), else Baseline, else the codec's
+    default; CBR, else the codec's rate control; no B-frames, real-time priority, latency 1; the input capped at
+    `max_fps` (`max-fps-to-encoder`); BT.709 limited range from 720 lines, BT.601 below (what MaiCord's decoders assume
+    for an unsignalled stream). A new extent or frame rate makes a new codec, whose window the producer is pointed at.
+  - **Running changes** (`AMediaCodec_setParameters`, from the encoder thread): `video-bitrate` (logged as
+    `encoder_bitrate`), `request-sync` for a keyframe, `drop-input-frames` while held; a release asks for the keyframe
+    before it lets pictures in again.
+  - **Still screens:** the codec repeats its last picture after 100 ms without a new one
+    (`repeat-previous-frame-after`), which is how a keyframe request on a still screen is answered.
 - **Output** (`access_unit.cpp`, shared):
   - **H.264 and H.265:** Annex B with 4-byte start codes and no delimiters. Every keyframe leads with its parameter
     sets, repeated from the encoder's configuration when the hardware leaves them out.
@@ -52,13 +69,11 @@ without hardware H.264 cannot stream.
     while earlier ones are still in the encoder, in four segments) and requires units, and new preview pictures,
     throughout. The first codec the GPU encodes also checks a held encoder: it takes a picture but encodes nothing,
     and the release encodes that picture as a keyframe.
-  - `maicord_go_live_pipeline_probe` (Windows, opt-in `MAICORD_CAPTURE_PROBE=1`): the real primary screen into the real
-    encoder for six seconds, printing counts per second only (capture pictures, encoder submissions and drops, units,
-    preview sequence).
-  - `maicord_go_live_gpu_probe` (Windows, opt-in `MAICORD_GO_LIVE_GPU_PROBE=<seconds>`): the encoder's GPU cost per
-    picture from a synthetic 1440p60 desktop or panning texture (or, with `MAICORD_CAPTURE_PROBE=1`, the real screen):
-    the conversion and self-preview conversion timed with D3D11 timestamp queries, the units' latency and sizes, and
-    with `MAICORD_GO_LIVE_GPU_PSNR=1` the stream's PSNR through MaiCord's own decoder. The video engine's share is read
-    beside it from the process's GPU Engine counters.
   - `maicord_stream_encoder_units` covers the presets, extents, tiers and unit rewriting, and parses the AV1 headers
-    of many configurations with MaiCord's own AV1 parser (every field and patch position must round-trip).
+    of many configurations with MaiCord's own AV1 parser (every field and patch position must round-trip); also the
+    Android encoder's formats, running changes and unit times.
+  - `MaiCordStreamEncoderAndroidTests` (Android, `tools\build.cmd -Android -Test`; status 77 without GLES or an H.264
+    encoder): the test draws 18 pictures with the CPU into the encoder's published window, and the Android stream
+    decoder decodes every unit back: each picture must be a drawn one, in order, at 30 dB or better under the closest
+    driver conversion pair (mc37: 44.6 dB worst); the first unit and a requested one are keyframes with their SPS, a
+    held encoder encodes nothing, and the release resumes with a keyframe.

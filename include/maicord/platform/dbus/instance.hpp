@@ -1,18 +1,18 @@
 #pragma once
 
 #include "maicord/core/base.hpp"
-#include "maicord/os/wait.hpp"
 
 // Single instance and protocol links, the Linux twin of the Windows named mutex and WM_COPYDATA in
 // platform/desktop/integration.hpp: the first process owns the profile; a later ordinary launch hands its request (a
 // discord:// or maicord:// link, or just "show yourself") to the first one and exits.
 //
 // The channel is org.freedesktop.Application (Activate and Open) on a well-known session bus name, the application id
-// ("io.github.maj113.MaiCord", which is also the .desktop file's basename), so launchers and `gio open` reach it too;
-// without a session bus an abstract Unix socket carries the same request (the peer's uid is checked). The name and the
-// socket are per profile when a profile key is given, so a test profile never reaches the user's client.
+// ("io.github.maj113.MaiCord", which is also the .desktop file's basename), so launchers and `gio open` reach it too.
+// The name is per profile when a profile key is given, so a test profile never reaches the user's client. Without a
+// session bus nothing carries a request: the first process holds an exclusive lock on instance.lock in the data
+// directory, and a later launch on the same data exits (refused) with a message on standard error.
 //
-// UI thread. The primary's requests arrive inside the session bus processing, or in instance_process() for the socket.
+// UI thread. The primary's requests arrive inside the session bus processing.
 
 namespace maicord::dbus {
 
@@ -37,21 +37,16 @@ enum class InstanceResult : u8 {
     primary,    // this process owns the profile: go on and start
     forwarded,  // the running instance has the request: exit
     refused,    // another process owns the profile and did not take the request: exit, never start a second client
-    unguarded,  // neither a session bus nor a socket could be used: start without the guard (logged)
+    unguarded,  // neither the session bus nor the lock file could be used: start without the guard (logged)
 };
 
 // Takes the profile or hands `request` to its owner (waiting up to `timeout_ms` for that owner's reply).
-// MAICORD_INSTANCE_BACKEND=bus|socket forces a channel (the default tries the bus first).
 InstanceResult instance_acquire(const InstanceConfig& config, const LaunchRequest& request, u32 timeout_ms) noexcept;
 
 // Called for each request that reaches the primary: a forwarded launch, or Activate/Open from a launcher. Requests that
 // arrive before a handler is set wait (the last one is kept).
 using InstanceHandler = void (*)(const LaunchRequest& request) noexcept;
 void instance_set_handler(InstanceHandler handler) noexcept;
-
-// The socket backend's waitable (null on the bus backend, where the session bus waitable covers it) and its processing.
-Waitable instance_waitable() noexcept;
-void instance_process() noexcept;
 
 void instance_release() noexcept;
 

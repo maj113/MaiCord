@@ -18,6 +18,8 @@ and registers the application root with the registry (`org.a11y.atspi.Socket.Emb
 - Bounds are logical pixels (the snapshot's DIPs) from the window's own origin; Wayland gives a client no screen position, so
   screen coordinates equal window coordinates.
 - Password fields expose no text.
+- A message offers the named actions `reply`, `view profile` and `add reaction` (`ui_access_action_message`, as Android
+  offers them to TalkBack); Windows has no UI Automation pattern for them and leaves them out.
 - The host is `src/app/accessibility/linux`: callbacks over the shared snapshot and `access_act` (deferred actions arrive as
   `wake_accessibility` events in `application_window_event`) and the frame hook. The snapshot (`accessibility_describe.cpp`),
   the actions (`accessibility_actions.cpp`) and the status announcements (`accessibility_status.cpp`) are shared with
@@ -25,7 +27,6 @@ and registers the application root with the registry (`org.a11y.atspi.Socket.Emb
 
 ## Tests
 
-- `maicord_atspi_map`: the mapping and the answers on a synthetic window, no bus.
 - `maicord_atspi_bus` (`tools/test_dbus.sh`, the bare private bus): plays `org.a11y.Bus`, the registry and a screen reader around the
   server: off means no connection; `IsEnabled` or `ScreenReaderEnabled` brings it and the `Embed`, a call, an action, the events
   of a snapshot difference, off again, and a registry that comes back.

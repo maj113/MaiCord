@@ -13,11 +13,9 @@ u32 alignment_of(char type) noexcept {
     switch (type) {
     case 'y':
     case 'g':
-    case 'v':
-        return 1;
+    case 'v': return 1;
     case 'n':
-    case 'q':
-        return 2;
+    case 'q': return 2;
     case 'x':
     case 't':
     case 'd':
@@ -30,8 +28,7 @@ u32 alignment_of(char type) noexcept {
 }
 
 u32 type_length(const char* s, u32 depth) noexcept {
-    if (depth > 32)
-        return 0;
+    if (depth > 32) return 0;
     switch (s[0]) {
     case 'y': case 'b': case 'n': case 'q': case 'i': case 'u': case 'x': case 't': case 'd': case 's': case 'o':
     case 'g': case 'v': case 'h':
@@ -45,8 +42,7 @@ u32 type_length(const char* s, u32 depth) noexcept {
         u32 members = 0;
         while (s[length] != ')') {
             const u32 member = type_length(s + length, depth + 1);
-            if (!member)
-                return 0;
+            if (!member) return 0;
             length += member;
             ++members;
         }
@@ -61,14 +57,12 @@ u32 type_length(const char* s, u32 depth) noexcept {
         const u32 value = type_length(s + 2, depth + 1);
         return value && s[2 + value] == '}' ? 3 + value : 0;
     }
-    default:
-        return 0;
+    default: return 0;
     }
 }
 
 bool ensure(Builder* b, u32 extra) noexcept {
-    if (b->failed)
-        return false;
+    if (b->failed) return false;
     if (extra > kMaxMessageBytes || b->size > kMaxMessageBytes - extra) {
         b->failed = true;
         return false;
@@ -82,24 +76,20 @@ bool ensure(Builder* b, u32 extra) noexcept {
 
 void pad_to(Builder* b, u32 alignment) noexcept {
     const u32 pad = (alignment - (b->size & (alignment - 1))) & (alignment - 1);
-    if (!pad || !ensure(b, pad))
-        return;
-    for (u32 i = 0; i < pad; ++i)
-        b->data[b->size++] = 0;
+    if (!pad || !ensure(b, pad)) return;
+    for (u32 i = 0; i < pad; ++i) b->data[b->size++] = 0;
 }
 
 void put(Builder* b, const void* value, u32 bytes, u32 alignment) noexcept {
     pad_to(b, alignment);
-    if (!ensure(b, bytes))
-        return;
+    if (!ensure(b, bytes)) return;
     copy_bytes(b->data + b->size, value, bytes);
     b->size += bytes;
 }
 
 // Records `text` in the top-level signature when no container is open.
 void note(Builder* b, const char* text, u32 length) noexcept {
-    if (b->depth != 0 || b->failed)
-        return;
+    if (b->depth != 0 || b->failed) return;
     if (b->signature_length + length > kMaxSignature) {
         b->failed = true;
         return;
@@ -135,15 +125,13 @@ bool reader_fail(Reader* r) noexcept {
 // The end of the innermost array, or of the body.
 u32 limit_of(const Reader& r) noexcept {
     for (u32 i = r.depth; i-- > 0;)
-        if (r.frames[i].kind == 'a')
-            return r.frames[i].end;
+        if (r.frames[i].kind == 'a') return r.frames[i].end;
     return r.size;
 }
 
 bool align_reader(Reader* r, u32 alignment) noexcept {
     const u32 pad = (alignment - (r->position & (alignment - 1))) & (alignment - 1);
-    if (r->position > limit_of(*r) || pad > limit_of(*r) - r->position)
-        return reader_fail(r);
+    if (r->position > limit_of(*r) || pad > limit_of(*r) - r->position) return reader_fail(r);
     r->position += pad;
     return true;
 }
@@ -152,17 +140,14 @@ bool align_reader(Reader* r, u32 alignment) noexcept {
 void finished(Reader* r, u32 type_chars) noexcept {
     if (r->depth > 0 && r->frames[r->depth - 1].kind == 'a')
         r->signature_position = r->frames[r->depth - 1].element_start;
-    else
-        r->signature_position += type_chars;
+    else r->signature_position += type_chars;
 }
 
 bool take(Reader* r, char type, void* value, u32 bytes) noexcept {
     if (reader_type(*r) != type)  // 0 once the reader failed
         return reader_fail(r);
-    if (!align_reader(r, alignment_of(type)))
-        return false;
-    if (bytes > limit_of(*r) - r->position)
-        return reader_fail(r);
+    if (!align_reader(r, alignment_of(type))) return false;
+    if (bytes > limit_of(*r) - r->position) return reader_fail(r);
     copy_bytes(value, r->data + r->position, bytes);
     r->position += bytes;
     finished(r, 1);
@@ -170,8 +155,7 @@ bool take(Reader* r, char type, void* value, u32 bytes) noexcept {
 }
 
 bool push_frame(Reader* r, const Reader::Frame& frame) noexcept {
-    if (r->depth >= kMaxDepth)
-        return reader_fail(r);
+    if (r->depth >= kMaxDepth) return reader_fail(r);
     r->frames[r->depth++] = frame;
     return true;
 }
@@ -179,28 +163,22 @@ bool push_frame(Reader* r, const Reader::Frame& frame) noexcept {
 } // namespace
 
 bool signature_valid(const char* signature) noexcept {
-    if (!signature || c_string_length(signature) > kMaxSignature)
-        return false;
+    if (!signature || c_string_length(signature) > kMaxSignature) return false;
     while (*signature) {
         const u32 length = type_length(signature, 0);
-        if (!length)
-            return false;
+        if (!length) return false;
         signature += length;
     }
     return true;
 }
 
 bool buffer_reserve(u8** data, u32 used, u32* capacity, u32 needed, u32 initial) noexcept {
-    if (needed <= *capacity)
-        return true;
+    if (needed <= *capacity) return true;
     u32 grown_capacity = *capacity ? *capacity : initial;
-    while (grown_capacity < needed)
-        grown_capacity *= 2;
+    while (grown_capacity < needed) grown_capacity *= 2;
     u8* grown = static_cast<u8*>(heap_allocate(grown_capacity));
-    if (!grown)
-        return false;
-    if (used)
-        copy_bytes(grown, *data, used);
+    if (!grown) return false;
+    if (used) copy_bytes(grown, *data, used);
     if (*data) {
         secure_clear_bytes(*data, used);
         heap_free(*data);
@@ -276,10 +254,8 @@ static void put_string(Builder* builder, const char* text, u32 length, bool is_p
     }
     const u32 word = length;
     put(builder, &word, 4, 4);
-    if (!ensure(builder, length + 1))
-        return;
-    if (length)
-        copy_bytes(builder->data + builder->size, text, length);
+    if (!ensure(builder, length + 1)) return;
+    if (length) copy_bytes(builder->data + builder->size, text, length);
     builder->data[builder->size + length] = 0;
     builder->size += length + 1;
 }
@@ -311,8 +287,7 @@ void builder_open_array(Builder* builder, const char* element_signature) noexcep
 }
 
 void builder_close_array(Builder* builder) noexcept {
-    if (!pop(builder, 'a'))
-        return;
+    if (!pop(builder, 'a')) return;
     const Builder::Frame& frame = builder->frames[builder->depth];
     const u32 length = builder->size - frame.data_start;
     if (length > kMaxArrayBytes) {
@@ -329,18 +304,14 @@ void builder_open_struct(Builder* builder, const char* full_signature) noexcept 
     push(builder, '(', 0, 0);
 }
 
-void builder_close_struct(Builder* builder) noexcept {
-    pop(builder, '(');
-}
+void builder_close_struct(Builder* builder) noexcept { pop(builder, '('); }
 
 void builder_open_entry(Builder* builder) noexcept {
     pad_to(builder, 8);
     push(builder, '{', 0, 0);
 }
 
-void builder_close_entry(Builder* builder) noexcept {
-    pop(builder, '{');
-}
+void builder_close_entry(Builder* builder) noexcept { pop(builder, '{'); }
 
 void builder_open_variant(Builder* builder, const char* value_signature) noexcept {
     const u32 length = c_string_length(value_signature);
@@ -354,9 +325,7 @@ void builder_open_variant(Builder* builder, const char* value_signature) noexcep
     push(builder, 'v', 0, 0);
 }
 
-void builder_close_variant(Builder* builder) noexcept {
-    pop(builder, 'v');
-}
+void builder_close_variant(Builder* builder) noexcept { pop(builder, 'v'); }
 
 void builder_byte_array(Builder* builder, const u8* bytes, u32 count) noexcept {
     builder_open_array(builder, "y");
@@ -404,8 +373,7 @@ void reader_init(Reader* reader, const u8* body, u32 size, const char* signature
 }
 
 char reader_type(const Reader& reader) noexcept {
-    if (reader.failed)
-        return 0;
+    if (reader.failed) return 0;
     if (reader.depth > 0 && reader.frames[reader.depth - 1].kind == 'a') {
         const Reader::Frame& frame = reader.frames[reader.depth - 1];
         return reader.position >= frame.end ? 0 : reader.signature[frame.element_start];
@@ -414,56 +382,28 @@ char reader_type(const Reader& reader) noexcept {
     return type == ')' || type == '}' ? 0 : type;
 }
 
-bool reader_byte(Reader* reader, u8* value) noexcept {
-    return take(reader, 'y', value, 1);
-}
-
 bool reader_bool(Reader* reader, bool* value) noexcept {
     u32 word = 0;
-    if (!take(reader, 'b', &word, 4))
-        return false;
-    if (word > 1)
-        return reader_fail(reader);
+    if (!take(reader, 'b', &word, 4)) return false;
+    if (word > 1) return reader_fail(reader);
     *value = word == 1;
     return true;
 }
 
-bool reader_i16(Reader* reader, i16* value) noexcept {
-    return take(reader, 'n', value, 2);
-}
+bool reader_i32(Reader* reader, i32* value) noexcept { return take(reader, 'i', value, 4); }
 
-bool reader_u16(Reader* reader, u16* value) noexcept {
-    return take(reader, 'q', value, 2);
-}
+bool reader_u32(Reader* reader, u32* value) noexcept { return take(reader, 'u', value, 4); }
 
-bool reader_i32(Reader* reader, i32* value) noexcept {
-    return take(reader, 'i', value, 4);
-}
+bool reader_u64(Reader* reader, u64* value) noexcept { return take(reader, 't', value, 8); }
 
-bool reader_u32(Reader* reader, u32* value) noexcept {
-    return take(reader, 'u', value, 4);
-}
-
-bool reader_i64(Reader* reader, i64* value) noexcept {
-    return take(reader, 'x', value, 8);
-}
-
-bool reader_u64(Reader* reader, u64* value) noexcept {
-    return take(reader, 't', value, 8);
-}
-
-bool reader_double(Reader* reader, double* value) noexcept {
-    return take(reader, 'd', value, 8);
-}
+bool reader_double(Reader* reader, double* value) noexcept { return take(reader, 'd', value, 8); }
 
 bool reader_string(Reader* reader, const char** text, u32* length) noexcept {
     const char type = reader_type(*reader);  // 0 once the reader failed
-    if (type != 's' && type != 'o' && type != 'g')
-        return reader_fail(reader);
+    if (type != 's' && type != 'o' && type != 'g') return reader_fail(reader);
     u32 bytes = 0;
     if (type == 'g') {
-        if (reader->position >= limit_of(*reader))
-            return reader_fail(reader);
+        if (reader->position >= limit_of(*reader)) return reader_fail(reader);
         bytes = reader->data[reader->position++];
     } else {
         if (!align_reader(reader, 4) || 4 > limit_of(*reader) - reader->position)
@@ -472,14 +412,11 @@ bool reader_string(Reader* reader, const char** text, u32* length) noexcept {
         reader->position += 4;
     }
     const u32 room = limit_of(*reader) - reader->position;
-    if (bytes >= room || reader->data[reader->position + bytes] != 0)
-        return reader_fail(reader);
+    if (bytes >= room || reader->data[reader->position + bytes] != 0) return reader_fail(reader);
     for (u32 i = 0; i < bytes; ++i)
-        if (reader->data[reader->position + i] == 0)
-            return reader_fail(reader);
+        if (reader->data[reader->position + i] == 0) return reader_fail(reader);
     *text = reinterpret_cast<const char*>(reader->data + reader->position);
-    if (length)
-        *length = bytes;
+    if (length) *length = bytes;
     reader->position += bytes + 1;
     finished(reader, 1);
     return true;
@@ -487,21 +424,17 @@ bool reader_string(Reader* reader, const char** text, u32* length) noexcept {
 
 bool reader_unix_fd(Reader* reader, int* fd) noexcept {
     u32 index = 0;
-    if (!take(reader, 'h', &index, 4))
-        return false;
-    if (index >= reader->fd_count || reader->fds[index] < 0)
-        return reader_fail(reader);
+    if (!take(reader, 'h', &index, 4)) return false;
+    if (index >= reader->fd_count || reader->fds[index] < 0) return reader_fail(reader);
     *fd = reader->fds[index];
     return true;
 }
 
 bool reader_enter_array(Reader* reader) noexcept {
-    if (reader_type(*reader) != 'a')
-        return reader_fail(reader);
+    if (reader_type(*reader) != 'a') return reader_fail(reader);
     const u32 position_in_signature = reader->signature_position;
     u32 length = 0;
-    if (!align_reader(reader, 4) || 4 > limit_of(*reader) - reader->position)
-        return reader_fail(reader);
+    if (!align_reader(reader, 4) || 4 > limit_of(*reader) - reader->position) return reader_fail(reader);
     copy_bytes(&length, reader->data + reader->position, 4);
     reader->position += 4;
     const char element = reader->signature[position_in_signature + 1];
@@ -514,8 +447,7 @@ bool reader_enter_array(Reader* reader) noexcept {
     frame.saved_signature = reader->signature;
     frame.saved_position = position_in_signature + type_length(reader->signature + position_in_signature, 0);
     frame.element_start = position_in_signature + 1;
-    if (!push_frame(reader, frame))
-        return false;
+    if (!push_frame(reader, frame)) return false;
     reader->signature_position = frame.element_start;
     return true;
 }
@@ -524,57 +456,46 @@ bool reader_enter_struct(Reader* reader) noexcept {
     const char type = reader_type(*reader);
     if (type != '(' && type != '{')
         return reader_fail(reader);
-    if (!align_reader(reader, 8))
-        return false;
+    if (!align_reader(reader, 8)) return false;
     Reader::Frame frame{};
     frame.kind = '(';
     frame.saved_signature = reader->signature;
     frame.saved_position = reader->signature_position + type_length(reader->signature + reader->signature_position, 0);
-    if (!push_frame(reader, frame))
-        return false;
+    if (!push_frame(reader, frame)) return false;
     ++reader->signature_position;
     return true;
 }
 
 bool reader_enter_variant(Reader* reader, const char** value_signature) noexcept {
-    if (reader_type(*reader) != 'v')
-        return reader_fail(reader);
+    if (reader_type(*reader) != 'v') return reader_fail(reader);
     // The variant's own signature is a 'g' at this position: read it without moving the outer signature.
-    if (reader->position >= limit_of(*reader))
-        return reader_fail(reader);
+    if (reader->position >= limit_of(*reader)) return reader_fail(reader);
     const u32 length = reader->data[reader->position];
     const u32 room = limit_of(*reader) - reader->position - 1;
-    if (length >= room || reader->data[reader->position + 1 + length] != 0)
-        return reader_fail(reader);
+    if (length >= room || reader->data[reader->position + 1 + length] != 0) return reader_fail(reader);
     const char* signature = reinterpret_cast<const char*>(reader->data + reader->position + 1);
-    if (type_length(signature, 0) != length)
-        return reader_fail(reader);
+    if (type_length(signature, 0) != length) return reader_fail(reader);
     reader->position += length + 2;
     Reader::Frame frame{};
     frame.kind = 'v';
     frame.saved_signature = reader->signature;
     frame.saved_position = reader->signature_position + 1;
-    if (!push_frame(reader, frame))
-        return false;
+    if (!push_frame(reader, frame)) return false;
     reader->signature = signature;
     reader->signature_position = 0;
-    if (value_signature)
-        *value_signature = signature;
+    if (value_signature) *value_signature = signature;
     return true;
 }
 
 bool reader_leave(Reader* reader) noexcept {
-    if (reader->failed || reader->depth == 0)
-        return reader_fail(reader);
+    if (reader->failed || reader->depth == 0) return reader_fail(reader);
     Reader::Frame& frame = reader->frames[reader->depth - 1];
     if (frame.kind == 'a') {
-        if (reader->position > frame.end)
-            return reader_fail(reader);
+        if (reader->position > frame.end) return reader_fail(reader);
         reader->position = frame.end;
     } else {
         while (reader_more(*reader))
-            if (!reader_skip(reader))
-                return false;
+            if (!reader_skip(reader)) return false;
     }
     reader->signature = frame.saved_signature;
     reader->signature_position = frame.saved_position;
@@ -619,29 +540,19 @@ bool reader_skip(Reader* reader) noexcept {
         const char* text;
         return reader_string(reader, &text, nullptr);
     }
-    case 'a':
-        if (!reader_enter_array(reader))
-            return false;
-        return reader_leave(reader);
+    case 'a': return reader_enter_array(reader) && reader_leave(reader);
     case '(':
     case '{':
-        if (!reader_enter_struct(reader))
-            return false;
-        return reader_leave(reader);
-    case 'v':
-        if (!reader_enter_variant(reader, nullptr))
-            return false;
-        return reader_leave(reader);
-    default:
-        return reader_fail(reader);
+        return reader_enter_struct(reader) && reader_leave(reader);
+    case 'v': return reader_enter_variant(reader, nullptr) && reader_leave(reader);
+    default: return reader_fail(reader);
     }
 }
 
 bool reader_byte_array(Reader* reader, const u8** bytes, u32* count) noexcept {
     if (reader_type(*reader) != 'a' || reader->signature[reader->signature_position + 1] != 'y')
         return reader_fail(reader);
-    if (!reader_enter_array(reader))
-        return false;
+    if (!reader_enter_array(reader)) return false;
     const Reader::Frame& frame = reader->frames[reader->depth - 1];
     *bytes = reader->data + reader->position;
     *count = frame.end - reader->position;
@@ -680,18 +591,13 @@ void field_u32(Builder* b, u8 code, u32 value) noexcept {
 bool fields_present(MessageType type, const char* path, const char* interface, const char* member, const char* error_name,
                     u32 reply_serial) noexcept {
     switch (type) {
-    case MessageType::method_call:
-        return path && member;
-    case MessageType::signal:
-        return path && interface && member;
+    case MessageType::method_call: return path && member;
+    case MessageType::signal: return path && interface && member;
     case MessageType::error:
-        if (!error_name)
-            return false;
+        if (!error_name) return false;
         [[fallthrough]];
-    case MessageType::method_return:
-        return reply_serial != 0;
-    default:
-        return false;
+    case MessageType::method_return: return reply_serial != 0;
+    default: return false;
     }
 }
 
@@ -711,20 +617,14 @@ bool message_serialize(const MessageHeader& header, const Builder& body, u8** bl
     builder_u32(&h, body.size);
     builder_u32(&h, header.serial);
     builder_open_array(&h, "(yv)");
-    if (header.path)
-        field_string(&h, 1, 'o', header.path);
-    if (header.interface)
-        field_string(&h, 2, 's', header.interface);
-    if (header.member)
-        field_string(&h, 3, 's', header.member);
-    if (header.error_name)
-        field_string(&h, 4, 's', header.error_name);
+    if (header.path) field_string(&h, 1, 'o', header.path);
+    if (header.interface) field_string(&h, 2, 's', header.interface);
+    if (header.member) field_string(&h, 3, 's', header.member);
+    if (header.error_name) field_string(&h, 4, 's', header.error_name);
     if (header.type == MessageType::method_return || header.type == MessageType::error)
         field_u32(&h, 5, header.reply_serial);
-    if (header.destination)
-        field_string(&h, 6, 's', header.destination);
-    if (body.signature_length)
-        field_string(&h, 8, 'g', body.signature);
+    if (header.destination) field_string(&h, 6, 's', header.destination);
+    if (body.signature_length) field_string(&h, 8, 'g', body.signature);
     builder_close_array(&h);
     pad_to(&h, 8);
     const u32 header_bytes = h.size;
@@ -734,26 +634,22 @@ bool message_serialize(const MessageHeader& header, const Builder& body, u8** bl
         builder_release(&h);
         return false;
     }
-    if (body.size)
-        copy_bytes(h.data + header_bytes, body.data, body.size);
+    if (body.size) copy_bytes(h.data + header_bytes, body.data, body.size);
     *block = h.data;
     *bytes = header_bytes + body.size;
     return true;
 }
 
 u32 message_size_at(const u8* bytes, u32 count) noexcept {
-    if (count < 16)
-        return 0;
-    if (bytes[0] != 'l' || bytes[3] != 1)
-        return kMaxMessageBytes + 1;
+    if (count < 16) return 0;
+    if (bytes[0] != 'l' || bytes[3] != 1) return kMaxMessageBytes + 1;
     u32 body = 0;
     u32 fields = 0;
     copy_bytes(&body, bytes + 4, 4);
     copy_bytes(&fields, bytes + 12, 4);
     const u64 header = (16ull + fields + 7) & ~7ull;
     const u64 total = header + body;
-    if (fields > kMaxArrayBytes || total > kMaxMessageBytes)
-        return kMaxMessageBytes + 1;
+    if (fields > kMaxArrayBytes || total > kMaxMessageBytes) return kMaxMessageBytes + 1;
     return static_cast<u32>(total);
 }
 
@@ -761,14 +657,12 @@ bool message_parse(Message* message, u8* buffer, u32 size) noexcept {
     clear_bytes(message, static_cast<u32>(sizeof(*message)));
     message->buffer = buffer;
     message->buffer_size = size;
-    for (u32 i = 0; i < kMaxFds; ++i)
-        message->fds[i] = -1;
+    for (u32 i = 0; i < kMaxFds; ++i) message->fds[i] = -1;
     const auto fail = [&]() {
         message_release(message);
         return false;
     };
-    if (message_size_at(buffer, size) != size)
-        return fail();
+    if (message_size_at(buffer, size) != size) return fail();
     message->type = static_cast<MessageType>(buffer[1]);
     message->flags = buffer[2];
     u32 body = 0;
@@ -787,12 +681,10 @@ bool message_parse(Message* message, u8* buffer, u32 size) noexcept {
     u32 declared_fds = 0;
     while (position < end) {
         position = (position + 7) & ~7u;
-        if (position >= end || end - position < 4)
-            return fail();
+        if (position >= end || end - position < 4) return fail();
         const u8 code = buffer[position++];
         const u8 signature_length = buffer[position++];
-        if (signature_length != 1 || position + 2 > end || buffer[position + 1] != 0)
-            return fail();
+        if (signature_length != 1 || position + 2 > end || buffer[position + 1] != 0) return fail();
         const char type = static_cast<char>(buffer[position]);
         position += 2;
         const char* text = nullptr;
@@ -800,26 +692,21 @@ bool message_parse(Message* message, u8* buffer, u32 size) noexcept {
         if (type == 'o' || type == 's') {
             position = (position + 3) & ~3u;
             u32 length = 0;
-            if (position + 4 > end)
-                return fail();
+            if (position + 4 > end) return fail();
             copy_bytes(&length, buffer + position, 4);
             position += 4;
-            if (length >= end - position || buffer[position + length] != 0)
-                return fail();
+            if (length >= end - position || buffer[position + length] != 0) return fail();
             text = reinterpret_cast<const char*>(buffer + position);
             position += length + 1;
         } else if (type == 'g') {
-            if (position >= end)
-                return fail();
+            if (position >= end) return fail();
             const u32 length = buffer[position++];
-            if (length >= end - position || buffer[position + length] != 0)
-                return fail();
+            if (length >= end - position || buffer[position + length] != 0) return fail();
             text = reinterpret_cast<const char*>(buffer + position);
             position += length + 1;
         } else if (type == 'u') {
             position = (position + 3) & ~3u;
-            if (position + 4 > end)
-                return fail();
+            if (position + 4 > end) return fail();
             copy_bytes(&value, buffer + position, 4);
             position += 4;
         } else {
@@ -848,8 +735,7 @@ bool message_parse(Message* message, u8* buffer, u32 size) noexcept {
 
 void message_release(Message* message) noexcept {
     for (u32 i = 0; i < message->fd_count; ++i)
-        if (message->fds[i] >= 0)
-            sys_close(message->fds[i]);
+        if (message->fds[i] >= 0) sys_close(message->fds[i]);
     if (message->buffer) {
         secure_clear_bytes(message->buffer, message->buffer_size);
         heap_free(message->buffer);
@@ -859,28 +745,24 @@ void message_release(Message* message) noexcept {
 
 bool message_clone(Message* clone, const Message& source) noexcept {
     u8* copy = static_cast<u8*>(heap_allocate(source.buffer_size ? source.buffer_size : 1));
-    if (!copy)
-        return false;
+    if (!copy) return false;
     copy_bytes(copy, source.buffer, source.buffer_size);
     const u32 fd_count = source.fd_count;
     int fds[kMaxFds];
     for (u32 i = 0; i < fd_count; ++i) {
         const long duplicate = sys_fcntl(source.fds[i], kFcntlDuplicateCloseOnExec, 0);
         if (syscall_failed(duplicate)) {
-            for (u32 j = 0; j < i; ++j)
-                sys_close(fds[j]);
+            for (u32 j = 0; j < i; ++j) sys_close(fds[j]);
             heap_free(copy);
             return false;
         }
         fds[i] = static_cast<int>(duplicate);
     }
     if (!message_parse(clone, copy, source.buffer_size)) {
-        for (u32 i = 0; i < fd_count; ++i)
-            sys_close(fds[i]);
+        for (u32 i = 0; i < fd_count; ++i) sys_close(fds[i]);
         return false;
     }
-    for (u32 i = 0; i < fd_count; ++i)
-        clone->fds[i] = fds[i];
+    for (u32 i = 0; i < fd_count; ++i) clone->fds[i] = fds[i];
     clone->fd_count = fd_count;
     return true;
 }

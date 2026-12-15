@@ -76,8 +76,7 @@ struct Runtime {
 
 const char* property(const Dict* props, const char* key) noexcept {
     for (u32 i = 0; props && i < props->n_items; ++i)
-        if (stream_audio_text_equal(props->items[i].key, key))
-            return props->items[i].value;
+        if (stream_audio_text_equal(props->items[i].key, key)) return props->items[i].value;
     return nullptr;
 }
 
@@ -88,45 +87,38 @@ bool recorded(const Runtime& r, const NodeEntry& node) noexcept {
 
 const NodeEntry* find_node(const Runtime& r, u32 id) noexcept {
     for (const NodeEntry& node : r.nodes)
-        if (node.used && node.id == id)
-            return &node;
+        if (node.used && node.id == id) return &node;
     return nullptr;
 }
 
 bool linked(const Runtime& r, u32 output, u32 input) noexcept {
     for (u32 i = 0; i < r.link_count; ++i)
-        if (r.links[i].output_port == output && r.links[i].input_port == input)
-            return true;
+        if (r.links[i].output_port == output && r.links[i].input_port == input) return true;
     return false;
 }
 
 void create_link(Runtime& r, const PortEntry& output, const PortEntry& input) noexcept {
-    if (r.link_count == kLinks)
-        return;
+    if (r.link_count == kLinks) return;
     char text[4][12];
     const u32 values[4]{output.id, input.id, output.node, input.node};
-    for (u32 i = 0; i < 4; ++i)
-        text[i][decimal_write(text[i], values[i])] = 0;
+    for (u32 i = 0; i < 4; ++i) text[i][decimal_write(text[i], values[i])] = 0;
     const DictItem items[]{{"link.output.port", text[0]}, {"link.input.port", text[1]},  {"link.output.node", text[2]},
                            {"link.input.node", text[3]},  {"object.linger", "false"}};
     const Dict props{0, sizeof(items) / sizeof(items[0]), items};
     auto* core = reinterpret_cast<Interface*>(r.core);
     auto* proxy = static_cast<Proxy*>(static_cast<const CoreMethods*>(core->cb.funcs)
                                           ->create_object(core->cb.data, "link-factory", kTypeLink, kVersionLink, &props, 0));
-    if (proxy)
-        r.links[r.link_count++] = {output.id, input.id, proxy};
+    if (proxy) r.links[r.link_count++] = {output.id, input.id, proxy};
 }
 
 // Links every recorded output port to the capture's matching inputs that are not linked yet.
 void relink(Runtime& r) noexcept {
     const u32 own_node = r.api->pw_stream_get_node_id(r.stream);
-    if (own_node == kAnyId)
-        return;
+    if (own_node == kAnyId) return;
     for (u32 i = 0; i < r.port_count; ++i) {
         const PortEntry& output = r.ports[i];
         const NodeEntry* node = output.output ? find_node(r, output.node) : nullptr;
-        if (!node || !recorded(r, *node))
-            continue;
+        if (!node || !recorded(r, *node)) continue;
         for (u32 k = 0; k < r.port_count; ++k) {
             const PortEntry& input = r.ports[k];
             if (!input.output && input.node == own_node && (output.inputs & input.inputs) &&
@@ -138,8 +130,7 @@ void relink(Runtime& r) noexcept {
 
 void on_node_info(void* data, const NodeInfo* info) noexcept {
     auto& node = *static_cast<NodeEntry*>(data);
-    if (!info || !info->props || node.known)
-        return;
+    if (!info || !info->props || node.known) return;
     node.process = stream_audio_property_number(property(info->props, "application.process.id"));
     node.known = true;
     relink(*node.runtime);
@@ -147,16 +138,14 @@ void on_node_info(void* data, const NodeInfo* info) noexcept {
 const NodeEvents kNodeEvents{0, on_node_info, nullptr};
 
 void forget_node(Runtime& r, NodeEntry& node) noexcept {
-    if (node.proxy)
-        r.api->pw_proxy_destroy(node.proxy);
+    if (node.proxy) r.api->pw_proxy_destroy(node.proxy);
     node = {};
 }
 
 void on_global(void* data, u32 id, u32, const char* type, u32, const Dict* props) noexcept {
     auto& r = *static_cast<Runtime*>(data);
     if (stream_audio_text_equal(type, kTypeNode)) {
-        if (!stream_audio_text_equal(property(props, "media.class"), "Stream/Output/Audio"))
-            return;
+        if (!stream_audio_text_equal(property(props, "media.class"), "Stream/Output/Audio")) return;
         NodeEntry* slot = nullptr;
         for (NodeEntry& node : r.nodes)
             if (!node.used) {
@@ -167,8 +156,7 @@ void on_global(void* data, u32 id, u32, const char* type, u32, const Dict* props
         Proxy* proxy = slot ? static_cast<const RegistryMethods*>(registry->cb.funcs)
                                   ->bind(registry->cb.data, id, kTypeNode, kVersionNode, 0)
                             : nullptr;
-        if (!proxy)
-            return;
+        if (!proxy) return;
         *slot = {&r, proxy, {}, id, 0, true, false};
         auto* node = reinterpret_cast<Interface*>(proxy);
         static_cast<const NodeMethods*>(node->cb.funcs)->add_listener(node->cb.data, &slot->hook, &kNodeEvents, slot);
@@ -183,8 +171,7 @@ void on_global(void* data, u32 id, u32, const char* type, u32, const Dict* props
                                  : stream_audio_text_equal(channel, "FL")   ? 1
                                  : stream_audio_text_equal(channel, "FR") ? 2
                                                                            : 0;
-        if (!inputs)
-            return;
+        if (!inputs) return;
         r.ports[r.port_count++] = {id, stream_audio_property_number(property(props, "node.id")), output, inputs};
     } else {
         return;
@@ -195,11 +182,9 @@ void on_global(void* data, u32 id, u32, const char* type, u32, const Dict* props
 void on_global_remove(void* data, u32 id) noexcept {
     auto& r = *static_cast<Runtime*>(data);
     for (NodeEntry& node : r.nodes)
-        if (node.used && node.id == id)
-            forget_node(r, node);
+        if (node.used && node.id == id) forget_node(r, node);
     for (u32 i = 0; i < r.port_count; ++i)
-        if (r.ports[i].id == id)
-            r.ports[i] = r.ports[--r.port_count];
+        if (r.ports[i].id == id) r.ports[i] = r.ports[--r.port_count];
     // A port that went took its links with it: forget their proxies.
     for (u32 i = 0; i < r.link_count;) {
         if (r.links[i].output_port == id || r.links[i].input_port == id) {
@@ -224,8 +209,7 @@ void on_state(void* data, i32, i32 state, const char* error) noexcept {
 void on_process(void* data) noexcept {
     auto& r = *static_cast<Runtime*>(data);
     Buffer* buffer = r.api->pw_stream_dequeue_buffer(r.stream);
-    if (!buffer)
-        return;
+    if (!buffer) return;
     const SpaBuffer* spa = buffer->buffer;
     const Data* plane = spa && spa->n_datas ? &spa->datas[0] : nullptr;
     if (plane && plane->data && plane->chunk && plane->chunk->offset <= plane->maxsize &&
@@ -249,40 +233,30 @@ void destroy(Runtime* r) noexcept {
     const Api* a = r->api;
     if (r->loop) {
         a->pw_thread_loop_lock(r->loop);
-        for (u32 i = 0; i < r->link_count; ++i)
-            a->pw_proxy_destroy(r->links[i].proxy);
+        for (u32 i = 0; i < r->link_count; ++i) a->pw_proxy_destroy(r->links[i].proxy);
         r->link_count = 0;
         for (NodeEntry& node : r->nodes)
-            if (node.used)
-                forget_node(*r, node);
-        if (r->stream)
-            a->pw_stream_destroy(r->stream);
-        if (r->registry)
-            a->pw_proxy_destroy(reinterpret_cast<Proxy*>(r->registry));
-        if (r->core)
-            a->pw_core_disconnect(r->core);
+            if (node.used) forget_node(*r, node);
+        if (r->stream) a->pw_stream_destroy(r->stream);
+        if (r->registry) a->pw_proxy_destroy(reinterpret_cast<Proxy*>(r->registry));
+        if (r->core) a->pw_core_disconnect(r->core);
         a->pw_thread_loop_unlock(r->loop);
         a->pw_thread_loop_stop(r->loop);
     }
-    if (r->context)
-        a->pw_context_destroy(r->context);
-    if (r->loop)
-        a->pw_thread_loop_destroy(r->loop);
+    if (r->context) a->pw_context_destroy(r->context);
+    if (r->loop) a->pw_thread_loop_destroy(r->loop);
     pages_release(r, sizeof(Runtime));
 }
 
 // Whether a PipeWire daemon listens for this user: PIPEWIRE_REMOTE names one, or $XDG_RUNTIME_DIR/pipewire-0 exists.
 bool daemon_present() noexcept {
-    if (environment_get("PIPEWIRE_REMOTE"))
-        return true;
+    if (environment_get("PIPEWIRE_REMOTE")) return true;
     const char* runtime = environment_get("XDG_RUNTIME_DIR");
-    if (!runtime)
-        return false;
+    if (!runtime) return false;
     char path[512];
     const u32 length = c_string_length(runtime);
     static constexpr char kSocket[] = "/pipewire-0";
-    if (length + sizeof(kSocket) > sizeof(path))
-        return false;
+    if (length + sizeof(kSocket) > sizeof(path)) return false;
     copy_bytes(path, runtime, length);
     copy_bytes(path + length, kSocket, sizeof(kSocket));
     return sys_access(path, 0) == 0;
@@ -298,11 +272,9 @@ StreamAudioMethod stream_audio_method() noexcept {
 bool stream_audio_start(StreamAudioCapture* capture, const StreamAudioOptions& options,
                         const StreamAudioSink& sink) noexcept {
     const Api* a = api();
-    if (capture->runtime || !a)
-        return false;
+    if (capture->runtime || !a) return false;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return false;
+    if (!r) return false;
     r->api = a;
     r->sink = sink;
     r->options = options;
@@ -355,8 +327,7 @@ bool stream_audio_start(StreamAudioCapture* capture, const StreamAudioOptions& o
 }
 
 void stream_audio_stop(StreamAudioCapture* capture) noexcept {
-    if (!capture->runtime)
-        return;
+    if (!capture->runtime) return;
     destroy(static_cast<Runtime*>(capture->runtime));
     capture->runtime = nullptr;
 }

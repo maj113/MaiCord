@@ -6,9 +6,6 @@
 // org.freedesktop.DBus.Properties and Introspectable interfaces of an exported object, and portal Request handles.
 
 namespace maicord::dbus {
-
-// Names ----------------------------------------------------------------------------------------------------------------
-
 // Gives up a name this connection owns. True when the bus says it was released.
 inline bool connection_release_name(Connection* connection, const char* name, u32 timeout_ms) noexcept {
     return connection_name_reply(connection, name, false, timeout_ms) == 1;
@@ -20,8 +17,6 @@ using NameWatchHandler = void (*)(bool owned) noexcept;
 // (8 watches) is full. The first call of the handler comes from the connection's processing, never from this call.
 u32 connection_watch_name(Connection* connection, const char* name, NameWatchHandler handler) noexcept;
 void connection_unwatch_name(Connection* connection, u32 id) noexcept;
-
-// Properties and introspection -----------------------------------------------------------------------------------------
 
 // Writes the variant (builder_open_variant, the value, builder_close_variant) of the property at `index` of the object's
 // list to `body`.
@@ -39,8 +34,6 @@ struct ExportedObject {
 // Answers org.freedesktop.DBus.Properties (Get, GetAll; Set is refused as read-only), Introspectable.Introspect and
 // nothing else. True when `call` was one of those and a reply (or error) was sent.
 bool object_handle_standard(Connection* connection, const Message& call, const ExportedObject& object) noexcept;
-
-// Portal requests ------------------------------------------------------------------------------------------------------
 
 // A portal method that returns a Request handle answers later with Request.Response(u code, a{sv} results) on that handle.
 // The handle's path is known from the caller's unique name and the handle_token passed in the call's options, so the

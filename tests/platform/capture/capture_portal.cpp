@@ -40,8 +40,7 @@ i32 run_capture(bool cursor, u8 kinds, u32 stop_after_ms = 0) noexcept {
     options.cursor = cursor;
     options.max_fps = 30;
     ScreenCapture* capture = capture_start(options, {&g_outcome, on_frame, on_ended, nullptr});
-    if (!capture)
-        return -2;
+    if (!capture) return -2;
     const u32 waited = wait_one(g_outcome.done, stop_after_ms ? stop_after_ms : 15'000);
     capture_stop(capture);
     return waited == WAIT_OBJECT_0 ? static_cast<i32>(g_outcome.ended) - 1 : -1;
@@ -64,8 +63,7 @@ void test_mock() noexcept {
     check(!find_line("ScreenCast.OpenPipeWireRemote"), "portal: nothing is opened after a cancel");
     check(find_line("Session.Close /org/freedesktop/portal/desktop/session/") != nullptr,
           "portal: the session is closed after a cancel");
-    if (!create || !select || !start)
-        dump_log();
+    if (!create || !select || !start) dump_log();
 
     clear_log();
     set_mode("screencast-cancel", false);
@@ -110,8 +108,7 @@ MAICORD_TEST_ENTRY(maicord_capture_portal_entry) {
     }
     g_control = connection_open_address(environment_get("MAICORD_DBUS_TEST_ADDRESS"));
     check(g_control != nullptr, "a control connection to the mock");
-    if (!g_control)
-        test_exit(g_failures, "capture_portal");
+    if (!g_control) test_exit(g_failures, "capture_portal");
     control("Reset", nullptr);
     test_mock();
     connection_close(g_control);

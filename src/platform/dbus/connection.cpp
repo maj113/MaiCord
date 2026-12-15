@@ -62,16 +62,21 @@ struct Pending {
     u64 deadline;  // monotonic milliseconds; ~0 for none
 };
 
+// The bus's rule (RemoveMatch takes it again) holds the path, interface, member and arg0 the signals must have: their
+// values in it, where each starts and its length (0: any).
 struct Subscription {
     bool active;
     SignalHandler handler;
     void* context;
-    char path[128];
-    char interface[96];
-    char member[64];
-    char arg0[96];
-    char rule[400];  // the bus's rule, for RemoveMatch
+    u16 value_at[4], value_length[4];
+    char rule[400];
 };
+
+bool value_matches(const Subscription& s, u32 index, const char* text) noexcept {
+    const u32 length = s.value_length[index];
+    return !length ||
+           (text && c_string_length(text) == length && bytes_equal(s.rule + s.value_at[index], text, length));
+}
 
 struct Route {
     bool used;
@@ -108,16 +113,13 @@ struct Connection {
 bool poll_until(int fd, i16 events, u64 deadline) noexcept {
     for (;;) {
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= deadline)
-            return false;
+        if (now >= deadline) return false;
         const u64 left = deadline - now;
         TimeSpec timeout{static_cast<i64>(left / 1000), static_cast<i64>(left % 1000) * 1000000};
         PollFd poll{fd, events, 0};
         const long ready = sys_ppoll(&poll, 1, &timeout);
-        if (ready > 0)
-            return true;
-        if (ready < 0 && -ready != kErrorInterrupted)
-            return false;
+        if (ready > 0) return true;
+        if (ready < 0 && -ready != kErrorInterrupted) return false;
     }
 }
 
@@ -138,15 +140,12 @@ bool send_all_blocking(int fd, const u8* bytes, u32 count, u64 deadline) noexcep
     u32 done = 0;
     while (done != count) {
         const long sent = send_some(fd, bytes + done, count - done);
-        if (sent == -kErrorInterrupted)
-            continue;
+        if (sent == -kErrorInterrupted) continue;
         if (sent == -kErrorAgain) {
-            if (!poll_until(fd, kPollOut, deadline))
-                return false;
+            if (!poll_until(fd, kPollOut, deadline)) return false;
             continue;
         }
-        if (syscall_failed(sent) || sent == 0)
-            return false;
+        if (syscall_failed(sent) || sent == 0) return false;
         done += static_cast<u32>(sent);
     }
     return true;
@@ -160,41 +159,41 @@ bool read_line(int fd, char* line, u32 capacity, u64 deadline) noexcept {
     u32 length = 0;
     for (;;) {
         const long got = sys_recv(fd, line + length, capacity - length, kMsgPeek);
-        if (got == -kErrorInterrupted)
-            continue;
+        if (got == -kErrorInterrupted) continue;
         if (got == -kErrorAgain) {
-            if (!poll_until(fd, kPollIn, deadline))
-                return false;
+            if (!poll_until(fd, kPollIn, deadline)) return false;
             continue;
         }
-        if (syscall_failed(got) || got == 0)
-            return false;
+        if (syscall_failed(got) || got == 0) return false;
         u32 take = 0;
         bool ended = false;
-        while (take < static_cast<u32>(got) && !ended)
-            ended = line[length + take++] == '\n';
+        while (take < static_cast<u32>(got) && !ended) ended = line[length + take++] == '\n';
         long taken = sys_read(fd, line + length, take);
-        while (taken == -kErrorInterrupted)
-            taken = sys_read(fd, line + length, take);
-        if (taken != static_cast<long>(take))
-            return false;
+        while (taken == -kErrorInterrupted) taken = sys_read(fd, line + length, take);
+        if (taken != static_cast<long>(take)) return false;
         length += take;
         if (ended) {
             --length;
-            if (length && line[length - 1] == '\r')
-                --length;
+            if (length && line[length - 1] == '\r') --length;
             line[length] = 0;
             return true;
         }
-        if (length >= capacity)
-            return false;
+        if (length >= capacity) return false;
     }
 }
 
-bool starts_with(const char* text, const char* prefix) noexcept {
-    while (*prefix && *text == *prefix)
-        ++text, ++prefix;
-    return *prefix == 0;
+// A bus that keeps failing (the session bus tries again for as long as the client runs) is reported by its first two
+// failed attempts only, until a connection succeeds: the first attempt is the single-instance check at the entry, before
+// the log is open, so the second (the first retry) is the one the log keeps.
+constexpr u32 kReportedFailures = 2;
+u32 g_failed_attempts;
+
+void log_failure(LogLevel level, const char* text) noexcept {
+    if (g_failed_attempts < kReportedFailures) log_write(level, "dbus", text);
+}
+
+void note_failure() noexcept {
+    if (g_failed_attempts < kReportedFailures) ++g_failed_attempts;
 }
 
 // The authentication exchange of the specification, with EXTERNAL (the uid as hex of its decimal digits).
@@ -209,16 +208,15 @@ bool authenticate(int fd) noexcept {
     copy_bytes(request + length, verb, sizeof(verb) - 1);
     length += sizeof(verb) - 1;
     for (u32 i = 0; i < digits; ++i) {
-        request[length++] = "0123456789abcdef"[static_cast<u8>(decimal[i]) >> 4];
-        request[length++] = "0123456789abcdef"[static_cast<u8>(decimal[i]) & 15];
+        request[length++] = ascii_hex_digit(static_cast<u8>(decimal[i]) >> 4);
+        request[length++] = ascii_hex_digit(static_cast<u8>(decimal[i]));
     }
     request[length++] = '\r';
     request[length++] = '\n';
-    if (!send_all_blocking(fd, reinterpret_cast<const u8*>(request), length, deadline))
-        return false;
+    if (!send_all_blocking(fd, reinterpret_cast<const u8*>(request), length, deadline)) return false;
     char line[256];
-    if (!read_line(fd, line, sizeof(line), deadline) || !starts_with(line, "OK ")) {
-        log_write(LogLevel::warning, "dbus", "the bus refused EXTERNAL authentication");
+    if (!read_line(fd, line, sizeof(line), deadline) || !c_string_starts(line, "OK ")) {
+        log_failure(LogLevel::warning, "the bus refused EXTERNAL authentication");
         return false;
     }
     // Descriptors only ever come in (a portal's PipeWire remote): whether the bus agrees, the handshake goes on.
@@ -231,28 +229,24 @@ bool authenticate(int fd) noexcept {
 }
 
 void close_descriptors(int* fds, u32* count) noexcept {
-    for (u32 i = 0; i < *count; ++i)
-        sys_close(fds[i]);
+    for (u32 i = 0; i < *count; ++i) sys_close(fds[i]);
     *count = 0;
 }
 
 void disconnect(Connection* c) noexcept {
-    if (!c->alive)
-        return;
+    if (!c->alive) return;
     c->alive = false;
     // The pending calls end with the connection.
     Pending pending[kMaxPending];
     const u32 count = c->pending_count;
     copy_bytes(pending, c->pending, count * static_cast<u32>(sizeof(Pending)));
     c->pending_count = 0;
-    for (u32 i = 0; i < count; ++i)
-        pending[i].handler(pending[i].context, Status::disconnected, nullptr);
+    for (u32 i = 0; i < count; ++i) pending[i].handler(pending[i].context, Status::disconnected, nullptr);
 }
 
 // Queues bytes at the end of the output queue.
 bool queue_output(Connection* c, const u8* bytes, u32 count) noexcept {
-    if (count > kMaxOutputBytes || c->output_used > kMaxOutputBytes - count)
-        return false;
+    if (count > kMaxOutputBytes || c->output_used > kMaxOutputBytes - count) return false;
     if (!buffer_reserve(&c->output, c->output_used, &c->output_capacity, c->output_used + count, 4096))
         return false;
     copy_bytes(c->output + c->output_used, bytes, count);
@@ -265,10 +259,8 @@ u32 send_until_full(Connection* c, const u8* bytes, u32 count) noexcept {
     u32 done = 0;
     while (done != count) {
         const long sent = send_some(c->fd, bytes + done, count - done);
-        if (sent == -kErrorInterrupted)
-            continue;
-        if (sent == -kErrorAgain)
-            break;
+        if (sent == -kErrorInterrupted) continue;
+        if (sent == -kErrorAgain) break;
         if (syscall_failed(sent) || sent == 0) {
             disconnect(c);
             break;
@@ -278,36 +270,27 @@ u32 send_until_full(Connection* c, const u8* bytes, u32 count) noexcept {
     return done;
 }
 
-// Sends as much of the queue as the socket takes (on a live connection).
 void flush_output(Connection* c) noexcept {
     const u32 sent = send_until_full(c, c->output, c->output_used);
-    if (!c->alive)
-        return;
+    if (!c->alive) return;
     c->output_used -= sent;
-    if (sent && c->output_used)
-        copy_bytes(c->output, c->output + sent, c->output_used);
+    if (sent && c->output_used) copy_bytes(c->output, c->output + sent, c->output_used);
 }
 
-// Sends one serialised message.
 bool transmit(Connection* c, const u8* block, u32 bytes) noexcept {
-    if (!c->alive)
-        return false;
+    if (!c->alive) return false;
     if (c->output_used) {
-        if (!queue_output(c, block, bytes))
-            return false;
+        if (!queue_output(c, block, bytes)) return false;
         flush_output(c);
         return c->alive;
     }
     const u32 done = send_until_full(c, block, bytes);
-    if (!c->alive)
-        return false;
-    return done == bytes || queue_output(c, block + done, bytes - done);
+    return c->alive && (done == bytes || queue_output(c, block + done, bytes - done));
 }
 
 u32 take_serial(Connection* c) noexcept {
     u32 serial = c->next_serial++;
-    if (serial == 0)
-        serial = c->next_serial++;
+    if (serial == 0) serial = c->next_serial++;
     return serial;
 }
 
@@ -320,20 +303,17 @@ bool send_message(Connection* c, MessageHeader header, const Builder* body, u32*
     header.serial = take_serial(c);
     u8* block = nullptr;
     u32 bytes = 0;
-    if (!message_serialize(header, *body, &block, &bytes))
-        return false;
+    if (!message_serialize(header, *body, &block, &bytes)) return false;
     const bool sent = transmit(c, block, bytes);
     secure_clear_bytes(block, bytes);
     heap_free(block);
-    if (sent && serial)
-        *serial = header.serial;
+    if (sent && serial) *serial = header.serial;
     return sent;
 }
 
 void dispatch_reply(Connection* c, const Message& message) noexcept {
     for (u32 i = 0; i < c->pending_count; ++i) {
-        if (c->pending[i].serial != message.reply_serial)
-            continue;
+        if (c->pending[i].serial != message.reply_serial) continue;
         const Pending call = c->pending[i];
         c->pending[i] = c->pending[--c->pending_count];
         call.handler(call.context, message.type == MessageType::error ? Status::error_reply : Status::ok, &message);
@@ -346,15 +326,10 @@ void dispatch_signal(Connection* c, const Message& message) noexcept {
     // what a slot holds is copied before its handler runs.
     for (u32 i = 0; i < c->subscription_count; ++i) {
         const Subscription& s = c->subscriptions[i];
-        if (!s.active)
+        if (!s.active || !value_matches(s, 0, message.path) || !value_matches(s, 1, message.interface) ||
+            !value_matches(s, 2, message.member))
             continue;
-        if (s.path[0] && !c_string_equal(s.path, message.path))
-            continue;
-        if (s.interface[0] && (!message.interface || !c_string_equal(s.interface, message.interface)))
-            continue;
-        if (s.member[0] && (!message.member || !c_string_equal(s.member, message.member)))
-            continue;
-        if (s.arg0[0]) {
+        if (s.value_length[3]) {
             // The first argument, when it is a string, must equal the filter (the bus applies the same rule to its own
             // delivery, but an overlapping subscription's rule lets this signal through).
             Reader reader;
@@ -363,7 +338,7 @@ void dispatch_signal(Connection* c, const Message& message) noexcept {
             u32 first_length = 0;
             const char type = reader_type(reader);
             if ((type != 's' && type != 'o') || !reader_string(&reader, &first, &first_length) ||
-                !c_string_equal(s.arg0, first))
+                !value_matches(s, 3, first))
                 continue;
         }
         const SignalHandler handler = s.handler;
@@ -375,19 +350,16 @@ void dispatch_signal(Connection* c, const Message& message) noexcept {
 void dispatch_call(Connection* c, const Message& message) noexcept {
     if (message.interface && c_string_equal(message.interface, "org.freedesktop.DBus.Peer") &&
         c_string_equal(message.member, "Ping")) {
-        if (!(message.flags & flag_no_reply_expected))
-            connection_reply(c, message, nullptr);
+        if (!(message.flags & flag_no_reply_expected)) connection_reply(c, message, nullptr);
         return;
     }
     for (const Route& route : c->routes) {
         if (route.used && c_string_equal(route.path, message.path)) {
-            if (route.handler(nullptr, c, message))
-                return;
+            if (route.handler(nullptr, c, message)) return;
             break;
         }
     }
-    if (c->method_handler && c->method_handler(c->method_context, c, message))
-        return;
+    if (c->method_handler && c->method_handler(c->method_context, c, message)) return;
     if (!(message.flags & flag_no_reply_expected))
         connection_reply_error(c, message, "org.freedesktop.DBus.Error.UnknownMethod", "no such method");
 }
@@ -404,8 +376,7 @@ void dispatch(Connection* c, const Message& message) noexcept {
     case MessageType::method_call:
         dispatch_call(c, message);
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
@@ -413,20 +384,17 @@ bool grow_input(Connection* c, u32 needed) noexcept {
     return buffer_reserve(&c->input, c->input_used, &c->input_capacity, needed, 8192);
 }
 
-// Takes complete messages out of the input buffer and dispatches each.
 void extract_messages(Connection* c) noexcept {
     while (c->alive) {
         const u32 size = message_size_at(c->input, c->input_used);
-        if (size == 0)
-            return;
+        if (size == 0) return;
         if (size > kMaxMessageBytes) {
             log_write(LogLevel::warning, "dbus", "the bus sent an invalid message header");
             disconnect(c);
             return;
         }
         if (size > c->input_used) {
-            if (!grow_input(c, size))
-                disconnect(c);
+            if (!grow_input(c, size)) disconnect(c);
             return;
         }
         u8* block = static_cast<u8*>(heap_allocate(size + 1));
@@ -436,8 +404,7 @@ void extract_messages(Connection* c) noexcept {
         }
         copy_bytes(block, c->input, size);
         c->input_used -= size;
-        if (c->input_used)
-            copy_bytes(c->input, c->input + size, c->input_used);
+        if (c->input_used) copy_bytes(c->input, c->input + size, c->input_used);
         Message message;
         if (!message_parse(&message, block, size)) {
             log_write(LogLevel::warning, "dbus", "the bus sent a malformed message");
@@ -468,10 +435,8 @@ void read_input(Connection* c) noexcept {
         header.control = control;
         header.control_length = sizeof(control);
         const long got = syscall3(kCallRecvmsg, c->fd, reinterpret_cast<long>(&header), kMsgDontwait | kMsgCmsgCloexec);
-        if (got == -kErrorInterrupted)
-            continue;
-        if (got == -kErrorAgain)
-            return;
+        if (got == -kErrorInterrupted) continue;
+        if (got == -kErrorAgain) return;
         if (syscall_failed(got) || got == 0) {
             disconnect(c);
             return;
@@ -479,8 +444,7 @@ void read_input(Connection* c) noexcept {
         // Descriptors that came with these bytes join the queue the messages draw from.
         for (usize offset = 0; offset + sizeof(CmsgHdr) <= header.control_length;) {
             const CmsgHdr* cmsg = reinterpret_cast<const CmsgHdr*>(control + offset);
-            if (cmsg->length < sizeof(CmsgHdr) || offset + cmsg->length > header.control_length)
-                break;
+            if (cmsg->length < sizeof(CmsgHdr) || offset + cmsg->length > header.control_length) break;
             if (cmsg->level == kSolSocket && cmsg->type == kScmRights) {
                 const u32 n = static_cast<u32>((cmsg->length - sizeof(CmsgHdr)) / 4);
                 for (u32 i = 0; i < n; ++i) {
@@ -488,14 +452,16 @@ void read_input(Connection* c) noexcept {
                     copy_bytes(&fd, control + offset + sizeof(CmsgHdr) + i * 4, 4);
                     if (c->received_fd_count < kMaxReceivedFds)
                         c->received_fds[c->received_fd_count++] = fd;
-                    else
-                        sys_close(fd);
+                    else sys_close(fd);
                 }
             }
             offset += (cmsg->length + 7) & ~usize{7};
         }
         c->input_used += static_cast<u32>(got);
         extract_messages(c);
+        // A read that left space in the buffer emptied the socket, so one more read would find nothing. Bytes that
+        // come later (or after descriptors, where a read stops early) keep the socket readable for the next wait.
+        if (static_cast<usize>(got) < vector.length) return;
     }
 }
 
@@ -523,10 +489,8 @@ void sync_handler(void* context, Status status, const Message* reply) noexcept {
     SyncCall* call = static_cast<SyncCall*>(context);
     call->status = status;
     if (reply) {
-        if (message_clone(&call->message, *reply))
-            call->has_message = true;
-        else
-            call->status = Status::failed;
+        if (message_clone(&call->message, *reply)) call->has_message = true;
+        else call->status = Status::failed;
     }
     call->done = true;
 }
@@ -542,17 +506,14 @@ u32 unescape(const char* text, u32 length, char* out, u32 capacity) noexcept {
     for (u32 i = 0; i < length; ++i) {
         char c = text[i];
         if (c == '%') {
-            if (i + 2 >= length)
-                return ~0u;
+            if (i + 2 >= length) return ~0u;
             const int high = ascii_hex_value(text[i + 1]);
             const int low = ascii_hex_value(text[i + 2]);
-            if (high < 0 || low < 0)
-                return ~0u;
+            if (high < 0 || low < 0) return ~0u;
             c = static_cast<char>(high * 16 + low);
             i += 2;
         }
-        if (written + 1 >= capacity)
-            return ~0u;
+        if (written + 1 >= capacity) return ~0u;
         out[written++] = c;
     }
     out[written] = 0;
@@ -561,12 +522,10 @@ u32 unescape(const char* text, u32 length, char* out, u32 capacity) noexcept {
 
 bool open_socket(const SocketAddress& address, int* out) noexcept {
     const long created = sys_socket(kAfUnix, kSockStream | kSockNonBlock | kSockCloseOnExec, 0);
-    if (syscall_failed(created))
-        return false;
+    if (syscall_failed(created)) return false;
     const int fd = static_cast<int>(created);
     long connected = sys_connect(fd, address.data, address.length);
-    while (connected == -kErrorInterrupted)
-        connected = sys_connect(fd, address.data, address.length);
+    while (connected == -kErrorInterrupted) connected = sys_connect(fd, address.data, address.length);
     if (connected == -kErrorAgain || connected == -kErrorInProgress) {
         // A full listen backlog: wait for the socket to take us.
         if (!poll_until(fd, kPollOut, clock_monotonic_milliseconds() + kHandshakeTimeoutMs)) {
@@ -590,10 +549,9 @@ u32 address_parse(const char* address, SocketAddress* out, u32 capacity) noexcep
     const char* cursor = address;
     while (*cursor && found < capacity) {
         const char* end = cursor;
-        while (*end && *end != ';')
-            ++end;
+        while (*end && *end != ';') ++end;
         // One entry: "transport:key=value,key=value".
-        if (starts_with(cursor, "unix:")) {
+        if (c_string_starts(cursor, "unix:")) {
             const char* pair = cursor + 5;
             char path[104] = {};
             u32 length = 0;
@@ -602,20 +560,17 @@ u32 address_parse(const char* address, SocketAddress* out, u32 capacity) noexcep
             bool bad = false;
             while (pair < end) {
                 const char* stop = pair;
-                while (stop < end && *stop != ',')
-                    ++stop;
+                while (stop < end && *stop != ',') ++stop;
                 const char* equals = pair;
-                while (equals < stop && *equals != '=')
-                    ++equals;
+                while (equals < stop && *equals != '=') ++equals;
                 const u32 key_length = static_cast<u32>(equals - pair);
                 const char* value = equals < stop ? equals + 1 : stop;
                 const u32 value_length = static_cast<u32>(stop - value);
-                const bool is_path = key_length == 4 && starts_with(pair, "path");
-                const bool is_abstract = key_length == 8 && starts_with(pair, "abstract");
+                const bool is_path = key_length == 4 && c_string_starts(pair, "path");
+                const bool is_abstract = key_length == 8 && c_string_starts(pair, "abstract");
                 if (is_path || is_abstract) {
                     length = unescape(value, value_length, path, sizeof(path));
-                    if (length == ~0u || length == 0)
-                        bad = true;
+                    if (length == ~0u || length == 0) bad = true;
                     abstract_name = is_abstract;
                     have = true;
                 }
@@ -645,13 +600,13 @@ Connection* connection_open_address(const char* address) noexcept {
     SocketAddress entries[4];
     const u32 count = address_parse(address, entries, 4);
     if (count == 0) {
-        log_write(LogLevel::trace, "dbus", "no usable unix address for the bus");
+        log_failure(LogLevel::trace, "no usable unix address for the bus");
+        note_failure();
         return nullptr;
     }
     for (u32 i = 0; i < count; ++i) {
         int fd = -1;
-        if (!open_socket(entries[i], &fd))
-            continue;
+        if (!open_socket(entries[i], &fd)) continue;
         if (!authenticate(fd)) {
             sys_close(fd);
             continue;
@@ -668,7 +623,7 @@ Connection* connection_open_address(const char* address) noexcept {
         Message reply;
         const CallTarget hello{kBusName, kBusPath, kBusName, "Hello"};
         if (connection_call_sync(c, hello, nullptr, kHelloTimeoutMs, &reply) != Status::ok) {
-            log_write(LogLevel::warning, "dbus", "the bus did not answer Hello");
+            log_failure(LogLevel::warning, "the bus did not answer Hello");
             connection_close(c);
             continue;
         }
@@ -677,23 +632,23 @@ Connection* connection_open_address(const char* address) noexcept {
         const char* name = nullptr;
         u32 name_length = 0;
         const bool named = reader_string(&reader, &name, &name_length) && name_length < sizeof(c->unique_name);
-        if (named)
-            copy_bytes(c->unique_name, name, name_length + 1);
+        if (named) copy_bytes(c->unique_name, name, name_length + 1);
         message_release(&reply);
         if (!named) {
             connection_close(c);
             continue;
         }
+        g_failed_attempts = 0;
         return c;
     }
-    log_write(LogLevel::trace, "dbus", "could not connect to the bus");
+    log_failure(LogLevel::trace, "could not connect to the bus");
+    note_failure();
     return nullptr;
 }
 
 Connection* connection_open_session() noexcept {
     const char* address = environment_get("DBUS_SESSION_BUS_ADDRESS");
-    if (address && *address)
-        return connection_open_address(address);
+    if (address && *address) return connection_open_address(address);
     // The default location: the runtime directory's `bus` socket.
     char fallback[160];
     const char* runtime = environment_get("XDG_RUNTIME_DIR");
@@ -705,7 +660,6 @@ Connection* connection_open_session() noexcept {
         copy_bytes(fallback + length, runtime, runtime_length);
         length += runtime_length;
     } else {
-        // /run/user/<uid>
         const char run[] = "/run/user/";
         copy_bytes(fallback + length, run, sizeof(run) - 1);
         length += sizeof(run) - 1;
@@ -717,13 +671,10 @@ Connection* connection_open_session() noexcept {
 }
 
 void connection_close(Connection* c) noexcept {
-    if (!c)
-        return;
+    if (!c) return;
     disconnect(c);
-    if (c->waitable)
-        waitable_close(c->waitable);
-    if (c->fd >= 0)
-        sys_close(c->fd);
+    if (c->waitable) waitable_close(c->waitable);
+    if (c->fd >= 0) sys_close(c->fd);
     close_descriptors(c->received_fds, &c->received_fd_count);
     if (c->input) {
         secure_clear_bytes(c->input, c->input_capacity);
@@ -736,52 +687,37 @@ void connection_close(Connection* c) noexcept {
     heap_free(c);
 }
 
-bool connection_alive(const Connection* c) noexcept {
-    return c && c->alive;
-}
+bool connection_alive(const Connection* c) noexcept { return c && c->alive; }
 
-const char* connection_unique_name(const Connection* c) noexcept {
-    return c->unique_name;
-}
+const char* connection_unique_name(const Connection* c) noexcept { return c->unique_name; }
 
 Waitable connection_waitable(Connection* c) noexcept {
-    if (!c->waitable)
-        c->waitable = waitable_borrow_fd(c->fd);
+    if (!c->waitable) c->waitable = waitable_borrow_fd(c->fd);
     return c->waitable;
 }
 
 u32 connection_wait_ms(const Connection* c, u64 now_ms) noexcept {
-    if (!c->alive)
-        return kNoTimeout;
-    if (c->output_used)
-        return kOutputRetryMs;
+    if (!c->alive) return kNoTimeout;
+    if (c->output_used) return kOutputRetryMs;
     u64 earliest = ~0ull;
     for (u32 i = 0; i < c->pending_count; ++i)
-        if (c->pending[i].deadline < earliest)
-            earliest = c->pending[i].deadline;
-    if (earliest == ~0ull)
-        return kNoTimeout;
-    if (earliest <= now_ms)
-        return 0;
+        if (c->pending[i].deadline < earliest) earliest = c->pending[i].deadline;
+    if (earliest == ~0ull) return kNoTimeout;
+    if (earliest <= now_ms) return 0;
     const u64 left = earliest - now_ms;
     return left >= kNoTimeout ? kNoTimeout - 1 : static_cast<u32>(left);
 }
 
 void connection_process(Connection* c, u64 now_ms, bool readable) noexcept {
-    if (!c->alive)
-        return;
-    if (c->output_used)
-        flush_output(c);
-    if (readable)
-        read_input(c);
-    if (c->alive)
-        expire_calls(c, now_ms);
+    if (!c->alive) return;
+    if (c->output_used) flush_output(c);
+    if (readable) read_input(c);
+    if (c->alive) expire_calls(c, now_ms);
 }
 
 bool connection_call(Connection* c, const CallTarget& target, const Builder* body, u32 timeout_ms, ReplyHandler handler,
                      void* context, u8 flags) noexcept {
-    if (!c->alive || (handler && c->pending_count == kMaxPending))
-        return false;
+    if (!c->alive || (handler && c->pending_count == kMaxPending)) return false;
     MessageHeader header{};
     header.type = MessageType::method_call;
     header.flags = static_cast<u8>((handler ? 0 : flag_no_reply_expected) | flags);
@@ -790,8 +726,7 @@ bool connection_call(Connection* c, const CallTarget& target, const Builder* bod
     header.interface = target.interface;
     header.member = target.member;
     u32 serial = 0;
-    if (!send_message(c, header, body, &serial))
-        return false;
+    if (!send_message(c, header, body, &serial)) return false;
     if (handler) {
         const u64 now = clock_monotonic_milliseconds();
         c->pending[c->pending_count++] =
@@ -803,13 +738,9 @@ bool connection_call(Connection* c, const CallTarget& target, const Builder* bod
 Status connection_call_sync(Connection* c, const CallTarget& target, const Builder* body, u32 timeout_ms,
                             Message* reply, u8 flags) noexcept {
     SyncCall call{};
-    if (!connection_call(c, target, body, timeout_ms, sync_handler, &call, flags))
-        return Status::failed;
+    if (!connection_call(c, target, body, timeout_ms, sync_handler, &call, flags)) return Status::failed;
+    // The reply comes after the call is sent: wait first, and read only when the wait saw the socket ready.
     while (!call.done) {
-        const u64 now = clock_monotonic_milliseconds();
-        connection_process(c, now);
-        if (call.done)
-            break;
         if (!c->alive) {
             call.status = Status::disconnected;
             break;
@@ -818,14 +749,12 @@ Status connection_call_sync(Connection* c, const CallTarget& target, const Build
         TimeSpec timeout{static_cast<i64>(wait / 1000), static_cast<i64>(wait % 1000) * 1000000};
         PollFd poll{c->fd, static_cast<i16>(kPollIn | (c->output_used ? kPollOut : 0)), 0};
         const long ready = sys_ppoll(&poll, 1, wait == kNoTimeout ? nullptr : &timeout);
-        if (ready < 0 && -ready != kErrorInterrupted) {
-            disconnect(c);
-        }
+        if (ready < 0 && -ready != kErrorInterrupted) disconnect(c);
+        // Readable, or a hang-up or error that the read reports; writable alone only lets queued output go.
+        connection_process(c, clock_monotonic_milliseconds(), (poll.revents & ~kPollOut) != 0);
     }
-    if (call.has_message)
-        *reply = call.message;
-    else
-        clear_bytes(reply, static_cast<u32>(sizeof(*reply)));
+    if (call.has_message) *reply = call.message;
+    else clear_bytes(reply, static_cast<u32>(sizeof(*reply)));
     return call.status;
 }
 
@@ -834,8 +763,7 @@ __declspec(noinline) const char* reply_error_name(Status status, const Message* 
 }
 
 u32 connection_subscribe(Connection* c, const SignalMatch& match, SignalHandler handler, void* context) noexcept {
-    if (!c->alive)
-        return 0;
+    if (!c->alive) return 0;
     u32 slot = c->subscription_count;
     for (u32 i = 0; i < c->subscription_count; ++i) {
         if (!c->subscriptions[i].active) {
@@ -843,25 +771,12 @@ u32 connection_subscribe(Connection* c, const SignalMatch& match, SignalHandler 
             break;
         }
     }
-    if (slot == kMaxSubscriptions)
-        return 0;
+    if (slot == kMaxSubscriptions) return 0;
     // Built in its slot, which stays inactive until the bus has taken the rule.
     Subscription& s = c->subscriptions[slot];
     s = Subscription{};
     s.handler = handler;
     s.context = context;
-    const auto store = [](char* destination, u32 capacity, const char* value) {
-        if (!value)
-            return true;
-        const u32 length = c_string_length(value);
-        if (length >= capacity)
-            return false;
-        copy_bytes(destination, value, length + 1);
-        return true;
-    };
-    if (!store(s.path, sizeof(s.path), match.path) || !store(s.interface, sizeof(s.interface), match.interface) ||
-        !store(s.member, sizeof(s.member), match.member) || !store(s.arg0, sizeof(s.arg0), match.arg0))
-        return 0;
     // The bus's rule: single-quoted values (a quote inside one cannot be expressed).
     char* rule = s.rule;
     u32 length = 0;
@@ -875,26 +790,27 @@ u32 connection_subscribe(Connection* c, const SignalMatch& match, SignalHandler 
         copy_bytes(rule + length, text, n);
         length += n;
     };
-    const auto clause = [&](const char* key, const char* value) {
-        if (!value)
-            return;
+    const auto clause = [&](const char* key, const char* value, u32 index = 4) {
+        if (!value) return;
         for (u32 i = 0; value[i]; ++i)
-            if (value[i] == '\'')
-                ok = false;
+            if (value[i] == '\'') ok = false;
         append(length ? ",": "");
         append(key);
         append("='");
+        if (index < 4) {
+            s.value_at[index] = static_cast<u16>(length);
+            s.value_length[index] = static_cast<u16>(c_string_length(value));
+        }
         append(value);
         append("'");
     };
     clause("type", "signal");
     clause("sender", match.sender);
-    clause("path", match.path);
-    clause("interface", match.interface);
-    clause("member", match.member);
-    clause("arg0", match.arg0);
-    if (!ok)
-        return 0;
+    clause("path", match.path, 0);
+    clause("interface", match.interface, 1);
+    clause("member", match.member, 2);
+    clause("arg0", match.arg0, 3);
+    if (!ok) return 0;
     rule[length] = 0;
     Builder body;
     builder_init(&body);
@@ -902,21 +818,17 @@ u32 connection_subscribe(Connection* c, const SignalMatch& match, SignalHandler 
     const CallTarget target{kBusName, kBusPath, kBusName, "AddMatch"};
     const bool sent = connection_call(c, target, &body, 10000, log_failed_reply, nullptr);
     builder_release(&body);
-    if (!sent)
-        return 0;
+    if (!sent) return 0;
     s.active = true;
-    if (slot == c->subscription_count)
-        ++c->subscription_count;
+    if (slot == c->subscription_count) ++c->subscription_count;
     return slot + 1;
 }
 
 void connection_unsubscribe(Connection* c, u32 id) noexcept {
-    if (id == 0 || id > c->subscription_count || !c->subscriptions[id - 1].active)
-        return;
+    if (id == 0 || id > c->subscription_count || !c->subscriptions[id - 1].active) return;
     Subscription& s = c->subscriptions[id - 1];
     s.active = false;
-    if (!c->alive)
-        return;
+    if (!c->alive) return;
     Builder body;
     builder_init(&body);
     builder_string(&body, s.rule);
@@ -927,19 +839,16 @@ void connection_unsubscribe(Connection* c, u32 id) noexcept {
 
 bool connection_export_object(Connection* c, const char* path, MethodHandler handler) noexcept {
     const u32 length = c_string_length(path);
-    if (length >= sizeof(Route::path))
-        return false;
+    if (length >= sizeof(Route::path)) return false;
     Route* free_route = nullptr;
     for (Route& route : c->routes) {
         if (route.used && c_string_equal(route.path, path)) {
             route.handler = handler;
             return true;
         }
-        if (!route.used && !free_route)
-            free_route = &route;
+        if (!route.used && !free_route) free_route = &route;
     }
-    if (!free_route)
-        return false;
+    if (!free_route) return false;
     free_route->used = true;
     free_route->handler = handler;
     copy_bytes(free_route->path, path, length + 1);
@@ -948,8 +857,7 @@ bool connection_export_object(Connection* c, const char* path, MethodHandler han
 
 void connection_unexport_object(Connection* c, const char* path) noexcept {
     for (Route& route : c->routes)
-        if (route.used && c_string_equal(route.path, path))
-            route.used = false;
+        if (route.used && c_string_equal(route.path, path)) route.used = false;
 }
 
 void connection_set_method_handler(Connection* c, MethodHandler handler, void* context) noexcept {

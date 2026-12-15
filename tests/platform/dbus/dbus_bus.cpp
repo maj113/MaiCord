@@ -5,7 +5,8 @@
 #include "maicord/platform/dbus/connection.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
+#include "mock_control.hpp"
 
 // The D-Bus connection against a real dbus-daemon and the python mock services (tools/test_dbus.sh): authentication,
 // Hello, descriptor passing both ways, typed bodies decoded by libdbus, errors, timeouts, signals with the bus's own
@@ -17,19 +18,7 @@ namespace {
 
 using namespace dbus;
 
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-bool text_equal(const char* a, const char* b) noexcept {
-    if (!a || !b)
-        return a == b;
-    while (*a && *a == *b)
-        ++a, ++b;
-    return *a == *b;
-}
+using mock::text_equal;
 
 constexpr long kCallSocket = 41;
 constexpr long kCallBind = 49;
@@ -50,17 +39,14 @@ bool pump_until(Connection* c, const volatile bool* done, u32 milliseconds) noex
     const u64 deadline = clock_monotonic_milliseconds() + milliseconds;
     while (!*done) {
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= deadline)
-            return false;
+        if (now >= deadline) return false;
         Waitable w = connection_waitable(c);
         u32 wait = connection_wait_ms(c, now);
         const u32 left = static_cast<u32>(deadline - now);
-        if (wait > left)
-            wait = left;
+        if (wait > left) wait = left;
         wait_many(&w, 1, wait, 0);
         connection_process(c, clock_monotonic_milliseconds());
-        if (!connection_alive(c))
-            break;
+        if (!connection_alive(c)) break;
     }
     return *done;
 }
@@ -69,15 +55,13 @@ bool pump_until(Connection* c, const volatile bool* done, u32 milliseconds) noex
 bool describe(Connection* c, const Builder& body, char* text, u32 capacity) noexcept {
     Message reply;
     const Status status = connection_call_sync(c, test_target("Describe"), &body, 5000, &reply);
-    if (status != Status::ok)
-        return false;
+    if (status != Status::ok) return false;
     Reader reader;
     message_reader(reply, &reader);
     const char* answer = nullptr;
     u32 length = 0;
     const bool ok = reader_string(&reader, &answer, &length) && length < capacity;
-    if (ok)
-        copy_bytes(text, answer, length + 1);
+    if (ok) copy_bytes(text, answer, length + 1);
     message_release(&reply);
     return ok;
 }
@@ -145,14 +129,12 @@ void test_calls(Connection* c) noexcept {
     status = connection_call_sync(c, test_target("NoSuchMethod"), nullptr, 3000, &reply);
     check(status == Status::error_reply && text_equal(reply.error_name, "org.freedesktop.DBus.Error.UnknownMethod"),
           "an unknown method");
-    if (status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::error_reply) message_release(&reply);
     const CallTarget nobody{"org.maicord.Nobody", "/", "org.maicord.Nobody", "Hi"};
     status = connection_call_sync(c, nobody, nullptr, 3000, &reply);
     check(status == Status::error_reply && text_equal(reply.error_name, "org.freedesktop.DBus.Error.ServiceUnknown"),
           "a name nobody owns");
-    if (status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::error_reply) message_release(&reply);
 
     // A call with no reply expected is accepted by the bus; the connection stays healthy.
     check(connection_call(c, test_target("Add"), nullptr, 0, nullptr, nullptr) && connection_alive(c),
@@ -177,8 +159,7 @@ void collect_sum(void* context, Status status, const Message* reply) noexcept {
     if (status == Status::ok && reply) {
         Reader reader;
         message_reader(*reply, &reader);
-        if (!reader_i32(&reader, &collector->value))
-            collector->value = -1;
+        if (!reader_i32(&reader, &collector->value)) collector->value = -1;
     }
     ++collector->completions;
     collector->done = true;
@@ -379,8 +360,7 @@ void test_typed_bodies(Connection* c) noexcept {
     {
         // A megabyte string in each direction: partial writes, queueing and reassembly.
         static char big[(1u << 20) + 1];
-        for (u32 i = 0; i < (1u << 20); ++i)
-            big[i] = static_cast<char>('a' + i % 26);
+        for (u32 i = 0; i < (1u << 20); ++i) big[i] = static_cast<char>('a' + i % 26);
         big[1u << 20] = 0;
         Builder b;
         builder_init(&b);
@@ -403,8 +383,6 @@ void test_typed_bodies(Connection* c) noexcept {
         builder_release(&b);
     }
 }
-
-// Descriptors ----------------------------------------------------------------------------------------------------------
 
 // A descriptor received (the portal's PipeWire remote is the client's one use): libdbus's service makes a pipe and
 // sends its read end.
@@ -429,8 +407,6 @@ void test_descriptors(Connection* c) noexcept {
     check(ok, "a descriptor received from libdbus's service reads");
 }
 
-// Signals --------------------------------------------------------------------------------------------------------------
-
 struct Signals {
     u32 pings;
     u32 others;
@@ -449,16 +425,14 @@ void on_ping(void* context, const Message& signal) noexcept {
         ++s->pings;
         s->last_number = number;
         u32 i = 0;
-        for (; text[i] && i < sizeof(s->last) - 1; ++i)
-            s->last[i] = text[i];
+        for (; text[i] && i < sizeof(s->last) - 1; ++i) s->last[i] = text[i];
         s->last[i] = 0;
     }
 }
 
 void on_other(void* context, const Message& signal) noexcept {
     Signals* s = static_cast<Signals*>(context);
-    if (text_equal(signal.member, "Other"))
-        ++s->others;
+    if (text_equal(signal.member, "Other")) ++s->others;
 }
 
 void on_filtered(void* context, const Message& signal) noexcept {
@@ -490,22 +464,18 @@ void test_signals(Connection* c) noexcept {
 
     fire(c, "x", 5);
     volatile bool never = false;
-    for (u32 i = 0; i < 20 && signals.others == 0; ++i)
-        pump_until(c, &never, 20);
+    for (u32 i = 0; i < 20 && signals.others == 0; ++i) pump_until(c, &never, 20);
     check(signals.pings == 1 && signals.others == 1 && signals.last_number == 5 && text_equal(signals.last, "x"),
           "each signal reaches its own handler with its arguments");
     check(signals.filtered == 0, "the bus's arg0 filter kept the other string out");
     fire(c, "y", 6);
-    for (u32 i = 0; i < 20 && signals.filtered == 0; ++i)
-        pump_until(c, &never, 20);
+    for (u32 i = 0; i < 20 && signals.filtered == 0; ++i) pump_until(c, &never, 20);
     check(signals.pings == 2 && signals.filtered == 1 && signals.last_number == 6, "arg0 = y passes the filter");
 
     // A rule with a quote cannot be expressed.
     const SignalMatch bad{nullptr, "/a'b", nullptr, nullptr, nullptr};
     check(!connection_subscribe(c, bad, on_ping, &signals), "a quote in a match value is refused");
 }
-
-// An exported object on a second connection ---------------------------------------------------------------------------
 
 struct Server {
     Connection* connection;
@@ -516,8 +486,7 @@ struct Server {
 bool server_method(void* context, Connection* c, const Message& call) noexcept {
     Server* server = static_cast<Server*>(context);
     __atomic_fetch_add(&server->calls, 1u, __ATOMIC_SEQ_CST);
-    if (!text_equal(call.interface, "org.maicord.Server"))
-        return false;
+    if (!text_equal(call.interface, "org.maicord.Server")) return false;
     Reader r;
     message_reader(call, &r);
     Builder reply;
@@ -573,8 +542,7 @@ void test_exported_object(Connection* c) noexcept {
     static Server server;
     server.connection = connection_open_address(g_address);
     check(server.connection != nullptr, "a second connection for the server");
-    if (!server.connection)
-        return;
+    if (!server.connection) return;
     connection_set_method_handler(server.connection, server_method, &server);
     check(connection_request_name(server.connection, "org.maicord.Server", 3000), "RequestName makes it the owner");
     check(!connection_request_name(c, "org.maicord.Server", 3000), "a second claim does not become the owner");
@@ -602,14 +570,12 @@ void test_exported_object(Connection* c) noexcept {
     status = connection_call_sync(c, greet, nullptr, 3000, &reply);
     check(status == Status::error_reply && text_equal(reply.error_name, "org.freedesktop.DBus.Error.InvalidArgs"),
           "the handler can answer with an error");
-    if (status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::error_reply) message_release(&reply);
     const CallTarget unknown{"org.maicord.Server", "/org/maicord/Server", "org.maicord.Server", "Nope"};
     status = connection_call_sync(c, unknown, nullptr, 3000, &reply);
     check(status == Status::error_reply && text_equal(reply.error_name, "org.freedesktop.DBus.Error.UnknownMethod"),
           "an unhandled call is an UnknownMethod error");
-    if (status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::error_reply) message_release(&reply);
     const CallTarget ping{"org.maicord.Server", "/org/maicord/Server", "org.freedesktop.DBus.Peer", "Ping"};
     check(connection_call_sync(c, ping, nullptr, 3000, &reply) == Status::ok, "Peer.Ping is answered");
     message_release(&reply);
@@ -623,8 +589,7 @@ void test_exported_object(Connection* c) noexcept {
     check(connection_call_sync(c, trigger, nullptr, 3000, &reply) == Status::ok, "ask the server to emit");
     message_release(&reply);
     volatile bool never = false;
-    for (u32 i = 0; i < 20 && notes.notes == 0; ++i)
-        pump_until(c, &never, 20);
+    for (u32 i = 0; i < 20 && notes.notes == 0; ++i) pump_until(c, &never, 20);
     check(notes.notes == 1, "the emitted signal arrives");
 
     __atomic_store_n(&server.stop, 1u, __ATOMIC_RELEASE);
@@ -633,8 +598,6 @@ void test_exported_object(Connection* c) noexcept {
     check(server.calls >= 4, "the server saw the calls");
     connection_close(server.connection);
 }
-
-// Disconnect -------------------------------------------------------------------------------------------------------------
 
 void test_close_with_pending(Connection*) noexcept {
     Connection* c = connection_open_address(g_address);
@@ -649,8 +612,6 @@ void test_close_with_pending(Connection*) noexcept {
           "closing a connection completes its pending calls as disconnected");
 }
 
-// A fake bus -------------------------------------------------------------------------------------------------------------
-
 struct FakeBus {
     int listener;
     u32 mode;  // 0 bad version, 1 oversized body, 2 close, 3 signal byte by byte, 4 bad field type
@@ -661,10 +622,8 @@ bool read_exact(int fd, u8* bytes, u32 count) noexcept {
     u32 done = 0;
     while (done != count) {
         const long got = sys_read(fd, bytes + done, count - done);
-        if (got == -kErrorInterrupted)
-            continue;
-        if (syscall_failed(got) || got == 0)
-            return false;
+        if (got == -kErrorInterrupted) continue;
+        if (syscall_failed(got) || got == 0) return false;
         done += static_cast<u32>(got);
     }
     return true;
@@ -674,8 +633,7 @@ bool read_until_crlf(int fd, char* line, u32 capacity) noexcept {
     u32 length = 0;
     for (;;) {
         u8 byte;
-        if (!read_exact(fd, &byte, 1) || length + 1 >= capacity)
-            return false;
+        if (!read_exact(fd, &byte, 1) || length + 1 >= capacity) return false;
         if (byte == '\n') {
             line[length] = 0;
             return true;
@@ -689,10 +647,8 @@ void write_all(int fd, const void* bytes, u32 count) noexcept {
     u32 done = 0;
     while (done != count) {
         const long sent = sys_write(fd, p + done, count - done);
-        if (sent == -kErrorInterrupted)
-            continue;
-        if (syscall_failed(sent) || sent == 0)
-            return;
+        if (sent == -kErrorInterrupted) continue;
+        if (syscall_failed(sent) || sent == 0) return;
         done += static_cast<u32>(sent);
     }
 }
@@ -709,11 +665,9 @@ u32 fake_bus_thread(void* argument) noexcept {
     char line[256];
     bool ok = read_exact(fd, &credentials, 1) && read_until_crlf(fd, line, sizeof(line));  // AUTH EXTERNAL <hex>
     ok = ok && line[0] == 'A';
-    if (ok)
-        write_all(fd, "OK 00112233445566778899aabbccddeeff\r\n", 37);
+    if (ok) write_all(fd, "OK 00112233445566778899aabbccddeeff\r\n", 37);
     ok = ok && read_until_crlf(fd, line, sizeof(line));  // NEGOTIATE_UNIX_FD
-    if (ok)
-        write_all(fd, "AGREE_UNIX_FD\r\n", 15);
+    if (ok) write_all(fd, "AGREE_UNIX_FD\r\n", 15);
     ok = ok && read_until_crlf(fd, line, sizeof(line));  // BEGIN
     // Hello.
     u8 header[16];
@@ -797,11 +751,9 @@ void on_slowly(void* context, const Message& signal) noexcept {
 }
 
 void test_fake_bus(u32 mode, const char* label) noexcept {
-    // A listening socket on an abstract name.
     const long created = syscall3(kCallSocket, 1, 1 | 0x80000, 0);
     check(!syscall_failed(created), "a listening socket");
-    if (syscall_failed(created))
-        return;
+    if (syscall_failed(created)) return;
     const int listener = static_cast<int>(created);
     u8 address[40] = {};
     address[0] = 1;

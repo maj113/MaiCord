@@ -4,10 +4,10 @@
 
 // The libpipewire-0.3 interface screen capture and stream audio use, declared without PipeWire's or SPA's headers
 // (Linux). The library is dlopen()ed ("libpipewire-0.3.so.0"), so a system without PipeWire reports capture as
-// unavailable instead of failing to load. Types and calls keep the library's binary layout; tools/check_pipewire_abi.py
-// compares this file with the installed libpipewire-0.3-dev and libspa-0.2-dev headers (constants marked with the macro
-// or enumerator they copy, the function table, the struct sizes and offsets). Only functions of PipeWire 0.3.48
-// (Ubuntu 22.04, the oldest of the supported distributions) are used.
+// unavailable instead of failing to load. Types and calls keep the library's binary layout;
+// `tools/check_dlopen_abi.py pipewire` compares this file with the installed libpipewire-0.3-dev and libspa-0.2-dev
+// headers (constants marked with the macro or enumerator they copy, the function table, the struct sizes and
+// offsets). Only functions of PipeWire 0.3.48 (Ubuntu 22.04, the oldest of the supported distributions) are used.
 
 namespace maicord::pipewire {
 
@@ -149,7 +149,7 @@ struct NodeMethods {
     int (*add_listener)(void* object, Hook* listener, const NodeEvents* events, void* data);
 };
 
-// tools/check_pipewire_abi.py compares these numbers with the installed headers.
+// `tools/check_dlopen_abi.py pipewire` compares these numbers with the installed headers.
 static_assert(sizeof(Hook) == 48 && sizeof(Pod) == 8 && sizeof(Chunk) == 16 && sizeof(Data) == 40 &&
               sizeof(Meta) == 16 && sizeof(SpaBuffer) == 24 && sizeof(MetaHeader) == 32);
 static_assert(__builtin_offsetof(Data, fd) == 8 && __builtin_offsetof(Data, chunk) == 32 &&

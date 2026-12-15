@@ -7,8 +7,6 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-
-// What the picker knows of a top-level window.
 struct CaptureWindowFacts {
     bool visible, cloaked, tool_window, owned, own_process, shell, minimized;
     u32 title_chars;
@@ -46,11 +44,9 @@ struct CapturePacer {
     u64 next_us;
 };
 constexpr bool capture_pacer_admit(CapturePacer* pacer, u64 timestamp_us, u32 max_fps) noexcept {
-    if (!max_fps)
-        return true;
+    if (!max_fps) return true;
     const u64 interval = 1'000'000u / max_fps;
-    if (pacer->next_us && timestamp_us + interval / 4 < pacer->next_us)
-        return false;
+    if (pacer->next_us && timestamp_us + interval / 4 < pacer->next_us) return false;
     pacer->next_us =
         pacer->next_us && timestamp_us < pacer->next_us + interval ? pacer->next_us + interval : timestamp_us + interval;
     return true;
@@ -58,13 +54,10 @@ constexpr bool capture_pacer_admit(CapturePacer* pacer, u64 timestamp_us, u32 ma
 
 // The bytes of `text` (`bytes` long) that fit in capacity - 1, ending on a whole UTF-8 sequence.
 constexpr u32 capture_name_cut(const char* text, u32 bytes, u32 capacity) noexcept {
-    if (!capacity)
-        return 0;
-    if (bytes < capacity)
-        return bytes;
+    if (!capacity) return 0;
+    if (bytes < capacity) return bytes;
     u32 used = capacity - 1;
-    while (used && (static_cast<u8>(text[used]) & 0xc0u) == 0x80u)
-        --used;
+    while (used && (static_cast<u8>(text[used]) & 0xc0u) == 0x80u) --used;
     return used;
 }
 

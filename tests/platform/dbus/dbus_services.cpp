@@ -38,8 +38,6 @@ void expect_line(const char* prefix, const char* expected, const char* label) no
     check(ok, label);
 }
 
-// Settings -----------------------------------------------------------------------------------------------------------------
-
 u32 g_setting_events;
 u32 g_setting_areas;
 
@@ -48,41 +46,18 @@ void on_settings(u32 areas) noexcept {
     g_setting_areas |= areas;
 }
 
-bool setting_arrived() noexcept {
-    return g_setting_events != 0;
-}
+bool setting_arrived() noexcept { return g_setting_events != 0; }
 
-void set_setting_u32(const char* ns, const char* key, u32 value) noexcept {
+// SetSetting of a `type` variant: a string when `text`, else `number` as u ("u") or i ("i").
+void set_setting(const char* ns, const char* key, const char* type, i64 number, const char* text = nullptr) noexcept {
     Builder b;
     builder_init(&b);
     builder_string(&b, ns);
     builder_string(&b, key);
-    builder_open_variant(&b, "u");
-    builder_u32(&b, value);
-    builder_close_variant(&b);
-    control("SetSetting", &b);
-    builder_release(&b);
-}
-
-void set_setting_i32(const char* ns, const char* key, i32 value) noexcept {
-    Builder b;
-    builder_init(&b);
-    builder_string(&b, ns);
-    builder_string(&b, key);
-    builder_open_variant(&b, "i");
-    builder_i32(&b, value);
-    builder_close_variant(&b);
-    control("SetSetting", &b);
-    builder_release(&b);
-}
-
-void set_setting_string(const char* ns, const char* key, const char* value) noexcept {
-    Builder b;
-    builder_init(&b);
-    builder_string(&b, ns);
-    builder_string(&b, key);
-    builder_open_variant(&b, "s");
-    builder_string(&b, value);
+    builder_open_variant(&b, type);
+    if (text) builder_string(&b, text);
+    else if (type[0] == 'i') builder_i32(&b, static_cast<i32>(number));
+    else builder_u32(&b, static_cast<u32>(number));
     builder_close_variant(&b);
     control("SetSetting", &b);
     builder_release(&b);
@@ -111,34 +86,32 @@ void test_settings() noexcept {
     // SettingChanged signals update the copy and report only the areas that changed.
     g_setting_events = 0;
     g_setting_areas = 0;
-    set_setting_u32("org.freedesktop.appearance", "color-scheme", 2);
+    set_setting("org.freedesktop.appearance", "color-scheme", "u", 2);
     check(pump(setting_arrived, 3000) && g_setting_areas == desktop_scheme, "a colour scheme change reports the scheme area");
     desktop_settings_get(&s);
     check(s.color_scheme == ColorScheme::light, "now light");
 
     g_setting_events = 0;
     g_setting_areas = 0;
-    set_setting_i32("org.gnome.desktop.interface", "cursor-size", 48);
+    set_setting("org.gnome.desktop.interface", "cursor-size", "i", 48);
     check(pump(setting_arrived, 3000) && g_setting_areas == desktop_cursor, "a cursor size change reports the cursor area");
     desktop_settings_get(&s);
     check(s.cursor_size == 48, "cursor size 48");
 
     g_setting_events = 0;
-    set_setting_u32("org.freedesktop.appearance", "color-scheme", 2);  // unchanged
-    set_setting_string("org.example.unknown", "key", "value");           // not read
-    set_setting_i32("org.gnome.desktop.interface", "cursor-size", 100000);  // out of range: ignored
+    set_setting("org.freedesktop.appearance", "color-scheme", "u", 2);       // unchanged
+    set_setting("org.example.unknown", "key", "s", 0, "value");              // not read
+    set_setting("org.gnome.desktop.interface", "cursor-size", "i", 100000);  // out of range: ignored
     settle(300);
     desktop_settings_get(&s);
     check(g_setting_events == 0 && s.cursor_size == 48, "unchanged, unknown and out-of-range values report nothing");
 
     // GNOME's own colour-scheme is ignored while the portal's is published.
-    set_setting_string("org.gnome.desktop.interface", "color-scheme", "prefer-dark");
+    set_setting("org.gnome.desktop.interface", "color-scheme", "s", 0, "prefer-dark");
     settle(200);
     desktop_settings_get(&s);
     check(s.color_scheme == ColorScheme::light, "the interface schema's scheme does not override the portal's");
 }
-
-// Notifications ------------------------------------------------------------------------------------------------------------
 
 struct Recorded {
     NotificationEventKind kind;
@@ -152,8 +125,7 @@ Recorded g_events[16];
 u32 g_event_count;
 
 void on_notification(void*, const NotificationEvent& event) noexcept {
-    if (g_event_count >= 16)
-        return;
+    if (g_event_count >= 16) return;
     Recorded& r = g_events[g_event_count++];
     r = Recorded{};
     r.kind = event.kind;
@@ -170,15 +142,21 @@ void on_notification(void*, const NotificationEvent& event) noexcept {
 
 u32 g_events_seen;
 
-bool event_arrived() noexcept {
-    return g_event_count > g_events_seen;
-}
+bool event_arrived() noexcept { return g_event_count > g_events_seen; }
 
 // Waits for the next event and returns it (null on timeout).
 const Recorded* next_event(u32 milliseconds = 3000) noexcept {
-    if (!pump(event_arrived, milliseconds))
-        return nullptr;
+    if (!pump(event_arrived, milliseconds)) return nullptr;
     return &g_events[g_events_seen++];
+}
+
+void notify_action(const char* key, u32 id) noexcept {
+    Builder b;
+    builder_init(&b);
+    builder_string(&b, key);
+    builder_u32(&b, id);
+    control("NotifyAction", &b);
+    builder_release(&b);
 }
 
 void test_notification_direct() noexcept {
@@ -212,30 +190,18 @@ void test_notification_direct() noexcept {
     builder_string(&b, "token-123");
     control("NotifyToken", &b);
     builder_release(&b);
-    builder_init(&b);
-    builder_string(&b, "reply");
-    builder_u32(&b, id);
-    control("NotifyAction", &b);
-    builder_release(&b);
+    notify_action("reply", id);
     const Recorded* action = next_event();
     check(action && action->kind == NotificationEventKind::action && action->cookie == 77 && action->id == id &&
               action->has_token && text_equal(action->token, "token-123"),
           "an action with its activation token");
-    builder_init(&b);
-    builder_string(&b, "default");
-    builder_u32(&b, id);
-    control("NotifyAction", &b);
-    builder_release(&b);
+    notify_action("default", id);
     action = next_event();
     check(action && action->kind == NotificationEventKind::action && !action->has_token,
           "the token belongs to one activation");
 
     // Another application's notification is none of ours.
-    builder_init(&b);
-    builder_string(&b, "default");
-    builder_u32(&b, 99999);
-    control("NotifyAction", &b);
-    builder_release(&b);
+    notify_action("default", 99999);
     settle(150);
     check(g_event_count == g_events_seen, "an action for an id this process never got is ignored");
 
@@ -247,15 +213,10 @@ void test_notification_direct() noexcept {
     const Recorded* closed = next_event();
     check(closed && closed->kind == NotificationEventKind::closed && closed->cookie == 77,
           "the user's dismissal");
-    builder_init(&b);
-    builder_string(&b, "default");
-    builder_u32(&b, id);
-    control("NotifyAction", &b);
-    builder_release(&b);
+    notify_action("default", id);
     settle(150);
     check(g_event_count == g_events_seen, "a closed notification takes no more actions");
 
-    // Closing.
     NotificationRequest first{};
     first.summary = "One";
     first.cookie = 1;
@@ -271,24 +232,14 @@ void test_notification_direct() noexcept {
     fresh_log();
     check(find_line("CloseNotification") != nullptr, "CloseNotification reached the daemon");
 
-    // A refusing daemon.
-    Builder mode;
-    builder_init(&mode);
-    builder_string(&mode, "notify-error");
-    builder_bool(&mode, true);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("notify-error", true);
     NotificationRequest refused{};
     refused.summary = "Refused";
     refused.cookie = 5;
     check(notification_show(refused), "the request is sent");
     const Recorded* failed = next_event();
     check(failed && failed->kind == NotificationEventKind::failed && failed->cookie == 5, "a refusal arrives as a failed event");
-    builder_init(&mode);
-    builder_string(&mode, "notify-error");
-    builder_bool(&mode, false);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("notify-error", false);
 
     // The text of a message is text: a daemon that reads markup gets &, < and > as entities (a link or an image tag in
     // a message stays inert), and the summary, which is plain, goes in as it is.
@@ -334,12 +285,7 @@ void test_notification_direct() noexcept {
 void test_notification_plain() noexcept {
     notifications_set_handler(on_notification, nullptr);
     check(notification_backend() == NotificationBackend::direct, "outside a sandbox the daemon is used directly");
-    Builder mode;
-    builder_init(&mode);
-    builder_string(&mode, "no-markup");
-    builder_bool(&mode, true);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("no-markup", true);
     NotificationRequest request{};
     request.summary = "R&D";
     request.body = "<b>a & b</b>";
@@ -351,11 +297,7 @@ void test_notification_plain() noexcept {
     fresh_log();
     expect_line("Notify", "Notify s:MaiCord u:0 s: s:R&D s:<b>a & b</b> [] {s:urgency=v(y:1)} i:-1",
                 "the body stays plain text");
-    builder_init(&mode);
-    builder_string(&mode, "no-markup");
-    builder_bool(&mode, false);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("no-markup", false);
 }
 
 void test_notification_portal() noexcept {
@@ -446,23 +388,18 @@ void test_notification_portal() noexcept {
     }
 }
 
-// OpenURI ------------------------------------------------------------------------------------------------------------------
-
 // The fake xdg-open appends its arguments to $MAICORD_DBUS_TEST_DIR/xdg-open.log.
 bool read_spawn_log(char* text, u32 capacity) noexcept {
     const char* directory = environment_get("MAICORD_DBUS_TEST_DIR");
-    if (!directory)
-        return false;
+    if (!directory) return false;
     char path[512];
     u32 length = text_length(directory);
-    if (length > 400)
-        return false;
+    if (length > 400) return false;
     copy_bytes(path, directory, length);
     const char name[] = "/xdg-open.log";
     copy_bytes(path + length, name, sizeof(name));
     const long opened = sys_openat(kAtCurrentDirectory, path, kOpenReadOnly | kOpenCloseOnExec);
-    if (syscall_failed(opened))
-        return false;
+    if (syscall_failed(opened)) return false;
     const long got = sys_read(static_cast<int>(opened), text, capacity - 1);
     sys_close(static_cast<int>(opened));
     text[got > 0 ? got : 0] = 0;
@@ -491,8 +428,7 @@ void test_open_uri_validation() noexcept {
               !open_uri_valid("http://x\ny") && !open_uri_valid("http://x\x01"),
           "options, missing schemes and control characters are refused");
     char big[5000];
-    for (u32 i = 0; i < sizeof(big) - 1; ++i)
-        big[i] = 'a';
+    for (u32 i = 0; i < sizeof(big) - 1; ++i) big[i] = 'a';
     big[0] = 'h';
     big[1] = ':';
     big[sizeof(big) - 1] = 0;
@@ -513,22 +449,11 @@ void test_open_uri_portal() noexcept {
     expect_line("OpenURI", "OpenURI s: s:mailto:someone@example.org {}", "no options without a token");
 
     // The portal refuses: the fallback starts xdg-open.
-    Builder mode;
-    builder_init(&mode);
-    builder_string(&mode, "openuri-error");
-    builder_bool(&mode, true);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("openuri-error", true);
     check(open_uri("https://fallback.example/refused", nullptr), "a request the portal will refuse");
     check(pump(spawn_log_has_refused, 4000), "the refusal starts xdg-open with the URI");
-    builder_init(&mode);
-    builder_string(&mode, "openuri-error");
-    builder_bool(&mode, false);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("openuri-error", false);
 }
-
-// The Secret Service ------------------------------------------------------------------------------------------------------
 
 void test_secrets() noexcept {
     const SecretAttribute attributes[2] = {{"application", "maicord"}, {"purpose", "test-key"}};
@@ -537,8 +462,7 @@ void test_secrets() noexcept {
     control("Reset", nullptr);
     {
         const SecretStatus first = secret_lookup(attributes, 2, secret, sizeof(secret), &length);
-        if (first != SecretStatus::not_found)
-            test_write_line(secret_status_text(first));
+        if (first != SecretStatus::not_found) test_write_line(secret_status_text(first));
         check(first == SecretStatus::not_found && length == 0, "an empty keyring has no such secret");
     }
     fresh_log();
@@ -546,8 +470,7 @@ void test_secrets() noexcept {
     expect_line("SearchItems", "SearchItems {s:application=s:maicord,s:purpose=s:test-key}", "SearchItems' attributes");
 
     u8 key[32];
-    for (u32 i = 0; i < 32; ++i)
-        key[i] = static_cast<u8>(i * 7 + 1);
+    for (u32 i = 0; i < 32; ++i) key[i] = static_cast<u8>(i * 7 + 1);
     check(secret_store("MaiCord test key", attributes, 2, key, 32) == SecretStatus::ok, "a secret is stored");
     fresh_log();
     const char* created = find_line("CreateItem");
@@ -565,8 +488,7 @@ void test_secrets() noexcept {
     check(find_line("GetSecret /org/freedesktop/secrets/collection/login/") != nullptr, "GetSecret on the item");
 
     u8 key2[32];
-    for (u32 i = 0; i < 32; ++i)
-        key2[i] = static_cast<u8>(255 - i);
+    for (u32 i = 0; i < 32; ++i) key2[i] = static_cast<u8>(255 - i);
     check(secret_store("MaiCord test key", attributes, 2, key2, 32) == SecretStatus::ok &&
               secret_lookup(attributes, 2, secret, sizeof(secret), &length) == SecretStatus::ok && length == 32 &&
               bytes_equal(secret, key2, 32),
@@ -582,46 +504,23 @@ void test_secrets() noexcept {
     check(secret_lookup(subset, 1, secret, sizeof(secret), &length) == SecretStatus::ok && length == 32,
           "an attribute subset matches");
 
-    // A large secret.
     static u8 large[4096];
     static u8 back[4096];
-    for (u32 i = 0; i < sizeof(large); ++i)
-        large[i] = static_cast<u8>(i * 31);
+    for (u32 i = 0; i < sizeof(large); ++i) large[i] = static_cast<u8>(i * 31);
     const SecretAttribute big[1] = {{"purpose", "large"}};
     check(secret_store("large", big, 1, large, sizeof(large)) == SecretStatus::ok &&
               secret_lookup(big, 1, back, sizeof(back), &length) == SecretStatus::ok && length == sizeof(large) &&
               bytes_equal(back, large, sizeof(large)),
           "a 4 KiB secret round-trips");
 
-    // A locked keyring.
-    Builder mode;
-    builder_init(&mode);
-    builder_string(&mode, "secret-locked");
-    builder_bool(&mode, true);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("secret-locked", true);
     check(secret_lookup(attributes, 2, secret, sizeof(secret), &length) == SecretStatus::locked, "a locked keyring is reported");
     check(secret_store("x", attributes, 2, key, 32) == SecretStatus::locked, "storing into a locked keyring is reported");
-    builder_init(&mode);
-    builder_string(&mode, "secret-locked");
-    builder_bool(&mode, false);
-    control("SetMode", &mode);
-    builder_release(&mode);
-
-    builder_init(&mode);
-    builder_string(&mode, "secret-create-error");
-    builder_bool(&mode, true);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("secret-locked", false);
+    set_mode("secret-create-error", true);
     check(secret_store("x", other, 2, key, 32) == SecretStatus::failed, "a refusing service is a failure");
-    builder_init(&mode);
-    builder_string(&mode, "secret-create-error");
-    builder_bool(&mode, false);
-    control("SetMode", &mode);
-    builder_release(&mode);
+    set_mode("secret-create-error", false);
 }
-
-// Portal probes -----------------------------------------------------------------------------------------------------------
 
 void test_probes() noexcept {
     check(!portal_sandboxed(), "the test runs outside a sandbox");
@@ -630,40 +529,24 @@ void test_probes() noexcept {
     check(portal_interface_version("org.freedesktop.portal.NoSuchThing", 2000) == 0, "an unknown interface is version 0");
 }
 
-// Plasma's logout ----------------------------------------------------------------------------------------------------------
-
-void set_logout(bool logging_out) noexcept {
-    Builder mode;
-    builder_init(&mode);
-    builder_string(&mode, "ksmserver-logout");
-    builder_bool(&mode, logging_out);
-    control("SetMode", &mode);
-    builder_release(&mode);
-}
-
 void test_logout() noexcept {
     fresh_log();
     check(!logout_in_progress(), "no logout: ksmserver is not shutting down");
     fresh_log();
     expect_line("isShuttingDown", "isShuttingDown", "the query is ksmserver's isShuttingDown");
-    set_logout(true);
+    set_mode("ksmserver-logout", true);
     check(logout_in_progress(), "a logout: ksmserver is shutting down");
-    set_logout(false);
+    set_mode("ksmserver-logout", false);
     check(!logout_in_progress(), "a cancelled logout: ksmserver is not shutting down again");
 }
-
-// A bus without any service --------------------------------------------------------------------------------------------
 
 bool g_bare_failed;
 
 void on_bare_notification(void*, const NotificationEvent& event) noexcept {
-    if (event.kind == NotificationEventKind::failed)
-        g_bare_failed = true;
+    if (event.kind == NotificationEventKind::failed) g_bare_failed = true;
 }
 
-bool bare_failed() noexcept {
-    return g_bare_failed;
-}
+bool bare_failed() noexcept { return g_bare_failed; }
 
 void test_bare() noexcept {
     check(desktop_settings_start(), "the bus itself is there");
@@ -712,8 +595,7 @@ MAICORD_TEST_ENTRY(maicord_dbus_services_entry) {
     }
     g_control = connection_open_address(environment_get("MAICORD_DBUS_TEST_ADDRESS"));
     check(g_control != nullptr, "a control connection to the mock");
-    if (!g_control)
-        test_exit(g_failures, "dbus_services");
+    if (!g_control) test_exit(g_failures, "dbus_services");
     control("Reset", nullptr);
     if (portal) {
         test_notification_portal();

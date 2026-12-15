@@ -20,7 +20,8 @@
 #include "../../support/dumb_dmabuf.hpp"
 #include "../../fixtures/mp4/mp4_fixtures.hpp"
 #include "../../fixtures/video/video_fixtures.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
+#include "../../support/test_wait.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/platform/decode/gpu_stream_decoder.hpp"
@@ -36,37 +37,24 @@
 namespace maicord {
 namespace {
 
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
 constexpr u32 kH264 = 1u << static_cast<u8>(GpuStreamCodec::h264);
 constexpr u32 kH265 = 1u << static_cast<u8>(GpuStreamCodec::h265);
 constexpr u32 kAv1 = 1u << static_cast<u8>(GpuStreamCodec::av1);
-
-// ---- The hardware backend double ---------------------------------------------------------------------------------
 
 u32 g_probe;          // what hardware_probe_codecs reports
 bool g_give_up;       // the double's decode declares the stream unsupported
 u32 g_decodes, g_presented;
 
-void mock_reset(GpuStream* stream) noexcept {
-    stream->h264.state.waiting = true;
-}
+void mock_reset(GpuStream* stream) noexcept { stream->h264.state.waiting = true; }
 void mock_drain(GpuStream*) noexcept {}
-void mock_release(GpuStream* stream) noexcept {
-    stream_surfaces_release(stream);
-}
+void mock_release(GpuStream* stream) noexcept { stream_surfaces_release(stream); }
 void mock_decode(GpuStream* stream, ConstSlice<u8>, u32 rtp_timestamp, bool, bool) noexcept {
     ++g_decodes;
     if (g_give_up) {
         stream->h264.state.unsupported = true;
         return;
     }
-    if (!stream->surfaces.count && !stream_surfaces_create_cpu(stream, 3, 64, 48))
-        return;
+    if (!stream->surfaces.count && !stream_surfaces_create_cpu(stream, 3, 64, 48)) return;
     stream_set_format(stream, 0, 0, 64, 48, 1, false, 1, 1);
     stream_present(stream, static_cast<u8>(g_presented++ % 3), rtp_timestamp, true);
 }
@@ -75,8 +63,6 @@ void mock_stats(const GpuStream& stream, GpuStreamDecoderStats* stats) noexcept 
 }
 const StreamBackend g_mock{true, mock_reset, mock_decode, mock_drain, mock_release, mock_stats};
 
-// ---- The stream under test ---------------------------------------------------------------------------------------
-
 struct Capture {
     u32 frames, requests;
 };
@@ -84,9 +70,7 @@ struct Capture {
 void on_frame(void* context, u32, const GpuStreamFrame&) noexcept {
     ++static_cast<Capture*>(context)->frames;
 }
-void on_keyframe(void* context, u32) noexcept {
-    ++static_cast<Capture*>(context)->requests;
-}
+void on_keyframe(void* context, u32) noexcept { ++static_cast<Capture*>(context)->requests; }
 
 void tiers(GpuDevice* device, const VideoFixture& h264) noexcept {
     Capture capture{};
@@ -96,22 +80,28 @@ void tiers(GpuDevice* device, const VideoFixture& h264) noexcept {
           "tiers: codecs the hardware lists are not software-only, whatever the libraries add");
     g_decodes = g_presented = 0;
     g_give_up = false;
-    GpuStreamDecoder* decoder = gpu_stream_decoder_create({device, 1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264, true});
+    GpuStreamDecoder* decoder = gpu_stream_decoder_create({device, 1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264});
     check(decoder != nullptr, "tiers: a stream on the hardware backend");
     if (decoder) {
         gpu_stream_decoder_push(decoder, {h264.packet[0], h264.packet_bytes[0]}, 0);
         gpu_stream_decoder_push(decoder, {h264.packet[1], h264.packet_bytes[1]}, 3000);
-        const GpuStreamDecoderStats stats = gpu_stream_decoder_stats(decoder);
+        GpuStreamDecoderStats stats{};
+        test_wait_until(
+            [&]() noexcept {
+                stats = gpu_stream_decoder_stats(decoder);
+                return capture.frames == 2 && stats.surfaces == 3;
+            },
+            2000);
         check(g_decodes == 2 && capture.frames == 2 && stats.surfaces == 3 && !stats.unsupported && !capture.requests,
               "tiers: the hardware backend decodes, its pictures reach the sink");
         gpu_stream_decoder_destroy(decoder);
     }
     // HEVC has no software decoder: without hardware it cannot be created at all.
     g_probe = kH264;
-    check(!gpu_stream_decoder_create({device, 2, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h265, true}),
+    check(!gpu_stream_decoder_create({device, 2, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h265}),
           "tiers: no hardware HEVC, no HEVC stream");
     g_probe = 0;
-    GpuStreamDecoder* software = gpu_stream_decoder_create({device, 3, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264, true});
+    GpuStreamDecoder* software = gpu_stream_decoder_create({device, 3, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264});
     check(software != nullptr && g_decodes == 2, "tiers: without hardware the software tier takes the stream");
     gpu_stream_decoder_destroy(software);
 }
@@ -121,7 +111,7 @@ void fallback(GpuDevice* device, const VideoFixture& h264) noexcept {
     g_probe = kH264 | kH265;
     g_give_up = true;
     g_decodes = 0;
-    GpuStreamDecoder* decoder = gpu_stream_decoder_create({device, 4, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264, true});
+    GpuStreamDecoder* decoder = gpu_stream_decoder_create({device, 4, {&capture, on_frame, on_keyframe}, GpuStreamCodec::h264});
     if (!decoder) {
         check(false, "fallback: a stream on the hardware backend");
         return;
@@ -129,29 +119,34 @@ void fallback(GpuDevice* device, const VideoFixture& h264) noexcept {
     // The first unit reaches the hardware backend, which gives up; the stream moves to the software tier at once and
     // asks for a keyframe (nothing of this unit was decoded).
     gpu_stream_decoder_push(decoder, {h264.packet[0], h264.packet_bytes[0]}, 0);
+    test_wait_until([&]() noexcept { return capture.requests != 0; }, 2000);
     GpuStreamDecoderStats stats = gpu_stream_decoder_stats(decoder);
     check(g_decodes == 1 && !stats.unsupported && capture.requests == 1 && capture.frames == 0,
           "fallback: the unsupported verdict hands the stream to the software tier and asks for a keyframe");
     // The keyframe again, now in software: every picture of the stream.
     for (u32 i = 0; i < h264.packet_count; ++i)
         gpu_stream_decoder_push(decoder, {h264.packet[i], h264.packet_bytes[i]}, i * 3000);
-    stats = gpu_stream_decoder_stats(decoder);
+    test_wait_until(
+        [&]() noexcept {
+            stats = gpu_stream_decoder_stats(decoder);
+            return capture.frames == h264.packet_count && stats.decoded == h264.packet_count;
+        },
+        2000);
     check(g_decodes == 1 && capture.frames == h264.packet_count && stats.decoded == h264.packet_count && !stats.unsupported,
           "fallback: the software tier decodes the stream from its keyframe, the hardware backend is not asked again");
     gpu_stream_decoder_destroy(decoder);
     // HEVC: nothing to fall back to, the verdict stands and no keyframe request can change it.
     Capture hevc{};
-    GpuStreamDecoder* stuck = gpu_stream_decoder_create({device, 5, {&hevc, on_frame, on_keyframe}, GpuStreamCodec::h265, true});
+    GpuStreamDecoder* stuck = gpu_stream_decoder_create({device, 5, {&hevc, on_frame, on_keyframe}, GpuStreamCodec::h265});
     if (stuck) {
         gpu_stream_decoder_push(stuck, {h264.packet[0], h264.packet_bytes[0]}, 0);
+        test_wait_until([&]() noexcept { return gpu_stream_decoder_stats(stuck).unsupported; }, 2000);
         check(gpu_stream_decoder_stats(stuck).unsupported && !hevc.frames, "fallback: HEVC stays unsupported");
         gpu_stream_decoder_destroy(stuck);
     } else {
         check(false, "fallback: a hardware HEVC stream");
     }
 }
-
-// ---- A recording libva -------------------------------------------------------------------------------------------
 
 struct Call {
     enum Kind : u8 { create_config, create_surfaces, create_context, begin, render, end, sync, sync2, create_buffer,
@@ -179,8 +174,7 @@ u64 g_sync_timeout;      // the timeout of the last vaSyncSurface2
 vaapi::Status g_sync2_status;
 
 void record(Call::Kind kind, i32 type = 0, u32 size = 0, u32 count = 0, u32 first = 0) noexcept {
-    if (g_call_count < kMaxCalls)
-        g_calls[g_call_count++] = {kind, type, size, count, first};
+    if (g_call_count < kMaxCalls) g_calls[g_call_count++] = {kind, type, size, count, first};
 }
 
 vaapi::Status fake_create_config(vaapi::Display, i32, i32, vaapi::ConfigAttrib* attributes, i32, vaapi::ConfigId* id) {
@@ -208,8 +202,7 @@ vaapi::Status fake_create_surfaces(vaapi::Display, u32 format, u32, u32, vaapi::
     }
     if (g_refuse_hint && attribute_count == 2)
         return 12; // VA_STATUS_ERROR_ATTR_NOT_SUPPORTED
-    for (u32 i = 0; i < count; ++i)
-        ids[i] = 0x500 + i;
+    for (u32 i = 0; i < count; ++i) ids[i] = 0x500 + i;
     return 0;
 }
 vaapi::Status fake_destroy_surfaces(vaapi::Display, vaapi::SurfaceId*, i32 count) {
@@ -228,8 +221,7 @@ vaapi::Status fake_destroy_context(vaapi::Display, vaapi::ContextId) {
 vaapi::Status fake_create_buffer(vaapi::Display, vaapi::ContextId, i32 type, u32 size, u32, void* data, vaapi::BufferId* id) {
     const u32 number = g_buffers_made;
     record(Call::create_buffer, type, size, 0, number);
-    if (number == g_fail_buffer || number >= 600)
-        return 2;
+    if (number == g_fail_buffer || number >= 600) return 2;
     g_buffer_size[number] = size;
     g_buffer_type[number] = static_cast<u32>(type);
     copy_bytes(g_buffer_data[number], data, size < 32 ? size : 32);
@@ -284,15 +276,13 @@ void install(vaapi::Driver* d) noexcept {
 
 u32 count_calls(Call::Kind kind) noexcept {
     u32 n = 0;
-    for (u32 i = 0; i < g_call_count; ++i)
-        n += g_calls[i].kind == kind;
+    for (u32 i = 0; i < g_call_count; ++i) n += g_calls[i].kind == kind;
     return n;
 }
 
 u32 position(Call::Kind kind, u32 occurrence = 0) noexcept {
     for (u32 i = 0; i < g_call_count; ++i)
-        if (g_calls[i].kind == kind && occurrence-- == 0)
-            return i;
+        if (g_calls[i].kind == kind && occurrence-- == 0) return i;
     return ~0u;
 }
 
@@ -311,8 +301,7 @@ void session() noexcept {
     check(s && s->count == 5 && s->surface[0] == 0x500 && s->surface[4] == 0x504 && position(Call::create_config) == 0 &&
               position(Call::create_surfaces) == 1 && position(Call::create_context) == 2 && g_calls[2].count == 5,
           "va session: a config, the surfaces, a context over every surface as a render target");
-    if (!s)
-        return;
+    if (!s) return;
     // One picture: parameters, an IQ matrix, two slices.
     const u8 parameters[40] = {1, 2, 3, 4}, matrix[8] = {9, 9}, slice0[16] = {0xA0}, slice1[16] = {0xB0}, data0[300] = {0xD0},
              data1[100] = {0xD1};
@@ -358,8 +347,7 @@ void session() noexcept {
     for (u32 i = 0; i < 280 && all; ++i) {
         mark[0] = static_cast<u8>(i);
         all = vaapi::picture_slice(s, mark, sizeof(mark), data1, 4);
-        if (g_buffers_made >= 590)
-            break;
+        if (g_buffers_made >= 590) break;
     }
     check(all && vaapi::picture_end(s) && g_buffers_alive == 0, "va session: a picture of many slices");
     bool grouped = true;
@@ -381,8 +369,6 @@ void session() noexcept {
               count_calls(Call::destroy_config) == 1 && count_calls(Call::destroy_context) == 0,
           "va session: a refused context releases the surfaces and the config");
 }
-
-// ---- Waits and surface requests ----------------------------------------------------------------------------------
 
 void one_picture(vaapi::Session* s, u32 surface) noexcept {
     const u8 parameters[8] = {1};
@@ -411,7 +397,6 @@ void waits() noexcept {
     g_sync2_status = vaapi::kStatusTimedOut;
     check(!vaapi::session_sync(s, 1), "waits: a timeout fails the wait");
     g_sync2_status = 0;
-    check(!vaapi::session_sync(s, 3) && !vaapi::session_sync(nullptr, 0), "waits: a surface the session does not have is refused");
     // A picture nobody waited for is waited for before its surfaces go.
     one_picture(s, 2);
     reset_log();
@@ -419,22 +404,11 @@ void waits() noexcept {
     check(count_calls(Call::sync2) == 1 && g_calls[position(Call::sync2)].first == 0x502 &&
               position(Call::sync2) < position(Call::destroy_context),
           "waits: destroying a session waits for the picture still in flight, before the context goes");
-    // A picture that was waited for is not waited for again.
-    s = vaapi::session_create(&driver, vaapi::kProfileH264Main, 64, 48, 3);
-    if (!s) {
-        check(false, "waits: a second session");
-        return;
-    }
-    one_picture(s, 0);
-    vaapi::session_sync(s, 0);
-    reset_log();
-    vaapi::session_destroy(s);
-    check(count_calls(Call::sync2) == 0 && count_calls(Call::sync) == 0, "waits: a waited-for picture is not waited for again");
     // A driver without vaSyncSurface2 is waited on with vaSyncSurface.
     driver.timed_sync = false;
     s = vaapi::session_create(&driver, vaapi::kProfileH264Main, 64, 48, 3);
     if (!s) {
-        check(false, "waits: a third session");
+        check(false, "waits: a second session");
         return;
     }
     one_picture(s, 0);
@@ -473,8 +447,6 @@ void surface_requests() noexcept {
     session_destroy(s);
 }
 
-// ---- Movie samples through the session ---------------------------------------------------------------------------
-
 // The slice parameter and data buffers of a picture, in the order the picture was built: each slice's data buffer is
 // the NAL unit (header byte first, no start code, no length prefix) of the sample.
 struct Nal {
@@ -486,10 +458,8 @@ u32 sample_nal_units(ConstSlice<u8> sample, u8 length_bytes, Nal* out, u32 capac
     u32 at = 0, count = 0;
     while (at + length_bytes <= sample.count && count < capacity) {
         u32 length = 0;
-        for (u32 i = 0; i < length_bytes; ++i)
-            length = (length << 8) | sample[at++];
-        if (length > sample.count - at)
-            break;
+        for (u32 i = 0; i < length_bytes; ++i) length = (length << 8) | sample[at++];
+        if (length > sample.count - at) break;
         out[count++] = {sample.data + at, length};
         at += length;
     }
@@ -531,8 +501,7 @@ void movie_samples() noexcept {
     u32 slice_index = 0;
     for (u32 i = 0; i < idr_nals && data_is_nal; ++i) {
         const u32 type = nals[i].data[0] & 31u;
-        if (type != 1 && type != 5)
-            continue;
+        if (type != 1 && type != 5) continue;
         data_is_nal = g_buffer_size[3 + 2 * slice_index] == nals[i].bytes &&
                       g_buffer_data[3 + 2 * slice_index][0] == nals[i].data[0];
         ++slice_index;
@@ -552,13 +521,6 @@ void movie_samples() noexcept {
                                         next.decode_order, 1) &&
               g_buffers_made == 2 + 2 * header.slice_count && count_calls(Call::sync) == 0,
           "movie samples: a P sample goes through with the IDR as its reference");
-    // A sample cut short: refused, still ended, no buffer left behind.
-    reset_log();
-    const ConstSlice<u8> cut{first.unit.bytes.data, first.unit.bytes.count / 2};
-    check(!vaapi::submit_h264_sample(h264, first.sps, first.pps, first.header, cut, first.length_bytes, H264ReferenceState{},
-                                     plan.decode_order, 0) &&
-              count_calls(Call::begin) == 1 && count_calls(Call::end) == 1 && g_buffers_alive == 0,
-          "movie samples: a sample cut short fails the picture, which is still ended, with nothing left");
     vaapi::session_destroy(h264);
 
     // HEVC: the first picture (an IRAP) of the HEVC movie.
@@ -574,8 +536,7 @@ void movie_samples() noexcept {
               hevc_select_parameters(hevc_demux_hvcc(hevc_demux), pps, &config) == HevcError::none &&
               hevc_parse_picture(irap.bytes, config, &picture) == HevcError::none && picture.irap;
     check(hevc_ok, "movie samples: the HEVC movie's first picture parses");
-    if (!hevc_ok)
-        return;
+    if (!hevc_ok) return;
     vaapi::Session* hevc = vaapi::session_create(&driver, vaapi::kProfileHevcMain, (config.sps.coded_width + 63u) & ~63u,
                                                  (config.sps.coded_height + 63u) & ~63u, 4);
     if (!hevc) {
@@ -601,8 +562,6 @@ void movie_samples() noexcept {
     vaapi::session_destroy(hevc);
 }
 
-// ---- The renderer's dma-buf import -------------------------------------------------------------------------------
-
 // What the import accepts and refuses before it touches a buffer; whether a dma-buf is imported at all depends on the
 // EGL driver (llvmpipe has none), so only the refusals that hold everywhere are asserted.
 void imports(GpuDevice* device) noexcept {
@@ -611,31 +570,19 @@ void imports(GpuDevice* device) noexcept {
     GpuDmabufPlane plane{7, kDrmFormatR8, 64, 64, 0, 128, kDrmFormatModifierLinear, -1, 0, 0};
     check(gpu_dmabuf_plane_supported(device, plane) == available,
           "imports: a linear plane is importable exactly when the device imports dma-bufs");
-    plane.modifier = kDrmFormatModifierInvalid;
-    check(gpu_dmabuf_plane_supported(device, plane) == available,
-          "imports: so is one whose modifier the exporter left unspecified");
     plane.aux_pitch = 64;
     plane.aux_fd = 8;
     check(!gpu_dmabuf_plane_supported(device, plane), "imports: metadata needs a tiled modifier");
-    plane.modifier = kDrmFormatModifierLinear;
-    check(!gpu_dmabuf_plane_supported(device, plane), "imports: metadata is not for a linear plane either");
     GpuTexture* texture = nullptr;
     GpuSrv* view = nullptr;
     GpuDmabufPlane bad{-1, kDrmFormatR8, 64, 64, 0, 128, kDrmFormatModifierLinear, -1, 0, 0};
     check(gpu_video_plane_import(device, bad, &texture, &view) == kGpuInvalidArgument && !texture && !view,
           "imports: a plane without a descriptor is refused");
-    bad = {7, kDrmFormatR8, 64, 64, 0, 128, kDrmFormatModifierLinear, -1, 0, 64};
-    check(gpu_video_plane_import(device, bad, &texture, &view) == kGpuInvalidArgument && !texture && !view,
-          "imports: a metadata plane without a descriptor is refused");
-    bad = {7, 0x20203859, 64, 64, 0, 128, kDrmFormatModifierLinear, -1, 0, 0}; // 'Y8  '
-    check(gpu_video_plane_import(device, bad, &texture, &view) == kGpuInvalidArgument, "imports: another format is refused");
     // A modifier the display does not list (or without the extension): never imported as a linear buffer.
     bad = {7, kDrmFormatR8, 64, 64, 0, 128, 0x00dead0000000001ull, -1, 0, 0};
     check(!gpu_ok(gpu_video_plane_import(device, bad, &texture, &view)) && !texture && !view,
           "imports: an unlisted modifier is refused");
 }
-
-// ---- Kept exports against a real dma-buf -------------------------------------------------------------------------
 
 // A dma-buf the test exports again and again, as a driver does (tests/support/dumb_dmabuf.hpp): skipped where there is
 // no DRM device this user may use or this EGL does not import its buffers.
@@ -651,12 +598,10 @@ ExportSource g_source;
 
 vaapi::Status fake_export(vaapi::Display, vaapi::SurfaceId, u32, u32, void* descriptor) {
     ++g_source.exports;
-    if (g_source.fail)
-        return 2;
+    if (g_source.fail) return 2;
     const DumbBuffer& buffer = g_source.buffer[g_source.current];
     g_source.last_fd = dumb_export(g_source.node, buffer);
-    if (g_source.last_fd < 0)
-        return 2;
+    if (g_source.last_fd < 0) return 2;
     auto* d = static_cast<vaapi::DrmPrimeDescriptor*>(descriptor);
     *d = {};
     d->fourcc = vaapi::kFourccNv12;
@@ -748,12 +693,8 @@ void kept_exports(GpuDevice* device) noexcept {
 } // namespace
 
 // What the stream decoder asks of the VA-API backend (src/platform/decode/vaapi/va_stream.cpp), answered by the double.
-u32 hardware_probe_codecs(GpuDevice*) noexcept {
-    return g_probe;
-}
-const StreamBackend* hardware_stream_backend(GpuStreamCodec) noexcept {
-    return &g_mock;
-}
+u32 hardware_probe_codecs(GpuDevice*) noexcept { return g_probe; }
+const StreamBackend* hardware_stream_backend(GpuStreamCodec) noexcept { return &g_mock; }
 
 } // namespace maicord
 

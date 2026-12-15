@@ -10,9 +10,11 @@ namespace maicord {
 // on the GPU: the BGRA picture is scaled and converted to NV12 there and encoded by the GPU's own encoder, never by
 // software (Windows: hardware Media Foundation transforms on Direct3D 11 textures; Linux: VA-API from the dma-buf).
 // Nothing assumes a screen: any producer of CaptureFrame pictures (a camera too) feeds it the same way.
+// Android: AMediaCodec reads its own input window, which the producer draws into (capture_target.hpp); the platform's
+// software H.264 encoder serves where the device has no hardware one, and there is no self-preview.
 //
 // Codecs are tiered like the decoders': AV1, then H.265, then H.264, the order Discord prefers. A device without a
-// hardware H.264 encoder cannot stream at all.
+// hardware H.264 encoder cannot stream at all (but on Android).
 
 // One encoded picture.
 //   H.264, H.265: Annex B with 4-byte start codes. A keyframe (IDR) starts with its parameter sets (H.265: VPS, SPS,
@@ -58,6 +60,11 @@ struct GpuStreamEncoderOptions {
     GpuStreamCodec codec; // one of gpu_stream_encoder_codecs
     GpuStreamEncoderSettings settings;
     GpuStreamEncoderSink sink;
+#if defined(__ANDROID__)
+    // Android: the encoder reads its input window, published here for the producer to draw into (no CaptureFrame
+    // carries a picture there); the same target is the capture's or the camera's.
+    CaptureTarget* target;
+#endif
 };
 
 struct GpuStreamEncoderStats {

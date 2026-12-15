@@ -40,10 +40,7 @@ enum : int {
     event_text_changed = 20015,
     event_live_region_changed = 20024,
 };
-enum : int {
-    attribute_is_hidden = 40013,
-    attribute_is_read_only = 40015,
-};
+enum : int { attribute_is_hidden = 40013, attribute_is_read_only = 40015 };
 enum : int {
     property_control_type = 30003,
     property_name = 30005,
@@ -53,8 +50,6 @@ enum : int {
     property_automation_id = 30011,
     property_class_name = 30012,
     property_help_text = 30013,
-    property_is_control_element = 30016,
-    property_is_content_element = 30017,
     property_is_password = 30019,
     property_is_offscreen = 30022,
     property_framework_id = 30024,
@@ -63,7 +58,6 @@ enum : int {
     property_expand_collapse_state = 30070,
     property_selection_item_is_selected = 30079,
     property_toggle_state = 30086,
-    property_provider_description = 30107,
     property_live_setting = 30135,
     property_position_in_set = 30152,
     property_size_of_set = 30153,
@@ -119,7 +113,6 @@ inline constexpr GUID kIidScrollItem{0x2360c714, 0x4bf1, 0x4b26, {0xba, 0x65, 0x
 inline constexpr GUID kIidText{0x3589c92c, 0x63f3, 0x4367, {0x99, 0xbb, 0xad, 0xa6, 0x53, 0xb7, 0x7c, 0xf2}};
 inline constexpr GUID kIidTextRange{0x5347ad7b, 0xc355, 0x46f8, {0xaf, 0xf5, 0x90, 0x90, 0x33, 0x58, 0x2f, 0x63}};
 
-// Run-time entry points.
 using ReturnRawElementProvider = LRESULT(WINAPI*)(HWND, WPARAM, LPARAM, void*);
 using HostProviderFromHwnd = HRESULT(WINAPI*)(HWND, void**);
 using RaiseAutomationEvent = HRESULT(WINAPI*)(void*, int);
@@ -155,9 +148,6 @@ struct UiaRuntime {
 };
 
 namespace provider_detail {
-
-// ---- vtables ---------------------------------------------------------------
-
 #define UIA_METHOD(name, ...) HRESULT(STDMETHODCALLTYPE* name)(void* self __VA_OPT__(, ) __VA_ARGS__)
 
 struct UnknownVtbl {
@@ -313,9 +303,9 @@ struct Element {
     const GridItemVtbl* grid_item;
     const TextVtbl* text;
     volatile LONG references;
+    bool root;
     UiaProviderHost* host;
     u64 key;
-    bool root;
 };
 
 template <usize Offset> inline Element* element_from(void* self) noexcept {
@@ -397,11 +387,9 @@ constexpr usize kText = offsetof(Element, text);
 // The getters that read one value of the resolved node share this body per value type.
 template <typename T>
 __declspec(noinline) HRESULT read_node(Element* element, T* out, T (*read)(const UiAccessNode&) noexcept) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
     *out = read(*r.node);
     return S_OK;
 }

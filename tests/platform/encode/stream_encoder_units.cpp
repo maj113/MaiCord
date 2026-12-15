@@ -1,9 +1,11 @@
 // The Go Live encoder's pure parts on both systems, without a GPU: Discord's quality presets and their Nitro and server
 // boost limits, the encoded extent and bitrate of each quality, the codec tier choice, the rewriting of hardware
-// encoders' output into the access units the stream sender takes, and the AV1 sequence and frame header OBUs the VA-API
-// encoder hands the driver, parsed back with MaiCord's own AV1 parser.
-#include "../../support/test_output.hpp"
+// encoders' output into the access units the stream sender takes, the AV1 sequence and frame header OBUs the VA-API
+// encoder hands the driver, parsed back with MaiCord's own AV1 parser, and the Android encoder's codec formats,
+// parameter changes and unit times.
+#include "../../support/test_check.hpp"
 #include "../../../src/platform/encode/access_unit.hpp"
+#include "../../../src/platform/encode/android/encoder_rules.hpp"
 #include "../../../src/platform/encode/av1_headers.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/media/video/av1.hpp"
@@ -12,12 +14,6 @@
 
 namespace maicord {
 namespace {
-
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 bool same(StreamQuality a, StreamQuality b) noexcept {
     return a.resolution == b.resolution && a.fps == b.fps;
@@ -142,8 +138,7 @@ u32 read_bits(const u8* data, u32 position, u32 bits) noexcept {
 
 u32 bits_for(u32 value) noexcept {
     u32 bits = 1;
-    while (value >> bits)
-        ++bits;
+    while (value >> bits) ++bits;
     return bits;
 }
 
@@ -228,8 +223,7 @@ void av1_headers() noexcept {
                   !h.enable_restoration && !h.mono_chrome && h.subsampling_x && h.subsampling_y && !h.color_range &&
                   h.matrix_coefficients == 1 && !h.separate_uv_delta_q && !h.film_grain_params_present,
               "AV1 sequence headers round-trip");
-        if (!parsed)
-            continue;
+        if (!parsed) continue;
         static Av1References references;
         reset_value(&references);
         Av1FrameSettings key{};
@@ -279,6 +273,61 @@ void av1_headers() noexcept {
     check(!av1_write_frame_header(sequences[0], f, 4, room, sizeof(room), &layout), "a lossless quantizer is refused");
 }
 
+bool same_text(const char* a, const char* b) noexcept {
+    while (*a && *a == *b) ++a, ++b;
+    return *a == *b;
+}
+
+// The Android encoder's AMediaCodec formats, the parameters a running codec is sent, and the time of its units.
+void android_rules() noexcept {
+    const GpuStreamEncoderSettings hd{1280, 720, 30, 2'500'000};
+    EncoderFormat f{};
+    check(encoder_format(GpuStreamCodec::h264, hd, 0, &f) && same_text(f.mime, "video/avc") && f.width == 1280 &&
+              f.height == 720 && f.bitrate == 2'500'000 && f.frame_rate == 30 && f.max_fps == 30.0f &&
+              f.profile == kAvcProfileConstrainedBaseline && f.bitrate_mode == kBitrateModeConstant &&
+              f.color_standard == kColorStandardBt709,
+          "H.264 asks for Constrained Baseline at constant bit rate, BT.709 from 720 lines");
+    i32 profiles[kEncoderAttempts]{}, modes[kEncoderAttempts]{};
+    u32 attempts = 0;
+    while (encoder_format(GpuStreamCodec::h264, hd, attempts, &f)) {
+        profiles[attempts] = f.profile;
+        modes[attempts++] = f.bitrate_mode;
+    }
+    check(attempts == 6 && profiles[1] == kAvcProfileConstrainedBaseline && !modes[1] &&
+              profiles[2] == kAvcProfileBaseline && modes[2] == kBitrateModeConstant && !profiles[4] && !profiles[5] &&
+              !modes[5],
+          "then without CBR, then Baseline, then the encoder's default profile, each with and without CBR");
+    check(encoder_format(GpuStreamCodec::h265, hd, 1, &f) && same_text(f.mime, "video/hevc") && !f.profile &&
+              !encoder_format(GpuStreamCodec::h265, hd, 2, &f) && encoder_format(GpuStreamCodec::av1, hd, 0, &f) &&
+              same_text(f.mime, "video/av01") && !f.profile,
+          "H.265 and AV1 take their default profile, with and without CBR");
+    check(encoder_format(GpuStreamCodec::h264, {854, 480, 0, 800'000}, 0, &f) &&
+              f.color_standard == kColorStandardBt601Ntsc && f.frame_rate == 60 && f.max_fps == 0.0f,
+          "below 720 lines BT.601; without a cap 60 fps and no input limit");
+
+    const EncoderTold running{false, 2'500'000}, held{true, 2'500'000};
+    auto is = [](EncoderChanges c, bool suspend, bool resume, bool sync, u32 bitrate) noexcept {
+        return c.suspend == suspend && c.resume == resume && c.sync == sync && c.bitrate == bitrate;
+    };
+    check(is(encoder_changes({false, false, 2'500'000}, running), false, false, false, 0), "nothing new, nothing sent");
+    check(is(encoder_changes({false, true, 2'500'000}, running), false, false, true, 0),
+          "a keyframe request asks the codec for a sync frame");
+    check(is(encoder_changes({true, true, 2'500'000}, running), true, false, false, 0) &&
+              is(encoder_changes({true, true, 2'500'000}, held), false, false, false, 0),
+          "holding suspends the input, and a request while held waits");
+    check(is(encoder_changes({false, false, 2'500'000}, held), false, true, true, 0),
+          "the release resumes the input with a keyframe");
+    check(is(encoder_changes({false, false, 1'200'000}, running), false, false, false, 1'200'000) &&
+              is(encoder_changes({true, false, 900'000}, held), false, false, false, 900'000),
+          "a new bit rate goes at once, held or not");
+
+    check(encoder_unit_time(5'000'000, 5'030'000, 0) == 5'000'000 &&
+              encoder_unit_time(5'000'000, 5'030'000, 60'000'000) == 5'000'000,
+          "a monotonic stamp (virtual display) is the client clock");
+    check(encoder_unit_time(65'000'000, 5'030'000, 60'000'000) == 5'000'000,
+          "a boot-time stamp (camera) is moved back by the time the device slept");
+}
+
 } // namespace
 } // namespace maicord
 
@@ -289,6 +338,7 @@ MAICORD_TEST_ENTRY(maicord_stream_encoder_units_entry) {
     tiers();
     annexb();
     av1();
+    android_rules();
     av1_headers();
     test_exit(g_failures, "maicord_stream_encoder_units");
 }

@@ -25,8 +25,7 @@ struct Client {
 
 SecretStatus classify(const Message& reply) noexcept {
     const char* name = reply.error_name ? reply.error_name : "";
-    if (c_string_equal(name, "org.freedesktop.Secret.Error.IsLocked"))
-        return SecretStatus::locked;
+    if (c_string_equal(name, "org.freedesktop.Secret.Error.IsLocked")) return SecretStatus::locked;
     if (c_string_equal(name, "org.freedesktop.DBus.Error.ServiceUnknown") || c_string_equal(name, "org.freedesktop.DBus.Error.NameHasNoOwner") ||
         c_string_equal(name, "org.freedesktop.DBus.Error.NoReply") || c_string_equal(name, "org.freedesktop.DBus.Error.Disconnected") ||
         c_string_equal(name, "org.freedesktop.DBus.Error.AccessDenied") || c_string_equal(name, "org.freedesktop.DBus.Error.Spawn.ServiceNotFound"))
@@ -38,8 +37,7 @@ SecretStatus classify(const Message& reply) noexcept {
 // A call whose reply is the method return: false with *status set otherwise. On true the caller releases `reply`.
 bool call(Client* client, const CallTarget& target, const Builder* body, Message* reply, SecretStatus* status) noexcept {
     const Status result = connection_call_sync(client->connection, target, body, kCallTimeoutMs, reply);
-    if (result == Status::ok)
-        return true;
+    if (result == Status::ok) return true;
     if (result == Status::error_reply) {
         *status = classify(*reply);
         message_release(reply);
@@ -50,8 +48,7 @@ bool call(Client* client, const CallTarget& target, const Builder* body, Message
 }
 
 bool copy_path(const char* path, u32 length, char* out) noexcept {
-    if (length >= kPathCapacity)
-        return false;
+    if (length >= kPathCapacity) return false;
     copy_bytes(out, path, length + 1);
     return true;
 }
@@ -116,8 +113,7 @@ bool read_paths(Reader* r, char (*paths)[kPathCapacity], u32* count) noexcept {
         const char* path = nullptr;
         u32 length = 0;
         parsed = reader_string(r, &path, &length);
-        if (parsed && *count < kMaxItems)
-            parsed = copy_path(path, length, paths[(*count)++]);
+        if (parsed && *count < kMaxItems) parsed = copy_path(path, length, paths[(*count)++]);
     }
     return parsed && reader_leave(r);
 }
@@ -137,16 +133,14 @@ bool unlock_paths(Client* client, const char (*paths)[kPathCapacity], u32 count,
     Builder body;
     builder_init(&body);
     builder_open_array(&body, "o");
-    for (u32 i = 0; i < count; ++i)
-        builder_object_path(&body, paths[i]);
+    for (u32 i = 0; i < count; ++i) builder_object_path(&body, paths[i]);
     builder_close_array(&body);
     Message reply;
     SecretStatus ignored = SecretStatus::failed;
     const CallTarget target{kService, kServicePath, kServiceInterface, "Unlock"};
     const bool ok = call(client, target, &body, &reply, &ignored);
     builder_release(&body);
-    if (!ok)
-        return false;
+    if (!ok) return false;
     Reader r;
     message_reader(reply, &r);
     u32 done = 0;
@@ -155,8 +149,7 @@ bool unlock_paths(Client* client, const char (*paths)[kPathCapacity], u32 count,
         const char* path = nullptr;
         u32 length = 0;
         parsed = reader_string(&r, &path, &length);
-        if (parsed && unlocked && done < kMaxItems)
-            parsed = copy_path(path, length, unlocked[done]);
+        if (parsed && unlocked && done < kMaxItems) parsed = copy_path(path, length, unlocked[done]);
         ++done;
     }
     const char* prompt = nullptr;
@@ -164,8 +157,7 @@ bool unlock_paths(Client* client, const char (*paths)[kPathCapacity], u32 count,
     parsed = parsed && reader_leave(&r) && reader_string(&r, &prompt, &prompt_length);
     const bool no_prompt = parsed && prompt_length == 1 && prompt[0] == '/';
     message_release(&reply);
-    if (unlocked_count)
-        *unlocked_count = done < kMaxItems ? done : kMaxItems;
+    if (unlocked_count) *unlocked_count = done < kMaxItems ? done : kMaxItems;
     return no_prompt && done == count;
 }
 
@@ -180,8 +172,7 @@ SecretStatus search(Client* client, const SecretAttribute* attributes, u32 count
     const CallTarget target{kService, kServicePath, kServiceInterface, "SearchItems"};
     const bool ok = call(client, target, &body, &reply, &status);
     builder_release(&body);
-    if (!ok)
-        return status;
+    if (!ok) return status;
     Reader r;
     message_reader(reply, &r);
     const bool parsed = read_paths(&r, found->unlocked, &found->unlocked_count) &&
@@ -199,8 +190,7 @@ SecretStatus secret_lookup(const SecretAttribute* attributes, u32 count, u8* sec
     *length = 0;
     Client client{};
     SecretStatus status = SecretStatus::failed;
-    if (!open_client(&client, &status))
-        return status;
+    if (!open_client(&client, &status)) return status;
     Found found;
     status = search(&client, attributes, count, &found);
     if (status == SecretStatus::ok) {
@@ -247,8 +237,7 @@ SecretStatus secret_store(const char* label, const SecretAttribute* attributes, 
                           u32 length) noexcept {
     Client client{};
     SecretStatus status = SecretStatus::failed;
-    if (!open_client(&client, &status))
-        return status;
+    if (!open_client(&client, &status)) return status;
 
     char collection[kPathCapacity];
     {
@@ -307,10 +296,8 @@ SecretStatus secret_store(const char* label, const SecretAttribute* attributes, 
             status = !parsed ? SecretStatus::failed : no_item ? SecretStatus::locked : SecretStatus::ok;
             message_release(&reply);
         }
-        if (status != SecretStatus::locked || attempt == 1)
-            break;
-        if (!unlock_paths(&client, &collection, 1, nullptr, nullptr))
-            break;
+        if (status != SecretStatus::locked || attempt == 1) break;
+        if (!unlock_paths(&client, &collection, 1, nullptr, nullptr)) break;
     }
     builder_release(&body);
     close_client(&client);

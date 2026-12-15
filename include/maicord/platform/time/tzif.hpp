@@ -19,7 +19,7 @@ enum class TzifStatus : u8 {
     ok,
     truncated,   // the bytes end inside the header, a block or the footer
     bad_magic,   // not "TZif"
-    bad_version, // a version this reader does not know
+    bad_version, // not version 2, 3 or 4
     bad_counts,  // zero types, or counts that do not fit the file
     bad_data,    // transition times out of order, a type index or abbreviation index out of range, an offset beyond a day and a half
     bad_footer,  // the footer is not a POSIX TZ string
@@ -45,17 +45,17 @@ struct TzifRule {
 
 // An opened zone: views into the caller's bytes, which must outlive it.
 struct TzifZone {
-    const u8* times;   // time_count transition times, big endian, time_bytes each
+    const u8* times;   // time_count transition times, big endian, 8 bytes each
     const u8* indices; // time_count type indices
     const u8* types;   // type_count records of 6 bytes: offset (i32), is_dst, abbreviation index
     u32 time_count;
     u32 type_count;
-    u32 time_bytes;    // 4 (version 1 data) or 8
     bool has_rule;     // a footer (or a rule given to tzif_zone_from_rule)
     TzifRule rule;
 };
 
-// Opens a TZif file's bytes: the version 2 or later block when there is one, else version 1's.
+// Opens a TZif file's bytes: the version 2 or later block (zic has written version 2 since 2005; a file of version 1
+// alone is bad_version).
 TzifStatus tzif_open(ConstSlice<u8> data, TzifZone* zone) noexcept;
 
 // Parses a POSIX TZ string (no leading ':'). True when the whole text is one valid string. A daylight name without

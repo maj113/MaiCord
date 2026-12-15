@@ -101,19 +101,15 @@ inline HRESULT enumerate(const MediaFoundation& api, const LUID& luid, GpuStream
 }
 
 inline void release_activates(IMFActivate** activates, UINT32 count) noexcept {
-    for (UINT32 i = 0; i < count; ++i)
-        activates[i]->Release();
-    if (activates)
-        CoTaskMemFree(activates);
+    for (UINT32 i = 0; i < count; ++i) activates[i]->Release();
+    if (activates) CoTaskMemFree(activates);
 }
 
 HRESULT set_value(ICodecAPI* api, const GUID& key, u32 value, VARTYPE type = VT_UI4) noexcept {
     VARIANT variant{};
     variant.vt = type;
-    if (type == VT_BOOL)
-        variant.boolVal = value ? VARIANT_TRUE : VARIANT_FALSE;
-    else
-        variant.ulVal = value;
+    if (type == VT_BOOL) variant.boolVal = value ? VARIANT_TRUE : VARIANT_FALSE;
+    else variant.ulVal = value;
     return api->SetValue(&key, &variant);
 }
 
@@ -121,31 +117,20 @@ HRESULT video_type(const MediaFoundation& api, const GUID& subtype, u32 width, u
                    IMFMediaType** type) noexcept {
     HRESULT h = api.media_type(type);
     IMFMediaType* t = *type;
-    if (SUCCEEDED(h))
-        h = t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    if (SUCCEEDED(h))
-        h = t->SetGUID(MF_MT_SUBTYPE, subtype);
-    if (SUCCEEDED(h))
-        h = t->SetUINT64(MF_MT_FRAME_SIZE, u64{width} << 32 | height);
-    if (SUCCEEDED(h))
-        h = t->SetUINT64(MF_MT_FRAME_RATE, u64{fps ? fps : 60} << 32 | 1);
-    if (SUCCEEDED(h))
-        h = t->SetUINT64(MF_MT_PIXEL_ASPECT_RATIO, u64{1} << 32 | 1);
-    if (SUCCEEDED(h))
-        h = t->SetUINT32(MF_MT_INTERLACE_MODE, kProgressive);
+    if (SUCCEEDED(h)) h = t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+    if (SUCCEEDED(h)) h = t->SetGUID(MF_MT_SUBTYPE, subtype);
+    if (SUCCEEDED(h)) h = t->SetUINT64(MF_MT_FRAME_SIZE, u64{width} << 32 | height);
+    if (SUCCEEDED(h)) h = t->SetUINT64(MF_MT_FRAME_RATE, u64{fps ? fps : 60} << 32 | 1);
+    if (SUCCEEDED(h)) h = t->SetUINT64(MF_MT_PIXEL_ASPECT_RATIO, u64{1} << 32 | 1);
+    if (SUCCEEDED(h)) h = t->SetUINT32(MF_MT_INTERLACE_MODE, kProgressive);
     // What the conversion writes; encoders that signal colour put it in the VUI / sequence header.
-    if (SUCCEEDED(h))
-        h = t->SetUINT32(MF_MT_YUV_MATRIX, kMatrixBt709);
-    if (SUCCEEDED(h))
-        h = t->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, kRange16To235);
-    if (SUCCEEDED(h))
-        h = t->SetUINT32(MF_MT_VIDEO_PRIMARIES, kPrimariesBt709);
-    if (SUCCEEDED(h))
-        h = t->SetUINT32(MF_MT_TRANSFER_FUNCTION, kTransfer709);
+    if (SUCCEEDED(h)) h = t->SetUINT32(MF_MT_YUV_MATRIX, kMatrixBt709);
+    if (SUCCEEDED(h)) h = t->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, kRange16To235);
+    if (SUCCEEDED(h)) h = t->SetUINT32(MF_MT_VIDEO_PRIMARIES, kPrimariesBt709);
+    if (SUCCEEDED(h)) h = t->SetUINT32(MF_MT_TRANSFER_FUNCTION, kTransfer709);
     return h;
 }
 
-// One running hardware transform and what it was configured for.
 struct Transform {
     IMFActivate* activate;
     IMFTransform* transform;
@@ -160,8 +145,7 @@ struct Transform {
 };
 
 void transform_release(Transform* t) noexcept {
-    if (t->shutdown)
-        t->shutdown->Shutdown();
+    if (t->shutdown) t->shutdown->Shutdown();
     com_release(t->shutdown);
     com_release(t->events);
     com_release(t->codec_api);
@@ -184,12 +168,10 @@ inline HRESULT output_type(const MediaFoundation& api, Transform* t, GpuStreamCo
     for (u32 i = 0; i < attempts && FAILED(h); ++i) {
         IMFMediaType* type = nullptr;
         h = video_type(api, *kCodecFormats[static_cast<u8>(codec)], width, height, fps, &type);
-        if (SUCCEEDED(h))
-            h = type->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
+        if (SUCCEEDED(h)) h = type->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
         if (SUCCEEDED(h) && codec != GpuStreamCodec::av1)
             h = type->SetUINT32(MF_MT_MPEG2_PROFILE, profiles[i]);
-        if (SUCCEEDED(h))
-            h = t->transform->SetOutputType(t->output_id, type, 0);
+        if (SUCCEEDED(h)) h = t->transform->SetOutputType(t->output_id, type, 0);
         com_release(type);
     }
     return h;
@@ -200,8 +182,7 @@ HRESULT transform_open(const MediaFoundation& api, IMFDXGIDeviceManager* manager
     IMFActivate** activates = nullptr;
     UINT32 count = 0;
     HRESULT h = enumerate(api, adapter.luid, codec, &activates, &count);
-    if (SUCCEEDED(h) && !count)
-        h = MF_E_INVALIDMEDIATYPE;
+    if (SUCCEEDED(h) && !count) h = MF_E_INVALIDMEDIATYPE;
     if (SUCCEEDED(h)) {
         t->activate = activates[0];
         t->activate->AddRef();
@@ -210,12 +191,10 @@ HRESULT transform_open(const MediaFoundation& api, IMFDXGIDeviceManager* manager
     release_activates(activates, count);
     IMFAttributes* attributes = nullptr;
     UINT32 asynchronous = 0;
-    if (SUCCEEDED(h))
-        h = t->transform->GetAttributes(&attributes);
+    if (SUCCEEDED(h)) h = t->transform->GetAttributes(&attributes);
     if (SUCCEEDED(h) && (FAILED(attributes->GetUINT32(kTransformAsync, &asynchronous)) || !asynchronous))
         h = E_NOTIMPL; // Hardware encoders are asynchronous; anything else is not one.
-    if (SUCCEEDED(h))
-        h = attributes->SetUINT32(kTransformAsyncUnlock, TRUE);
+    if (SUCCEEDED(h)) h = attributes->SetUINT32(kTransformAsyncUnlock, TRUE);
     com_release(attributes);
     if (SUCCEEDED(h) && FAILED(t->transform->GetStreamIDs(1, &t->input_id, 1, &t->output_id)))
         t->input_id = t->output_id = 0;
@@ -232,7 +211,7 @@ HRESULT transform_open(const MediaFoundation& api, IMFDXGIDeviceManager* manager
         set_value(t->codec_api, kMeanBitrate, settings.bitrate);
         h = output_type(api, t, codec, settings.width, settings.height, settings.max_fps, settings.bitrate);
         // AMD's AV1 transform defaults to its quality preset (70). Its speed preset makes the same stream (equal PSNR
-        // and size, maicord_go_live_gpu_probe) in under half the video engine's time; the other codecs' faster presets
+        // and size, measured) in under half the video engine's time; the other codecs' faster presets
         // cost picture quality and keep their defaults. Set once the output type is.
         if (SUCCEEDED(h) && codec == GpuStreamCodec::av1 && adapter.vendor == kVendorAmd)
             set_value(t->codec_api, kQualityVsSpeed, 0);
@@ -240,35 +219,28 @@ HRESULT transform_open(const MediaFoundation& api, IMFDXGIDeviceManager* manager
     IMFMediaType* input = nullptr;
     if (SUCCEEDED(h))
         h = video_type(api, MFVideoFormat_NV12, settings.width, settings.height, settings.max_fps, &input);
-    if (SUCCEEDED(h))
-        h = t->transform->SetInputType(t->input_id, input, 0);
+    if (SUCCEEDED(h)) h = t->transform->SetInputType(t->input_id, input, 0);
     com_release(input);
     MFT_OUTPUT_STREAM_INFO info{};
-    if (SUCCEEDED(h))
-        h = t->transform->GetOutputStreamInfo(t->output_id, &info);
+    if (SUCCEEDED(h)) h = t->transform->GetOutputStreamInfo(t->output_id, &info);
     t->provides_samples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
     if (SUCCEEDED(h) && !t->provides_samples) {
         // At least a generous picture: the transform's own figure can be the input frame size.
         const DWORD bytes = info.cbSize > settings.width * settings.height ? info.cbSize : settings.width * settings.height;
         h = api.sample(&t->output_sample);
-        if (SUCCEEDED(h))
-            h = api.memory_buffer(bytes, 0, &t->output_buffer);
-        if (SUCCEEDED(h))
-            h = t->output_sample->AddBuffer(t->output_buffer);
+        if (SUCCEEDED(h)) h = api.memory_buffer(bytes, 0, &t->output_buffer);
+        if (SUCCEEDED(h)) h = t->output_sample->AddBuffer(t->output_buffer);
     }
     if (SUCCEEDED(h))
         h = t->transform->QueryInterface(__uuidof(IMFMediaEventGenerator), reinterpret_cast<void**>(&t->events));
     if (SUCCEEDED(h))
         h = t->transform->QueryInterface(__uuidof(IMFShutdown), reinterpret_cast<void**>(&t->shutdown));
-    if (SUCCEEDED(h))
-        h = t->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-    if (SUCCEEDED(h))
-        h = t->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+    if (SUCCEEDED(h)) h = t->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    if (SUCCEEDED(h)) h = t->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
     t->width = settings.width;
     t->height = settings.height;
     t->bitrate = settings.bitrate;
-    if (FAILED(h))
-        transform_release(t);
+    if (FAILED(h)) transform_release(t);
     return h;
 }
 
@@ -348,11 +320,9 @@ namespace {
 // Under the lock: the pending picture into the transform when it asked for input (never while held).
 void feed(GpuStreamEncoder* e) noexcept {
     Transform& t = e->mft;
-    if (!t.transform || !e->need_input || e->pending == kNone || e->holding)
-        return;
+    if (!t.transform || !e->need_input || e->pending == kNone || e->holding) return;
     // A picture of the new extent waits for the transform reopened at it (its first NeedInput feeds it).
-    if (e->slot_width != t.width || e->slot_height != t.height)
-        return;
+    if (e->slot_width != t.width || e->slot_height != t.height) return;
     Slot& slot = e->slots[e->pending];
     e->pending = kNone;
     if (e->options.settings.bitrate != t.bitrate &&
@@ -380,8 +350,7 @@ void slot_release(Slot* slot) noexcept {
 }
 
 void slots_release(GpuStreamEncoder* e) noexcept {
-    for (Slot& slot : e->slots)
-        slot_release(&slot);
+    for (Slot& slot : e->slots) slot_release(&slot);
     e->newest = e->held = e->pending = kNone;
     e->slot_width = e->slot_height = 0;
 }
@@ -402,20 +371,15 @@ bool slot_create(GpuStreamEncoder* e, Slot* slot) noexcept {
     view.Texture2DArray = {0, 1, 0, 1};
     HRESULT h = e->device->CreateTexture2D(&desc, nullptr, &slot->texture);
     target.Format = view.Format = DXGI_FORMAT_R8_UNORM;
-    if (SUCCEEDED(h))
-        h = e->device->CreateRenderTargetView(slot->texture, &target, &slot->luma_target);
-    if (SUCCEEDED(h))
-        h = e->device->CreateShaderResourceView(slot->texture, &view, &slot->luma);
+    if (SUCCEEDED(h)) h = e->device->CreateRenderTargetView(slot->texture, &target, &slot->luma_target);
+    if (SUCCEEDED(h)) h = e->device->CreateShaderResourceView(slot->texture, &view, &slot->luma);
     target.Format = view.Format = DXGI_FORMAT_R8G8_UNORM;
-    if (SUCCEEDED(h))
-        h = e->device->CreateRenderTargetView(slot->texture, &target, &slot->chroma_target);
-    if (SUCCEEDED(h))
-        h = e->device->CreateShaderResourceView(slot->texture, &view, &slot->chroma);
+    if (SUCCEEDED(h)) h = e->device->CreateRenderTargetView(slot->texture, &target, &slot->chroma_target);
+    if (SUCCEEDED(h)) h = e->device->CreateShaderResourceView(slot->texture, &view, &slot->chroma);
     IMFMediaBuffer* buffer = nullptr;
     IMF2DBuffer* planar = nullptr;
     DWORD length = 0;
-    if (SUCCEEDED(h))
-        h = e->mf->sample(&slot->sample);
+    if (SUCCEEDED(h)) h = e->mf->sample(&slot->sample);
     if (SUCCEEDED(h))
         h = e->mf->surface_buffer(__uuidof(ID3D11Texture2D), slot->texture, 0, FALSE, &buffer);
     // Some encoders take the buffer's length as the picture's size: give it the NV12 frame's.
@@ -423,11 +387,9 @@ bool slot_create(GpuStreamEncoder* e, Slot* slot) noexcept {
         SUCCEEDED(planar->GetContiguousLength(&length)))
         buffer->SetCurrentLength(length);
     com_release(planar);
-    if (SUCCEEDED(h))
-        h = slot->sample->AddBuffer(buffer);
+    if (SUCCEEDED(h)) h = slot->sample->AddBuffer(buffer);
     com_release(buffer);
-    if (FAILED(h))
-        slot_release(slot);
+    if (FAILED(h)) slot_release(slot);
     return SUCCEEDED(h);
 }
 
@@ -440,12 +402,9 @@ Slot* free_slot(GpuStreamEncoder* e) noexcept {
     Slot* fresh = nullptr;
     for (u8 i = 0; i < kSlots; ++i) {
         Slot& slot = e->slots[i];
-        if (i == e->newest || i == e->held || i == e->pending || slot.in_flight)
-            continue;
-        if (slot.texture)
-            return &slot;
-        if (!fresh)
-            fresh = &slot;
+        if (i == e->newest || i == e->held || i == e->pending || slot.in_flight) continue;
+        if (slot.texture) return &slot;
+        if (!fresh) fresh = &slot;
     }
     return fresh && slot_create(e, fresh) ? fresh : nullptr;
 }
@@ -465,8 +424,7 @@ ID3D11ShaderResourceView* source_view(GpuStreamEncoder* e, ID3D11Texture2D* text
     }
     if (kept[1].texture != texture) {
         ID3D11ShaderResourceView* view = nullptr;
-        if (FAILED(e->device->CreateShaderResourceView(texture, nullptr, &view)))
-            return nullptr;
+        if (FAILED(e->device->CreateShaderResourceView(texture, nullptr, &view))) return nullptr;
         com_release(kept[1].view);
         kept[1] = {texture, view};
     }
@@ -484,8 +442,7 @@ bool convert(GpuStreamEncoder* e, const CaptureFrame& frame, Slot* slot) noexcep
         !frame.height || frame.width > desc.Width || frame.height > desc.Height)
         return false;
     ID3D11ShaderResourceView* const view = source_view(e, source);
-    if (!view)
-        return false;
+    if (!view) return false;
     const float width = static_cast<float>(e->slot_width), height = static_cast<float>(e->slot_height);
     EncodeConstants constants{};
     constants.extent[0] = static_cast<float>(frame.width) / static_cast<float>(desc.Width);
@@ -565,8 +522,7 @@ struct Delivery {
 HRESULT take_output(GpuStreamEncoder* e, Delivery* delivery) noexcept {
     Transform& t = e->mft;
     MFT_OUTPUT_DATA_BUFFER output{t.output_id, t.output_sample, 0, nullptr};
-    if (t.output_buffer)
-        t.output_buffer->SetCurrentLength(0);
+    if (t.output_buffer) t.output_buffer->SetCurrentLength(0);
     DWORD status = 0;
     HRESULT h = t.transform->ProcessOutput(0, 1, &output, &status);
     com_release(output.pEvents);
@@ -574,14 +530,12 @@ HRESULT take_output(GpuStreamEncoder* e, Delivery* delivery) noexcept {
         // The encoder settled its output type: take it as offered.
         IMFMediaType* type = nullptr;
         h = t.transform->GetOutputAvailableType(t.output_id, 0, &type);
-        if (SUCCEEDED(h))
-            h = t.transform->SetOutputType(t.output_id, type, 0);
+        if (SUCCEEDED(h)) h = t.transform->SetOutputType(t.output_id, type, 0);
         com_release(type);
         e->parameter_bytes = 0;
         return h;
     }
-    if (FAILED(h) || !output.pSample)
-        return h == MF_E_TRANSFORM_NEED_MORE_INPUT ? S_OK : h;
+    if (FAILED(h) || !output.pSample) return h == MF_E_TRANSFORM_NEED_MORE_INPUT ? S_OK : h;
     IMFSample* sample = output.pSample;
     LONGLONG time = 0;
     UINT32 clean = 0;
@@ -592,8 +546,7 @@ HRESULT take_output(GpuStreamEncoder* e, Delivery* delivery) noexcept {
     BYTE* data = nullptr;
     DWORD bytes = 0;
     h = sample->ConvertToContiguousBuffer(&buffer);
-    if (SUCCEEDED(h))
-        h = buffer->Lock(&data, nullptr, &bytes);
+    if (SUCCEEDED(h)) h = buffer->Lock(&data, nullptr, &bytes);
     bool written = false;
     if (SUCCEEDED(h)) {
         const GpuStreamCodec codec = e->options.codec;
@@ -605,23 +558,19 @@ HRESULT take_output(GpuStreamEncoder* e, Delivery* delivery) noexcept {
                 e->parameter_bytes = found.count;
             }
         } else {
-            if (keyframe && !e->parameter_bytes)
-                fetch_parameters(e);
+            if (keyframe && !e->parameter_bytes) fetch_parameters(e);
             written = encoded_annexb_unit(codec, {data, bytes}, {e->parameters, e->parameter_bytes}, keyframe,
                                           &e->unit);
         }
         buffer->Unlock();
     }
     com_release(buffer);
-    if (t.provides_samples)
-        sample->Release();
+    if (t.provides_samples) sample->Release();
     // The transform is done with every input up to this picture.
     for (Slot& slot : e->slots)
-        if (slot.in_flight && slot.submitted_us <= timestamp_us)
-            slot.in_flight = false;
+        if (slot.in_flight && slot.submitted_us <= timestamp_us) slot.in_flight = false;
     repeat_newest(e);
-    if (FAILED(h) || !written)
-        return h;
+    if (FAILED(h) || !written) return h;
     delivery->ready = true;
     delivery->unit = {{e->unit.data, e->unit.count},
                       timestamp_us,
@@ -669,8 +618,7 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
                 SetEvent(e->opened);
             }
             if (FAILED(h)) {
-                if (!first)
-                    end(e, h);
+                if (!first) end(e, h);
                 break;
             }
             continue; // Picks up a stop or reconfiguration that came while opening.
@@ -690,8 +638,7 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
             AcquireSRWLockExclusive(&e->lock);
             const bool expected = e->stop || e->reopen; // Shut down on purpose to wake this thread.
             ReleaseSRWLockExclusive(&e->lock);
-            if (expected)
-                continue;
+            if (expected) continue;
             end(e, h);
             break;
         }
@@ -708,16 +655,14 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
             end(e, h);
             break;
         }
-        if (delivery.ready)
-            e->options.sink.unit(e->options.sink.context, delivery.unit);
+        if (delivery.ready) e->options.sink.unit(e->options.sink.context, delivery.unit);
     }
     AcquireSRWLockExclusive(&e->lock);
     Transform last = e->mft;
     reset_value(&e->mft);
     ReleaseSRWLockExclusive(&e->lock);
     transform_release(&last);
-    if (SUCCEEDED(apartment))
-        CoUninitialize();
+    if (SUCCEEDED(apartment)) CoUninitialize();
     return 0;
 }
 
@@ -728,8 +673,7 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
 void wake(GpuStreamEncoder* e) noexcept {
     AcquireSRWLockExclusive(&e->lock);
     IMFShutdown* shutdown = e->mft.shutdown;
-    if (shutdown)
-        shutdown->AddRef();
+    if (shutdown) shutdown->AddRef();
     ReleaseSRWLockExclusive(&e->lock);
     if (shutdown) {
         shutdown->Shutdown();
@@ -755,35 +699,28 @@ inline bool create_pipeline(GpuStreamEncoder* e) noexcept {
         h = e->immediate->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&e->guard));
     if (SUCCEEDED(h))
         h = gpu_vertex_shader_create(e->device, ShaderId::encode_vertex, {}, &e->vertex, nullptr, nullptr);
-    if (SUCCEEDED(h))
-        h = gpu_pixel_shader_create(e->device, ShaderId::encode_pixel, &e->pixel);
+    if (SUCCEEDED(h)) h = gpu_pixel_shader_create(e->device, ShaderId::encode_pixel, &e->pixel);
     D3D11_SAMPLER_DESC sampler{};
     sampler.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sampler.MaxLOD = 0;
-    if (SUCCEEDED(h))
-        h = e->device->CreateSamplerState(&sampler, &e->sampler);
+    if (SUCCEEDED(h)) h = e->device->CreateSamplerState(&sampler, &e->sampler);
     D3D11_BUFFER_DESC buffer{};
     buffer.ByteWidth = sizeof(EncodeConstants);
     buffer.Usage = D3D11_USAGE_DYNAMIC;
     buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     buffer.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    if (SUCCEEDED(h))
-        h = e->device->CreateBuffer(&buffer, nullptr, &e->constants);
+    if (SUCCEEDED(h)) h = e->device->CreateBuffer(&buffer, nullptr, &e->constants);
     UINT token = 0;
-    if (SUCCEEDED(h))
-        h = e->mf->device_manager(&token, &e->manager);
-    if (SUCCEEDED(h))
-        h = e->manager->ResetDevice(e->device, token);
+    if (SUCCEEDED(h)) h = e->mf->device_manager(&token, &e->manager);
+    if (SUCCEEDED(h)) h = e->manager->ResetDevice(e->device, token);
     return SUCCEEDED(h);
 }
 
 void release(GpuStreamEncoder* e) noexcept {
-    if (e->opened)
-        CloseHandle(e->opened);
+    if (e->opened) CloseHandle(e->opened);
     slots_release(e);
-    for (SourceView& source : e->sources)
-        com_release(source.view);
+    for (SourceView& source : e->sources) com_release(source.view);
     encoded_unit_release(&e->unit);
     com_release(e->manager);
     com_release(e->constants);
@@ -795,12 +732,10 @@ void release(GpuStreamEncoder* e) noexcept {
     com_release(e->state);
     com_release(e->immediate);
     com_release(e->device);
-    if (e->mf)
-        e->mf->shutdown();
+    if (e->mf) e->mf->shutdown();
     pages_release(e);
 }
 
-// The probe's cache: codecs by adapter.
 struct ProbeEntry {
     LUID luid;
     u32 codecs;
@@ -813,8 +748,7 @@ u32 g_probe_count;
 
 u32 gpu_stream_encoder_codecs(GpuDevice* device) noexcept {
     Adapter adapter{};
-    if (!adapter_of(device, &adapter))
-        return 0;
+    if (!adapter_of(device, &adapter)) return 0;
     const LUID& luid = adapter.luid;
     AcquireSRWLockExclusive(&g_probe_lock);
     for (u32 i = 0; i < g_probe_count; ++i)
@@ -843,19 +777,16 @@ u32 gpu_stream_encoder_codecs(GpuDevice* device) noexcept {
     }
     g_probes[g_probe_count % 4] = {luid, codecs};
     ++g_probe_count;
-    if (g_probe_count > 4)
-        g_probe_count = 4;
+    if (g_probe_count > 4) g_probe_count = 4;
     ReleaseSRWLockExclusive(&g_probe_lock);
     return codecs;
 }
 
 GpuStreamEncoder* gpu_stream_encoder_create(const GpuStreamEncoderOptions& options) noexcept {
-    if (!settings_valid(options.settings))
-        return nullptr;
+    if (!settings_valid(options.settings)) return nullptr;
     ensure_mta();
     auto* e = commit_pages<GpuStreamEncoder>();
-    if (!e)
-        return nullptr;
+    if (!e) return nullptr;
     e->options = options;
     e->newest = e->held = e->pending = kNone;
     e->device = options.device;
@@ -900,24 +831,20 @@ bool gpu_stream_encoder_submit(GpuStreamEncoder* e, const CaptureFrame& frame) n
     }
     Slot* slot = accept ? free_slot(e) : nullptr;
     const bool queued = slot && convert(e, frame, slot);
-    if (queued)
-        enqueue(e, static_cast<u8>(slot - e->slots), frame.timestamp_us);
-    else
-        saturating_increment(e->stats.dropped);
+    if (queued) enqueue(e, static_cast<u8>(slot - e->slots), frame.timestamp_us);
+    else saturating_increment(e->stats.dropped);
     ReleaseSRWLockExclusive(&e->lock);
     return queued;
 }
 
 void gpu_stream_encoder_configure(GpuStreamEncoder* e, const GpuStreamEncoderSettings& settings) noexcept {
-    if (!settings_valid(settings))
-        return;
+    if (!settings_valid(settings)) return;
     AcquireSRWLockExclusive(&e->lock);
     const bool extent = settings.width != e->options.settings.width || settings.height != e->options.settings.height;
     e->options.settings = settings;
     e->reopen = e->reopen || extent;
     ReleaseSRWLockExclusive(&e->lock);
-    if (extent)
-        wake(e);
+    if (extent) wake(e);
 }
 
 bool gpu_stream_encoder_preview(GpuStreamEncoder* e, GpuVideoFrame* frame, u32* sequence) noexcept {
@@ -943,8 +870,7 @@ bool gpu_stream_encoder_preview(GpuStreamEncoder* e, GpuVideoFrame* frame, u32* 
 }
 
 void gpu_stream_encoder_destroy(GpuStreamEncoder* e) noexcept {
-    if (!e)
-        return;
+    if (!e) return;
     AcquireSRWLockExclusive(&e->lock);
     e->stop = true;
     ReleaseSRWLockExclusive(&e->lock);

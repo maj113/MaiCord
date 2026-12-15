@@ -50,15 +50,13 @@ void on_activated(void*, const Message& signal) noexcept {
     if (!reader_string(&r, &session, nullptr) || !reader_string(&r, &id, nullptr) || !reader_u64(&r, &timestamp))
         return;
     // The bus's arg0 filter only matches strings, so a signal for another session is dropped here.
-    if (!c_string_equal(session, g.session))
-        return;
+    if (!c_string_equal(session, g.session)) return;
     const bool active = signal.member[0] == 'A';  // Activated, not Deactivated (message_parse requires a signal's member)
     g.handler(id, active, timestamp);
 }
 
 void on_bound(void*, u32 code, Reader*) noexcept {
-    if (code != 0)
-        fail("the shortcuts were not bound");
+    if (code != 0) fail("the shortcuts were not bound");
 }
 
 // The reply of a method that answers through a Request: the handle to listen on, or the failure (`context` names the
@@ -86,8 +84,7 @@ void bind_shortcuts(Connection* c) noexcept {
         builder_string(&body, g.specs[i].id);
         builder_open_array(&body, "{sv}");
         builder_dict_string(&body, "description", g.specs[i].description);
-        if (g.specs[i].trigger[0])
-            builder_dict_string(&body, "preferred_trigger", g.specs[i].trigger);
+        if (g.specs[i].trigger[0]) builder_dict_string(&body, "preferred_trigger", g.specs[i].trigger);
         builder_close_array(&body);
         builder_close_struct(&body);
     }
@@ -113,16 +110,14 @@ void on_session_created(void*, u32 code, Reader* results) noexcept {
     if (reader_enter_array(results)) {
         while (reader_more(*results)) {
             const char* key = nullptr;
-            if (!reader_enter_struct(results) || !reader_string(results, &key, nullptr))
-                break;
+            if (!reader_enter_struct(results) || !reader_string(results, &key, nullptr)) break;
             if (c_string_equal(key, "session_handle")) {
                 const char* signature = nullptr;
                 if (reader_enter_variant(results, &signature) && (signature[0] == 's' || signature[0] == 'o'))
                     reader_string(results, &session, nullptr);
                 break;
             }
-            if (!reader_skip(results) || !reader_leave(results))
-                break;
+            if (!reader_skip(results) || !reader_leave(results)) break;
         }
     }
     if (!session || c_string_length(session) >= sizeof(g.session)) {
@@ -159,8 +154,7 @@ void create_session(Connection* c) noexcept {
 }
 
 void on_bus(Connection* c) noexcept {
-    if (g.started)
-        create_session(c);
+    if (g.started) create_session(c);
 }
 
 // The keysym name of a Key for an XDG trigger string; null when there is none.
@@ -236,33 +230,25 @@ bool global_shortcut_trigger(Key key, u8 modifiers, char* out, u32 capacity) noe
     out[0] = 0;
     char scratch[8];
     const char* name = keysym_of(key, scratch);
-    if (!name)
-        return false;
+    if (!name) return false;
     char text[64];
     u32 length = 0;
     const auto append = [&](const char* part) {
-        for (u32 i = 0; part[i]; ++i)
-            text[length++] = part[i];
+        for (u32 i = 0; part[i]; ++i) text[length++] = part[i];
     };
-    if (modifiers & mod_ctrl)
-        append("CTRL+");
-    if (modifiers & mod_alt)
-        append("ALT+");
-    if (modifiers & mod_shift)
-        append("SHIFT+");
-    if (modifiers & mod_super)
-        append("LOGO+");
+    if (modifiers & mod_ctrl) append("CTRL+");
+    if (modifiers & mod_alt) append("ALT+");
+    if (modifiers & mod_shift) append("SHIFT+");
+    if (modifiers & mod_super) append("LOGO+");
     append(name);
     text[length] = 0;
-    if (length >= capacity)
-        return false;
+    if (length >= capacity) return false;
     copy_bytes(out, text, length + 1);
     return true;
 }
 
 bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalShortcutHandler handler) noexcept {
-    if (g.started || count > kMaxShortcuts)
-        return false;
+    if (g.started || count > kMaxShortcuts) return false;
     g.started = true;
     g.handler = handler;
     g.spec_count = count;
@@ -281,8 +267,7 @@ bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalSh
 }
 
 void global_shortcuts_stop() noexcept {
-    if (!g.started)
-        return;
+    if (!g.started) return;
     portal_request_end(&g.request);
     if (Connection* c = session_bus()) {
         connection_unsubscribe(c, g.activated);

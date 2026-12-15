@@ -8,7 +8,7 @@
 #include "maicord/sys/linux/process.hpp"
 #include "maicord/platform/crypto/secure_buffer.hpp"
 #include "../../support/secret_service_test.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // The clients against the real desktop services (tools/test_dbus_real.sh starts xdg-desktop-portal with its GTK backend and
 // gnome-keyring on a private session bus; MAICORD_DBUS_REAL=1 says so): what the settings portal and the keyring answer is
@@ -20,15 +20,7 @@ namespace {
 
 using namespace dbus;
 
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-void report(const char* name, u64 value) noexcept {
-    test_write_metric(name, value);
-}
+void report(const char* name, u64 value) noexcept { test_write_metric(name, value); }
 
 void report_text(const char* name, const char* text) noexcept {
     test_write_text(name);
@@ -74,8 +66,7 @@ void test_secrets() noexcept {
     }
     check(first == SecretStatus::not_found, "a fresh keyring has no such item");
     u8 key[32];
-    for (u32 i = 0; i < 32; ++i)
-        key[i] = static_cast<u8>(i * 5 + 3);
+    for (u32 i = 0; i < 32; ++i) key[i] = static_cast<u8>(i * 5 + 3);
     const SecretStatus stored = secret_store("MaiCord test secret", attributes, 2, key, 32);
     report_text("keyring: store ", secret_status_text(stored));
     check(stored == SecretStatus::ok, "the keyring stores a secret");
@@ -83,8 +74,7 @@ void test_secrets() noexcept {
               bytes_equal(secret, key, 32),
           "it reads back");
     u8 key2[32];
-    for (u32 i = 0; i < 32; ++i)
-        key2[i] = static_cast<u8>(200 - i);
+    for (u32 i = 0; i < 32; ++i) key2[i] = static_cast<u8>(200 - i);
     check(secret_store("MaiCord test secret", attributes, 2, key2, 32) == SecretStatus::ok &&
               secret_lookup(attributes, 2, secret, sizeof(secret), &length) == SecretStatus::ok && length == 32 &&
               bytes_equal(secret, key2, 32),
@@ -125,13 +115,11 @@ void test_file_chooser() noexcept {
     options.multiple = true;
     FileChooser* chooser = file_chooser_open(options);
     check(chooser != nullptr, "the open dialog request is made");
-    if (!chooser)
-        return;
+    if (!chooser) return;
     const u64 until = clock_monotonic_milliseconds() + 2500;
     while (clock_monotonic_milliseconds() < until && file_chooser_state(chooser) == FileChooserState::pending) {
         Waitable waitable = session_bus_waitable();
-        if (waitable)
-            wait_many(&waitable, 1, 50, 0);
+        if (waitable) wait_many(&waitable, 1, 50, 0);
         session_bus_process(clock_monotonic_milliseconds());
     }
     const FileChooserState state = file_chooser_state(chooser);

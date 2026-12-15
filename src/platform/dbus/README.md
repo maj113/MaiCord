@@ -13,7 +13,7 @@ An in-house D-Bus client: no libdbus, no sd-bus. Headers are in `include/maicord
 | `secret_service.hpp` | Secret Service, private connections, any thread. |
 | `tray.hpp` | StatusNotifierItem with `com.canonical.dbusmenu`, registered when a watcher exists, silent without (stock GNOME has none). |
 | `global_shortcuts.hpp` | GlobalShortcuts portal; the window backend's `window_wayland_global_shortcut` makes a bound key read as down in `global_key_down`; focused-window only where the portal is missing. |
-| `instance.hpp` | Single instance and `discord://` links over `org.freedesktop.Application` on the application id, or an abstract Unix socket when there is no bus. |
+| `instance.hpp` | Single instance and `discord://` links over `org.freedesktop.Application` on the application id; without a bus a lock file in the data directory refuses a second launch. |
 | `file_chooser.hpp` | FileChooser portal, same shape as `native_file_picker`. |
 | `launcher_entry.hpp` | The Unity launcher badge signal. |
 | `logout.hpp` | Whether Plasma's session manager (ksmserver) is logging out: the close of the main window then quits instead of hiding to the tray. |
@@ -46,7 +46,7 @@ An in-house D-Bus client: no libdbus, no sd-bus. Headers are in `include/maicord
   `tests/platform/dbus/mock_services.py` (python3-dbus, python3-gi; libdbus decodes every request and the tests spell out what it
   saw) and a bare one, and runs the connection, service, secure-buffer and no-service tests (`maicord_dbus_*`, among them
   `maicord_dbus_secure_buffer`, and `maicord_linux_notifications_mock`); they skip (77) without the bus.
-  `MAICORD_NOTIFICATION_BACKEND` and the test-only `MAICORD_INSTANCE_BACKEND=socket|bus` are set by the script.
+  `MAICORD_NOTIFICATION_BACKEND` is set by the script.
 - `tools/test_dbus_real.sh`: the clients against xdg-desktop-portal with its GTK backend and gnome-keyring on a private bus
   (needs a graphical session; not in CI).
 - `tools/test_wayland_window.sh` also starts the mock bus for the lifecycle test's settings stage.

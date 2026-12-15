@@ -22,8 +22,6 @@ namespace {
 
 using namespace mock;
 
-// The key file --------------------------------------------------------------------------------------------------------
-
 bool key_file_path(char (&path)[1024]) noexcept {
     wchar_t wide[1024];
     return data_path(wide, 1024, L"account-secret.key", false).ok() && path_to_utf8(wide, path, 1024) != 0;
@@ -32,16 +30,13 @@ bool key_file_path(char (&path)[1024]) noexcept {
 // The file's 32 key bytes; false when there is no file of the right size.
 bool read_key_file(u8 (&key)[32]) noexcept {
     char path[1024];
-    if (!key_file_path(path))
-        return false;
+    if (!key_file_path(path)) return false;
     const long opened = sys_openat(kAtCurrentDirectory, path, kOpenReadOnly | kOpenCloseOnExec);
-    if (syscall_failed(opened))
-        return false;
+    if (syscall_failed(opened)) return false;
     u8 bytes[64];
     const long got = sys_read(static_cast<int>(opened), bytes, sizeof(bytes));
     sys_close(static_cast<int>(opened));
-    if (got != 36)
-        return false;
+    if (got != 36) return false;
     copy_bytes(key, bytes + 4, 32);
     return true;
 }
@@ -53,8 +48,7 @@ bool key_file_exists() noexcept {
 
 void remove_key_file() noexcept {
     char path[1024];
-    if (key_file_path(path))
-        sys_unlink(path);
+    if (key_file_path(path)) sys_unlink(path);
 }
 
 void hex_of(const u8* bytes, u32 count, char* out) noexcept {
@@ -65,19 +59,15 @@ void hex_of(const u8* bytes, u32 count, char* out) noexcept {
     out[count * 2] = 0;
 }
 
-// Secure buffer helpers -----------------------------------------------------------------------------------------------
-
 constexpr u32 kBlobMax = 128;
 const u8 kEntropy[4] = {'t', 'e', 's', 't'};
 
 // Seals `text` (up to 40 bytes); the blob's length, 0 on failure.
 u32 seal(const char* text, u8 (&blob)[kBlobMax]) noexcept {
     SecureBuffer plain{};
-    if (!secure_buffer_initialize(&plain, 64).ok())
-        return 0;
+    if (!secure_buffer_initialize(&plain, 64).ok()) return 0;
     u32 length = 0;
-    while (text[length])
-        ++length;
+    while (text[length]) ++length;
     secure_buffer_assign(&plain, ConstSlice<u8>{reinterpret_cast<const u8*>(text), length});
     const auto sealed = secure_buffer_protect_user_bound(plain, ConstSlice<u8>{kEntropy, 4}, Slice<u8>{blob, kBlobMax});
     secure_buffer_release(&plain);
@@ -86,12 +76,10 @@ u32 seal(const char* text, u8 (&blob)[kBlobMax]) noexcept {
 
 bool opens_to(const u8* blob, u32 length, const char* text) noexcept {
     SecureBuffer out{};
-    if (!secure_buffer_initialize(&out, 64).ok())
-        return false;
+    if (!secure_buffer_initialize(&out, 64).ok()) return false;
     const auto opened = secure_buffer_unprotect_user_bound(ConstSlice<u8>{blob, length}, ConstSlice<u8>{kEntropy, 4}, &out);
     u32 expected = 0;
-    while (text[expected])
-        ++expected;
+    while (text[expected]) ++expected;
     const bool ok = opened.ok() && out.bytes == expected && bytes_equal(out.data, text, expected);
     secure_buffer_release(&out);
     return ok;

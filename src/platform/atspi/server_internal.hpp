@@ -4,7 +4,6 @@
 #include "maicord/platform/dbus/connection.hpp"
 
 // The server's state, shared by server.cpp (the connection) and events.cpp (the signals); private to them.
-
 namespace maicord::atspi {
 
 struct Server {

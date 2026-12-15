@@ -20,16 +20,11 @@ inline constexpr u32 kMaxSignature = 255;
 
 enum class MessageType : u8 { invalid = 0, method_call = 1, method_return = 2, error = 3, signal = 4 };
 
-enum MessageFlag : u8 {
-    flag_no_reply_expected = 1,
-    flag_no_auto_start = 2,
-};
+enum MessageFlag : u8 { flag_no_reply_expected = 1, flag_no_auto_start = 2 };
 
 // Makes the heap buffer *data (`used` bytes in use, *capacity bytes long) hold `needed` bytes: the capacity doubles from
 // `initial`, the bytes are copied and the old buffer wiped and freed. False, nothing changed, when memory is short.
 bool buffer_reserve(u8** data, u32 used, u32* capacity, u32 needed, u32 initial) noexcept;
-
-// Builder ------------------------------------------------------------------------------------------------------------
 
 struct Builder {
     u8* data;
@@ -49,9 +44,7 @@ struct Builder {
 void builder_init(Builder* builder) noexcept;
 // Frees the buffer.
 void builder_release(Builder* builder) noexcept;
-inline bool builder_ok(const Builder& builder) noexcept {
-    return !builder.failed && builder.depth == 0;
-}
+inline bool builder_ok(const Builder& builder) noexcept { return !builder.failed && builder.depth == 0; }
 
 void builder_byte(Builder* builder, u8 value) noexcept;
 void builder_bool(Builder* builder, bool value) noexcept;
@@ -86,8 +79,6 @@ void builder_close_dict_entry(Builder* builder) noexcept;
 void builder_dict_string(Builder* builder, const char* key, const char* value) noexcept;
 void builder_dict_bool(Builder* builder, const char* key, bool value) noexcept;
 
-// Reader -------------------------------------------------------------------------------------------------------------
-
 struct Reader {
     const u8* data;
     u32 size;
@@ -114,13 +105,9 @@ inline bool reader_more(const Reader& reader) noexcept {
     return !reader.failed && reader_type(reader) != 0;
 }
 
-bool reader_byte(Reader* reader, u8* value) noexcept;
 bool reader_bool(Reader* reader, bool* value) noexcept;
-bool reader_i16(Reader* reader, i16* value) noexcept;
-bool reader_u16(Reader* reader, u16* value) noexcept;
 bool reader_i32(Reader* reader, i32* value) noexcept;
 bool reader_u32(Reader* reader, u32* value) noexcept;
-bool reader_i64(Reader* reader, i64* value) noexcept;
 bool reader_u64(Reader* reader, u64* value) noexcept;
 bool reader_double(Reader* reader, double* value) noexcept;
 // A string, object path or signature: points into the message, NUL terminated; *length excludes the terminator.
@@ -136,8 +123,6 @@ bool reader_leave(Reader* reader) noexcept;
 bool reader_skip(Reader* reader) noexcept;
 // A whole `ay` as bytes in the message.
 bool reader_byte_array(Reader* reader, const u8** bytes, u32* count) noexcept;
-
-// Messages -----------------------------------------------------------------------------------------------------------
 
 struct Message {
     u8* buffer;  // the whole message; every string below points into it

@@ -21,7 +21,6 @@ struct Buffers {
     Output out;
 };
 
-
 struct Movie {
     u8* bytes;
     u32 count, capacity;
@@ -46,19 +45,15 @@ struct Movie {
         u16v(v & 0xFFFFu);
     }
     void patch(u32 at, u32 v) noexcept {
-        for (u32 i = 0; i < 4 && ok; ++i)
-            bytes[at + i] = static_cast<u8>(v >> (24 - 8 * i));
+        for (u32 i = 0; i < 4 && ok; ++i) bytes[at + i] = static_cast<u8>(v >> (24 - 8 * i));
     }
     u32 begin(const char* type) noexcept {
         const u32 at = count;
         u32v(0);
-        for (u32 i = 0; i < 4; ++i)
-            u8v(static_cast<u8>(type[i]));
+        for (u32 i = 0; i < 4; ++i) u8v(static_cast<u8>(type[i]));
         return at;
     }
-    void end(u32 at) noexcept {
-        patch(at, count - at);
-    }
+    void end(u32 at) noexcept { patch(at, count - at); }
 };
 
 // Annex B access unit -> length-prefixed sample; SPS/PPS go to avcC, AUDs drop.
@@ -77,30 +72,25 @@ void append_sample(Movie* m, Output* annexb) noexcept {
                !(p[last] == 0 && p[last + 1] == 0 &&
                  (p[last + 2] == 1 || (p[last + 2] == 0 && last + 3 < n && p[last + 3] == 1))))
             ++last;
-        if (last + 3 > n)
-            last = n;
+        if (last + 3 > n) last = n;
         const u8 type = p[first] & 31u;
         const u32 bytes = last - first;
         if (type == 7 || type == 8) {
             u8* target = type == 7 ? m->sps : m->pps;
             const u32 room = type == 7 ? sizeof(m->sps) : sizeof(m->pps);
-            if (bytes > room)
-                m->ok = false;
+            if (bytes > room) m->ok = false;
             else {
                 copy_bytes(target, p + first, bytes);
                 (type == 7 ? m->sps_bytes : m->pps_bytes) = bytes;
             }
         } else if (type != 9) {
             m->u32v(bytes);
-            for (u32 k = 0; k < bytes; ++k)
-                m->u8v(p[first + k]);
+            for (u32 k = 0; k < bytes; ++k) m->u8v(p[first + k]);
         }
         i = last;
     }
-    if (m->samples < 16)
-        m->sizes[m->samples++] = m->count - start;
-    else
-        m->ok = false;
+    if (m->samples < 16) m->sizes[m->samples++] = m->count - start;
+    else m->ok = false;
     annexb->count = 0;
 }
 
@@ -144,12 +134,10 @@ void finish_movie(Movie* m, u32 mdat, u32 width, u32 height, u32 gop) noexcept {
     m->u8v(0xff);
     m->u8v(0xe1);
     m->u16v(m->sps_bytes);
-    for (u32 i = 0; i < m->sps_bytes; ++i)
-        m->u8v(m->sps[i]);
+    for (u32 i = 0; i < m->sps_bytes; ++i) m->u8v(m->sps[i]);
     m->u8v(1);
     m->u16v(m->pps_bytes);
-    for (u32 i = 0; i < m->pps_bytes; ++i)
-        m->u8v(m->pps[i]);
+    for (u32 i = 0; i < m->pps_bytes; ++i) m->u8v(m->pps[i]);
     m->end(avcc);
     m->end(avc1);
     m->end(stsd);
@@ -170,8 +158,7 @@ void finish_movie(Movie* m, u32 mdat, u32 width, u32 height, u32 gop) noexcept {
     m->u32v(0);
     m->u32v(0);
     m->u32v(m->samples);
-    for (u32 i = 0; i < m->samples; ++i)
-        m->u32v(m->sizes[i]);
+    for (u32 i = 0; i < m->samples; ++i) m->u32v(m->sizes[i]);
     m->end(stsz);
     const u32 stco = m->begin("stco");
     m->u32v(0);
@@ -181,8 +168,7 @@ void finish_movie(Movie* m, u32 mdat, u32 width, u32 height, u32 gop) noexcept {
     const u32 stss = m->begin("stss");
     m->u32v(0);
     m->u32v((m->samples + gop - 1) / gop);
-    for (u32 i = 0; i < m->samples; i += gop)
-        m->u32v(i + 1);
+    for (u32 i = 0; i < m->samples; i += gop) m->u32v(i + 1);
     m->end(stss);
     m->end(stbl);
     m->end(minf);
@@ -209,8 +195,7 @@ bool build_movie(Movie* m, Buffers* b, const Sps& sps, u32 samples, u32 gop, boo
         else
             write_p(&b->out, &b->bits, sps, pps, static_cast<u16>(i % gop),
                     static_cast<u16>(2u * (i % gop)));
-        if (!b->out.ok)
-            return false;
+        if (!b->out.ok) return false;
         append_sample(m, &b->out);
     }
     finish_movie(m, mdat, sps.width_mbs * 16u, sps.height_mbs * 16u - sps.crop_bottom, gop);
@@ -249,8 +234,7 @@ bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& 
                  u32 pattern, bool compact) noexcept {
     context->CopyResource(t->staging, t->texture);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context->Map(t->staging, 0, D3D11_MAP_READ, 0, &mapped)))
-        return false;
+    if (FAILED(context->Map(t->staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
     const auto* pixels = static_cast<const u8*>(mapped.pData);
     const auto c = yuv_rgb_coefficients(frame.bt709, frame.full_range);
     u64 squared = 0;
@@ -259,8 +243,7 @@ bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& 
     for (u32 my = 0; my < sps.height_mbs; ++my)
         for (u32 mx = 0; mx < sps.width_mbs; ++mx) {
             const u32 y = my * 16u + 5u, x = mx * 16u + 9u;
-            if (y >= frame.height)
-                continue;
+            if (y >= frame.height) continue;
             u8 expected[4];
             const u32 m = compact ? 0 : my * sps.width_mbs + mx;
             const i32 chroma = static_cast<i32>(pcm_chroma(pattern)) - 128;
@@ -278,8 +261,7 @@ bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& 
 int run_movie(ID3D11Device* device, ID3D11DeviceContext1* context, const Movie& movie, const Sps& sps,
               u32 gop, bool compact) noexcept {
     Mp4Decoder decoder{};
-    if (!mp4_decoder_initialize(&decoder, {movie.bytes, movie.count}, 0, 0, device))
-        return 60;
+    if (!mp4_decoder_initialize(&decoder, {movie.bytes, movie.count}, 0, 0, device)) return 60;
     const u32 width = sps.width_mbs * 16u, height = sps.height_mbs * 16u - sps.crop_bottom;
     Target target{};
     VideoFrameGpu converter{};
@@ -294,16 +276,12 @@ int run_movie(ID3D11Device* device, ID3D11DeviceContext1* context, const Movie& 
         const GpuVideoFrame& frame = *decoded.gpu;
         if (FAILED(video_frame_gpu_present(&converter, device, context, frame, target.view, 0, 0)))
             status = 64;
-        else if (!read_target(context, &target, frame, sps, 1u + index / gop, compact))
-            status = 65;
-        if (!mp4_decoder_acknowledge_frame(&decoder) && !status)
-            status = 67;
+        else if (!read_target(context, &target, frame, sps, 1u + index / gop, compact)) status = 65;
+        if (!mp4_decoder_acknowledge_frame(&decoder) && !status) status = 67;
         ++frames;
     }
-    if (!status && frames != movie.samples)
-        status = 68;
-    if (!status && converter.frames != frames)
-        status = 72;
+    if (!status && frames != movie.samples) status = 68;
+    if (!status && converter.frames != frames) status = 72;
     video_frame_gpu_release(&converter);
     release_target(&target);
     mp4_decoder_release(&decoder);
@@ -341,16 +319,12 @@ int hevc_4k_movie(ID3D11Device* device) noexcept {
     Mp4Decoder decoder{};
     int status = 0;
     if (!mp4_decoder_initialize(&decoder, movie, 0, 0, device)) {
-        if (!decoder_refused(decoder))
-            status = 73;
-        else
-            test_write_text("hevc attachment gpu: this GPU does not decode 4K HEVC; the decoder refused it\n");
+        if (!decoder_refused(decoder)) status = 73;
+        else test_write_text("hevc attachment gpu: this GPU does not decode 4K HEVC; the decoder refused it\n");
     } else {
         const Mp4DecodedFrame decoded = mp4_decoder_read(&decoder, false);
-        if (!decoded.ok() || !decoded.gpu || decoded.width != 3840 || decoded.height != 2160)
-            status = 74;
-        else if (!mp4_decoder_acknowledge_frame(&decoder))
-            status = 75;
+        if (!decoded.ok() || !decoded.gpu || decoded.width != 3840 || decoded.height != 2160) status = 74;
+        else if (!mp4_decoder_acknowledge_frame(&decoder)) status = 75;
     }
     mp4_decoder_release(&decoder);
     ID3D11Device* warp = nullptr;
@@ -358,8 +332,7 @@ int hevc_4k_movie(ID3D11Device* device) noexcept {
     if (!status && SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2,
                                                D3D11_SDK_VERSION, &warp, nullptr, nullptr))) {
         Mp4Decoder refused{};
-        if (mp4_decoder_initialize(&refused, movie, 0, 0, warp) || !decoder_refused(refused))
-            status = 76;
+        if (mp4_decoder_initialize(&refused, movie, 0, 0, warp) || !decoder_refused(refused)) status = 76;
         mp4_decoder_release(&refused);
         warp->Release();
     }
@@ -384,28 +357,19 @@ int h264_attachment_gpu_test(ID3D11Device* device, ID3D11DeviceContext* immediat
     movie.capacity = kMovieBytes;
     int status = movie.bytes ? 0 : 58;
     // This test runs only where the stream decoder found hardware H.264 decode.
-    if (!status && !gpu_decoder_surfaces_supported(device))
-        status = 54;
+    if (!status && !gpu_decoder_surfaces_supported(device)) status = 54;
     // Per-macroblock I_PCM samples: a wrong slice or plane offset changes pixels.
     const Sps small{0, 66, 12, 9, 2, 1, false, 0, 8, 31};
-    if (!status && !build_movie(&movie, b, small, 8, 4, false))
-        status = 57;
-    if (!status)
-        status = run_movie(device, context, movie, small, 4, false);
-    if (!status)
-        status = software_device_refuses(movie);
+    if (!status && !build_movie(&movie, b, small, 8, 4, false)) status = 57;
+    if (!status) status = run_movie(device, context, movie, small, 4, false);
+    if (!status) status = software_device_refuses(movie);
     // 1080p (coded 1088) compact pictures.
     const Sps hd{0, 100, 120, 68, 2, 1, false, 0, 8, 40};
-    if (!status && !build_movie(&movie, b, hd, 12, 6, true))
-        status = 56;
-    if (!status)
-        status = run_movie(device, context, movie, hd, 6, true);
-    if (!status)
-        status = hevc_4k_movie(device);
-    if (status)
-        test_write_text("h264 attachment gpu: failed\n");
-    if (movie.bytes)
-        VirtualFree(movie.bytes, 0, MEM_RELEASE);
+    if (!status && !build_movie(&movie, b, hd, 12, 6, true)) status = 56;
+    if (!status) status = run_movie(device, context, movie, hd, 6, true);
+    if (!status) status = hevc_4k_movie(device);
+    if (status) test_write_text("h264 attachment gpu: failed\n");
+    if (movie.bytes) VirtualFree(movie.bytes, 0, MEM_RELEASE);
     context->Release();
     return status;
 }

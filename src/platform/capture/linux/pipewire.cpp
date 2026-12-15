@@ -11,7 +11,6 @@
 #include "pipewire_stream.hpp"
 #include "maicord/platform/audio/stream_audio.hpp"
 #include "../capture_policy.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
@@ -77,24 +76,19 @@ static_assert(kFormatOffer[0] + 8 == sizeof(kFormatOffer) && kFormatFixed[0] + 8
               kAudioFormat[0] + 8 == sizeof(kAudioFormat) && kBufferParams[0] + 8 == sizeof(kBufferParams) &&
               kMetaParams[0] + 8 == sizeof(kMetaParams));
 
-const Pod* table_pod(const u32* words) noexcept {
-    return reinterpret_cast<const Pod*>(words);
-}
+const Pod* table_pod(const u32* words) noexcept { return reinterpret_cast<const Pod*>(words); }
 
-// A POD reader over one object's properties.
 struct PropertyCursor {
     const u8* at;
     const u8* end;
 };
 bool property_next(PropertyCursor* cursor, u32* key, u32* flags, const Pod** value) noexcept {
-    if (cursor->end - cursor->at < 16)
-        return false;
+    if (cursor->end - cursor->at < 16) return false;
     copy_bytes(key, cursor->at, 4);
     copy_bytes(flags, cursor->at + 4, 4);
     const auto* pod = reinterpret_cast<const Pod*>(cursor->at + 8);
     const u64 span = 8 + ((u64{pod->size} + 7) & ~u64{7});
-    if (span > static_cast<u64>(cursor->end - (cursor->at + 8)))
-        return false;
+    if (span > static_cast<u64>(cursor->end - (cursor->at + 8))) return false;
     *value = pod;
     cursor->at += 8 + span;
     return true;
@@ -104,21 +98,18 @@ bool pod_value(const Pod* pod, u32 type, u32 size, void* out, bool* choice) noex
     const u8* body = reinterpret_cast<const u8*>(pod + 1);
     *choice = false;
     if (pod->type == kTypeChoice) {
-        if (pod->size < 16 + size)
-            return false;
+        if (pod->size < 16 + size) return false;
         u32 child_size = 0, child_type = 0;
         copy_bytes(&child_size, body + 8, 4);
         copy_bytes(&child_type, body + 12, 4);
         u32 kind = 0;
         copy_bytes(&kind, body, 4);
-        if (child_type != type || child_size != size)
-            return false;
+        if (child_type != type || child_size != size) return false;
         *choice = kind != kChoiceNone;
         copy_bytes(out, body + 16, size);
         return true;
     }
-    if (pod->type != type || pod->size < size)
-        return false;
+    if (pod->type != type || pod->size < size) return false;
     copy_bytes(out, body, size);
     return true;
 }
@@ -170,8 +161,7 @@ u32 drm_fourcc(u32 video_format) noexcept {
         return 0x34324258; // XB24: XBGR8888
     case kVideoFormatRgba:
         return 0x34324241; // AB24: ABGR8888
-    default:
-        return 0;
+    default: return 0;
     }
 }
 
@@ -180,16 +170,12 @@ u32 build_enum_formats(u8* storage, u32 capacity, const Pod** pods, u32 max_fps,
     u32 words[sizeof(kFormatOffer) / 4];
     const u32 bytes = fixed ? sizeof(kFormatFixed) : sizeof(kFormatOffer);
     copy_bytes(words, fixed ? kFormatFixed : kFormatOffer, bytes);
-    if (max_fps)
-        words[bytes / 4 - kFrameRateFromEnd] = max_fps;
-    if (fixed)
-        copy_bytes(&words[kFixedModifierWord], &modifier, 8);
+    if (max_fps) words[bytes / 4 - kFrameRateFromEnd] = max_fps;
+    if (fixed) copy_bytes(&words[kFixedModifierWord], &modifier, 8);
     u32 count = 0;
     for (const u32 format : kAcceptedFormats) {
-        if (fixed && format != video_format)
-            continue;
-        if (capacity - count * bytes < bytes)
-            return 0;
+        if (fixed && format != video_format) continue;
+        if (capacity - count * bytes < bytes) return 0;
         words[kFormatWord] = format;
         u8* const pod = storage + count * bytes;
         copy_bytes(pod, words, bytes);
@@ -198,9 +184,7 @@ u32 build_enum_formats(u8* storage, u32 capacity, const Pod** pods, u32 max_fps,
     return count;
 }
 
-const Pod* audio_format() noexcept {
-    return table_pod(kAudioFormat);
-}
+const Pod* audio_format() noexcept { return table_pod(kAudioFormat); }
 
 void buffer_params(const Pod** pods) noexcept {
     pods[0] = table_pod(kBufferParams);
@@ -208,13 +192,11 @@ void buffer_params(const Pod** pods) noexcept {
 }
 
 bool parse_video_format(const Pod* pod, VideoFormat* format) noexcept {
-    if (pod->type != kTypeObject || pod->size < 8)
-        return false;
+    if (pod->type != kTypeObject || pod->size < 8) return false;
     const u8* body = reinterpret_cast<const u8*>(pod + 1);
     u32 object_type = 0;
     copy_bytes(&object_type, body, 4);
-    if (object_type != kObjectFormat)
-        return false;
+    if (object_type != kObjectFormat) return false;
     reset_value(format);
     format->modifier = kDrmFormatModifierInvalid;
     u32 media_type = 0, media_subtype = 0;
@@ -224,12 +206,9 @@ bool parse_video_format(const Pod* pod, VideoFormat* format) noexcept {
     while (property_next(&cursor, &key, &flags, &value)) {
         bool choice = false;
         u32 size[2]{};
-        if (key == kFormatMediaType)
-            pod_value(value, kTypeId, 4, &media_type, &choice);
-        else if (key == kFormatMediaSubtype)
-            pod_value(value, kTypeId, 4, &media_subtype, &choice);
-        else if (key == kFormatVideoFormat)
-            pod_value(value, kTypeId, 4, &format->video_format, &choice);
+        if (key == kFormatMediaType) pod_value(value, kTypeId, 4, &media_type, &choice);
+        else if (key == kFormatMediaSubtype) pod_value(value, kTypeId, 4, &media_subtype, &choice);
+        else if (key == kFormatVideoFormat) pod_value(value, kTypeId, 4, &format->video_format, &choice);
         else if (key == kFormatVideoModifier) {
             pod_value(value, kTypeLong, 8, &format->modifier, &choice);
             format->modifier_choice = choice || (flags & kPropDontFixate);
@@ -241,8 +220,6 @@ bool parse_video_format(const Pod* pod, VideoFormat* format) noexcept {
     return media_type == kMediaTypeVideo && media_subtype == kMediaSubtypeRaw && drm_fourcc(format->video_format) &&
            format->width && format->height;
 }
-
-// ---- The consumer ---------------------------------------------------------------------------------------------------
 
 struct Consumer {
     const Api* api;
@@ -267,8 +244,7 @@ struct Consumer {
 namespace {
 
 void finish(Consumer* c, StreamEnd end) noexcept {
-    if (InterlockedCompareExchange(&c->end, static_cast<LONG>(end), 0) == 0)
-        event_set(c->ended);
+    if (InterlockedCompareExchange(&c->end, static_cast<LONG>(end), 0) == 0) event_set(c->ended);
 }
 
 void on_state(void* data, i32, i32 state, const char* error) noexcept {
@@ -290,11 +266,9 @@ void on_state(void* data, i32, i32 state, const char* error) noexcept {
 
 void on_param(void* data, u32 id, const Pod* param) noexcept {
     auto* c = static_cast<Consumer*>(data);
-    if (id != kParamFormat || !param)
-        return;
+    if (id != kParamFormat || !param) return;
     VideoFormat format{};
-    if (!parse_video_format(param, &format))
-        return;
+    if (!parse_video_format(param, &format)) return;
     const Pod* pods[4];
     u32 count = 0;
     if (format.modifier_choice) {
@@ -308,8 +282,7 @@ void on_param(void* data, u32 id, const Pod* param) noexcept {
         buffer_params(pods);
         count = 2;
     }
-    if (count)
-        c->api->pw_stream_update_params(c->stream, pods, count);
+    if (count) c->api->pw_stream_update_params(c->stream, pods, count);
 }
 
 #pragma clang attribute pop
@@ -319,12 +292,10 @@ void on_process(void* data) noexcept {
     // The newest picture only: older ones that queued up go straight back.
     Buffer* newest = nullptr;
     while (Buffer* buffer = c->api->pw_stream_dequeue_buffer(c->stream)) {
-        if (newest)
-            c->api->pw_stream_queue_buffer(c->stream, newest);
+        if (newest) c->api->pw_stream_queue_buffer(c->stream, newest);
         newest = buffer;
     }
-    if (!newest)
-        return;
+    if (!newest) return;
     const SpaBuffer* buffer = newest->buffer;
     const Data* plane = buffer && buffer->n_datas ? &buffer->datas[0] : nullptr;
     i64 pts = 0;
@@ -366,8 +337,7 @@ Consumer* consumer_open(int fd, u32 node, bool cursor, u32 max_fps, const Captur
     const Api* a = api();
     auto* c = a ? commit_pages<Consumer>() : nullptr;
     if (!c) {
-        if (fd >= 0)
-            sys_close(fd);
+        if (fd >= 0) sys_close(fd);
         return nullptr;
     }
     c->api = a;
@@ -381,8 +351,7 @@ Consumer* consumer_open(int fd, u32 node, bool cursor, u32 max_fps, const Captur
     c->events.process = on_process;
     c->loop = a->pw_thread_loop_new("maicord-capture", nullptr);
     if (!c->loop || a->pw_thread_loop_start(c->loop) < 0) {
-        if (fd >= 0)
-            sys_close(fd);
+        if (fd >= 0) sys_close(fd);
         consumer_close(c);
         return nullptr;
     }
@@ -391,8 +360,7 @@ Consumer* consumer_open(int fd, u32 node, bool cursor, u32 max_fps, const Captur
     if (c->context)
         c->core = fd >= 0 ? a->pw_context_connect_fd(c->context, fd, nullptr, 0)
                           : a->pw_context_connect(c->context, nullptr, 0);
-    else if (fd >= 0)
-        sys_close(fd);
+    else if (fd >= 0) sys_close(fd);
     if (c->core)
         c->stream = a->pw_stream_new(
             c->core, "MaiCord screen capture",
@@ -418,25 +386,19 @@ StreamEnd consumer_end(const Consumer* consumer) noexcept {
     return static_cast<StreamEnd>(ReadAcquire(&consumer->end));
 }
 
-bool consumer_linked(const Consumer* consumer) noexcept {
-    return consumer->linked;
-}
+bool consumer_linked(const Consumer* consumer) noexcept { return consumer->linked; }
 
 void consumer_close(Consumer* c) noexcept {
     const Api* a = c->api;
     if (c->loop) {
         a->pw_thread_loop_lock(c->loop);
-        if (c->stream)
-            a->pw_stream_destroy(c->stream);
-        if (c->core)
-            a->pw_core_disconnect(c->core);
+        if (c->stream) a->pw_stream_destroy(c->stream);
+        if (c->core) a->pw_core_disconnect(c->core);
         a->pw_thread_loop_unlock(c->loop);
         a->pw_thread_loop_stop(c->loop);
     }
-    if (c->context)
-        a->pw_context_destroy(c->context);
-    if (c->loop)
-        a->pw_thread_loop_destroy(c->loop);
+    if (c->context) a->pw_context_destroy(c->context);
+    if (c->loop) a->pw_thread_loop_destroy(c->loop);
     pages_release(c, sizeof(Consumer));
 }
 

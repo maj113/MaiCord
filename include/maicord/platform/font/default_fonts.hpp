@@ -21,20 +21,11 @@
 
 namespace maicord {
 
-enum class DefaultFont : u8 {
-    ui,
-    display,
-    serif,
-    rounded,
-    monospace,
-    handwriting,
-    emoji,
-    count,
-};
+enum class DefaultFont : u8 { ui, display, serif, rounded, monospace, handwriting, emoji, count };
 
-// The family name of `role` as a NUL-terminated UTF-16 string that stays valid for the life of the process. The
-// first call resolves every role (a few milliseconds, with fontconfig opened and closed once); the call is safe from
-// any thread.
+// The family name of `role` as a NUL-terminated UTF-16 string that stays valid for the life of the process. On Linux
+// the first call resolves every role (a few milliseconds, with fontconfig opened and closed once), on Android the
+// first call for a role resolves that role (fonts.xml); the call is safe from any thread.
 const wchar_t* default_font_family(DefaultFont role) noexcept;
 
 // The same name as a counted UTF-16 view.

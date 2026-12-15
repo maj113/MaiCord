@@ -11,10 +11,15 @@
 // Linux: the xdg-desktop-portal ScreenCast interface over the in-house D-Bus client picks the source (the portal's own
 // picker replaces MaiCord's, so capture_sources lists nothing) and opens a PipeWire stream (libpipewire-0.3, dlopen()ed:
 // absent means capture is unavailable). Frames are dma-bufs the compositor rendered, never copied by the CPU.
+// Android: MediaProjection (the system's consent dialog is the picker) and a virtual display that draws straight into
+// the encoder's input window (capture_target.hpp): no picture passes through the client.
 
 #include "maicord/core/slice.hpp"
 #include "maicord/gpu/gpu.hpp"
-#if !defined(_WIN32)
+#if defined(__ANDROID__)
+#include "maicord/platform/capture/capture_target.hpp"
+#include "maicord/sys/android/jni.hpp"
+#elif !defined(_WIN32)
 #include "maicord/gpu/video_planes.hpp"
 #endif
 
@@ -60,11 +65,13 @@ bool capture_thumbnail(GpuDevice* device, const CaptureSource& source, u32 max_w
 struct CaptureFrame {
 #if defined(_WIN32)
     GpuTexture* texture; // DXGI_FORMAT_B8G8R8A8_UNORM, shader-readable, subresource 0
-#else
+#elif !defined(__ANDROID__)
     // One dma-buf plane of packed 32-bit pixels (DRM fourcc XR24, AR24, XB24 or AB24 in plane.fourcc), with its
     // modifier. The fd stays the capture's.
     GpuDmabufPlane plane;
 #endif
+    // Android: no picture, only the extent of the captured content (at the start and after each change), which the
+    // stream fits its encoded extent to.
     // The picture is the top-left width x height of the buffer (a window that resized may leave the buffer larger
     // for a frame or two).
     u32 width, height;
@@ -98,6 +105,9 @@ struct CaptureOptions {
     u8 kinds;              // system picker: 1 << CaptureSourceKind it may offer
     u32 max_fps;           // frames closer together than 1/max_fps are dropped (0: every frame)
     bool cursor;           // ask for the cursor in the pixels (Windows before 2004 always has it)
+#if defined(__ANDROID__)
+    CaptureTarget* target; // where the encoder's input window is published
+#endif
 };
 
 struct ScreenCapture;
@@ -106,5 +116,18 @@ struct ScreenCapture;
 ScreenCapture* capture_start(const CaptureOptions& options, const CaptureSink& sink) noexcept;
 // Joins the thread of a capture capture_start made; no callback runs after it returns.
 void capture_stop(ScreenCapture* capture) noexcept;
+
+#if defined(__ANDROID__)
+// Android: a capture needs a foreground service of type mediaProjection, started after the user's consent and before the
+// projection is taken (Android 14). The call's service holds it (src/app/android/call): `share` adds the type (on) and
+// calls `ready` on the main thread once the service runs with it, or drops it (off); false without a call. Until it is
+// set, capture_support offers nothing.
+using CaptureForeground = bool (*)(bool on, void (*ready)()) noexcept;
+void capture_android_set_foreground(CaptureForeground share) noexcept;
+// The consent dialog's answer: MainActivity.onActivityResult of this request code, which src/app/android/entry.cpp
+// dispatches.
+inline constexpr int kCaptureConsentRequest = 1;
+void capture_android_result(int result, jobject data) noexcept;
+#endif
 
 } // namespace maicord

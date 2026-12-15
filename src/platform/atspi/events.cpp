@@ -1,6 +1,7 @@
 #include "server_internal.hpp"
 
 #include "maicord/core/memory.hpp"
+#include "maicord/core/utf.hpp"
 
 namespace maicord::atspi {
 namespace {
@@ -22,13 +23,9 @@ struct Payload {
 
 constexpr Payload kZero{Payload::kind_zero, {}, 0, 0};
 
-Payload text_payload(Utf8View text) noexcept {
-    return {Payload::kind_text, text, 0, 0};
-}
+Payload text_payload(Utf8View text) noexcept { return {Payload::kind_text, text, 0, 0}; }
 
-Payload reference_payload(u64 key) noexcept {
-    return {Payload::kind_reference, {}, key, 0};
-}
+Payload reference_payload(u64 key) noexcept { return {Payload::kind_reference, {}, key, 0}; }
 
 // Every event is org.a11y.atspi.Event.<class> / <Name>(siiva{sv}): detail, two numbers, the payload, and no properties.
 // Only server_publish and server_announce get here, after they find the bus connected and the root embedded.
@@ -82,12 +79,6 @@ bool text_node(const UiAccessNode& node) noexcept {
     return !(node.state & ui_access_password) && (interfaces_for(node) & interface_text);
 }
 
-u32 character_boundary_down(const char* text, u32 bytes) noexcept {
-    while (bytes && (static_cast<u8>(text[bytes]) & 0xC0u) == 0x80u)
-        --bytes;
-    return bytes;
-}
-
 // Whether a cut at `offset` would split a character.
 bool starts_inside(Utf8View text, u32 offset) noexcept {
     return offset < text.bytes && (static_cast<u8>(text.data[offset]) & 0xC0u) == 0x80u;
@@ -97,11 +88,9 @@ bool starts_inside(Utf8View text, u32 offset) noexcept {
 void text_change_events(const char* path, Utf8View before, Utf8View after) noexcept {
     u32 prefix = 0;
     const u32 shorter = minimum(before.bytes, after.bytes);
-    while (prefix < shorter && before.data[prefix] == after.data[prefix])
-        ++prefix;
+    while (prefix < shorter && before.data[prefix] == after.data[prefix]) ++prefix;
     // Both texts must be cut on a character boundary.
-    while (prefix && (starts_inside(before, prefix) || starts_inside(after, prefix)))
-        --prefix;
+    while (prefix && (starts_inside(before, prefix) || starts_inside(after, prefix))) --prefix;
     u32 suffix = 0;
     while (suffix < shorter - prefix && before.data[before.bytes - 1 - suffix] == after.data[after.bytes - 1 - suffix])
         ++suffix;
@@ -125,8 +114,7 @@ void children_event(const UiAccessTree& tree, u32 node) noexcept {
     if (parent.child_count)
         emit(path, kObject, "ChildrenChanged", "add", static_cast<i32>(parent.child_count - 1), 0,
              reference_payload(tree.nodes[parent.last_child].key));
-    else
-        emit(path, kObject, "ChildrenChanged", "remove", 0, 0, {Payload::kind_no_reference, {}, 0, 0});
+    else emit(path, kObject, "ChildrenChanged", "remove", 0, 0, {Payload::kind_no_reference, {}, 0, 0});
 }
 
 void property_event(const UiAccessTree& tree, const UiAccessPropertyChange& change) noexcept {
@@ -194,12 +182,9 @@ void remember_text(const UiAccessTree& tree) noexcept {
     Server& s = g_server;
     s.text_key = 0;
     s.text_bytes = 0;
-    if (tree.focus == kUiAccessNone || !text_node(tree.nodes[tree.focus]))
-        return;
+    if (tree.focus == kUiAccessNone || !text_node(tree.nodes[tree.focus])) return;
     const Utf8View value = ui_access_value(tree, tree.focus);
-    u32 bytes = minimum<u32>(value.bytes, sizeof(s.text));
-    if (bytes < value.bytes)
-        bytes = character_boundary_down(value.data, bytes);
+    const u32 bytes = utf8_truncated_length(value, sizeof(s.text));
     copy_bytes(s.text, value.data, bytes);
     s.text_key = tree.nodes[tree.focus].key;
     s.text_bytes = bytes;
@@ -217,8 +202,7 @@ void events_reset() noexcept {
 
 void server_publish(const UiAccessTree& tree, const UiAccessEventPlan& plan) noexcept {
     Server& s = g_server;
-    if (!s.bus || !s.embedded || !tree.count)
-        return;
+    if (!s.bus || !s.embedded || !tree.count) return;
     const HostCallbacks& host = s.endpoint.host;
 
     const bool active = host.window_active(host.context);
@@ -229,13 +213,11 @@ void server_publish(const UiAccessTree& tree, const UiAccessEventPlan& plan) noe
         emit(window, kWindow, active ? "Activate" : "Deactivate", "", 0, 0, kZero);
         emit(window, kObject, "StateChanged", "active", active ? 1 : 0, 0, kZero);
     }
-    if (plan.structure_root)
-        children_event(tree, 0);
+    if (plan.structure_root) children_event(tree, 0);
     else
         for (u32 i = 0; i < plan.structure_count; ++i)
             children_event(tree, plan.structures[i]);
-    for (u32 i = 0; i < plan.property_count; ++i)
-        property_event(tree, plan.properties[i]);
+    for (u32 i = 0; i < plan.property_count; ++i) property_event(tree, plan.properties[i]);
 
     // Focus follows the active window: on Wayland the compositor activates the window that holds the keyboard focus.
     const u64 focus_key = active && tree.focus != kUiAccessNone ? tree.nodes[tree.focus].key : 0;
@@ -257,8 +239,7 @@ void server_publish(const UiAccessTree& tree, const UiAccessEventPlan& plan) noe
 
 void server_announce(u64 key, Utf8View text, bool assertive) noexcept {
     Server& s = g_server;
-    if (!s.bus || !s.embedded || !text.bytes)
-        return;
+    if (!s.bus || !s.embedded || !text.bytes) return;
     char path[kPathBytes];
     path_for_key(key ? key : ui_access_key(0, 0), path);
     emit(path, kObject, "Announcement", "", assertive ? 2 : 1, 0, text_payload(text));

@@ -34,8 +34,7 @@ struct Engine {
 };
 
 void close_stream(Engine& e) noexcept {
-    if (e.client)
-        e.client->Stop();
+    if (e.client) e.client->Stop();
     com_release(e.capture);
     com_release(e.client);
 }
@@ -47,8 +46,7 @@ HRESULT activate_process_loopback(Runtime& r, IAudioClient** client) noexcept {
         return module ? reinterpret_cast<ActivateAudioInterfaceFunction>(GetProcAddress(module, "ActivateAudioInterfaceAsync"))
                       : nullptr;
     }();
-    if (!activate)
-        return E_NOINTERFACE;
+    if (!activate) return E_NOINTERFACE;
     const bool application = r.options.scope == StreamAudioScope::application && r.options.process_id;
     ActivationParams parameters{kActivationProcessLoopback,
                                 application ? r.options.process_id : process_id(),
@@ -58,8 +56,7 @@ HRESULT activate_process_loopback(Runtime& r, IAudioClient** client) noexcept {
     variant.blob.cbSize = sizeof(parameters);
     variant.blob.pBlobData = reinterpret_cast<BYTE*>(&parameters);
     SignalCallback* completion = signal_callback_create(r.activated, kIidActivateCompletionHandler);
-    if (!completion)
-        return E_OUTOFMEMORY;
+    if (!completion) return E_OUTOFMEMORY;
     Object* operation = nullptr;
     HRESULT h = activate(kProcessLoopbackDevice, __uuidof(IAudioClient), &variant, completion, &operation);
     if (SUCCEEDED(h)) {
@@ -86,14 +83,11 @@ HRESULT open_stream(Runtime& r, Engine& e) noexcept {
                                  AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
                                      AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
                                  kBufferDuration, 0, &format, nullptr);
-    if (SUCCEEDED(h))
-        h = e.client->SetEventHandle(r.wake);
+    if (SUCCEEDED(h)) h = e.client->SetEventHandle(r.wake);
     if (SUCCEEDED(h))
         h = e.client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&e.capture));
-    if (SUCCEEDED(h))
-        h = e.client->Start();
-    if (FAILED(h))
-        close_stream(e);
+    if (SUCCEEDED(h)) h = e.client->Start();
+    if (FAILED(h)) close_stream(e);
     return h;
 }
 
@@ -101,14 +95,12 @@ HRESULT drain(Runtime& r, Engine& e) noexcept {
     for (;;) {
         u32 frames = 0;
         HRESULT h = e.capture->GetNextPacketSize(&frames);
-        if (FAILED(h) || !frames)
-            return h;
+        if (FAILED(h) || !frames) return h;
         BYTE* data = nullptr;
         DWORD flags = 0;
         UINT64 qpc_100ns = 0;
         h = e.capture->GetBuffer(&data, &frames, &flags, nullptr, &qpc_100ns);
-        if (FAILED(h))
-            return h;
+        if (FAILED(h)) return h;
         // The packet's QPC time (100 ns units, the client clock); a device that gives none is stamped on arrival.
         const u64 timestamp = qpc_100ns ? qpc_100ns / 10 : clock_now_microseconds();
         if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
@@ -121,8 +113,7 @@ HRESULT drain(Runtime& r, Engine& e) noexcept {
             r.sink.block(r.sink.context, {reinterpret_cast<const i16*>(data), frames * kStreamAudioChannels}, timestamp);
         }
         h = e.capture->ReleaseBuffer(frames);
-        if (FAILED(h))
-            return h;
+        if (FAILED(h)) return h;
     }
 }
 
@@ -140,28 +131,29 @@ u32 capture_thread(void* parameter) noexcept {
                 retry_ms = clock_monotonic_milliseconds() + 1000;
             }
         }
+        // Without a stream the wait ends when the retry is due; a timeout counts as due (a wait can end up to a clock
+        // tick early).
+        const u64 now = clock_monotonic_milliseconds();
+        const DWORD timeout = e.client ? 200 : retry_ms > now ? static_cast<DWORD>(retry_ms - now) : 0;
         HANDLE events[]{r.stop, r.wake};
-        const DWORD waited = WaitForMultipleObjects(2, events, FALSE, e.client ? 200 : 250);
-        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED)
-            break;
+        const DWORD waited = WaitForMultipleObjects(2, events, FALSE, timeout);
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED) break;
+        if (waited == WAIT_TIMEOUT) retry_ms = 0;
         if (e.client && FAILED(drain(r, e))) {
             close_stream(e);
             retry_ms = clock_monotonic_milliseconds() + 50;
         }
     }
     close_stream(e);
-    if (com)
-        thread_com_leave();
+    if (com) thread_com_leave();
     return 0;
 }
 
 void free_runtime(Runtime* r) noexcept {
-    if (r->thread)
-        thread_close(r->thread);
+    if (r->thread) thread_close(r->thread);
     const HANDLE handles[]{r->stop, r->wake, r->activated};
     for (HANDLE handle : handles)
-        if (handle)
-            CloseHandle(handle);
+        if (handle) CloseHandle(handle);
     pages_release(r);
 }
 } // namespace
@@ -173,11 +165,9 @@ StreamAudioMethod stream_audio_method() noexcept {
 
 bool stream_audio_start(StreamAudioCapture* capture, const StreamAudioOptions& options,
                         const StreamAudioSink& sink) noexcept {
-    if (capture->runtime || !stream_audio_available(stream_audio_method()))
-        return false;
+    if (capture->runtime || !stream_audio_available(stream_audio_method())) return false;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return false;
+    if (!r) return false;
     r->options = options;
     r->sink = sink;
     r->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -194,13 +184,11 @@ bool stream_audio_start(StreamAudioCapture* capture, const StreamAudioOptions& o
 }
 
 void stream_audio_stop(StreamAudioCapture* capture) noexcept {
-    if (!capture->runtime)
-        return;
+    if (!capture->runtime) return;
     auto* r = static_cast<Runtime*>(capture->runtime);
     SetEvent(r->stop);
     // A wedged audio driver must not free memory the thread may still use.
-    if (!thread_wait(r->thread, 5000))
-        return;
+    if (!thread_wait(r->thread, 5000)) return;
     free_runtime(r);
     capture->runtime = nullptr;
 }

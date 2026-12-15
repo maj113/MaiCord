@@ -13,12 +13,10 @@ namespace {
 bool next_nal(ConstSlice<u8> data, u32* offset, ConstSlice<u8>* nal) noexcept {
     u32 end = 0;
     const u32 begin = annexb_next_unit(data, *offset, &end);
-    if (begin >= data.count)
-        return false;
+    if (begin >= data.count) return false;
     annexb_next_unit(data, begin, &end);
     *offset = end;
-    while (end > begin && data.data[end - 1] == 0)
-        --end;
+    while (end > begin && data.data[end - 1] == 0) --end;
     *nal = {data.data + begin, end - begin};
     return true;
 }
@@ -57,8 +55,7 @@ bool has_sequence_parameters(GpuStreamCodec codec, ConstSlice<u8> input) noexcep
     u32 offset = 0;
     ConstSlice<u8> nal{};
     while (next_nal(input, &offset, &nal))
-        if (nal.count && is_sequence_parameters(codec, nal_type(codec, nal)))
-            return true;
+        if (nal.count && is_sequence_parameters(codec, nal_type(codec, nal))) return true;
     return false;
 }
 
@@ -68,8 +65,7 @@ bool append_obu(const Av1Obu& obu, EncodedUnitBuffer* output) noexcept {
     u8 header[2 + 5];
     u32 bytes = 0;
     header[bytes++] = static_cast<u8>(obu.type << 3 | (obu.extension ? 0x04 : 0) | 0x02);
-    if (obu.extension)
-        header[bytes++] = static_cast<u8>(obu.temporal_id << 5 | obu.spatial_id << 3);
+    if (obu.extension) header[bytes++] = static_cast<u8>(obu.temporal_id << 5 | obu.spatial_id << 3);
     bytes += leb128_write(header + bytes, obu.payload.count);
     return append(output, header, bytes) && append(output, obu.payload.data, obu.payload.count);
 }
@@ -77,14 +73,11 @@ bool append_obu(const Av1Obu& obu, EncodedUnitBuffer* output) noexcept {
 } // namespace
 
 bool encoded_unit_reserve(EncodedUnitBuffer* buffer, u32 bytes) noexcept {
-    if (buffer->capacity >= bytes)
-        return true;
-    const u64 capacity = (u64{bytes} + 0xFFFFu) & ~u64{0xFFFFu};
-    if (capacity > 0xFFFFFFFFu)
-        return false;
+    if (buffer->capacity >= bytes) return true;
+    const u64 capacity = align_up(u64{bytes}, u64{0x10000});
+    if (capacity > 0xFFFFFFFFu) return false;
     auto* data = commit_pages<u8>(capacity);
-    if (!data)
-        return false;
+    if (!data) return false;
     if (buffer->data) {
         copy_bytes(data, buffer->data, buffer->count);
         pages_release(buffer->data, buffer->capacity);
@@ -95,8 +88,7 @@ bool encoded_unit_reserve(EncodedUnitBuffer* buffer, u32 bytes) noexcept {
 }
 
 void encoded_unit_release(EncodedUnitBuffer* buffer) noexcept {
-    if (buffer->data)
-        pages_release(buffer->data, buffer->capacity);
+    if (buffer->data) pages_release(buffer->data, buffer->capacity);
     reset_value(buffer);
 }
 
@@ -116,8 +108,7 @@ bool encoded_av1_unit(ConstSlice<u8> input, ConstSlice<u8> sequence_header, bool
     u32 offset = 0;
     Av1Obu obu;
     while (offset < input.count) {
-        if (av1_next_obu(input, &offset, &obu) != Av1Status::ok)
-            return false;
+        if (av1_next_obu(input, &offset, &obu) != Av1Status::ok) return false;
         has_sequence_header = has_sequence_header || obu.type == kAv1ObuSequenceHeader;
     }
     // Where the output's sequence header lies; resolved at the end, after the buffer stopped growing.
@@ -131,18 +122,15 @@ bool encoded_av1_unit(ConstSlice<u8> input, ConstSlice<u8> sequence_header, bool
     }
     for (offset = 0; offset < input.count;) {
         av1_next_obu(input, &offset, &obu);
-        if (obu.type == kAv1ObuTemporalDelimiter || obu.type == kAv1ObuPadding)
-            continue;
+        if (obu.type == kAv1ObuTemporalDelimiter || obu.type == kAv1ObuPadding) continue;
         const u32 start = output->count;
-        if (!append_obu(obu, output))
-            return false;
+        if (!append_obu(obu, output)) return false;
         if (obu.type == kAv1ObuSequenceHeader) {
             found_start = start;
             found_end = output->count;
         }
     }
-    if (found_end)
-        *found = {output->data + found_start, found_end - found_start};
+    if (found_end) *found = {output->data + found_start, found_end - found_start};
     return output->count != 0;
 }
 } // namespace maicord

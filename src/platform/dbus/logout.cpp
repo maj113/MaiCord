@@ -5,8 +5,7 @@ namespace maicord::dbus {
 
 bool logout_in_progress() noexcept {
     Connection* c = session_bus_open() ? session_bus() : nullptr;
-    if (!c)
-        return false;
+    if (!c) return false;
     // ksmserver answers at once, also during a logout. The limit only matters when it hangs.
     constexpr u32 kTimeoutMs = 500;
     const CallTarget target{"org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface", "isShuttingDown"};

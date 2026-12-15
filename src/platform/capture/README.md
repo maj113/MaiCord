@@ -61,7 +61,7 @@ through jitter).
   OpenPipeWireRemote. MaiCord lists no sources and makes no thumbnails there. Session.Closed (the user stopped sharing
   from the desktop) ends the capture as closed.
 - **PipeWire:** `libpipewire-0.3.so.0` is `dlopen`ed (`include/maicord/platform/capture/pipewire/abi.hpp`, checked by
-  `tools/check_pipewire_abi.py`): absent means capture is unavailable. The consumer offers packed RGB as dma-bufs only,
+  `tools/check_dlopen_abi.py pipewire`): absent means capture is unavailable. The consumer offers packed RGB as dma-bufs only,
   with the linear and implicit modifiers as a mandatory choice the producer narrows and the consumer fixes (PipeWire's
   dma-buf negotiation), and asks for the header meta. A compositor that can only give shared memory negotiates nothing
   and the capture ends as unsupported: pictures are never copied through the CPU. The newest buffer of each cycle is
@@ -74,10 +74,69 @@ through jitter).
   with its process id, so the call is never in it. Without libpipewire or a daemon socket `stream_audio_method()`
   reports `unavailable_no_pipewire`: never a sink monitor, which would carry the call.
 
+## Android
+
+MediaProjection (`android/capture.cpp`) through JNI and three forwards of the adapter: `MainActivity.run` starts the
+consent dialog on the main thread (`runOnUiThread`), `onResult` brings its answer, and `Projection.java` (the
+`MediaProjection.Callback` Android 14 asks for; a class apart, so that the activity's start does not load
+`MediaProjection.Callback`; Android 13 shares without a callback) reports the user's stop and the content's new size.
+The consent dialog is the picker (`system_picker`: the whole screen, or one app on Android 14+).
+
+- **Order** (Android 14): consent (request code 1, which `src/app/android/entry.cpp` dispatches), then the call's
+  foreground service with the mediaProjection type (`application_android_call_share`, which the entry sets with
+  `capture_android_set_foreground` at the start; without it `capture_support()` offers nothing), then the projection,
+  its callback and one virtual display (a projection takes no second one).
+- **Zero copies:** the virtual display mirrors the screen (`VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR`) straight into the
+  encoder's input window at the encoded extent (`include/maicord/platform/capture/capture_target.hpp`): the encoder
+  publishes each window it makes, and the display follows it (`setSurface`, `resize`). A `CaptureFrame` carries no
+  picture, only the content's extent, at the start and after each change (`onCapturedContentResize`, Android 14+), so
+  the stream fits its encoded extent to it. There is no self-preview.
+- **Stream audio:** AudioPlaybackCapture over the same projection (an `AudioRecord` at 48 kHz stereo PCM16 read on a
+  thread of its own): media, game and unknown usages of the other apps. MaiCord's own playback is excluded by its uid,
+  and a call's audio (voice communication) is never capturable. It starts with the projection (or at once when that
+  runs), and needs RECORD_AUDIO, which the call already holds.
+- One capture at a time; its callbacks run on the main thread under the lock `capture_stop` takes.
+
+### Camera
+
+The call's camera (`include/maicord/platform/capture/camera_capture.hpp`, `android/camera.cpp`): Camera2 through the NDK
+(`libcamera2ndk.so`). One capture session draws each picture into the camera encoder's input window (the capture
+target, as a shared screen does) and into an image reader (`AIMAGE_FORMAT_PRIVATE`, GPU-sampled), whose newest image is
+the self-view: an external texture over its hardware buffer, as the video decoders' pictures are, given back behind the
+renderer's read fence.
+
+- **Extent and rate:** 1280x720 where the camera draws it into a surface (`ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS`),
+  else 640x480; the record template's steady 30 fps (Discord's mobile camera default, 720p30).
+- **Orientation:** pictures keep the sensor's orientation (no copy turns them). `camera_orientation` gives the clockwise
+  quarter turns that make them upright, from `ACAMERA_SENSOR_ORIENTATION` and `Display.getRotation()`, as libwebrtc's
+  Camera2Session computes it (the back camera counts the display's rotation the other way); the stream sends it in the
+  video orientation extension, and the self-view applies it.
+- **Switch:** `camera_switch` closes the device and opens the other facing one into the same windows.
+- **Permission:** CAMERA, asked for at the first use (`requestPermissions`, code 3); the answer arrives through
+  `MainActivity.onPermissionsResult(3)` (`camera_android_permission_answered`), a refusal ends the capture as denied. A
+  process without Java (a test executable) has no runtime permission to ask for, and the camera service decides.
+- A new encoder window (or none) makes the session again with the outputs there are; the device stays open.
+- **Luma pictures** (`CameraSink::luma`, Scan QR Code: `src/app/android/qr_scanner.cpp`): a third output, a CPU-read
+  `AIMAGE_FORMAT_YUV_420_888` reader (1280x720 where the camera gives that format, else 640x480) whose listener hands the
+  newest picture's luma plane to the sink on the reader's own thread, one at a time (`acquireLatestImage` drops what
+  came meanwhile); the session then uses the preview template's continuous autofocus. `camera_stop` waits for a picture
+  the sink is reading before it deletes the reader.
+- **In the call** (`MAICORD_CAMERA_SEND`: Android and the tests; a desktop camera later is the switch and a source): the
+  account module owns the camera and its encoder (`src/app/voice/camera_devices.cpp`); the call bar's camera button
+  turns it on (front) and off, and leaving the call turns it off. Your tile shows the self-view while it is on
+  (`src/app/voice/call.cpp`: the camera's preview picture as call video under a local SSRC, turned upright, no receive
+  want, like Go Live's self-preview). The Gateway worker's camera stream
+  (`src/app/voice/camera_send.cpp`, driven with the call's receive path) offers the encodable codecs in Select
+  Protocol, announces the camera stream (Ready's SSRCs, 720p30, 3.5 Mb/s at most) in Video (op 12) while it sends and
+  clears it after, and sends each unit sealed by the call's DAVE session through the Go Live sender on the call's
+  transport, with the video orientation extension (4). Other systems answer `camera_count() == 0`
+  (`camera_none.cpp`). Test: `maicord_voice_setup`'s `test_camera_send` (a fake camera and connection: the offer, op 12
+  and its JSON, the RTP packets and their extensions, PLI and DAVE keyframes, a new extent, the clearing).
+
 ## Tests
 
 - `maicord_capture` (both): the picker, thumbnail, frame-cap and name rules. Windows: the WGC and process loopback ABI
-  against the SDK (`tests/platform/capture/capture_abi.cpp`, SDK includes: IIDs, slots, class names, constants, the
+  against the SDK (`tests/platform/sdk_abi.cpp`, SDK includes: IIDs, slots, class names, constants, the
   activation parameters' layout), the methods per build, the real source list's order (read, never captured or printed),
   and the GPU thumbnail of a synthetic texture. Linux: the negotiation PODs and the audio format byte for byte against
   libspa's builder, the format reader against hostile input, the fourccs, and the stream audio routing rules.
@@ -91,5 +150,8 @@ through jitter).
 - `maicord_stream_audio_pipewire` (Linux, the same script): stream audio against the private daemon (with a dummy
   driver) and two synthetic players started after the capture, one with MaiCord's process id: only the other is heard,
   on both channels, at its level.
-- `maicord_capture_probe` (both, opt-in `MAICORD_CAPTURE_PROBE=1`): the real primary screen (the portal's picker on
-  Linux) for two seconds and two seconds of stream audio, printing counts and sizes only.
+- `MaiCordCameraAndroidTests` (Android, `tools\build.cmd -Android -Test`; status 77 without a camera, GLES, an H.264
+  encoder, or a camera service that serves the process): the back camera into the H.264 encoder and the self-view for
+  two seconds, every unit decoded back by the Android stream decoder and matched with the self-view pictures of the same
+  capture at 30 dB or better (mc37's emulated camera: 32.6 to 38.1 dB worst over five runs), the orientation, and the
+  switch to the front camera with units coming on. mc37 serves it to a root shell (`adb root`).

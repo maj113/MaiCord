@@ -9,22 +9,18 @@ namespace maicord {
 
 // The decimal value of a property, 0 when it is missing or not a number.
 constexpr u32 stream_audio_property_number(const char* text) noexcept {
-    if (!text || !*text)
-        return 0;
+    if (!text || !*text) return 0;
     u64 value = 0;
     for (; *text; ++text) {
-        if (*text < '0' || *text > '9' || value > 0xFFFFFFFFull / 10)
-            return 0;
+        if (*text < '0' || *text > '9' || value > 0xFFFFFFFFull / 10) return 0;
         value = value * 10 + static_cast<u32>(*text - '0');
     }
     return value > 0xFFFFFFFFull ? 0 : static_cast<u32>(value);
 }
 
 constexpr bool stream_audio_text_equal(const char* a, const char* b) noexcept {
-    if (!a || !b)
-        return false;
-    while (*a && *a == *b)
-        ++a, ++b;
+    if (!a || !b) return false;
+    while (*a && *a == *b) ++a, ++b;
     return *a == *b;
 }
 
@@ -34,8 +30,7 @@ constexpr bool stream_audio_text_equal(const char* a, const char* b) noexcept {
 // only that process's streams.
 constexpr bool stream_audio_node_recorded(bool playback, u32 process, u32 own_process,
                                           const StreamAudioOptions& options) noexcept {
-    if (!playback || process == own_process)
-        return false;
+    if (!playback || process == own_process) return false;
     return options.scope != StreamAudioScope::application || !options.process_id || process == options.process_id;
 }
 
@@ -49,8 +44,7 @@ constexpr u8 stream_audio_channel_inputs(const char* channel) noexcept {
     constexpr Channel kChannels[]{{"FL", 1},  {"SL", 1},  {"RL", 1},  {"FLC", 1}, {"FLW", 1}, {"FR", 2}, {"SR", 2},
                                   {"RR", 2},  {"FRC", 2}, {"FRW", 2}, {"MONO", 3}, {"FC", 3}, {"RC", 3}, {"TC", 3}};
     for (const Channel& entry : kChannels)
-        if (stream_audio_text_equal(channel, entry.name))
-            return entry.inputs;
+        if (stream_audio_text_equal(channel, entry.name)) return entry.inputs;
     return 0;
 }
 

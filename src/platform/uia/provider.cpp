@@ -15,10 +15,8 @@ template <typename T> bool resolve(HMODULE module, const char* name, T* target) 
 }
 
 const UiaRuntime* load_runtime() noexcept {
-    if (g_runtime.automation)
-        return &g_runtime;
-    if (g_runtime_failed)
-        return nullptr;
+    if (g_runtime.automation) return &g_runtime;
+    if (g_runtime_failed) return nullptr;
     UiaRuntime runtime{};
     runtime.core = LoadLibraryExW(L"OleAut32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     runtime.automation = LoadLibraryExW(L"UIAutomationCore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -40,10 +38,8 @@ const UiaRuntime* load_runtime() noexcept {
     if (!ok) {
         // Libraries stay loaded on success for the process lifetime: UI
         // Automation keeps references to our objects until it disconnects.
-        if (runtime.automation)
-            FreeLibrary(runtime.automation);
-        if (runtime.core)
-            FreeLibrary(runtime.core);
+        if (runtime.automation) FreeLibrary(runtime.automation);
+        if (runtime.core) FreeLibrary(runtime.core);
         g_runtime_failed = true;
         return nullptr;
     }
@@ -57,17 +53,15 @@ const UiaRuntime* load_runtime() noexcept {
 // marshaled COM method; each method only adds its typed thunk.
 __declspec(noinline) HRESULT run_on_window_thread(UiaProviderHost* host, WindowCallFunction run,
                                                   const void* context) noexcept {
-    if (!host->window || !host->call_message || current_thread_id() == host->thread)
-        return run(context);
+    if (!host->window || !host->call_message || current_thread_id() == host->thread) return run(context);
     WindowCall call{run, context, kTimeout, 0};
     AcquireSRWLockExclusive(host->call_lock.native());
-    InterlockedExchangePointer(const_cast<void**>(&host->pending_call), &call);
+    host->pending_call = &call; // a release store (MS volatile); the window thread's exchange acquires it
     DWORD_PTR ignored = 0;
     SendMessageTimeoutW(host->window, host->call_message, kCallSignature, 0, SMTO_NORMAL, kCallTimeoutMs, &ignored);
     if (InterlockedCompareExchangePointer(const_cast<void**>(&host->pending_call), nullptr, &call) != &call) {
         // The window thread took the call; wait for it to finish.
-        while (!ReadAcquire(&call.done))
-            SwitchToThread();
+        while (!ReadAcquire(&call.done)) SwitchToThread();
     } else {
         call.result = kTimeout;
     }
@@ -81,23 +75,17 @@ ULONG element_add_ref(Element* element) noexcept {
 
 ULONG element_release(Element* element) noexcept {
     const LONG remaining = InterlockedDecrement(&element->references);
-    if (remaining == 0) {
-        InterlockedDecrement(&element->host->elements);
-        heap_free(element);
-    }
+    if (remaining == 0) heap_free(element);
     return static_cast<ULONG>(remaining);
 }
 
 bool resolve_element(const Element* element, Resolved* out) noexcept {
     auto* host = element->host;
-    if (!host->connected)
-        return false;
+    if (!host->connected) return false;
     const UiAccessTree* tree = host->callbacks.tree(host->callbacks.context);
-    if (!tree || !tree->finished || !tree->count)
-        return false;
+    if (!tree || !tree->finished || !tree->count) return false;
     const u32 index = element->root ? 0 : ui_access_find(*tree, element->key);
-    if (index == kUiAccessNone)
-        return false;
+    if (index == kUiAccessNone) return false;
     *out = {tree, &tree->nodes[index], index};
     return true;
 }
@@ -105,10 +93,8 @@ bool resolve_element(const Element* element, Resolved* out) noexcept {
 bool supports(const Resolved& r, int pattern) noexcept {
     const auto& node = *r.node;
     switch (pattern) {
-    case pattern_invoke:
-        return (node.actions & ui_access_action_invoke) != 0;
-    case pattern_toggle:
-        return (node.actions & ui_access_action_toggle) != 0;
+    case pattern_invoke: return (node.actions & ui_access_action_invoke) != 0;
+    case pattern_toggle: return (node.actions & ui_access_action_toggle) != 0;
     case pattern_selection:
         // Radio groups are groups that select among their children.
         return node.role == UiAccessRole::list || node.role == UiAccessRole::tree ||
@@ -118,26 +104,19 @@ bool supports(const Resolved& r, int pattern) noexcept {
         return ((node.actions & ui_access_action_select) != 0 || (node.state & ui_access_selectable) != 0) &&
                node.role != UiAccessRole::group && node.role != UiAccessRole::list &&
                node.role != UiAccessRole::tab_list && node.role != UiAccessRole::tree;
-    case pattern_value:
-        return (node.actions & ui_access_action_value) != 0;
-    case pattern_range_value:
-        return (node.actions & ui_access_action_range) != 0;
-    case pattern_scroll:
-        return (node.actions & ui_access_action_scroll) != 0;
+    case pattern_value: return (node.actions & ui_access_action_value) != 0;
+    case pattern_range_value: return (node.actions & ui_access_action_range) != 0;
+    case pattern_scroll: return (node.actions & ui_access_action_scroll) != 0;
     case pattern_expand_collapse:
         return (node.actions & ui_access_action_expand) != 0 ||
                (node.state & (ui_access_expanded | ui_access_collapsed)) != 0;
-    case pattern_scroll_item:
-        return (node.actions & ui_access_action_scroll_item) != 0;
-    case pattern_grid:
-        return (node.actions & ui_access_action_grid) != 0;
-    case pattern_grid_item:
-        return (node.actions & ui_access_action_grid_item) != 0;
+    case pattern_scroll_item: return (node.actions & ui_access_action_scroll_item) != 0;
+    case pattern_grid: return (node.actions & ui_access_action_grid) != 0;
+    case pattern_grid_item: return (node.actions & ui_access_action_grid_item) != 0;
     case pattern_text:
         // Never over a password: the range text would disclose it.
         return (node.actions & ui_access_action_text) != 0 && !(node.state & ui_access_password);
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -156,25 +135,19 @@ int control_type(UiAccessRole role) noexcept {
 }
 
 BSTR make_bstr(const UiaRuntime* runtime, Utf8View text) noexcept {
-    if (!runtime)
-        return nullptr;
-    if (!text.bytes)
-        return runtime->alloc_string_len(L"", 0);
+    if (!runtime) return nullptr;
+    if (!text.bytes) return runtime->alloc_string_len(L"", 0);
     const int units = MultiByteToWideChar(CP_UTF8, 0, text.data, static_cast<int>(text.bytes), nullptr, 0);
-    if (units <= 0)
-        return nullptr;
+    if (units <= 0) return nullptr;
     BSTR result = runtime->alloc_string_len(nullptr, static_cast<UINT>(units));
-    if (result)
-        MultiByteToWideChar(CP_UTF8, 0, text.data, static_cast<int>(text.bytes), result, units);
+    if (result) MultiByteToWideChar(CP_UTF8, 0, text.data, static_cast<int>(text.bytes), result, units);
     return result;
 }
 
 bool variant_string(const UiaRuntime* runtime, VARIANT* out, Utf8View text) noexcept {
-    if (!text.bytes)
-        return false;
+    if (!text.bytes) return false;
     BSTR value = make_bstr(runtime, text);
-    if (!value)
-        return false;
+    if (!value) return false;
     V_VT(out) = VT_BSTR;
     V_BSTR(out) = value;
     return true;
@@ -213,8 +186,7 @@ int expand_state(u16 state) noexcept {
 
 HRESULT request(Element* element, UiAccessAction action, double number, const Utf8View& text) noexcept {
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
     if ((r.node->state & ui_access_disabled) && action != UiAccessAction::focus &&
         action != UiAccessAction::scroll_into_view)
         return kElementNotEnabled;
@@ -230,8 +202,7 @@ __declspec(noinline) HRESULT request(Element* element, UiAccessAction action) no
 }
 
 void* element_for_index(Element* from, const Resolved& r, u32 index) noexcept {
-    if (index == kUiAccessNone)
-        return nullptr;
+    if (index == kUiAccessNone) return nullptr;
     return element_create(from->host, index == 0 ? 0 : r.tree->nodes[index].key, index == 0);
 }
 
@@ -271,19 +242,16 @@ constexpr Pattern kPatterns[]{
 // an IID that names no pattern is refused without a cross-thread call.
 const Pattern* pattern_for(const GUID& iid) noexcept {
     for (const auto& pattern : kPatterns)
-        if (iid == *pattern.iid)
-            return &pattern;
+        if (iid == *pattern.iid) return &pattern;
     return nullptr;
 }
 
 // The identity interfaces depend only on fields fixed at creation, so the
 // calling thread answers them.
 __declspec(noinline) HRESULT element_query(Element* element, const GUID* iid, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
-    if (!iid)
-        return E_INVALIDARG;
+    if (!iid) return E_INVALIDARG;
     void* result = nullptr;
     if (*iid == __uuidof(IUnknown) || *iid == kIidSimple) {
         result = &element->simple;
@@ -299,8 +267,7 @@ __declspec(noinline) HRESULT element_query(Element* element, const GUID* iid, vo
             return S_OK;
         });
     }
-    if (!result)
-        return E_NOINTERFACE;
+    if (!result) return E_NOINTERFACE;
     element_add_ref(element);
     *out = result;
     return S_OK;
@@ -309,27 +276,21 @@ template <usize Offset> HRESULT STDMETHODCALLTYPE query_interface(void* self, co
     return element_query(element_from<Offset>(self), iid, out);
 }
 
-// IRawElementProviderSimple
 HRESULT STDMETHODCALLTYPE simple_provider_options(void*, int* out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = kProviderOptionsServerSide;
     return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE simple_pattern_provider(void* self, int pattern, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kSimple>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
-    if (!supports(r, pattern))
-        return S_OK;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
+    if (!supports(r, pattern)) return S_OK;
     for (const auto& entry : kPatterns) {
-        if (entry.id != pattern)
-            continue;
+        if (entry.id != pattern) continue;
         element_add_ref(element);
         *out = reinterpret_cast<char*>(element) + entry.offset;
         break;
@@ -338,19 +299,16 @@ HRESULT STDMETHODCALLTYPE simple_pattern_provider(void* self, int pattern, void*
 }
 
 HRESULT STDMETHODCALLTYPE simple_property_value(void* self, int property, VARIANT* out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     V_VT(out) = VT_EMPTY;
     auto* element = element_from<kSimple>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
     const auto& node = *r.node;
     const auto* runtime = element->host->runtime;
     switch (property) {
     case property_control_type:
-        if (!element->root)
-            variant_int(out, control_type(node.role));
+        if (!element->root) variant_int(out, control_type(node.role));
         break;
     case property_name:
         variant_string(runtime, out, ui_access_name(*r.tree, r.index));
@@ -362,8 +320,7 @@ HRESULT STDMETHODCALLTYPE simple_property_value(void* self, int property, VARIAN
         variant_string(runtime, out, ui_access_help(*r.tree, r.index));
         break;
     case property_class_name:
-        if (!element->root)
-            variant_string(runtime, out, utf8_literal("MaiCordElement"));
+        if (!element->root) variant_string(runtime, out, utf8_literal("MaiCordElement"));
         break;
     case property_has_keyboard_focus:
         if (!element->root)
@@ -378,29 +335,19 @@ HRESULT STDMETHODCALLTYPE simple_property_value(void* self, int property, VARIAN
         variant_bool(out, (node.state & ui_access_disabled) == 0);
         break;
     case property_is_offscreen:
-        if (!element->root)
-            variant_bool(out, (node.state & ui_access_offscreen) != 0);
+        if (!element->root) variant_bool(out, (node.state & ui_access_offscreen) != 0);
         break;
     case property_is_password:
         variant_bool(out, (node.state & ui_access_password) != 0);
         break;
-    case property_is_control_element:
-    case property_is_content_element:
-        variant_bool(out, true);
-        break;
     case property_framework_id:
         variant_string(runtime, out, utf8_literal("MaiCord"));
         break;
-    case property_provider_description:
-        variant_string(runtime, out, utf8_literal("MaiCord UI Automation provider"));
-        break;
     case property_live_setting:
-        if (node.state & ui_access_live)
-            variant_int(out, 1);
+        if (node.state & ui_access_live) variant_int(out, 1);
         break;
     case property_is_dialog:
-        if (node.role == UiAccessRole::dialog)
-            variant_bool(out, true);
+        if (node.role == UiAccessRole::dialog) variant_bool(out, true);
         break;
     case property_position_in_set:
         if (!element->root && node.placement.position)
@@ -410,32 +357,26 @@ HRESULT STDMETHODCALLTYPE simple_property_value(void* self, int property, VARIAN
         if (!element->root && node.placement.set_size)
             variant_int(out, static_cast<int>(node.placement.set_size));
         break;
-    default:
-        break;
+    default: break;
     }
     return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE simple_host_provider(void* self, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kSimple>(self);
     auto* host = element->host;
-    if (!element->root || !host->connected || !host->runtime)
-        return S_OK;
+    if (!element->root || !host->connected || !host->runtime) return S_OK;
     return host->runtime->host_provider_from_hwnd(host->window, out);
 }
 
-// IRawElementProviderFragment
 HRESULT STDMETHODCALLTYPE fragment_navigate(void* self, int direction, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kFragment>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
     u32 target = kUiAccessNone;
     switch (direction) {
     case 0: target = element->root ? kUiAccessNone : r.node->parent; break;
@@ -446,31 +387,25 @@ HRESULT STDMETHODCALLTYPE fragment_navigate(void* self, int direction, void** ou
     default: return E_INVALIDARG;
     }
     void* found = element_for_index(element, r, target);
-    if (found)
-        *out = static_cast<char*>(found) + (kFragment - kSimple);
+    if (found) *out = static_cast<char*>(found) + (kFragment - kSimple);
     return S_OK;
 }
 
 SAFEARRAY* runtime_id_array(const UiaRuntime* runtime, u64 key) noexcept {
     SAFEARRAY* array = runtime->create_vector(VT_I4, 0, 3);
-    if (!array)
-        return nullptr;
+    if (!array) return nullptr;
     int parts[3]{kUiaAppendRuntimeId, static_cast<int>(key & 0x7FFF'FFFFu), static_cast<int>((key >> 31) & 0x7FFF'FFFFu)};
-    for (LONG index = 0; index < 3; ++index)
-        runtime->put_element(array, &index, &parts[index]);
+    for (LONG index = 0; index < 3; ++index) runtime->put_element(array, &index, &parts[index]);
     return array;
 }
 
 HRESULT STDMETHODCALLTYPE fragment_runtime_id(void* self, SAFEARRAY** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kFragment>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
-    if (element->root)
-        return S_OK;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
+    if (element->root) return S_OK;
     *out = runtime_id_array(element->host->runtime, r.node->key);
     return *out ? S_OK : E_OUTOFMEMORY;
 }
@@ -492,22 +427,18 @@ UiaBounds screen_bounds(const UiaProviderHost* host, const UiRect& rectangle) no
 }
 
 HRESULT STDMETHODCALLTYPE fragment_bounds(void* self, UiaBounds* out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     reset_value(out);
     auto* element = element_from<kFragment>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
-    if (element->root || (r.node->state & ui_access_offscreen))
-        return S_OK;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
+    if (element->root || (r.node->state & ui_access_offscreen)) return S_OK;
     *out = screen_bounds(element->host, r.node->visible);
     return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE fragment_embedded_roots(void*, SAFEARRAY** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     return S_OK;
 }
@@ -518,27 +449,21 @@ HRESULT STDMETHODCALLTYPE fragment_set_focus(void* self) noexcept {
 }
 
 HRESULT STDMETHODCALLTYPE fragment_root(void* self, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kFragment>(self);
-    if (!element->host->connected)
-        return kElementNotAvailable;
+    if (!element->host->connected) return kElementNotAvailable;
     void* root = element_create(element->host, 0, true);
-    if (root)
-        *out = static_cast<char*>(root) + (kFragmentRoot - kSimple);
+    if (root) *out = static_cast<char*>(root) + (kFragmentRoot - kSimple);
     return root ? S_OK : E_OUTOFMEMORY;
 }
 
-// IRawElementProviderFragmentRoot
 HRESULT STDMETHODCALLTYPE root_from_point(void* self, double x, double y, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kFragmentRoot>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
     POINT point{static_cast<LONG>(x), static_cast<LONG>(y)};
     ScreenToClient(element->host->window, &point);
     point.y -= element->host->content_offset_y;
@@ -548,27 +473,21 @@ HRESULT STDMETHODCALLTYPE root_from_point(void* self, double x, double y, void**
     const float dip_y = static_cast<float>(point.y) / divisor;
     const u32 hit = ui_access_hit_test(*r.tree, dip_x, dip_y);
     void* found = element_for_index(element, r, hit == kUiAccessNone ? 0 : hit);
-    if (found)
-        *out = static_cast<char*>(found) + (kFragment - kSimple);
+    if (found) *out = static_cast<char*>(found) + (kFragment - kSimple);
     return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE root_focus(void* self, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     *out = nullptr;
     auto* element = element_from<kFragmentRoot>(self);
     Resolved r;
-    if (!resolve_element(element, &r))
-        return kElementNotAvailable;
-    if (r.tree->focus == kUiAccessNone || r.tree->focus == 0)
-        return S_OK;
+    if (!resolve_element(element, &r)) return kElementNotAvailable;
+    if (r.tree->focus == kUiAccessNone || r.tree->focus == 0) return S_OK;
     void* found = element_for_index(element, r, r.tree->focus);
-    if (found)
-        *out = static_cast<char*>(found) + (kFragment - kSimple);
+    if (found) *out = static_cast<char*>(found) + (kFragment - kSimple);
     return S_OK;
 }
-
 
 #define UIA_MARSHAL(offset, method) &Marshal<offsetof(Element, host) - (offset), &method>::call
 constexpr SimpleVtbl kSimpleVtbl{unknown_vtbl<kSimple>(), &simple_provider_options,
@@ -624,16 +543,14 @@ constexpr TextVtbl kTextVtbl{unknown_vtbl<kText>(),
 #undef UIA_MARSHAL
 
 void* element_create(UiaProviderHost* host, u64 key, bool root) noexcept {
-    if (!host->connected)
-        return nullptr;
+    if (!host->connected) return nullptr;
     if (root && host->root) {
         auto* cached = static_cast<Element*>(host->root);
         element_add_ref(cached);
         return cached;
     }
     auto* element = static_cast<Element*>(heap_allocate(sizeof(Element)));
-    if (!element)
-        return nullptr;
+    if (!element) return nullptr;
     element->simple = &kSimpleVtbl;
     element->fragment = &kFragmentVtbl;
     element->fragment_root = &kFragmentRootVtbl;
@@ -653,7 +570,6 @@ void* element_create(UiaProviderHost* host, u64 key, bool root) noexcept {
     element->host = host;
     element->key = key;
     element->root = root;
-    InterlockedIncrement(&host->elements);
     if (root) {
         // The host keeps one reference to the root for WM_GETOBJECT answers.
         element_add_ref(element);
@@ -690,14 +606,12 @@ bool property_values(const UiaProviderHost* host, const Resolved& r, const UiAcc
         return true;
     case UiAccessProperty::value:
         *id = property_value_value;
-        if (node.state & ui_access_password)
-            return false;
+        if (node.state & ui_access_password) return false;
         return variant_text(host->runtime, new_value, ui_access_value(*r.tree, r.index));
     case UiAccessProperty::name:
         *id = property_name;
         return variant_text(host->runtime, new_value, ui_access_name(*r.tree, r.index));
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -709,15 +623,13 @@ void variant_free(const UiaRuntime* runtime, VARIANT* value) noexcept {
 
 // The element a raised event is about; null while the runtime is unloaded or the host disconnected.
 Element* event_element(UiaProviderHost* host, u64 key) noexcept {
-    if (!host->runtime || !host->connected)
-        return nullptr;
+    if (!host->runtime || !host->connected) return nullptr;
     return static_cast<Element*>(element_create(host, key, key == 0));
 }
 
 bool raise_event(UiaProviderHost* host, u64 key, int event) noexcept {
     Element* element = event_element(host, key);
-    if (!element)
-        return false;
+    if (!element) return false;
     const HRESULT hr = host->runtime->raise_automation_event(element, event);
     element_release(element);
     return SUCCEEDED(hr);
@@ -727,8 +639,7 @@ bool raise_event(UiaProviderHost* host, u64 key, int event) noexcept {
 using namespace provider_detail;
 
 bool uia_host_initialize(UiaProviderHost* host, HWND window, const UiaHostCallbacks& callbacks) noexcept {
-    if (!callbacks.tree)
-        return false;
+    if (!callbacks.tree) return false;
     reset_value<UiaProviderHost>(host);
     host->window = window;
     host->callbacks = callbacks;
@@ -739,8 +650,7 @@ bool uia_host_initialize(UiaProviderHost* host, HWND window, const UiaHostCallba
 }
 
 bool uia_host_load(UiaProviderHost* host) noexcept {
-    if (host->connected && !host->runtime)
-        host->runtime = load_runtime();
+    if (host->connected && !host->runtime) host->runtime = load_runtime();
     return host->connected && host->runtime;
 }
 
@@ -753,21 +663,17 @@ bool uia_host_window_message(UiaProviderHost* host, UINT message, WPARAM wparam,
                 InterlockedExchangePointer(const_cast<void**>(&host->pending_call), nullptr));
             if (call) {
                 call->result = call->run(call->context);
-                InterlockedExchange(&call->done, 1);
+                WriteRelease(&call->done, 1);
             }
         }
         *result = 0;
         return true;
     }
-    if (message != WM_GETOBJECT || !result || !host->connected)
-        return false;
-    if (static_cast<long>(lparam) != kUiaRootObjectId)
-        return false;
-    if (!uia_host_load(host))
-        return false;
+    if (message != WM_GETOBJECT || !result || !host->connected) return false;
+    if (static_cast<long>(lparam) != kUiaRootObjectId) return false;
+    if (!uia_host_load(host)) return false;
     void* root = element_create(host, 0, true);
-    if (!root)
-        return false;
+    if (!root) return false;
     *result = host->runtime->return_raw_element_provider(host->window, wparam, lparam, root);
     element_release(static_cast<Element*>(root));
     return true;
@@ -787,8 +693,7 @@ bool uia_host_raise_live_region(UiaProviderHost* host, u64 key) noexcept {
 
 bool uia_host_raise_structure(UiaProviderHost* host, u64 key) noexcept {
     auto* element = event_element(host, key);
-    if (!element)
-        return false;
+    if (!element) return false;
     int runtime_id[3]{kUiaAppendRuntimeId, static_cast<int>(key & 0x7FFF'FFFFu),
                       static_cast<int>((key >> 31) & 0x7FFF'FFFFu)};
     const HRESULT hr = host->runtime->raise_structure_changed_event(
@@ -799,8 +704,7 @@ bool uia_host_raise_structure(UiaProviderHost* host, u64 key) noexcept {
 
 bool uia_host_raise_property(UiaProviderHost* host, u64 key, const UiAccessPropertyChange& change) noexcept {
     auto* element = event_element(host, key);
-    if (!element)
-        return false;
+    if (!element) return false;
     Resolved r;
     bool raised = false;
     int id = 0;
@@ -827,11 +731,9 @@ bool uia_host_raise_property(UiaProviderHost* host, u64 key, const UiAccessPrope
 
 bool uia_host_raise_notification(UiaProviderHost* host, u64 key, UiaNotificationKind kind,
                                  UiaNotificationProcessing processing, Utf8View text, Utf8View activity) noexcept {
-    if (!text.bytes)
-        return false;
+    if (!text.bytes) return false;
     auto* element = event_element(host, key);
-    if (!element)
-        return false;
+    if (!element) return false;
     BSTR display = make_bstr(host->runtime, text);
     BSTR identity = make_bstr(host->runtime, activity.bytes ? activity : utf8_literal("MaiCord"));
     bool raised = false;
@@ -845,13 +747,10 @@ bool uia_host_raise_notification(UiaProviderHost* host, u64 key, UiaNotification
 }
 
 void uia_host_shutdown(UiaProviderHost* host) noexcept {
-    if (!host->connected)
-        return;
+    if (!host->connected) return;
     if (host->runtime) {
-        if (host->window)
-            host->runtime->return_raw_element_provider(host->window, 0, 0, nullptr);
-        if (host->root)
-            host->runtime->disconnect_provider(host->root);
+        if (host->window) host->runtime->return_raw_element_provider(host->window, 0, 0, nullptr);
+        if (host->root) host->runtime->disconnect_provider(host->root);
     }
     host->connected = false;
     if (host->root) {

@@ -14,7 +14,8 @@
 //   --off, --no-library, --bad-node, --no-node
 //                the hardware tier without MAICORD_VAAPI, without libva, on a node no driver serves, and (when this
 //                machine has no render node) on none: each leaves no hardware codec
-#include "../../support/test_output.hpp"
+#include "../../support/test_arguments.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/gpu/video_planes.hpp"
@@ -28,12 +29,6 @@
 
 namespace maicord {
 namespace {
-
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 constexpr u32 kH264 = 1u << static_cast<u8>(GpuStreamCodec::h264);
 constexpr u32 kH265 = 1u << static_cast<u8>(GpuStreamCodec::h265);
@@ -57,33 +52,21 @@ void capability() noexcept {
     };
     bool all = true;
     for (const Case& c : cases) {
-        const VideoDecodeProbe probe{c.hardware, c.software};
-        all = all && video_decode_advertised(probe) == c.advertised && video_decode_software_only(probe) == c.software_only;
-        const u32 word = video_decode_codecs_word(probe);
+        const u32 word = video_decode_codecs_word({c.hardware, c.software});
         all = all && (word & kVideoDecodeCodecMask) == c.advertised && gpu_stream_codecs_software_only(word) == c.software_only;
     }
-    check(all, "capability: advertised and software-only sets for every mocked probe result");
-    check(video_decode_tier({kH264, kH264}, GpuStreamCodec::h264) == VideoDecodeTier::hardware &&
-              video_decode_tier({0, kH264}, GpuStreamCodec::h264) == VideoDecodeTier::software &&
-              video_decode_tier({0, kH265}, GpuStreamCodec::h265) == VideoDecodeTier::none &&
-              video_decode_tier({kH265, 0}, GpuStreamCodec::h265) == VideoDecodeTier::hardware,
-          "capability: hardware wins, software only where a decoder exists, HEVC never in software");
+    check(all, "capability: hardware wins, software only where a decoder exists, HEVC never in software");
 }
 
 // The decodable word of voice_video_decode_offers as video_stream_decoders.cpp builds it from a codecs word.
 u32 voice_word(u32 codecs_word) noexcept {
     const u32 codecs = codecs_word & kVideoDecodeCodecMask, software = gpu_stream_codecs_software_only(codecs_word);
     u32 bits = 0;
-    if (codecs & kH264)
-        bits |= voice_video_codec_bit(VoiceVideoCodec::h264);
-    if (codecs & kH265)
-        bits |= voice_video_codec_bit(VoiceVideoCodec::h265);
-    if (codecs & kAv1)
-        bits |= voice_video_codec_bit(VoiceVideoCodec::av1);
-    if (software & kH264)
-        bits |= voice_video_software_bit(VoiceVideoCodec::h264);
-    if (software & kAv1)
-        bits |= voice_video_software_bit(VoiceVideoCodec::av1);
+    if (codecs & kH264) bits |= voice_video_codec_bit(VoiceVideoCodec::h264);
+    if (codecs & kH265) bits |= voice_video_codec_bit(VoiceVideoCodec::h265);
+    if (codecs & kAv1) bits |= voice_video_codec_bit(VoiceVideoCodec::av1);
+    if (software & kH264) bits |= voice_video_software_bit(VoiceVideoCodec::h264);
+    if (software & kAv1) bits |= voice_video_software_bit(VoiceVideoCodec::av1);
     return bits;
 }
 
@@ -91,11 +74,9 @@ bool offers_are(u32 hardware, u32 software, const VoiceVideoCodec* expected, u32
     VoiceCodecOffer offers[kVoiceVideoMaximumCodecs];
     const u32 written = voice_video_decode_offers(voice_word(video_decode_codecs_word({hardware, software})),
                                                   {offers, kVoiceVideoMaximumCodecs});
-    if (written != count)
-        return false;
+    if (written != count) return false;
     for (u32 i = 0; i < count; ++i)
-        if (offers[i].codec != expected[i] || offers[i].encode || !offers[i].decode)
-            return false;
+        if (offers[i].codec != expected[i] || offers[i].encode || !offers[i].decode) return false;
     return true;
 }
 
@@ -128,11 +109,9 @@ void offers() noexcept {
     const ConstSlice<u8> json{output, written.bytes};
     const auto at = [&](const char* needle) noexcept {
         u32 length = 0;
-        while (needle[length])
-            ++length;
+        while (needle[length]) ++length;
         for (u32 i = 0; i + length <= json.count; ++i)
-            if (bytes_equal(json.data + i, needle, length))
-                return static_cast<i32>(i);
+            if (bytes_equal(json.data + i, needle, length)) return static_cast<i32>(i);
         return -1;
     };
     check(written.ok() && at("\"name\":\"H265\"") >= 0 && at("\"name\":\"H264\"") > at("\"name\":\"H265\"") &&
@@ -170,28 +149,21 @@ void layout() noexcept {
     p010.layers[1].drm_format = kDrmFormatGr1616;
     check(export_layout(p010, &l) && l.plane[0].fourcc == kDrmFormatR16 && l.plane[1].fourcc == kDrmFormatGr1616,
           "layout: P010 maps to R16 and GR1616");
-    DrmPrimeDescriptor bad = d;
-    bad.num_layers = 1;
-    bool refused = !export_layout(bad, &l);
-    bad = d;
-    bad.layers[0].drm_format = kDrmFormatGr88;
-    refused = refused && !export_layout(bad, &l);
-    bad = d;
-    bad.layers[1].num_planes = 2;
-    refused = refused && !export_layout(bad, &l);
-    bad = d;
-    bad.layers[1].object_index[0] = 1;
-    refused = refused && !export_layout(bad, &l);
-    bad = d;
-    bad.fourcc = 0x32315659; // YV12
-    refused = refused && !export_layout(bad, &l);
-    bad = d;
-    bad.objects[0].fd = -1;
-    refused = refused && !export_layout(bad, &l);
-    bad = d;
-    bad.layers[0].pitch[0] = 0;
-    refused = refused && !export_layout(bad, &l);
-    check(refused, "layout: a composed layer, a swapped format, a missing plane or object, another fourcc, no fd, no pitch");
+    // Whether export_layout refuses `base` once `change` has run on a copy of it.
+    const auto refuses = [&l](const DrmPrimeDescriptor& base, auto change) noexcept {
+        DrmPrimeDescriptor bad = base;
+        change(bad);
+        return !export_layout(bad, &l);
+    };
+    using D = DrmPrimeDescriptor;
+    check(refuses(d, [](D& b) noexcept { b.num_layers = 1; }) &&
+              refuses(d, [](D& b) noexcept { b.layers[0].drm_format = kDrmFormatGr88; }) &&
+              refuses(d, [](D& b) noexcept { b.layers[1].num_planes = 2; }) &&
+              refuses(d, [](D& b) noexcept { b.layers[1].object_index[0] = 1; }) &&
+              refuses(d, [](D& b) noexcept { b.fourcc = 0x32315659; }) && // YV12
+              refuses(d, [](D& b) noexcept { b.objects[0].fd = -1; }) &&
+              refuses(d, [](D& b) noexcept { b.layers[0].pitch[0] = 0; }),
+          "layout: a composed layer, a swapped format, a missing plane or object, another fourcc, no fd, no pitch");
 
     // A tiled modifier with compression metadata puts it in a second plane of the layer.
     DrmPrimeDescriptor aux = d;
@@ -202,22 +174,12 @@ void layout() noexcept {
     check(export_layout(aux, &l) && l.plane[0].aux_pitch == 256 && l.plane[0].aux_offset == 3000000 &&
               l.plane[0].aux_fd == 40 && l.plane[1].aux_pitch == 0,
           "layout: a layer's second plane is the metadata of the first");
-    DrmPrimeDescriptor no_aux = aux;
-    no_aux.objects[0].drm_format_modifier = 0;
-    refused = !export_layout(no_aux, &l);
-    no_aux = aux;
-    no_aux.objects[0].drm_format_modifier = kDrmFormatModifierInvalid;
-    refused = refused && !export_layout(no_aux, &l);
-    no_aux = aux;
-    no_aux.layers[0].pitch[1] = 0;
-    refused = refused && !export_layout(no_aux, &l);
-    no_aux = aux;
-    no_aux.layers[0].object_index[1] = 3;
-    refused = refused && !export_layout(no_aux, &l);
-    no_aux = aux;
-    no_aux.layers[0].num_planes = 3;
-    refused = refused && !export_layout(no_aux, &l);
-    check(refused, "layout: metadata needs a tiled modifier, a pitch, an object, and is one plane");
+    check(refuses(aux, [](D& b) noexcept { b.objects[0].drm_format_modifier = 0; }) &&
+              refuses(aux, [](D& b) noexcept { b.objects[0].drm_format_modifier = kDrmFormatModifierInvalid; }) &&
+              refuses(aux, [](D& b) noexcept { b.layers[0].pitch[1] = 0; }) &&
+              refuses(aux, [](D& b) noexcept { b.layers[0].object_index[1] = 3; }) &&
+              refuses(aux, [](D& b) noexcept { b.layers[0].num_planes = 3; }),
+          "layout: metadata needs a tiled modifier, a pitch, an object, and is one plane");
 
     // The import attributes: width, height, format, fd, offset, pitch, then the modifier when it is known.
     i32 attributes[32];
@@ -264,23 +226,19 @@ void identity() noexcept {
     ExportLayout other = one;
     other.plane[1].fd = c;
     check(export_identity(other, &z) && !same_export(x, z), "identity: another buffer is another export");
-    bool differs = true;
-    ExportLayout moved = one;
-    moved.plane[1].offset += 4096;
-    differs = differs && export_identity(moved, &z) && !same_export(x, z);
-    moved = one;
-    moved.plane[0].pitch += 64;
-    differs = differs && export_identity(moved, &z) && !same_export(x, z);
-    moved = one;
-    moved.plane[0].modifier = 0;
-    differs = differs && export_identity(moved, &z) && !same_export(x, z);
-    moved = one;
-    moved.plane[0].width = 128;
-    differs = differs && export_identity(moved, &z) && !same_export(x, z);
-    moved = one;
-    moved.plane[0].fourcc = kDrmFormatR16;
-    differs = differs && export_identity(moved, &z) && !same_export(x, z);
-    check(differs, "identity: another offset, pitch, modifier, extent or format is another export");
+    // Whether `change` on a copy of `one` makes another export.
+    const auto differs = [&](auto change) noexcept {
+        ExportLayout moved = one;
+        change(moved);
+        return export_identity(moved, &z) && !same_export(x, z);
+    };
+    using L = ExportLayout;
+    check(differs([](L& m) noexcept { m.plane[1].offset += 4096; }) &&
+              differs([](L& m) noexcept { m.plane[0].pitch += 64; }) &&
+              differs([](L& m) noexcept { m.plane[0].modifier = 0; }) &&
+              differs([](L& m) noexcept { m.plane[0].width = 128; }) &&
+              differs([](L& m) noexcept { m.plane[0].fourcc = kDrmFormatR16; }),
+          "identity: another offset, pitch, modifier, extent or format is another export");
     ExportLayout with_aux = one;
     with_aux.plane[0].aux_fd = a;
     with_aux.plane[0].aux_offset = 4096;
@@ -365,8 +323,7 @@ void planes() noexcept {
     // Four threads retain and release one plane's handles while the owner holds its own: nothing is freed early.
     PoolWork work{textures[0], views[0], 20000};
     Thread* threads[4];
-    for (Thread*& thread : threads)
-        thread = thread_start(hammer, &work, 64 * 1024, nullptr);
+    for (Thread*& thread : threads) thread = thread_start(hammer, &work, 64 * 1024, nullptr);
     for (Thread* thread : threads) {
         thread_wait(thread, INFINITE);
         thread_close(thread);
@@ -374,7 +331,6 @@ void planes() noexcept {
     pixels = nullptr;
     GpuStatus again = gpu_video_plane_create(device, GpuVideoPlaneFormat::r8, 16, 4, &extra_texture, &extra_view, &pixels, &pitch);
     check(again == kGpuOutOfMemory, "planes: concurrent retains and releases leave the counts exact");
-    // Releasing the creator's references frees the slot, which is reused.
     gpu_release(views[5]);
     gpu_release(textures[5]);
     again = gpu_video_plane_create(device, GpuVideoPlaneFormat::r8, 16, 4, &extra_texture, &extra_view, &pixels, &pitch);
@@ -392,8 +348,7 @@ void planes() noexcept {
     gpu_release(reused_view);
     gpu_release(reused_texture);
     for (u32 i = 0; i < kGpuVideoPlaneCapacity; ++i) {
-        if (i == 5 || i == 7)
-            continue;
+        if (i == 5 || i == 7) continue;
         gpu_release(views[i]);
         gpu_release(textures[i]);
     }
@@ -403,19 +358,6 @@ void planes() noexcept {
     gpu_release(extra_texture);
 }
 
-bool has_argument(const char* name) noexcept {
-    const ProcessStartup& startup = process_startup();
-    for (int i = 1; i < startup.argc; ++i) {
-        const char* a = startup.argv[i];
-        u32 k = 0;
-        while (a[k] && a[k] == name[k])
-            ++k;
-        if (a[k] == name[k])
-            return true;
-    }
-    return false;
-}
-
 } // namespace
 } // namespace maicord
 
@@ -423,11 +365,11 @@ MAICORD_TEST_ENTRY(maicord_video_capability_entry) {
     using namespace maicord;
     // The environment cases run in a process of their own: the probe answers once. Each leaves no hardware codec, and
     // an advertised word with no software library holds nothing but what the libraries give.
-    if (has_argument("--off") || has_argument("--no-library") || has_argument("--bad-node")) {
+    if (test_has_argument("--off") || test_has_argument("--no-library") || test_has_argument("--bad-node")) {
         check(!vaapi::driver(nullptr), "hardware tier: unavailable with this configuration");
         test_exit(g_failures, "maicord_vaapi_unavailable");
     }
-    if (has_argument("--no-node")) {
+    if (test_has_argument("--no-node")) {
         // A machine with a render node may well have a driver for it: only the node-less ones are a test.
         if (sys_open("/dev/dri/renderD128", kOpenReadWrite) >= 0) {
             test_write_line("skipped: this machine has a render node");

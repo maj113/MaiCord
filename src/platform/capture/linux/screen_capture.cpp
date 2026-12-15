@@ -34,7 +34,6 @@ constexpr u32 kResponseFailed = 2, kResponseStopped = 3;
 // How long the stream may take to reach the portal's node (link and negotiation) before the capture counts as failed.
 constexpr u64 kLinkTimeoutMs = 10'000;
 
-// The requests of the flow, in order, and the ScreenCast method of each.
 enum class Step : u8 { create, select, start };
 constexpr const char* kStepMembers[]{"CreateSession", "SelectSources", "Start"};
 
@@ -55,18 +54,22 @@ struct Runtime {
     u64 link_deadline_ms;
 };
 
-// Serves the connection until `*done`, the stop event, `also`, the connection's end or `abandon`; true for `*done`.
-bool serve_until(Runtime& r, const volatile bool* done, Waitable also = nullptr,
-                 bool (*abandon)(const Runtime&) noexcept = nullptr) noexcept {
+// Serves the connection until `*done`, the stop event, `also`, the connection's end or, while the stream has not
+// linked, its link deadline; true for `*done`. Only callbacks on this thread set `*done`. Nothing else is polled: the
+// wait ends at the connection's own deadlines and at the link deadline (a stream once linked stays linked).
+bool serve_until(Runtime& r, const bool* done, Waitable also = nullptr) noexcept {
     while (!*done) {
+        const u64 now = clock_monotonic_milliseconds();
+        u32 timeout = connection_wait_ms(r.connection, now);
+        if (r.consumer && !pipewire::consumer_linked(r.consumer)) {
+            if (now >= r.link_deadline_ms) return false;
+            timeout = minimum(timeout, static_cast<u32>(r.link_deadline_ms - now)); // at most kLinkTimeoutMs
+        }
         Waitable waitables[]{r.stop, connection_waitable(r.connection), also};
-        const u32 timeout = minimum(connection_wait_ms(r.connection, clock_monotonic_milliseconds()), 250u);
         const u32 waited = wait_any(waitables, also ? 3u : 2u, timeout);
-        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED || waited == WAIT_OBJECT_0 + 2)
-            return false;
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED || waited == WAIT_OBJECT_0 + 2) return false;
         connection_process(r.connection, clock_monotonic_milliseconds(), waited == WAIT_OBJECT_0 + 1);
-        if (!connection_alive(r.connection) || (abandon && abandon(r)))
-            return false;
+        if (!connection_alive(r.connection)) return false;
     }
     return true;
 }
@@ -76,8 +79,7 @@ void on_response(void* context, u32 code, Reader* results) noexcept {
     auto& r = *static_cast<Runtime*>(context);
     r.code = code;
     r.responded = true;
-    if (code != 0 || !reader_enter_array(results))
-        return;
+    if (code != 0 || !reader_enter_array(results)) return;
     while (reader_more(*results)) {
         const char* key = nullptr;
         const char* signature = nullptr;
@@ -97,8 +99,7 @@ void on_response(void* context, u32 code, Reader* results) noexcept {
             }
             reader_leave(results);
         }
-        if (!reader_leave(results) || !reader_leave(results))
-            break;
+        if (!reader_leave(results) || !reader_leave(results)) break;
     }
 }
 
@@ -119,24 +120,19 @@ u32 request(Runtime& r, Step step, u32 types = 0, u32 cursor_mode = 0) noexcept 
     r.step = step;
     r.responded = false;
     r.code = kResponseFailed;
-    if (!portal_request_begin(&r.request, r.connection, on_response, &r))
-        return kResponseFailed;
+    if (!portal_request_begin(&r.request, r.connection, on_response, &r)) return kResponseFailed;
     Builder body;
     builder_init(&body);
-    if (step != Step::create)
-        builder_object_path(&body, r.session);
-    if (step == Step::start)
-        builder_string(&body, r.parent);
+    if (step != Step::create) builder_object_path(&body, r.session);
+    if (step == Step::start) builder_string(&body, r.parent);
     builder_open_array(&body, "{sv}");
     portal_request_append_token(&body, r.request);
     if (step == Step::create) {
         builder_dict_string(&body, "session_handle_token", r.request.token);
     } else if (step == Step::select) {
-        if (types)
-            dict_u32(&body, "types", types);
+        if (types) dict_u32(&body, "types", types);
         builder_dict_bool(&body, "multiple", false);
-        if (cursor_mode)
-            dict_u32(&body, "cursor_mode", cursor_mode);
+        if (cursor_mode) dict_u32(&body, "cursor_mode", cursor_mode);
     }
     builder_close_array(&body);
     Message reply{};
@@ -199,18 +195,15 @@ void close_session(Runtime& r) noexcept {
 
 CaptureEnd run(Runtime& r) noexcept {
     r.connection = connection_open_session();
-    if (!r.connection)
-        return CaptureEnd::failed;
+    if (!r.connection) return CaptureEnd::failed;
     const u32 version = portal_property(r.connection, kScreenCast, "version", kCallTimeoutMs);
     if (!version) {
         log_write(LogLevel::warning, "capture", "screencast_portal_missing");
         return CaptureEnd::unsupported;
     }
     u32 code = request(r, Step::create);
-    if (code != 0)
-        return refused(code);
-    if (!r.session[0])
-        return CaptureEnd::failed;
+    if (code != 0) return refused(code);
+    if (!r.session[0]) return CaptureEnd::failed;
     const SignalMatch closed{kPortalName, r.session, "org.freedesktop.portal.Session", "Closed", nullptr};
     connection_subscribe(r.connection, closed, on_session_closed, &r);
 
@@ -224,34 +217,22 @@ CaptureEnd run(Runtime& r) noexcept {
                             : (cursor_modes & kCursorHidden)                      ? kCursorHidden
                                                                                   : 0;
     code = request(r, Step::select, types, cursor_mode);
-    if (code == 0)
-        code = request(r, Step::start);
-    if (code != 0)
-        return refused(code);
-    if (!r.node)
-        return CaptureEnd::failed;
+    if (code == 0) code = request(r, Step::start);
+    if (code != 0) return refused(code);
+    if (!r.node) return CaptureEnd::failed;
     const int fd = open_remote(r);
-    if (fd < 0)
-        return CaptureEnd::failed;
+    if (fd < 0) return CaptureEnd::failed;
     // The cursor is in the pixels when the portal draws it, or when it could not be asked to hide it.
     const bool cursor = cursor_mode == kCursorEmbedded || (!cursor_mode && r.options.cursor);
     r.consumer = pipewire::consumer_open(fd, r.node, cursor, r.options.max_fps, r.sink, r.stream_ended);
-    if (!r.consumer)
-        return CaptureEnd::failed;
+    if (!r.consumer) return CaptureEnd::failed;
     r.link_deadline_ms = clock_monotonic_milliseconds() + kLinkTimeoutMs;
-    const auto unlinked = [](const Runtime& runtime) noexcept {
-        return !pipewire::consumer_linked(runtime.consumer) &&
-               clock_monotonic_milliseconds() >= runtime.link_deadline_ms;
-    };
-    const bool stopped =
-        !serve_until(r, &r.session_closed, r.stream_ended, unlinked) && wait_one(r.stop, 0) == WAIT_OBJECT_0;
+    const bool stopped = !serve_until(r, &r.session_closed, r.stream_ended) && wait_one(r.stop, 0) == WAIT_OBJECT_0;
     const pipewire::StreamEnd end = pipewire::consumer_end(r.consumer);
     pipewire::consumer_close(r.consumer);
     r.consumer = nullptr;
-    if (stopped)
-        return CaptureEnd::stopped;
-    if (r.session_closed || end == pipewire::StreamEnd::closed)
-        return CaptureEnd::closed;
+    if (stopped) return CaptureEnd::stopped;
+    if (r.session_closed || end == pipewire::StreamEnd::closed) return CaptureEnd::closed;
     return end == pipewire::StreamEnd::unsupported ? CaptureEnd::unsupported : CaptureEnd::failed;
 }
 
@@ -270,12 +251,9 @@ u32 capture_thread(void* parameter) noexcept {
 }
 
 void free_runtime(Runtime* r) noexcept {
-    if (r->thread)
-        thread_close(r->thread);
-    if (r->stop)
-        waitable_close(r->stop);
-    if (r->stream_ended)
-        waitable_close(r->stream_ended);
+    if (r->thread) thread_close(r->thread);
+    if (r->stop) waitable_close(r->stop);
+    if (r->stream_ended) waitable_close(r->stream_ended);
     pages_release(r, sizeof(Runtime));
 }
 
@@ -283,33 +261,27 @@ void free_runtime(Runtime* r) noexcept {
 
 CaptureSupport capture_support() noexcept {
     static i32 cached = -1;
-    if (cached < 0)
-        cached = pipewire::api() && dbus::portal_interface_version(kScreenCast, 500) ? 1 : 0;
+    if (cached < 0) cached = pipewire::api() && dbus::portal_interface_version(kScreenCast, 500) ? 1 : 0;
     return {cached == 1, cached == 1, true};
 }
 
-u32 capture_sources(Slice<CaptureSource>) noexcept {
-    return 0;
-}
+u32 capture_sources(Slice<CaptureSource>) noexcept { return 0; }
 
 bool capture_thumbnail(GpuDevice*, const CaptureSource&, u32, u32, u8*, u32*, u32*) noexcept {
     return false;
 }
 
 ScreenCapture* capture_start(const CaptureOptions& options, const CaptureSink& sink) noexcept {
-    if (!pipewire::api())
-        return nullptr;
+    if (!pipewire::api()) return nullptr;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return nullptr;
+    if (!r) return nullptr;
     copy_value(&r->options, options);
     copy_value(&r->sink, sink);
     const char* parent = dbus::portal_parent_window();
     copy_bytes(r->parent, parent, minimum(c_string_length(parent), static_cast<u32>(sizeof(r->parent) - 1)));
     r->stop = event_create(true, false);
     r->stream_ended = event_create(true, false);
-    if (r->stop && r->stream_ended)
-        r->thread = thread_start(capture_thread, r, 256 * 1024, nullptr);
+    if (r->stop && r->stream_ended) r->thread = thread_start(capture_thread, r, 256 * 1024, nullptr);
     if (!r->thread) {
         free_runtime(r);
         return nullptr;

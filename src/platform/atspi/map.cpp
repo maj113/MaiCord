@@ -1,3 +1,4 @@
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/platform/atspi/map.hpp"
 
@@ -38,72 +39,38 @@ bool expandable_node(const UiAccessNode& node) noexcept {
     return (node.actions & ui_access_action_expand) || (node.state & (ui_access_expanded | ui_access_collapsed));
 }
 
-u32 hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9')
-        return static_cast<u32>(c - '0');
-    if (c >= 'a' && c <= 'f')
-        return static_cast<u32>(c - 'a' + 10);
-    return 16;
-}
-
-bool continuation(char c) noexcept {
-    return (static_cast<u8>(c) & 0xC0u) == 0x80u;
-}
+bool continuation(char c) noexcept { return (static_cast<u8>(c) & 0xC0u) == 0x80u; }
 
 } // namespace
 
 u32 role_for(const UiAccessNode& node) noexcept {
     switch (node.role) {
-    case UiAccessRole::window:
-        return role_frame;
-    case UiAccessRole::pane:
-        return role_panel;
-    case UiAccessRole::group:
-        return role_grouping;
-    case UiAccessRole::dialog:
-        return role_dialog;
-    case UiAccessRole::button:
-        return role_push_button;
-    case UiAccessRole::toggle_button:
-        return role_toggle_button;
-    case UiAccessRole::check_box:
-        return role_check_box;
-    case UiAccessRole::radio_button:
-        return role_radio_button;
-    case UiAccessRole::combo_box:
-        return role_combo_box;
-    case UiAccessRole::list:
-        return role_list;
-    case UiAccessRole::list_item:
-        return role_list_item;
-    case UiAccessRole::tree:
-        return role_tree;
-    case UiAccessRole::tab_list:
-        return role_page_tab_list;
-    case UiAccessRole::tab:
-        return role_page_tab;
-    case UiAccessRole::menu:
-        return role_menu;
-    case UiAccessRole::menu_item:
-        return role_menu_item;
-    case UiAccessRole::text:
-        return role_label;
-    case UiAccessRole::header:
-        return role_heading;
+    case UiAccessRole::window: return role_frame;
+    case UiAccessRole::pane: return role_panel;
+    case UiAccessRole::group: return role_grouping;
+    case UiAccessRole::dialog: return role_dialog;
+    case UiAccessRole::button: return role_push_button;
+    case UiAccessRole::toggle_button: return role_toggle_button;
+    case UiAccessRole::check_box: return role_check_box;
+    case UiAccessRole::radio_button: return role_radio_button;
+    case UiAccessRole::combo_box: return role_combo_box;
+    case UiAccessRole::list: return role_list;
+    case UiAccessRole::list_item: return role_list_item;
+    case UiAccessRole::tree: return role_tree;
+    case UiAccessRole::tab_list: return role_page_tab_list;
+    case UiAccessRole::tab: return role_page_tab;
+    case UiAccessRole::menu: return role_menu;
+    case UiAccessRole::menu_item: return role_menu_item;
+    case UiAccessRole::text: return role_label;
+    case UiAccessRole::header: return role_heading;
     case UiAccessRole::edit:
-        if (node.state & ui_access_password)
-            return role_password_text;
+        if (node.state & ui_access_password) return role_password_text;
         return (node.state & ui_access_multiline) ? role_text : role_entry;
-    case UiAccessRole::slider:
-        return role_slider;
-    case UiAccessRole::image:
-        return role_image;
-    case UiAccessRole::link:
-        return role_link;
-    case UiAccessRole::status:
-        return role_status_bar;
-    default:
-        return role_filler;
+    case UiAccessRole::slider: return role_slider;
+    case UiAccessRole::image: return role_image;
+    case UiAccessRole::link: return role_link;
+    case UiAccessRole::status: return role_status_bar;
+    default: return role_filler;
     }
 }
 
@@ -153,42 +120,30 @@ void states_for(const UiAccessNode& node, bool window_active, u32 words[2]) noex
     }
     if ((state & (ui_access_focusable | ui_access_focused)) || (node.actions & ui_access_action_focus))
         set_state(set, state_focusable);
-    if ((state & ui_access_focused) && window_active)
-        set_state(set, state_focused);
+    if ((state & ui_access_focused) && window_active) set_state(set, state_focused);
     // The window is active, and so is the dialog it shows (Orca counts dialogs that lack ACTIVE as "unfocused").
     if ((node.role == UiAccessRole::window || (node.role == UiAccessRole::dialog && !(state & ui_access_offscreen))) &&
         window_active)
         set_state(set, state_active);
     if ((state & ui_access_selectable) || (node.actions & ui_access_action_select))
         set_state(set, state_selectable);
-    if (state & ui_access_selected)
-        set_state(set, state_selected);
-    if (checkable_node(node))
-        set_state(set, state_checkable);
+    if (state & ui_access_selected) set_state(set, state_selected);
+    if (checkable_node(node)) set_state(set, state_checkable);
     if (state & ui_access_checked) {
         set_state(set, state_checked);
-        if (node.role == UiAccessRole::toggle_button)
-            set_state(set, state_pressed);
+        if (node.role == UiAccessRole::toggle_button) set_state(set, state_pressed);
     }
-    if (state & ui_access_mixed)
-        set_state(set, state_indeterminate);
-    if (expandable_node(node))
-        set_state(set, state_expandable);
-    if (state & ui_access_expanded)
-        set_state(set, state_expanded);
-    if (state & ui_access_collapsed)
-        set_state(set, state_collapsed);
+    if (state & ui_access_mixed) set_state(set, state_indeterminate);
+    if (expandable_node(node)) set_state(set, state_expandable);
+    if (state & ui_access_expanded) set_state(set, state_expanded);
+    if (state & ui_access_collapsed) set_state(set, state_collapsed);
     if (edit_role(node.role)) {
-        if (editable_node(node))
-            set_state(set, state_editable);
-        if (state & ui_access_read_only)
-            set_state(set, state_read_only);
+        if (editable_node(node)) set_state(set, state_editable);
+        if (state & ui_access_read_only) set_state(set, state_read_only);
         set_state(set, (state & ui_access_multiline) ? state_multi_line : state_single_line);
     }
-    if (node.role == UiAccessRole::combo_box)
-        set_state(set, state_has_popup);
-    if (state & ui_access_modal)
-        set_state(set, state_modal);
+    if (node.role == UiAccessRole::combo_box) set_state(set, state_has_popup);
+    if (state & ui_access_modal) set_state(set, state_modal);
     words[0] = set[0];
     words[1] = set[1];
 }
@@ -196,16 +151,11 @@ void states_for(const UiAccessNode& node, bool window_active, u32 words[2]) noex
 u32 interfaces_for(const UiAccessNode& node) noexcept {
     u32 interfaces = interface_accessible | interface_component;
     ActionEntry entries[kActionMaximum];
-    if (actions_for(node, entries))
-        interfaces |= interface_action;
-    if (text_node(node))
-        interfaces |= interface_text;
-    if (editable_node(node))
-        interfaces |= interface_editable_text;
-    if (node.actions & ui_access_action_range)
-        interfaces |= interface_value;
-    if (selection_container(node))
-        interfaces |= interface_selection;
+    if (actions_for(node, entries)) interfaces |= interface_action;
+    if (text_node(node)) interfaces |= interface_text;
+    if (editable_node(node)) interfaces |= interface_editable_text;
+    if (node.actions & ui_access_action_range) interfaces |= interface_value;
+    if (selection_container(node)) interfaces |= interface_selection;
     return interfaces;
 }
 
@@ -233,55 +183,50 @@ u32 actions_for(const UiAccessNode& node, ActionEntry (&entries)[kActionMaximum]
     if (expandable_node(node)) {
         if (node.state & ui_access_expanded)
             entries[count++] = {"collapse", "Collapses the item", UiAccessAction::collapse};
-        else
-            entries[count++] = {"expand", "Expands the item", UiAccessAction::expand};
+        else entries[count++] = {"expand", "Expands the item", UiAccessAction::expand};
+    }
+    if (node.actions & ui_access_action_message) {
+        entries[count++] = {"reply", "Replies to the message", UiAccessAction::reply};
+        entries[count++] = {"view profile", "Opens the author's profile", UiAccessAction::view_profile};
+        entries[count++] = {"add reaction", "Opens the reaction picker", UiAccessAction::add_reaction};
     }
     return count;
 }
 
 void path_for_key(u64 key, char (&path)[kPathBytes]) noexcept {
-    for (u32 i = 0; i < kPrefixBytes; ++i)
-        path[i] = kPathPrefix[i];
+    for (u32 i = 0; i < kPrefixBytes; ++i) path[i] = kPathPrefix[i];
     for (u32 digit = 0; digit < 16; ++digit)
-        path[kPrefixBytes + digit] = "0123456789abcdef"[(key >> (60 - 4 * digit)) & 15u];
+        path[kPrefixBytes + digit] = ascii_hex_digit(static_cast<u32>(key >> (60 - 4 * digit)));
     path[kPrefixBytes + 16] = 0;
 }
 
 bool key_from_path(const char* path, u64* key) noexcept {
     for (u32 i = 0; i < kPrefixBytes; ++i)
-        if (path[i] != kPathPrefix[i])
-            return false;
+        if (path[i] != kPathPrefix[i]) return false;
     u64 value = 0;
     for (u32 digit = 0; digit < 16; ++digit) {
-        const u32 nibble = hex_value(path[kPrefixBytes + digit]);
-        if (nibble > 15)
-            return false;
-        value = (value << 4) | nibble;
+        const char character = path[kPrefixBytes + digit];
+        if (!ascii_is_lower_hex_digit(character)) return false;
+        value = (value << 4) | static_cast<u32>(ascii_hex_value(character));
     }
-    if (path[kPrefixBytes + 16] != 0)
-        return false;
+    if (path[kPrefixBytes + 16] != 0) return false;
     *key = value;
     return true;
 }
 
-bool is_root_path(const char* path) noexcept {
-    return c_string_equal(path, kRootPath);
-}
+bool is_root_path(const char* path) noexcept { return c_string_equal(path, kRootPath); }
 
 u32 text_character_count(Utf8View text) noexcept {
     u32 count = 0;
-    for (u32 i = 0; i < text.bytes; ++i)
-        count += continuation(text.data[i]) ? 0u : 1u;
+    for (u32 i = 0; i < text.bytes; ++i) count += continuation(text.data[i]) ? 0u : 1u;
     return count;
 }
 
 u32 text_byte_offset(Utf8View text, u32 characters) noexcept {
     u32 seen = 0;
     for (u32 i = 0; i < text.bytes; ++i) {
-        if (continuation(text.data[i]))
-            continue;
-        if (seen == characters)
-            return i;
+        if (continuation(text.data[i])) continue;
+        if (seen == characters) return i;
         ++seen;
     }
     return text.bytes;
@@ -292,8 +237,7 @@ u32 text_character_offset(Utf8View text, u32 bytes) noexcept {
 }
 
 u32 text_scalar_at(Utf8View text, u32 byte_offset) noexcept {
-    if (byte_offset >= text.bytes)
-        return 0;
+    if (byte_offset >= text.bytes) return 0;
     const u8 lead = static_cast<u8>(text.data[byte_offset]);
     u32 length = 1;
     u32 value = lead;
@@ -308,8 +252,7 @@ u32 text_scalar_at(Utf8View text, u32 byte_offset) noexcept {
         value = lead & 0x1Fu;
     }
     for (u32 i = 1; i < length; ++i) {
-        if (byte_offset + i >= text.bytes || !continuation(text.data[byte_offset + i]))
-            return 0xFFFDu;
+        if (byte_offset + i >= text.bytes || !continuation(text.data[byte_offset + i])) return 0xFFFDu;
         value = (value << 6) | (static_cast<u8>(text.data[byte_offset + i]) & 0x3Fu);
     }
     return value;
@@ -329,13 +272,11 @@ void text_span(Utf8View text, u32 byte_offset, TextGranularity granularity, i32 
     case TextGranularity::paragraph:
         unit = UiAccessTextUnit::paragraph;
         break;
-    default:
-        break;
+    default: break;
     }
     u32 position = ui_access_text_align(text, byte_offset);
     *start = *end = text.bytes;
-    if (!text.bytes)
-        return;
+    if (!text.bytes) return;
     if (position >= text.bytes) {
         // Past the last character: nothing at or after it, the last unit before it.
         if (direction < 0) {

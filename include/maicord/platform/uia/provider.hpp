@@ -39,16 +39,9 @@ struct UiaHostCallbacks {
 };
 
 // The values are UI Automation's NotificationKind and NotificationProcessing.
-enum class UiaNotificationKind : u8 {
-    item_added = 0,
-    other = 4,
-};
+enum class UiaNotificationKind : u8 { item_added = 0, other = 4 };
 
-enum class UiaNotificationProcessing : u8 {
-    important_all = 0,
-    all = 2,
-    most_recent = 3,
-};
+enum class UiaNotificationProcessing : u8 { important_all = 0, all = 2, most_recent = 3 };
 
 struct UiaRuntime;
 
@@ -64,8 +57,6 @@ struct UiaProviderHost {
     UINT call_message;
     void* volatile pending_call;
     SrwLock call_lock;
-    volatile LONG elements; // live element objects (diagnostics/tests)
-    volatile LONG ranges;   // live text range objects (diagnostics/tests)
     // Client pixels above the snapshot's DIP origin (a custom window caption).
     i32 content_offset_y;
     bool connected;

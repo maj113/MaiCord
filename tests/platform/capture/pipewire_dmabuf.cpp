@@ -10,7 +10,7 @@
 // Skips (77) without MAICORD_PIPEWIRE_TEST (the script's daemon), libpipewire-0.3.so.0 or a dumb-buffer device.
 #include "../../../src/platform/capture/linux/pipewire_stream.hpp"
 #include "../../support/dumb_dmabuf.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/shared_library.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -26,11 +26,6 @@ constexpr u32 kWidth = 64, kHeight = 32, kBuffers = 4;
 constexpr u32 kDirectionOutput = 1;                  // PW_DIRECTION_OUTPUT
 constexpr u32 kFlagDriver = 8, kFlagAllocBuffers = 256; // PW_STREAM_FLAG_DRIVER, PW_STREAM_FLAG_ALLOC_BUFFERS
 constexpr u32 kDataReadable = 1;                     // SPA_DATA_FLAG_READABLE
-
-u32 g_failures = 0;
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 u64 inode_of(int fd) noexcept {
     Statx status{};
@@ -57,15 +52,12 @@ struct Producer {
 };
 Producer g_producer;
 
-u32 pattern(u32 frame) noexcept {
-    return 0xFF000000u | (frame * 0x010203u & 0x00FFFFFFu);
-}
+u32 pattern(u32 frame) noexcept { return 0xFF000000u | (frame * 0x010203u & 0x00FFFFFFu); }
 
 void producer_param(void* data, u32 id, const Pod* param) noexcept {
     auto* p = static_cast<Producer*>(data);
     VideoFormat format{};
-    if (id != kParamFormat || !param || !parse_video_format(param, &format))
-        return;
+    if (id != kParamFormat || !param || !parse_video_format(param, &format)) return;
     if (format.modifier_choice)
         return; // the consumer fixes it
     InterlockedExchange(&p->negotiated_modifier_fixed, format.modifier == 0 ? 1 : 2);
@@ -76,14 +68,12 @@ void producer_param(void* data, u32 id, const Pod* param) noexcept {
 
 void producer_add_buffer(void* data, Buffer* buffer) noexcept {
     auto* p = static_cast<Producer*>(data);
-    if (p->buffer_count >= kBuffers || !buffer->buffer || !buffer->buffer->n_datas)
-        return;
+    if (p->buffer_count >= kBuffers || !buffer->buffer || !buffer->buffer->n_datas) return;
     const u32 index = p->buffer_count++;
     DumbBuffer& dumb = p->buffers[index];
     Data& plane = buffer->buffer->datas[0];
     const i32 node = static_cast<i32>(p->node);
-    if (!dumb.pixels && !dumb_create(node, kWidth, kHeight, 32, &dumb))
-        return;
+    if (!dumb.pixels && !dumb_create(node, kWidth, kHeight, 32, &dumb)) return;
     const i32 fd = dumb_export(node, dumb);
     p->inodes[index] = inode_of(fd);
     plane.type = kDataDmaBuf;
@@ -98,8 +88,7 @@ void producer_add_buffer(void* data, Buffer* buffer) noexcept {
 void producer_process(void* data) noexcept {
     auto* p = static_cast<Producer*>(data);
     Buffer* buffer = p->api->pw_stream_dequeue_buffer(p->stream);
-    if (!buffer)
-        return;
+    if (!buffer) return;
     auto* dumb = static_cast<DumbBuffer*>(buffer->user_data);
     SpaBuffer* spa = buffer->buffer;
     const u32 frame = static_cast<u32>(InterlockedIncrement(&p->frames_sent));
@@ -130,8 +119,7 @@ bool producer_start(Producer* p, i32 drm) noexcept {
     p->events.add_buffer = producer_add_buffer;
     p->events.process = producer_process;
     p->loop = p->api->pw_thread_loop_new("maicord-test-producer", nullptr);
-    if (!p->loop || p->api->pw_thread_loop_start(p->loop) < 0)
-        return false;
+    if (!p->loop || p->api->pw_thread_loop_start(p->loop) < 0) return false;
     p->api->pw_thread_loop_lock(p->loop);
     p->context = p->api->pw_context_new(p->api->pw_thread_loop_get_loop(p->loop), nullptr, 0);
     p->core = p->context ? p->api->pw_context_connect(p->context, nullptr, 0) : nullptr;
@@ -165,19 +153,15 @@ void producer_trigger(Producer* p) noexcept {
 }
 
 void producer_stop(Producer* p) noexcept {
-    if (!p->loop)
-        return;
+    if (!p->loop) return;
     p->api->pw_thread_loop_lock(p->loop);
-    if (p->stream)
-        p->api->pw_stream_destroy(p->stream);
+    if (p->stream) p->api->pw_stream_destroy(p->stream);
     p->stream = nullptr;
-    if (p->core)
-        p->api->pw_core_disconnect(p->core);
+    if (p->core) p->api->pw_core_disconnect(p->core);
     p->core = nullptr;
     p->api->pw_thread_loop_unlock(p->loop);
     p->api->pw_thread_loop_stop(p->loop);
-    if (p->context)
-        p->api->pw_context_destroy(p->context);
+    if (p->context) p->api->pw_context_destroy(p->context);
     p->api->pw_thread_loop_destroy(p->loop);
     p->loop = nullptr;
 }
@@ -200,8 +184,7 @@ void on_frame(void* context, const CaptureFrame& frame) noexcept {
             index = i;
         }
     const DumbBuffer& dumb = g_producer.buffers[index];
-    if (!known)
-        InterlockedIncrement(&r->wrong_file);
+    if (!known) InterlockedIncrement(&r->wrong_file);
     if (frame.plane.fourcc != 0x34325258 || frame.width != kWidth || frame.height != kHeight ||
         frame.plane.width != kWidth || frame.plane.height != kHeight || frame.plane.pitch != dumb.pitch ||
         frame.plane.offset != 0 || frame.plane.modifier != 0 || !frame.cursor)
@@ -223,8 +206,7 @@ void on_frame(void* context, const CaptureFrame& frame) noexcept {
                 uniform = uniform && reinterpret_cast<const u32*>(reinterpret_cast<const u8*>(pixels) + y * dumb.pitch)[x] == first;
         sys_munmap(reinterpret_cast<void*>(mapped), static_cast<usize>(dumb.size));
     }
-    if (!uniform)
-        InterlockedIncrement(&r->wrong_pixels);
+    if (!uniform) InterlockedIncrement(&r->wrong_pixels);
     InterlockedIncrement(&r->frames);
 }
 void on_ended(void*, CaptureEnd) noexcept {}
@@ -279,11 +261,8 @@ MAICORD_TEST_ENTRY(maicord_capture_pipewire_entry) {
     const StreamEnd end = consumer ? consumer_end(consumer) : StreamEnd::failed;
     check(ReadAcquire(&g_received.frames) == after_stop && (end == StreamEnd::none || end == StreamEnd::closed),
           "pipewire: no frame and no failure once the source goes");
-    if (consumer)
-        consumer_close(consumer);
-    if (frames < 20)
-        test_write_metric("frames received: ", static_cast<u64>(frames));
-    for (DumbBuffer& buffer : g_producer.buffers)
-        dumb_destroy(drm, &buffer);
+    if (consumer) consumer_close(consumer);
+    if (frames < 20) test_write_metric("frames received: ", static_cast<u64>(frames));
+    for (DumbBuffer& buffer : g_producer.buffers) dumb_destroy(drm, &buffer);
     test_exit(g_failures, "capture_pipewire");
 }

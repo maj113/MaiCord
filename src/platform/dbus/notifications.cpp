@@ -45,16 +45,13 @@ u32 g_markup;                   // 0 not asked, 1 the daemon reads markup in the
 char g_escaped[kEscapedCapacity];
 
 void emit(NotificationEventKind kind, u64 cookie, u32 id, const char* token = nullptr) noexcept {
-    if (g_handler)
-        g_handler(g_handler_context, NotificationEvent{kind, cookie, id, token});
+    if (g_handler) g_handler(g_handler_context, NotificationEvent{kind, cookie, id, token});
 }
 
 Entry* find_by_id(u32 id) noexcept {
-    if (id == 0)
-        return nullptr;
+    if (id == 0) return nullptr;
     for (Entry& entry : g_entries)
-        if (entry.used && entry.id == id)
-            return &entry;
+        if (entry.used && entry.id == id) return &entry;
     return nullptr;
 }
 
@@ -67,9 +64,7 @@ Entry* take_entry(u64 cookie) noexcept {
             break;
         }
     }
-    if (!slot) {
-        slot = &g_entries[g_next_eviction++ % kMaxEntries];
-    }
+    if (!slot) slot = &g_entries[g_next_eviction++ % kMaxEntries];
     *slot = Entry{};
     slot->used = true;
     slot->cookie = cookie;
@@ -78,10 +73,8 @@ Entry* take_entry(u64 cookie) noexcept {
 
 NotificationBackend choose_backend() noexcept {
     const char* forced = environment_get("MAICORD_NOTIFICATION_BACKEND");
-    if (forced && c_string_equal(forced, "portal"))
-        return NotificationBackend::portal;
-    if (forced && c_string_equal(forced, "direct"))
-        return NotificationBackend::direct;
+    if (forced && c_string_equal(forced, "portal")) return NotificationBackend::portal;
+    if (forced && c_string_equal(forced, "direct")) return NotificationBackend::direct;
     return portal_sandboxed() ? NotificationBackend::portal : NotificationBackend::direct;
 }
 
@@ -90,11 +83,9 @@ void on_action_invoked(void*, const Message& signal) noexcept {
     message_reader(signal, &r);
     u32 id = 0;
     const char* key = nullptr; // the action: every action opens the target
-    if (!reader_u32(&r, &id) || !reader_string(&r, &key, nullptr))
-        return;
+    if (!reader_u32(&r, &id) || !reader_string(&r, &key, nullptr)) return;
     Entry* entry = find_by_id(id);
-    if (!entry)
-        return;
+    if (!entry) return;
     char token[kTokenCapacity];
     copy_bytes(token, entry->token, kTokenCapacity);
     entry->token[0] = 0;
@@ -106,11 +97,9 @@ void on_closed(void*, const Message& signal) noexcept {
     message_reader(signal, &r);
     u32 id = 0;
     u32 reason = 0; // checked as the signal's shape; every reason closes it alike
-    if (!reader_u32(&r, &id) || !reader_u32(&r, &reason))
-        return;
+    if (!reader_u32(&r, &id) || !reader_u32(&r, &reason)) return;
     Entry* entry = find_by_id(id);
-    if (!entry)
-        return;
+    if (!entry) return;
     const u64 cookie = entry->cookie;
     *entry = Entry{};
     emit(NotificationEventKind::closed, cookie, id);
@@ -122,10 +111,8 @@ void on_activation_token(void*, const Message& signal) noexcept {
     u32 id = 0;
     const char* token = nullptr;
     u32 length = 0;
-    if (!reader_u32(&r, &id) || !reader_string(&r, &token, &length) || length >= kTokenCapacity)
-        return;
-    if (Entry* entry = find_by_id(id))
-        copy_bytes(entry->token, token, length + 1);
+    if (!reader_u32(&r, &id) || !reader_string(&r, &token, &length) || length >= kTokenCapacity) return;
+    if (Entry* entry = find_by_id(id)) copy_bytes(entry->token, token, length + 1);
 }
 
 // Portal backend signal: ActionInvoked(s id, s action, av parameter)
@@ -134,14 +121,11 @@ void on_portal_action(void*, const Message& signal) noexcept {
     message_reader(signal, &r);
     const char* identifier = nullptr;
     const char* action = nullptr;
-    if (!reader_string(&r, &identifier, nullptr) || !reader_string(&r, &action, nullptr))
-        return;
+    if (!reader_string(&r, &identifier, nullptr) || !reader_string(&r, &action, nullptr)) return;
     u32 id = 0;
-    for (const char* p = identifier; *p >= '0' && *p <= '9'; ++p)
-        id = id * 10 + static_cast<u32>(*p - '0');
+    for (const char* p = identifier; *p >= '0' && *p <= '9'; ++p) id = id * 10 + static_cast<u32>(*p - '0');
     Entry* entry = find_by_id(id);
-    if (entry)
-        emit(NotificationEventKind::action, entry->cookie, id);
+    if (entry) emit(NotificationEventKind::action, entry->cookie, id);
 }
 
 void subscribe(Connection* c) noexcept {
@@ -160,16 +144,14 @@ void subscribe(Connection* c) noexcept {
 
 // The bus's session changed: the old entries are no longer known to any server.
 void on_session(Connection* c) noexcept {
-    for (Entry& entry : g_entries)
-        entry = Entry{};
+    for (Entry& entry : g_entries) entry = Entry{};
     g_markup = 0;
     subscribe(c);
 }
 
 bool ensure_backend() noexcept {
     if (g_backend == NotificationBackend::none) {
-        if (!session_bus_open())
-            return false;
+        if (!session_bus_open()) return false;
         g_backend = choose_backend();
     }
     if (!g_hook_registered) {
@@ -202,16 +184,14 @@ void on_notify_reply(void* context, Status status, const Message* reply) noexcep
         return;
     }
     // An id the daemon hands out again keeps one entry.
-    if (Entry* previous = find_by_id(id); previous && previous != entry)
-        *previous = Entry{};
+    if (Entry* previous = find_by_id(id); previous && previous != entry) *previous = Entry{};
     entry->id = id;
     emit(NotificationEventKind::shown, entry->cookie, id);
 }
 
 void on_portal_reply(void* context, Status status, const Message* reply) noexcept {
     Entry* entry = &g_entries[reinterpret_cast<usize>(context) - 1];
-    if (!entry->used)
-        return;
+    if (!entry->used) return;
     if (status != Status::ok) {
         fail_entry(entry, status, reply, "AddNotification failed");
         return;
@@ -223,8 +203,7 @@ void on_portal_reply(void* context, Status status, const Message* reply) noexcep
 // A daemon that does not answer is taken to: message text then stays text on one that reads markup, and the rare entity
 // shows on one that does not.
 bool daemon_reads_markup(Connection* c) noexcept {
-    if (g_markup != 0)
-        return g_markup == 1;
+    if (g_markup != 0) return g_markup == 1;
     g_markup = 1;
     const CallTarget target{kDaemonName, kDaemonPath, kDaemonName, "GetCapabilities"};
     Message reply;
@@ -236,8 +215,7 @@ bool daemon_reads_markup(Connection* c) noexcept {
         if (reader_enter_array(&r)) {
             while (reader_more(r)) {
                 const char* name = nullptr;
-                if (!reader_string(&r, &name, nullptr))
-                    break;
+                if (!reader_string(&r, &name, nullptr)) break;
                 markup = markup || c_string_equal(name, "body-markup");
             }
             reader_leave(&r);
@@ -255,15 +233,13 @@ const char* escape_markup(const char* text) noexcept {
     for (const char* p = text; *p; ++p) {
         const char* entity = *p == '&' ? "&amp;" : *p == '<' ? "&lt;" : *p == '>' ? "&gt;" : nullptr;
         u32 length = 1;
-        while (entity && entity[length])
-            ++length;
+        while (entity && entity[length]) ++length;
         if (used + (entity ? length : 1) + 1 > kEscapedCapacity) {
             // Not the rest of a character whose start is already in.
             if ((static_cast<u8>(*p) & 0xC0) == 0x80)
                 while (used && (static_cast<u8>(g_escaped[used - 1]) & 0xC0) == 0x80)
                     --used;
-            if (used && (static_cast<u8>(*p) & 0xC0) == 0x80)
-                --used;
+            if (used && (static_cast<u8>(*p) & 0xC0) == 0x80) --used;
             break;
         }
         if (entity) {
@@ -296,15 +272,12 @@ bool show_direct(Connection* c, const NotificationRequest& request, Entry* entry
     }
     builder_close_array(&body);
     builder_open_array(&body, "{sv}");
-    if (request.desktop_entry)
-        builder_dict_string(&body, "desktop-entry", request.desktop_entry);
-    if (request.category)
-        builder_dict_string(&body, "category", request.category);
+    if (request.desktop_entry) builder_dict_string(&body, "desktop-entry", request.desktop_entry);
+    if (request.category) builder_dict_string(&body, "category", request.category);
     builder_open_dict_entry(&body, "urgency", "y");
     builder_byte(&body, 1);  // normal
     builder_close_dict_entry(&body);
-    if (request.silent)
-        builder_dict_bool(&body, "suppress-sound", true);
+    if (request.silent) builder_dict_bool(&body, "suppress-sound", true);
     builder_close_array(&body);
     builder_i32(&body, -1);  // the server's default timeout
     const CallTarget target{kDaemonName, kDaemonPath, kDaemonName, "Notify"};
@@ -318,11 +291,9 @@ bool show_direct(Connection* c, const NotificationRequest& request, Entry* entry
 // empty or larger than the maximum. The caller frees it with heap_free.
 u8* read_icon_file(const char* path, u32* count) noexcept {
     wchar_t wide[1024];
-    if (!path_from_utf8(path, wide, 1024))
-        return nullptr;
+    if (!path_from_utf8(path, wide, 1024)) return nullptr;
     const FileHandle file = file_open(wide, {FileAccess::read, FileCreate::existing, kFileShareRead | kFileShareWrite, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return nullptr;
+    if (file == INVALID_HANDLE_VALUE) return nullptr;
     u64 size = 0;
     u8* bytes = nullptr;
     u32 read = 0;
@@ -333,8 +304,7 @@ u8* read_icon_file(const char* path, u32* count) noexcept {
     }
     file_close(file);
     if (!ok) {
-        if (bytes)
-            heap_free(bytes);
+        if (bytes) heap_free(bytes);
         return nullptr;
     }
     *count = read;
@@ -352,8 +322,7 @@ bool show_portal(Connection* c, const NotificationRequest& request, Entry* entry
     builder_string(&body, identifier);
     builder_open_array(&body, "{sv}");
     builder_dict_string(&body, "title", request.summary);
-    if (request.body)
-        builder_dict_string(&body, "body", request.body);
+    if (request.body) builder_dict_string(&body, "body", request.body);
     // The icon is a themed name, or the bytes of an image file (a path means nothing to the portal's host).
     u32 image_bytes = 0;
     u8* image = request.icon && request.icon[0] == '/' ? read_icon_file(request.icon, &image_bytes) : nullptr;
@@ -378,15 +347,13 @@ bool show_portal(Connection* c, const NotificationRequest& request, Entry* entry
         builder_close_dict_entry(&body);
     }
     builder_dict_string(&body, "priority", "normal");
-    if (request.default_action)
-        builder_dict_string(&body, "default-action", "default");
+    if (request.default_action) builder_dict_string(&body, "default-action", "default");
     builder_close_array(&body);
     const CallTarget target{kPortalName, kPortalPath, kPortalInterface, "AddNotification"};
     const bool sent = connection_call(c, target, &body, kCallTimeoutMs, on_portal_reply,
                                       reinterpret_cast<void*>(static_cast<usize>(entry - g_entries) + 1));
     builder_release(&body);
-    if (image)
-        heap_free(image);
+    if (image) heap_free(image);
     return sent;
 }
 
@@ -398,26 +365,22 @@ void notifications_set_handler(NotificationHandler handler, void* context) noexc
 }
 
 NotificationBackend notification_backend() noexcept {
-    if (!ensure_backend())
-        return NotificationBackend::none;
+    if (!ensure_backend()) return NotificationBackend::none;
     return g_backend;
 }
 
 bool notification_show(const NotificationRequest& request) noexcept {
-    if (!ensure_backend())
-        return false;
+    if (!ensure_backend()) return false;
     Connection* c = session_bus();
     Entry* entry = take_entry(request.cookie);
     const bool sent =
         g_backend == NotificationBackend::portal ? show_portal(c, request, entry) : show_direct(c, request, entry);
-    if (!sent)
-        *entry = Entry{};
+    if (!sent) *entry = Entry{};
     return sent;
 }
 
 bool notification_close(u32 id) noexcept {
-    if (!ensure_backend())
-        return false;
+    if (!ensure_backend()) return false;
     Connection* c = session_bus();
     Builder body;
     builder_init(&body);

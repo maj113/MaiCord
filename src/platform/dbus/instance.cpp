@@ -1,25 +1,19 @@
-#include "maicord/core/decimal.hpp"
+#include "maicord/core/ascii.hpp"
+#include "maicord/core/data_path.hpp"
 #include "maicord/core/hash.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
-#include "maicord/core/time.hpp"
 #include "maicord/platform/dbus/bus.hpp"
 #include "maicord/platform/dbus/instance.hpp"
 #include "maicord/platform/dbus/session.hpp"
-#include "maicord/core/test_hook.hpp"
 #include "maicord/sys/linux/calls.hpp"
+#include "maicord/sys/linux/path.hpp"
 
 namespace maicord::dbus {
 namespace {
 
-constexpr long kCallGetsockopt = 55;
-constexpr int kAfUnix = 1;
-constexpr int kSoPeercred = 17;
-constexpr i16 kPollOut = 4;
 constexpr const char kApplicationInterface[] = "org.freedesktop.Application";
-constexpr u32 kSocketMagic = 0x3149434Du;  // "MCI1"
-constexpr u32 kSocketHeaderBytes = 12;
 
 struct Instance {
     bool primary;
@@ -30,9 +24,7 @@ struct Instance {
     InstanceHandler handler;
     bool pending;
     LaunchRequest pending_request;
-    int listen_fd;
-    Waitable waitable;
-    bool listening;
+    int lock_fd;  // the profile's lock file without a session bus; 0 when none (descriptor 0 is standard input)
 };
 
 Instance g;
@@ -53,8 +45,7 @@ u64 hash_of(const char* a, const char* b) noexcept {
 }
 
 void hex16(u64 value, char* out) noexcept {
-    for (u32 i = 0; i < 16; ++i)
-        out[i] = "0123456789abcdef"[(value >> ((15 - i) * 4)) & 15];
+    for (u32 i = 0; i < 16; ++i) out[i] = ascii_hex_digit(static_cast<u32>(value >> ((15 - i) * 4)));
 }
 
 // A request, delivered now or kept until a handler is set.
@@ -70,8 +61,7 @@ void deliver(const LaunchRequest& request) noexcept {
 // The activation token of a platform-data dictionary, at the reader's `a{sv}`.
 void read_platform_data(Reader* r, char (&token)[kLaunchTokenCapacity]) noexcept {
     token[0] = 0;
-    if (!reader_enter_array(r))
-        return;
+    if (!reader_enter_array(r)) return;
     while (reader_more(*r)) {
         const char* key = nullptr;
         const char* signature = nullptr;
@@ -80,8 +70,7 @@ void read_platform_data(Reader* r, char (&token)[kLaunchTokenCapacity]) noexcept
         if (signature[0] == 's' &&
             (c_string_equal(key, "activation-token") || (c_string_equal(key, "desktop-startup-id") && !token[0]))) {
             const char* value = nullptr;
-            if (reader_string(r, &value, nullptr))
-                c_string_copy(token, sizeof(token), value);
+            if (reader_string(r, &value, nullptr)) c_string_copy(token, sizeof(token), value);
         }
         if (!reader_leave(r) || !reader_leave(r))  // the variant, then the entry
             break;
@@ -90,10 +79,8 @@ void read_platform_data(Reader* r, char (&token)[kLaunchTokenCapacity]) noexcept
 
 bool application_call(void*, Connection* c, const Message& call) noexcept {
     const ExportedObject object{nullptr, nullptr, nullptr, kApplicationIntrospection};
-    if (object_handle_standard(c, call, object))
-        return true;
-    if (!call.interface || !c_string_equal(call.interface, kApplicationInterface))
-        return false;
+    if (object_handle_standard(c, call, object)) return true;
+    if (!call.interface || !c_string_equal(call.interface, kApplicationInterface)) return false;
     Reader r;
     message_reader(call, &r);
     LaunchRequest request{};
@@ -126,18 +113,13 @@ bool application_call(void*, Connection* c, const Message& call) noexcept {
     return true;
 }
 
-void export_application(Connection* c) noexcept {
-    connection_export_object(c, g.path, application_call);
-}
+void export_application(Connection* c) noexcept { connection_export_object(c, g.path, application_call); }
 
 // The bus backend: take the name again after a reconnect.
 void on_session(Connection* c) noexcept {
-    if (!g.primary || !g.bus_backend)
-        return;
-    if (connection_request_name(c, g.name, 3000))
-        export_application(c);
-    else
-        log_write(LogLevel::warning, "instance", "the application's bus name was lost");
+    if (!g.primary || !g.bus_backend) return;
+    if (connection_request_name(c, g.name, 3000)) export_application(c);
+    else log_write(LogLevel::warning, "instance", "the application's bus name was lost");
 }
 
 InstanceResult forward_over_bus(Connection* c, const LaunchRequest& request, u32 timeout_ms) noexcept {
@@ -161,141 +143,33 @@ InstanceResult forward_over_bus(Connection* c, const LaunchRequest& request, u32
     return status == Status::ok ? InstanceResult::forwarded : InstanceResult::refused;
 }
 
-SocketAddress socket_address(const char* application_id, const char* profile_key) noexcept {
-    SocketAddress address{};
-    address.data[0] = kAfUnix;
-    const char prefix[] = "maicord.instance.";
-    u32 length = 3;  // family, then the abstract name's leading NUL
-    copy_bytes(address.data + length, prefix, sizeof(prefix) - 1);
-    length += sizeof(prefix) - 1;
-    length += decimal_write(reinterpret_cast<char*>(address.data + length), static_cast<u32>(sys_geteuid()));
-    address.data[length++] = '.';
-    char hex[16];
-    hex16(hash_of(application_id, profile_key), hex);
-    copy_bytes(address.data + length, hex, 16);
-    length += 16;
-    address.length = length;
-    return address;
-}
-
-bool read_all(int fd, u8* bytes, u32 count, u64 deadline) noexcept {
-    u32 done = 0;
-    while (done != count) {
-        const long got = sys_read(fd, bytes + done, count - done);
-        if (got == -kErrorInterrupted)
-            continue;
-        if (got == -kErrorAgain) {
-            if (!poll_until(fd, kPollIn, deadline))
-                return false;
-            continue;
-        }
-        if (syscall_failed(got) || got == 0)
-            return false;
-        done += static_cast<u32>(got);
+// The profile's lock file without a session bus: an exclusive flock that a second process cannot take while the first
+// one runs. Open for the life of the process (the kernel drops the lock when the process ends). The answer is
+// primary, refused (another process holds it) or unguarded (no data directory).
+InstanceResult lock_profile() noexcept {
+    wchar_t wide[1024];
+    char path[3072];
+    if (!data_path(wide, 1024, L"instance.lock", true).ok() || !path_to_utf8(wide, path, sizeof(path))) {
+        log_write(LogLevel::warning, "instance", "no single-instance lock: the data directory is not available");
+        return InstanceResult::unguarded;
     }
-    return true;
-}
-
-// magic, flags (bit 0 startup, bit 1 url), url bytes, token bytes, then the url and the token.
-u32 encode_request(const LaunchRequest& request, u8* out) noexcept {
-    const u32 token_bytes = c_string_length(request.activation_token);
-    const u32 flags = (request.startup ? 1u : 0u) | (request.url_present ? 2u : 0u);
-    const u32 url_bytes = request.url_present ? request.url_bytes : 0;
-    copy_bytes(out, &kSocketMagic, 4);
-    out[4] = static_cast<u8>(flags);
-    out[5] = static_cast<u8>(url_bytes);
-    out[6] = static_cast<u8>(url_bytes >> 8);
-    out[7] = static_cast<u8>(token_bytes);
-    out[8] = out[9] = out[10] = out[11] = 0;
-    copy_bytes(out + kSocketHeaderBytes, request.url, url_bytes);
-    copy_bytes(out + kSocketHeaderBytes + url_bytes, request.activation_token, token_bytes);
-    return kSocketHeaderBytes + url_bytes + token_bytes;
-}
-
-InstanceResult forward_over_socket(int fd, const LaunchRequest& request, u32 timeout_ms) noexcept {
-    const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
-    u8 message[kSocketHeaderBytes + kLaunchUrlCapacity + kLaunchTokenCapacity];
-    const u32 bytes = encode_request(request, message);
-    u8 answer = 0;
-    const bool ok = send_all_blocking(fd, message, bytes, deadline) && read_all(fd, &answer, 1, deadline) && answer == 'K';
-    return ok ? InstanceResult::forwarded : InstanceResult::refused;
-}
-
-bool peer_is_us(int fd) noexcept {
-    struct Credentials {
-        i32 pid;
-        u32 uid;
-        u32 gid;
-    } credentials{};
-    u32 size = sizeof(credentials);
-    const long result = syscall5(kCallGetsockopt, fd, kSolSocket, kSoPeercred, reinterpret_cast<long>(&credentials),
-                                 reinterpret_cast<long>(&size));
-    return !syscall_failed(result) && credentials.uid == static_cast<u32>(sys_geteuid());
-}
-
-void serve_connection(int fd) noexcept {
-    const u64 deadline = clock_monotonic_milliseconds() + 300;
-    u8 header[kSocketHeaderBytes];
-    if (!peer_is_us(fd) || !read_all(fd, header, kSocketHeaderBytes, deadline))
-        return;
-    u32 magic = 0;
-    copy_bytes(&magic, header, 4);
-    const u32 url_bytes = header[5] | (static_cast<u32>(header[6]) << 8);
-    const u32 token_bytes = header[7];
-    if (magic != kSocketMagic || url_bytes >= kLaunchUrlCapacity || token_bytes >= kLaunchTokenCapacity)
-        return;
-    u8 payload[kLaunchUrlCapacity + kLaunchTokenCapacity];
-    if (!read_all(fd, payload, url_bytes + token_bytes, deadline))
-        return;
-    LaunchRequest request{};
-    request.startup = (header[4] & 1) != 0;
-    request.url_present = (header[4] & 2) != 0;
-    if (request.url_present) {
-        copy_bytes(request.url, payload, url_bytes);
-        request.url_bytes = url_bytes;
+    const long opened = sys_open(path, kOpenReadWrite | kOpenCreate, 0600);
+    if (syscall_failed(opened)) {
+        log_write(LogLevel::warning, "instance", "no single-instance lock: the lock file does not open");
+        return InstanceResult::unguarded;
     }
-    copy_bytes(request.activation_token, payload + url_bytes, token_bytes);
-    const u8 ok = 'K';
-    send_all_blocking(fd, &ok, 1, deadline);
-    deliver(request);
-}
-
-// Binds the abstract name: true when this process now owns it; false with *in_use when another process does.
-bool listen_socket(const SocketAddress& address, bool* in_use) noexcept {
-    *in_use = false;
-    const long created = sys_socket(kAfUnix, kSockStream | kSockNonBlock | kSockCloseOnExec, 0);
-    if (syscall_failed(created))
-        return false;
-    const int fd = static_cast<int>(created);
-    const long bound = sys_bind(fd, address.data, address.length);
-    if (syscall_failed(bound)) {
-        *in_use = -bound == kErrorAddressInUse;
+    const int fd = static_cast<int>(opened);
+    if (sys_flock(fd, kLockExclusive | kLockNonBlock) == -kErrorAgain) {
         sys_close(fd);
-        return false;
-    }
-    if (syscall_failed(sys_listen(fd, 8))) {
-        sys_close(fd);
-        return false;
-    }
-    g.listen_fd = fd;
-    g.listening = true;
-    return true;
-}
-
-InstanceResult forward_to_socket_owner(const SocketAddress& address, const LaunchRequest& request, u32 timeout_ms) noexcept {
-    const long created = sys_socket(kAfUnix, kSockStream | kSockNonBlock | kSockCloseOnExec, 0);
-    if (syscall_failed(created))
+        static constexpr char kText[] =
+            "MaiCord already runs on this profile, and without a D-Bus session bus it cannot take this launch\n";
+        sys_write(2, kText, sizeof(kText) - 1);
+        log_write(LogLevel::warning, "instance", "another process holds the profile's lock and there is no session bus");
         return InstanceResult::refused;
-    const int fd = static_cast<int>(created);
-    long connected = sys_connect(fd, address.data, address.length);
-    if (connected == -kErrorAgain || connected == -kErrorInProgress) {
-        connected = poll_until(fd, kPollOut, clock_monotonic_milliseconds() + timeout_ms) ? 0 : -kErrorTimedOut;
     }
-    InstanceResult result = InstanceResult::refused;
-    if (!syscall_failed(connected))
-        result = forward_over_socket(fd, request, timeout_ms);
-    sys_close(fd);
-    return result;
+    g.lock_fd = fd;
+    g.primary = true;
+    return InstanceResult::primary;
 }
 
 } // namespace
@@ -310,20 +184,16 @@ bool instance_bus_name(const char* application_id, const char* profile_key, char
         const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
         const bool digit = c >= '0' && c <= '9';
         if (c == '.') {
-            if (element_start)
-                return false;
+            if (element_start) return false;
             element_start = true;
             ++elements;
             continue;
         }
-        if (!alpha && !digit)
-            return false;
-        if (element_start && digit)
-            return false;
+        if (!alpha && !digit) return false;
+        if (element_start && digit) return false;
         element_start = false;
     }
-    if (element_start || elements < 2 || length > 100)
-        return false;
+    if (element_start || elements < 2 || length > 100) return false;
     const bool profile = profile_key && *profile_key;
     char suffix[20];
     u32 suffix_length = 0;
@@ -347,19 +217,12 @@ bool instance_bus_name(const char* application_id, const char* profile_key, char
 }
 
 InstanceResult instance_acquire(const InstanceConfig& config, const LaunchRequest& request, u32 timeout_ms) noexcept {
-    if (g.primary)
-        return InstanceResult::primary;
+    if (g.primary) return InstanceResult::primary;
     if (!instance_bus_name(config.application_id, config.profile_key, g.name, sizeof(g.name), g.path, sizeof(g.path))) {
         log_write(LogLevel::warning, "instance", "the application id is not a valid bus name");
         return InstanceResult::unguarded;
     }
-    // A test forces one backend ("socket": no bus; "bus": no socket); in a shipped client the bus is tried first and
-    // the socket is the answer when there is none.
-    const char* forced = test_hook("MAICORD_INSTANCE_BACKEND");
-    const bool bus_allowed = !(forced && c_string_equal(forced, "socket"));
-    const bool socket_allowed = !(forced && c_string_equal(forced, "bus"));
-
-    if (bus_allowed && session_bus_open()) {
+    if (session_bus_open()) {
         Connection* c = session_bus();
         const u32 owner = c ? connection_name_reply(c, g.name, true, 5000) : 0;
         if (owner == 1 || owner == 4) {
@@ -372,24 +235,10 @@ InstanceResult instance_acquire(const InstanceConfig& config, const LaunchReques
             }
             return InstanceResult::primary;
         }
-        if (owner == 3)
-            return forward_over_bus(c, request, timeout_ms);
+        if (owner == 3) return forward_over_bus(c, request, timeout_ms);
         log_write(LogLevel::info, "instance", "the bus did not grant the application's name");
     }
-    if (!socket_allowed)
-        return InstanceResult::unguarded;
-
-    const SocketAddress address = socket_address(config.application_id, config.profile_key ? config.profile_key : "");
-    bool in_use = false;
-    if (listen_socket(address, &in_use)) {
-        g.primary = true;
-        g.waitable = waitable_borrow_fd(g.listen_fd);
-        return InstanceResult::primary;
-    }
-    if (in_use)
-        return forward_to_socket_owner(address, request, timeout_ms);
-    log_write(LogLevel::warning, "instance", "no single-instance channel could be opened");
-    return InstanceResult::unguarded;
+    return lock_profile();
 }
 
 void instance_set_handler(InstanceHandler handler) noexcept {
@@ -401,30 +250,10 @@ void instance_set_handler(InstanceHandler handler) noexcept {
     }
 }
 
-Waitable instance_waitable() noexcept {
-    return g.listening ? g.waitable : nullptr;
-}
-
-void instance_process() noexcept {
-    if (!g.listening)
-        return;
-    for (u32 i = 0; i < 4; ++i) {
-        const long accepted = sys_accept(g.listen_fd, nullptr, nullptr, kSockNonBlock | kSockCloseOnExec);
-        if (syscall_failed(accepted))
-            return;
-        const int fd = static_cast<int>(accepted);
-        serve_connection(fd);
-        sys_close(fd);
-    }
-}
-
 void instance_release() noexcept {
-    if (g.listening) {
-        sys_close(g.listen_fd);
-        if (g.waitable)
-            waitable_close(g.waitable);
-        g.listening = false;
-        g.waitable = nullptr;
+    if (g.lock_fd > 0) {
+        sys_close(g.lock_fd);
+        g.lock_fd = 0;
     }
     if (g.primary && g.bus_backend) {
         if (Connection* c = session_bus()) {
