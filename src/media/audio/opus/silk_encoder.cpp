@@ -11,41 +11,32 @@ constexpr u32 kOrder = kSilkOrderMaximum;
 constexpr u32 kBlocks = kSilkFrame / kShellBlock;
 constexpr float kCutoffMinimum = 5.9068906f, kCutoffMaximum = 6.6438562f; // log2 of 60 and 100 Hz
 
-__forceinline i32 round_int(float x) noexcept {
-    return static_cast<i32>(floor_value(x + 0.5f));
-}
+__forceinline i32 round_int(float x) noexcept { return static_cast<i32>(floor_value(x + 0.5f)); }
 __forceinline i16 round_16(float x) noexcept {
     return static_cast<i16>(saturate_16(round_int(clamp_value(x, -40000.f, 40000.f))));
 }
 // The sample loops of the functions below that otherwise only decide. No caller overlaps an output with an
 // input (__restrict): the vectorized loops need no run-time overlap test and no scalar copy for it.
 void to_float(float* __restrict out, const i16* in, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        out[i] = static_cast<float>(in[i]);
+    for (u32 i = 0; i < count; ++i) out[i] = static_cast<float>(in[i]);
 }
 void to_pcm16(i16* __restrict out, const float* in, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        out[i] = round_16(in[i]);
+    for (u32 i = 0; i < count; ++i) out[i] = round_16(in[i]);
 }
 inline void average_to_pcm16(i16* __restrict out, const float* a, const float* b, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        out[i] = round_16(0.5f * (a[i] + b[i]));
+    for (u32 i = 0; i < count; ++i) out[i] = round_16(0.5f * (a[i] + b[i]));
 }
 inline i32 magnitude_sum(const i8* pulses, u32 count) noexcept {
     i32 sum = 0;
-    for (u32 i = 0; i < count; ++i)
-        sum += pulses[i] < 0 ? -pulses[i] : pulses[i];
+    for (u32 i = 0; i < count; ++i) sum += pulses[i] < 0 ? -pulses[i] : pulses[i];
     return sum;
 }
 
-// ---- Bitstream ----
 __attribute__((minsize)) void write_indices(RangeCoder& coder, const SilkIndices& ix,
                                             bool redundant) noexcept {
     const u32 type = 2 * static_cast<u32>(ix.signal) + static_cast<u32>(ix.offset);
-    if (redundant || type >= 2)
-        coder.encode_icdf(type - 2, kTypeOffsetActiveIcdf, 8);
-    else
-        coder.encode_icdf(type, kTypeOffsetInactiveIcdf, 8);
+    if (redundant || type >= 2) coder.encode_icdf(type - 2, kTypeOffsetActiveIcdf, 8);
+    else coder.encode_icdf(type, kTypeOffsetInactiveIcdf, 8);
     // Gains: the first in full (three high bits by signal type, three low bits), the others as steps.
     coder.encode_icdf(static_cast<u32>(ix.gains[0] >> 3), kGainIcdf[ix.signal], 8);
     coder.encode_icdf(static_cast<u32>(ix.gains[0] & 7), kUniform8Icdf, 8);
@@ -90,19 +81,15 @@ inline i32 symbol_cost(const u8* table, u32 symbol) noexcept {
     return probability > 0 ? (8 << 7) - log2_q7(probability) : 1 << 20;
 }
 __forceinline void write_split(RangeCoder& coder, u32 first, u32 count, const u8* table) noexcept {
-    if (count > 0)
-        coder.encode_icdf(first, table + kShellOffsets[count], 8);
+    if (count > 0) coder.encode_icdf(first, table + kShellOffsets[count], 8);
 }
 // The magnitudes of a block of 16 as a binary tree of pulse counts: at every level, how many go to the
 // first half.
 void write_shell(RangeCoder& coder, const u8* pulses) noexcept {
     u8 eighths[8], quarters[4], halves[2];
-    for (u32 i = 0; i < 8; ++i)
-        eighths[i] = static_cast<u8>(pulses[2 * i] + pulses[2 * i + 1]);
-    for (u32 i = 0; i < 4; ++i)
-        quarters[i] = static_cast<u8>(eighths[2 * i] + eighths[2 * i + 1]);
-    for (u32 i = 0; i < 2; ++i)
-        halves[i] = static_cast<u8>(quarters[2 * i] + quarters[2 * i + 1]);
+    for (u32 i = 0; i < 8; ++i) eighths[i] = static_cast<u8>(pulses[2 * i] + pulses[2 * i + 1]);
+    for (u32 i = 0; i < 4; ++i) quarters[i] = static_cast<u8>(eighths[2 * i] + eighths[2 * i + 1]);
+    for (u32 i = 0; i < 2; ++i) halves[i] = static_cast<u8>(quarters[2 * i] + quarters[2 * i + 1]);
     write_split(coder, halves[0], static_cast<u32>(halves[0]) + halves[1], kShellIcdf3);
     for (u32 h = 0; h < 2; ++h) {
         write_split(coder, quarters[2 * h], halves[h], kShellIcdf2);
@@ -130,8 +117,7 @@ void write_pulses(RangeCoder& coder, const i8* pulses, i32 signal, i32 offset) n
         shifts[b] = 0;
         for (;;) {
             u32 level[kShellBlock];
-            for (u32 i = 0; i < kShellBlock; ++i)
-                level[i] = block[i];
+            for (u32 i = 0; i < kShellBlock; ++i) level[i] = block[i];
             bool fits = true;
             for (u32 depth = 0, count = kShellBlock / 2; depth < 4 && fits; ++depth, count >>= 1)
                 for (u32 i = 0; i < count; ++i) {
@@ -143,8 +129,7 @@ void write_pulses(RangeCoder& coder, const i8* pulses, i32 signal, i32 offset) n
                 break;
             }
             ++shifts[b];
-            for (u32 i = 0; i < kShellBlock; ++i)
-                block[i] >>= 1;
+            for (u32 i = 0; i < kShellBlock; ++i) block[i] >>= 1;
         }
         ++histogram[shifts[b] ? kEscape : sums[b]];
     }
@@ -156,8 +141,7 @@ void write_pulses(RangeCoder& coder, const i8* pulses, i32 signal, i32 offset) n
         for (u32 value = 0; value <= kEscape; ++value)
             if (histogram[value])
                 cost += static_cast<i32>(histogram[value]) * symbol_cost(kPulseCountIcdf[level], value);
-        if (cost < least)
-            least = cost, rate_level = level;
+        if (cost < least) least = cost, rate_level = level;
     }
     coder.encode_icdf(rate_level, kRateLevelIcdf[signal >> 1], 8);
     for (u32 b = 0; b < kBlocks; ++b) {
@@ -166,31 +150,26 @@ void write_pulses(RangeCoder& coder, const i8* pulses, i32 signal, i32 offset) n
             continue;
         }
         coder.encode_icdf(kEscape, kPulseCountIcdf[rate_level], 8);
-        for (u32 k = 1; k < shifts[b]; ++k)
-            coder.encode_icdf(kEscape, kPulseCountIcdf[9], 8);
+        for (u32 k = 1; k < shifts[b]; ++k) coder.encode_icdf(kEscape, kPulseCountIcdf[9], 8);
         coder.encode_icdf(sums[b], kPulseCountIcdf[9], 8);
     }
     for (u32 b = 0; b < kBlocks; ++b)
-        if (sums[b] > 0)
-            write_shell(coder, magnitudes + b * kShellBlock);
+        if (sums[b] > 0) write_shell(coder, magnitudes + b * kShellBlock);
     for (u32 b = 0; b < kBlocks; ++b)
         if (shifts[b] > 0)
             for (u32 i = 0; i < kShellBlock; ++i) {
                 const i32 value = pulses[b * kShellBlock + i];
                 const u32 magnitude = static_cast<u32>(value < 0 ? -value : value);
-                for (u32 bit = shifts[b]; bit-- > 0;)
-                    coder.encode_icdf(magnitude >> bit & 1, kLsbIcdf, 8);
+                for (u32 bit = shifts[b]; bit-- > 0;) coder.encode_icdf(magnitude >> bit & 1, kLsbIcdf, 8);
             }
     // Signs, by signal type, offset type and pulse count of the block.
     const u8* const sign_table = kSignIcdf + 7 * (offset + (signal << 1));
     for (u32 b = 0; b < kBlocks; ++b) {
-        if (sums[b] == 0)
-            continue;
+        if (sums[b] == 0) continue;
         const u8 table[2]{sign_table[minimum(sums[b], 6u)], 0};
         for (u32 i = 0; i < kShellBlock; ++i) {
             const i32 value = pulses[b * kShellBlock + i];
-            if (value != 0)
-                coder.encode_icdf(value > 0, table, 8);
+            if (value != 0) coder.encode_icdf(value > 0, table, 8);
         }
     }
 }
@@ -202,7 +181,6 @@ __attribute__((minsize)) void write_stereo(RangeCoder& coder, const u8 index[2][
     }
 }
 
-// ---- Stereo ----
 // The least-squares predictor (Q13) of y from x over a frame; *ratio is the smoothed ratio of what it
 // leaves of y to the level of x.
 i32 find_predictor(i32* ratio_q14, const i16* x, const i16* y, i32* amplitudes, i32 smooth_q16) noexcept {
@@ -213,8 +191,7 @@ i32 find_predictor(i32* ratio_q14, const i16* x, const i16* y, i32* amplitudes, 
     energy_y >>= scale - shift_y;
     energy_x = maximum(energy_x >> (scale - shift_x), 1);
     i32 correlation = 0;
-    for (u32 i = 0; i < kSilkFrame; ++i)
-        correlation += (x[i] * y[i]) >> scale;
+    for (u32 i = 0; i < kSilkFrame; ++i) correlation += (x[i] * y[i]) >> scale;
     const i32 predictor_q13 = clamp_value(divide_q(correlation, energy_x, 13), -(1 << 14), 1 << 14);
     const i32 squared_q10 = multiply_high_16(predictor_q13, predictor_q13);
     // Faster smoothing when the predictor is large.
@@ -348,10 +325,8 @@ void mix_stereo(SilkEncoder& st, i16* left, i16* __restrict right, i32* rates, i
     // The side is only left out once what is in flight of it (interpolation, lookahead) has been coded.
     if (st.mid_only) {
         st.silent_side += kFrame - kInterpolation;
-        if (st.silent_side < static_cast<i32>(kShapeLookahead))
-            st.mid_only = false;
-        else
-            st.silent_side = 10000;
+        if (st.silent_side < static_cast<i32>(kShapeLookahead)) st.mid_only = false;
+        else st.silent_side = 10000;
     } else {
         st.silent_side = 0;
     }
@@ -387,7 +362,6 @@ void mix_stereo(SilkEncoder& st, i16* left, i16* __restrict right, i32* rates, i
     st.previous_width_q14 = static_cast<i16>(width_q14);
 }
 
-// ---- One channel ----
 // Signal-to-noise target (dB / 21) by rate, from 4 kbit/s in steps of 400 bit/s: tuning data of the
 // reference encoder for 16 kHz, measured there by running targets through it.
 constexpr u8 kTargetByRate[191]{
@@ -411,8 +385,7 @@ __attribute__((minsize)) void detect_activity(SilkEncoderChannel& ch, bool silen
     float frame[kSilkFrame];
     to_float(frame, ch.input + 1, kSilkFrame);
     silk_vad(&ch, frame);
-    if (silent && ch.speech_activity >= kThreshold)
-        ch.speech_activity = kThreshold - 1.f / 256;
+    if (silent && ch.speech_activity >= kThreshold) ch.speech_activity = kThreshold - 1.f / 256;
     ch.active = ch.speech_activity >= kThreshold;
     ch.indices.signal = ch.active ? kSilkUnvoiced : kSilkInactive; // the pitch search may find it voiced
 }
@@ -439,8 +412,7 @@ __attribute__((minsize)) void settle_gains(SilkEncoderChannel& ch, const SilkCom
     silk_gains_quantize(ix.gains, q.gains_q16, &ch.last_gain_index);
     // The larger quantization offset for voiced frames that the pitch predictor helps little, or that tilt
     // down.
-    if (voiced)
-        ix.offset = prediction.ltp_coding_gain + ch.input_tilt > 1.f ? 0 : 1;
+    if (voiced) ix.offset = prediction.ltp_coding_gain + ch.input_tilt > 1.f ? 0 : 1;
     const float offset = static_cast<float>(kQuantizationOffsets[ix.signal >> 1][ix.offset]) * (1.f / 1024);
     const float lambda = 1.2f - 0.05f * static_cast<float>(complexity.decision_states) -
                          0.2f * ch.speech_activity - 0.1f * shape.input_quality -
@@ -481,7 +453,6 @@ void restore(SilkQuantizerState& to, const QuantizerSnapshot& from) noexcept {
     to.previous_lag = from.previous_lag, to.previous_gain_q16 = from.previous_gain_q16;
 }
 
-// Analyzes and codes the channel's frame within maximum_bits.
 __attribute__((minsize)) void encode_channel(SilkEncoderChannel& ch, RangeCoder& coder,
                                              const SilkComplexity& complexity, i32 maximum_bits) noexcept {
     constexpr u32 kIterations = 6;
@@ -507,8 +478,7 @@ __attribute__((minsize)) void encode_channel(SilkEncoderChannel& ch, RangeCoder&
     q.shape_order = complexity.shape_order;
     q.states = complexity.decision_states;
     q.warping = complexity.warped ? 0.015f * static_cast<float>(kSilkRate) : 0.f;
-    for (u32 k = 0; k < kSilkSubframes; ++k)
-        q.lags[k] = pitch.lags[k];
+    for (u32 k = 0; k < kSilkSubframes; ++k) q.lags[k] = pitch.lags[k];
     q.lpc_q12 = prediction.lpc_q12[0];
     q.ltp_q14 = prediction.ltp_q14[0];
     q.ltp_scale_q14 = prediction.ltp_scale_q14;
@@ -573,8 +543,7 @@ __attribute__((minsize)) void encode_channel(SilkEncoderChannel& ch, RangeCoder&
                 write_pulses(coder, ch.pulses, ix.signal, ix.offset);
                 bits = static_cast<i32>(coder.tell());
             }
-            if (iteration == 0 && bits <= maximum_bits)
-                break;
+            if (iteration == 0 && bits <= maximum_bits) break;
         }
         if (iteration == kIterations) {
             if (found_lower && (identity == identity_lower || bits > maximum_bits)) {
@@ -696,15 +665,13 @@ __attribute__((minsize)) SilkEncodeResult silk_encode(SilkEncoder* encoder, Rang
         if (frame.fec)
             ch[n].lbrr_gain_increase =
                 before ? maximum(7 - static_cast<i32>((frame.loss_percent * 13107) >> 16), 3) : 7;
-        if (ch[n].first_frame || transition)
-            ch[n].lbrr_pending = false;
+        if (ch[n].first_frame || transition) ch[n].lbrr_pending = false;
     }
 
     // The input at 16 kHz behind the two samples of history of each channel.
     {
         float lowered[2][kSilkFrame];
-        for (u32 c = 0; c < frame.input_channels; ++c)
-            silk_decimate(st.decimator[c], pcm[c], lowered[c]);
+        for (u32 c = 0; c < frame.input_channels; ++c) silk_decimate(st.decimator[c], pcm[c], lowered[c]);
         if (coded == 2) {
             to_pcm16(ch[0].input + 2, lowered[0], kSilkFrame);
             to_pcm16(ch[1].input + 2, lowered[1], kSilkFrame);
@@ -721,21 +688,17 @@ __attribute__((minsize)) SilkEncodeResult silk_encode(SilkEncoder* encoder, Rang
     coder.encode_icdf(0, placeholder, 8);
     // The redundant copies of the previous frame come first.
     const i32 redundant_start = static_cast<i32>(coder.tell());
-    for (u32 n = 0; n < coded; ++n)
-        ch[n].lbrr_flag = ch[n].lbrr_pending;
+    for (u32 n = 0; n < coded; ++n) ch[n].lbrr_flag = ch[n].lbrr_pending;
     for (u32 n = 0; n < coded; ++n) {
-        if (!ch[n].lbrr_pending)
-            continue;
+        if (!ch[n].lbrr_pending) continue;
         if (coded == 2 && n == 0) {
             write_stereo(coder, st.stereo_index);
-            if (!ch[1].lbrr_pending)
-                coder.encode_icdf(st.mid_only, kStereoMidOnlyIcdf, 8);
+            if (!ch[1].lbrr_pending) coder.encode_icdf(st.mid_only, kStereoMidOnlyIcdf, 8);
         }
         write_indices(coder, ch[n].lbrr_indices, true);
         write_pulses(coder, ch[n].lbrr_pulses, ch[n].lbrr_indices.signal, ch[n].lbrr_indices.offset);
     }
-    for (u32 n = 0; n < coded; ++n)
-        ch[n].lbrr_pending = false;
+    for (u32 n = 0; n < coded; ++n) ch[n].lbrr_pending = false;
     const i32 redundant_bits = static_cast<i32>(coder.tell()) - redundant_start;
 
     // The pitch of voiced speech suggests how much of the low end the input high-pass may remove.
@@ -745,8 +708,7 @@ __attribute__((minsize)) SilkEncodeResult silk_encode(SilkEncoder* encoder, Rang
         const float quality = ch[0].input_quality[0];
         pitch -= quality * quality * (pitch - kCutoffMinimum);
         float delta = pitch - st.variable_cutoff_smooth;
-        if (delta < 0)
-            delta *= 3;
+        if (delta < 0) delta *= 3;
         delta = clamp_value(delta, -0.4f, 0.4f);
         st.variable_cutoff_smooth =
             clamp_value(st.variable_cutoff_smooth + 0.1f * ch[0].speech_activity * delta, kCutoffMinimum,
@@ -756,12 +718,9 @@ __attribute__((minsize)) SilkEncodeResult silk_encode(SilkEncoder* encoder, Rang
     // The rate left for the frames: less what the redundant copies take on average and what earlier frames
     // overspent.
     const i32 frame_bits = frame.bitrate * 20 / 1000;
-    if (redundant_bits < 10)
-        st.lbrr_bits = 0;
-    else if (st.lbrr_bits < 10)
-        st.lbrr_bits = redundant_bits;
-    else
-        st.lbrr_bits = (st.lbrr_bits + redundant_bits) / 2;
+    if (redundant_bits < 10) st.lbrr_bits = 0;
+    else if (st.lbrr_bits < 10) st.lbrr_bits = redundant_bits;
+    else st.lbrr_bits = (st.lbrr_bits + redundant_bits) / 2;
     i32 target = (frame_bits - st.lbrr_bits) * 50 - st.bits_exceeded * 1000 / 500;
     target = clamp_value(target, minimum(frame.bitrate, 5000), maximum(frame.bitrate, 5000));
 
@@ -787,19 +746,16 @@ __attribute__((minsize)) SilkEncodeResult silk_encode(SilkEncoder* encoder, Rang
             ch[1].active = false;
         }
         write_stereo(coder, st.stereo_index);
-        if (!ch[1].active)
-            coder.encode_icdf(st.mid_only, kStereoMidOnlyIcdf, 8);
+        if (!ch[1].active) coder.encode_icdf(st.mid_only, kStereoMidOnlyIcdf, 8);
     } else {
         copy_bytes(ch[0].input, st.mid_history, sizeof(st.mid_history));
         copy_bytes(st.mid_history, ch[0].input + kSilkFrame, sizeof(st.mid_history));
     }
     detect_activity(ch[0], frame.silent);
     for (u32 n = 0; n < coded; ++n) {
-        if (rates[n] <= 0)
-            continue;
+        if (rates[n] <= 0) continue;
         i32 maximum_bits = frame.maximum_bits;
-        if (coded == 2 && n == 0 && rates[1] > 0)
-            maximum_bits -= frame.maximum_bits / 2;
+        if (coded == 2 && n == 0 && rates[1] > 0) maximum_bits -= frame.maximum_bits / 2;
         ch[n].snr_db_q7 = target_snr_q7(rates[n]);
         encode_channel(ch[n], coder, complexity, maximum_bits);
     }

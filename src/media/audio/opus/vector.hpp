@@ -17,36 +17,20 @@ typedef float F4Unaligned __attribute__((__vector_size__(16), __aligned__(4), __
 typedef float F8Unaligned __attribute__((__vector_size__(32), __aligned__(4), __may_alias__));
 typedef u32 U4Unaligned __attribute__((__vector_size__(16), __aligned__(4), __may_alias__));
 
-__forceinline F4 load4(const float* from) noexcept {
-    return *reinterpret_cast<const F4Unaligned*>(from);
-}
-__forceinline F8 load8(const float* from) noexcept {
-    return *reinterpret_cast<const F8Unaligned*>(from);
-}
-__forceinline void store4(float* to, F4 value) noexcept {
-    *reinterpret_cast<F4Unaligned*>(to) = value;
-}
-__forceinline void store8(float* to, F8 value) noexcept {
-    *reinterpret_cast<F8Unaligned*>(to) = value;
-}
-__forceinline F4 splat4(float value) noexcept {
-    return F4{value, value, value, value};
-}
+__forceinline F4 load4(const float* from) noexcept { return *reinterpret_cast<const F4Unaligned*>(from); }
+__forceinline F8 load8(const float* from) noexcept { return *reinterpret_cast<const F8Unaligned*>(from); }
+__forceinline void store4(float* to, F4 value) noexcept { *reinterpret_cast<F4Unaligned*>(to) = value; }
+__forceinline void store8(float* to, F8 value) noexcept { *reinterpret_cast<F8Unaligned*>(to) = value; }
+__forceinline F4 splat4(float value) noexcept { return F4{value, value, value, value}; }
 __forceinline F8 splat8(float value) noexcept {
     return F8{value, value, value, value, value, value, value, value};
 }
 __forceinline F8 reverse8(F8 value) noexcept {
     return __builtin_shufflevector(value, value, 7, 6, 5, 4, 3, 2, 1, 0);
 }
-__forceinline F4 reverse4(F4 value) noexcept {
-    return __builtin_shufflevector(value, value, 3, 2, 1, 0);
-}
-__forceinline F4 low4(F8 value) noexcept {
-    return __builtin_shufflevector(value, value, 0, 1, 2, 3);
-}
-__forceinline F4 high4(F8 value) noexcept {
-    return __builtin_shufflevector(value, value, 4, 5, 6, 7);
-}
+__forceinline F4 reverse4(F4 value) noexcept { return __builtin_shufflevector(value, value, 3, 2, 1, 0); }
+__forceinline F4 low4(F8 value) noexcept { return __builtin_shufflevector(value, value, 0, 1, 2, 3); }
+__forceinline F4 high4(F8 value) noexcept { return __builtin_shufflevector(value, value, 4, 5, 6, 7); }
 // Every other float: forward from p[0] to p[14], or backward from p[0] to p[-14].
 __forceinline F8 forward(const float* p) noexcept {
     return __builtin_shufflevector(load8(p), load8(p + 8), 0, 2, 4, 6, 8, 10, 12, 14);
@@ -59,9 +43,7 @@ __forceinline float sum4(F4 value) noexcept {
     const F4 pairs = value + __builtin_shufflevector(value, value, 2, 3, 2, 3);
     return pairs[0] + pairs[1];
 }
-__forceinline float sum8(F8 value) noexcept {
-    return sum4(low4(value) + high4(value));
-}
+__forceinline float sum8(F8 value) noexcept { return sum4(low4(value) + high4(value)); }
 // a * b + c, rounded once.
 MAICORD_HASWELL_FMA __forceinline float fused(float a, float b, float c) noexcept {
     return _mm_cvtss_f32(_mm_fmadd_ss(_mm_set_ss(a), _mm_set_ss(b), _mm_set_ss(c)));
@@ -71,9 +53,7 @@ MAICORD_HASWELL_FMA __forceinline float fused(float a, float b, float c) noexcep
 template <typename To, typename From> __forceinline To as(From value) noexcept {
     return __builtin_bit_cast(To, value);
 }
-__forceinline I4 splat(i32 value) noexcept {
-    return I4{value, value, value, value};
-}
+__forceinline I4 splat(i32 value) noexcept { return I4{value, value, value, value}; }
 // multiply_16(a, b) in each lane, for a b whose high halves are zero.
 __forceinline I4 multiply_low(I4 a, I4 b) noexcept {
     return as<I4>(_mm_madd_epi16(as<__m128i>(a), as<__m128i>(b)));

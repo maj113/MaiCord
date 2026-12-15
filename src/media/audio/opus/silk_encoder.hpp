@@ -18,14 +18,9 @@ inline constexpr u32 kShapeOrderMaximum = 24;
 inline constexpr u32 kDecisionStatesMaximum = 4;
 inline constexpr u32 kDecimatorTaps = 120;
 
-inline float sigmoid(float x) noexcept {
-    return 1.f / (1.f + exp2_approximate(-1.44269504f * x));
-}
-inline float energy(const float* x, u32 n) noexcept {
-    return celt_inner_product(x, x, n);
-}
+inline float sigmoid(float x) noexcept { return 1.f / (1.f + exp2_approximate(-1.44269504f * x)); }
+inline float energy(const float* x, u32 n) noexcept { return celt_inner_product(x, x, n); }
 
-// What the complexity setting selects.
 struct SilkComplexity {
     float pitch_threshold; // first-stage correlation threshold of the pitch search
     u8 pitch_complexity;   // 0 to 2: candidates and contours searched
@@ -126,7 +121,7 @@ void silk_encoder_reset(SilkEncoder* encoder) noexcept;
 SilkEncodeResult silk_encode(SilkEncoder* encoder, RangeCoder& coder, const float* const pcm[2],
                              const SilkEncodeFrame& frame) noexcept;
 
-// ---- Analysis (silk_analysis.cpp) ----
+// Analysis (silk_analysis.cpp)
 SilkComplexity silk_complexity(u32 complexity) noexcept;
 // 960 samples at 48 kHz to 320 at 16 kHz; `history` holds the kDecimatorTaps samples before them.
 void silk_decimate(float* history, const float* in, float* out) noexcept;
@@ -157,7 +152,7 @@ struct SilkShape {
 void silk_noise_shape(SilkEncoderChannel* channel, const SilkComplexity& complexity, const SilkPitch& pitch,
                       SilkShape* shape, const float* residual, const float* x) noexcept;
 
-// ---- Prediction (silk_prediction.cpp) ----
+// Prediction (silk_prediction.cpp)
 struct SilkPrediction {
     i16 lpc_q12[2][kSilkOrderMaximum]; // first and second half of the frame
     i16 ltp_q14[kSilkSubframes][kLtpTaps];
@@ -171,7 +166,7 @@ void silk_find_prediction(SilkEncoderChannel* channel, const SilkComplexity& com
                           const SilkPitch& pitch, const SilkShape& shape, SilkPrediction* out,
                           const float* residual, const float* x) noexcept;
 
-// ---- Quantizers (silk_quantize.cpp) ----
+// Quantizers (silk_quantize.cpp)
 // 128 * log2(x) for x > 0.
 i32 log2_q7(i32 x) noexcept;
 // Quantizes NLSFs with `weights` (Q2): the path through the codebook into indices, the quantized values

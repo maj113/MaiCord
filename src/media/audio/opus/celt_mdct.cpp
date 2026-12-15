@@ -36,8 +36,7 @@ constexpr Table<u8, 225> build_blocks() noexcept {
         const u32 doublings = 3 - shift;
         for (u32 q = 0; q < (120u >> shift); ++q) {
             u32 reversed = 0;
-            for (u32 bit = 0; bit < doublings; ++bit)
-                reversed |= (q >> bit & 1) << (doublings - 1 - bit);
+            for (u32 bit = 0; bit < doublings; ++bit) reversed |= (q >> bit & 1) << (doublings - 1 - bit);
             const u32 rest = q >> doublings; // d5 + 5 * d3
             blocks.value[kBlockOffset[shift] + q] =
                 static_cast<u8>(rest / 5 + 3 * (rest % 5) + 15 * reversed);
@@ -221,8 +220,7 @@ MAICORD_HASWELL_FMA void celt_imdct(const float* spectrum, float* out, u32 shift
     // forward FFT into the inverse one), four quarters at a time into the first pass.
     const u32 quarter = n / 4;
     for (u32 q = 0;; q += 8) {
-        if (q + 8 > quarter)
-            q = quarter - 8;
+        if (q + 8 > quarter) q = quarter - 8;
         Complex8 z[4];
         for (u32 d = 0; d < 4; ++d) {
             const u32 i = q + d * quarter;
@@ -232,16 +230,14 @@ MAICORD_HASWELL_FMA void celt_imdct(const float* spectrum, float* out, u32 shift
             z[d].re = _mm256_fmadd_ps(x1, t0, -(x2 * t1));
         }
         first_pass(z[0], z[1], z[2], z[3], blocks + q, re, im);
-        if (q + 8 == quarter)
-            break;
+        if (q + 8 == quarter) break;
     }
     fft_passes(re, im, n);
     // Rotate back: point i gives samples 2i and 2n - 1 - 2i, so a block from the front and the mirrored
     // block from the back interleave into sixteen samples at each end.
     float* const y = out + kOverlap / 2;
     for (u32 i = 0;; i += 8) {
-        if (i + 8 > n / 2)
-            i = n / 2 - 8;
+        if (i + 8 > n / 2) i = n / 2 - 8;
         const u32 back = n - 8 - i;
         const F8 front_re = load8(im + i), front_im = load8(re + i), back_re = load8(im + back),
                  back_im = load8(re + back);
@@ -255,8 +251,7 @@ MAICORD_HASWELL_FMA void celt_imdct(const float* spectrum, float* out, u32 shift
         store8(y + 2 * i + 8, __builtin_shufflevector(front_even, back_odd, 4, 12, 5, 13, 6, 14, 7, 15));
         store8(y + 2 * back, __builtin_shufflevector(back_even, front_odd, 0, 8, 1, 9, 2, 10, 3, 11));
         store8(y + 2 * back + 8, __builtin_shufflevector(back_even, front_odd, 4, 12, 5, 13, 6, 14, 7, 15));
-        if (i + 8 >= n / 2)
-            break;
+        if (i + 8 >= n / 2) break;
     }
     // Window the overlap: the previous block's tail (raw, at the front) and this block's head mirror around
     // the middle of the overlap.
@@ -282,46 +277,39 @@ void celt_mdct(const float* in, float* out, u32 shift) noexcept {
     const float* const window = kWindow.value;
     const i32 n2 = static_cast<i32>(2 * n);
     for (u32 i = 0;; i += 8) { // rising overlap
-        if (i + 8 > kEdge)
-            i = kEdge - 8;
+        if (i + 8 > kEdge) i = kEdge - 8;
         const float* const x1 = in + kOverlap / 2 + 2 * i;
         const float* const x2 = x1 + 2 * n - 1 - 4 * i;
         const F8 w1 = forward(window + kOverlap / 2 + 2 * i);
         const F8 w2 = backward(window + kOverlap / 2 - 1 - 2 * i);
         store8(folded_re + i, w2 * forward(x1 + n2) + w1 * backward(x2));
         store8(folded_im + i, w1 * forward(x1) - w2 * backward(x2 - n2));
-        if (i + 8 == kEdge)
-            break;
+        if (i + 8 == kEdge) break;
     }
     if (n > 2 * kEdge)
         for (u32 i = kEdge;; i += 8) { // flat middle
-            if (i + 8 > n - kEdge)
-                i = n - kEdge - 8;
+            if (i + 8 > n - kEdge) i = n - kEdge - 8;
             const float* const x1 = in + kOverlap / 2 + 2 * i;
             store8(folded_re + i, backward(x1 + 2 * n - 1 - 4 * i));
             store8(folded_im + i, forward(x1));
-            if (i + 8 == n - kEdge)
-                break;
+            if (i + 8 == n - kEdge) break;
         }
     for (u32 i = n - kEdge;; i += 8) { // falling overlap
-        if (i + 8 > n)
-            i = n - 8;
+        if (i + 8 > n) i = n - 8;
         const float* const x1 = in + kOverlap / 2 + 2 * i;
         const float* const x2 = x1 + 2 * n - 1 - 4 * i;
         const u32 j = i - (n - kEdge);
         const F8 w1 = forward(window + 2 * j), w2 = backward(window + kOverlap - 1 - 2 * j);
         store8(folded_re + i, w2 * backward(x2) - w1 * forward(x1 - n2));
         store8(folded_im + i, w2 * forward(x1) + w1 * backward(x2 + n2));
-        if (i + 8 == n)
-            break;
+        if (i + 8 == n) break;
     }
     // Rotate, scale by 1 / n and run the first pass, four quarters at a time.
     alignas(32) float re[kFftMaximum], im[kFftMaximum];
     const F8 scale = splat8(1.f / static_cast<float>(n));
     const u32 quarter = n / 4;
     for (u32 q = 0;; q += 8) {
-        if (q + 8 > quarter)
-            q = quarter - 8;
+        if (q + 8 > quarter) q = quarter - 8;
         Complex8 z[4];
         for (u32 d = 0; d < 4; ++d) {
             const u32 i = q + d * quarter;
@@ -331,14 +319,12 @@ void celt_mdct(const float* in, float* out, u32 shift) noexcept {
             z[d].im = (imaginary * t0 + real * t1) * scale;
         }
         first_pass(z[0], z[1], z[2], z[3], blocks + q, re, im);
-        if (q + 8 == quarter)
-            break;
+        if (q + 8 == quarter) break;
     }
     fft_passes(re, im, n);
     // Rotate back: point i gives bins 2i and 2n - 1 - 2i.
     for (u32 i = 0;; i += 8) {
-        if (i + 8 > n / 2)
-            i = n / 2 - 8;
+        if (i + 8 > n / 2) i = n / 2 - 8;
         const u32 back = n - 8 - i;
         const F8 front_re = load8(re + i), front_im = load8(im + i), back_re = load8(re + back),
                  back_im = load8(im + back);
@@ -352,14 +338,12 @@ void celt_mdct(const float* in, float* out, u32 shift) noexcept {
         store8(out + 2 * back, __builtin_shufflevector(back_even, front_odd, 0, 8, 1, 9, 2, 10, 3, 11));
         store8(out + 2 * back + 8,
                __builtin_shufflevector(back_even, front_odd, 4, 12, 5, 13, 6, 14, 7, 15));
-        if (i + 8 >= n / 2)
-            break;
+        if (i + 8 >= n / 2) break;
     }
 }
 
 float exp2_approximate(float x) noexcept {
-    if (x < -126.f)
-        return 0.f;
+    if (x < -126.f) return 0.f;
     const i32 whole = static_cast<i32>(x + (x < 0 ? -0.5f : 0.5f));
     const float t = (x - static_cast<float>(whole)) * 0.69314718056f; // |t| <= 0.3466
     const float e =

@@ -22,18 +22,12 @@ constexpr double constant_sine(double angle) noexcept {
     const i64 quarter = static_cast<i64>(scaled + (scaled >= 0 ? 0.5 : -0.5));
     const double rest = angle - static_cast<double>(quarter) * (kPi / 2.0);
     switch (quarter & 3) {
-    case 0:
-        return constant_series(rest, false);
-    case 1:
-        return constant_series(rest, true);
-    case 2:
-        return -constant_series(rest, false);
-    default:
-        return -constant_series(rest, true);
+    case 0: return constant_series(rest, false);
+    case 1: return constant_series(rest, true);
+    case 2: return -constant_series(rest, false);
+    default: return -constant_series(rest, true);
     }
 }
-constexpr double constant_cosine(double angle) noexcept {
-    return constant_sine(angle + kPi / 2.0);
-}
+constexpr double constant_cosine(double angle) noexcept { return constant_sine(angle + kPi / 2.0); }
 
 } // namespace maicord::opus

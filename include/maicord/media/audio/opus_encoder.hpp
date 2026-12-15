@@ -28,6 +28,4 @@ void opus_encoder_start(OpusEncoder*, const OpusEncoderProfile&) noexcept;
 // Encodes kOpusEncoderFrameSamples per channel into `packet` (kOpusEncoderMaximumPacketBytes of room) and
 // returns the packet's bytes: 2 for a frame that carries no audio (the decoder conceals), more otherwise.
 u32 opus_encode(OpusEncoder*, const i16* pcm, u8* packet) noexcept;
-// The range coder's final state of the last packet, which a decoder of it must reach too. For tests.
-u32 opus_encoder_final_range(const OpusEncoder*) noexcept;
 } // namespace maicord

@@ -45,8 +45,7 @@ alignas(32) constexpr float kDecimator[kDecimatorTaps]{
 // The taps reversed: out = sum of reversed[m] * x[n - 119 + m].
 constexpr Table<float, kDecimatorTaps> kDecimatorReversed = [] {
     Table<float, kDecimatorTaps> table{};
-    for (u32 i = 0; i < kDecimatorTaps; ++i)
-        table.value[i] = kDecimator[kDecimatorTaps - 1 - i];
+    for (u32 i = 0; i < kDecimatorTaps; ++i) table.value[i] = kDecimator[kDecimatorTaps - 1 - i];
     return table;
 }();
 
@@ -63,7 +62,6 @@ SilkComplexity silk_complexity(u32 complexity) noexcept {
 }
 
 void silk_decimate(float* history, const float* in, float* out) noexcept {
-    // The history and the frame as one signal.
     alignas(32) float signal[kDecimatorTaps + 960];
     copy_bytes(signal, history, kDecimatorTaps * sizeof(float));
     copy_bytes(signal + kDecimatorTaps, in, 960 * sizeof(float));
@@ -77,7 +75,6 @@ void silk_decimate(float* history, const float* in, float* out) noexcept {
     copy_bytes(history, signal + 960, kDecimatorTaps * sizeof(float));
 }
 
-// ---- Voice activity ----
 void silk_vad_reset(SilkVad* vad) noexcept {
     clear_bytes(vad, sizeof(*vad));
     for (u32 b = 0; b < 4; ++b) {
@@ -105,8 +102,7 @@ void split_band(float* state, const float* in, float* low, float* high, u32 pair
 // The lowest band (40 samples) differentiated: no DC, less rumble.
 void differentiate(float* band, float* state) noexcept {
     const float last = 0.5f * band[39];
-    for (u32 i = 39; i > 0; --i)
-        band[i] = 0.5f * (band[i] - band[i - 1]);
+    for (u32 i = 39; i > 0; --i) band[i] = 0.5f * (band[i] - band[i - 1]);
     band[0] = 0.5f * band[0] - *state;
     *state = last;
 }
@@ -144,8 +140,7 @@ __attribute__((minsize)) void silk_vad(SilkEncoderChannel* channel, const float*
     // Noise levels: the inverse level is smoothed, faster downwards and during the first seconds.
     {
         float minimum_coefficient = 0;
-        if (vad.counter < 1000)
-            minimum_coefficient = 0.5f / static_cast<float>((vad.counter++ >> 4) + 1);
+        if (vad.counter < 1000) minimum_coefficient = 0.5f / static_cast<float>((vad.counter++ >> 4) + 1);
         for (u32 b = 0; b < 4; ++b) {
             const float bias = maximum(50.f / static_cast<float>(b + 1), 1.f);
             const float now = level[b] + bias, inverse = 1.f / now, noise = vad.noise[b];
@@ -177,10 +172,8 @@ __attribute__((minsize)) void silk_vad(SilkEncoderChannel* channel, const float*
     float activity = sigmoid(2.7466f * snr_db - 4.f);
     channel->input_tilt = 2.f * (sigmoid(tilt) - 0.5f);
     speech *= 0.5f; // 20 ms frames
-    if (speech <= 0)
-        activity *= 0.5f;
-    else if (speech < 16384.f)
-        activity *= 0.5f + square_root(speech) * (1.f / 256);
+    if (speech <= 0) activity *= 0.5f;
+    else if (speech < 16384.f) activity *= 0.5f + square_root(speech) * (1.f / 256);
     channel->speech_activity = minimum(activity, 255.f / 256);
     const float smoothing = activity * activity * (1.f / 64);
     for (u32 b = 0; b < 4; ++b) {
@@ -191,7 +184,6 @@ __attribute__((minsize)) void silk_vad(SilkEncoderChannel* channel, const float*
 }
 
 namespace {
-// ---- Linear prediction helpers ----
 // A sine slope in (kind 1) or out (kind 2) over `length` samples, a multiple of four.
 void sine_window(float* out, const float* in, u32 kind, u32 length) noexcept {
     const float frequency = kPi / static_cast<float>(length + 1), c = 2.f - frequency * frequency;
@@ -206,15 +198,13 @@ void sine_window(float* out, const float* in, u32 kind, u32 length) noexcept {
     }
 }
 void autocorrelation(float* out, const float* x, u32 length, u32 count) noexcept {
-    for (u32 lag = 0; lag < count; ++lag)
-        out[lag] = celt_inner_product(x, x + lag, length - lag);
+    for (u32 lag = 0; lag < count; ++lag) out[lag] = celt_inner_product(x, x + lag, length - lag);
 }
 // Reflection coefficients from correlations (Schur); returns the residual energy. The two columns of the
 // recursion are two arrays, so that the compiler sees that they never overlap.
 float schur(float* reflection, const float* correlation, u32 order) noexcept {
     float forward[kShapeOrderMaximum + 1], backward[kShapeOrderMaximum + 1];
-    for (u32 k = 0; k <= order; ++k)
-        forward[k] = backward[k] = correlation[k];
+    for (u32 k = 0; k <= order; ++k) forward[k] = backward[k] = correlation[k];
     for (u32 k = 0; k < order; ++k) {
         const float rc = -forward[k + 1] / maximum(backward[0], 1e-9f);
         reflection[k] = rc;
@@ -246,7 +236,6 @@ void bandwidth_expand(float* a, u32 order, float chirp) noexcept {
     }
 }
 
-// ---- Pitch ----
 constexpr u32 kLagMinimum = 2 * kSilkRate, kLagMaximum = 18 * kSilkRate - 1;
 // Half the rate through a pair of first-order allpass filters.
 void halve(const float* in, float* out, u32 pairs) noexcept {
@@ -293,14 +282,11 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
     u32 candidates = 4 + 2 * complexity;
     i32 search[24];
     float best[8];
-    for (u32 i = 0; i < candidates; ++i)
-        best[i] = -1e30f, search[i] = 0;
+    for (u32 i = 0; i < candidates; ++i) best[i] = -1e30f, search[i] = 0;
     for (u32 d = 0; d < kLags4; ++d) {
-        if (c4[d] <= best[candidates - 1])
-            continue;
+        if (c4[d] <= best[candidates - 1]) continue;
         u32 at = candidates - 1;
-        for (; at > 0 && c4[d] > best[at - 1]; --at)
-            best[at] = best[at - 1], search[at] = search[at - 1];
+        for (; at > 0 && c4[d] > best[at - 1]; --at) best[at] = best[at - 1], search[at] = search[at - 1];
         best[at] = c4[d], search[at] = static_cast<i32>(d);
     }
     const auto unvoiced = [&]() noexcept {
@@ -310,8 +296,7 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
         *contour_index = 0;
         return false;
     };
-    if (best[0] < 0.2f)
-        return unvoiced();
+    if (best[0] < 0.2f) return unvoiced();
     // Those close to the best, as 8 kHz lags, each widened to its neighbours.
     constexpr i32 kMinimum8 = 16, kMaximum8 = 143, kCompareMinimum = kMinimum8 - 3,
                   kCompareMaximum = kMaximum8 + 4;
@@ -328,8 +313,7 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
             flags[i - kCompareMinimum] + flags[i - 1 - kCompareMinimum] + flags[i - 2 - kCompareMinimum]);
     candidates = 0;
     for (i32 i = kMinimum8; i <= kMaximum8; ++i)
-        if (flags[i + 1 - kCompareMinimum] > 0)
-            search[candidates++] = i;
+        if (flags[i + 1 - kCompareMinimum] > 0) search[candidates++] = i;
     for (i32 i = kCompareMaximum - 1; i >= kMinimum8; --i)
         flags[i - kCompareMinimum] =
             static_cast<u8>(flags[i - kCompareMinimum] + flags[i - 1 - kCompareMinimum] +
@@ -342,8 +326,7 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
         const float* const target = frame8 + 160 + k * kSubframe8;
         const float target_energy = energy(target, kSubframe8) + 1.f;
         for (i32 i = kMinimum8; i < kCompareMaximum; ++i) {
-            if (!flags[i - kCompareMinimum])
-                continue;
+            if (!flags[i - kCompareMinimum]) continue;
             const i32 d = i - 2;
             const float* const basis = target - d;
             const float cross = celt_inner_product(target, basis, kSubframe8);
@@ -364,8 +347,7 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
             float cc = 0;
             for (u32 k = 0; k < kSilkSubframes; ++k)
                 cc += c8[k][d + kPitchContourNarrow[k][j] - (kMinimum8 - 2)];
-            if (cc > sum)
-                sum = cc, sum_contour = j;
+            if (cc > sum) sum = cc, sum_contour = j;
         }
         // Short lags and lags near the previous frame's are favoured.
         const float lag_log = log2_approximate(static_cast<float>(d));
@@ -378,8 +360,7 @@ bool search_pitch(const float* frame, i32* lags, i16* lag_index, i8* contour_ind
             kPitchContourNarrow[0][sum_contour] <= kMinimum8)
             best_biased = biased, best_sum = sum, lag = d, contour = sum_contour;
     }
-    if (lag == -1)
-        return unvoiced();
+    if (lag == -1) return unvoiced();
     *correlation = best_sum / kSilkSubframes;
 
     // Third stage, 16 kHz: the lag within two samples and the full set of contours.
@@ -459,14 +440,12 @@ SilkPitch silk_find_pitch(SilkEncoderChannel* channel, const SilkComplexity& com
     u32 i = order;
     for (; i + 8 <= kLength; i += 8) {
         F8 sum = load8(x + i);
-        for (u32 j = 0; j < order; ++j)
-            sum -= splat8(a[j]) * load8(x + i - 1 - j);
+        for (u32 j = 0; j < order; ++j) sum -= splat8(a[j]) * load8(x + i - 1 - j);
         store8(residual + i, sum);
     }
     for (; i < kLength; ++i) {
         float sum = x[i];
-        for (u32 j = 0; j < order; ++j)
-            sum -= a[j] * x[i - 1 - j];
+        for (u32 j = 0; j < order; ++j) sum -= a[j] * x[i - 1 - j];
         residual[i] = sum;
     }
     SilkIndices& ix = channel->indices;
@@ -486,7 +465,6 @@ SilkPitch silk_find_pitch(SilkEncoderChannel* channel, const SilkComplexity& com
     return pitch;
 }
 
-// ---- Noise shaping ----
 namespace {
 // The analysis window of a subframe: the subframe and the shaping lookahead on both sides, with sine slopes.
 constexpr u32 kShapeFlat = 3 * kSilkRate, kShapeWindow = kSilkSubframe + 2 * kShapeLookahead,
@@ -548,8 +526,7 @@ MAICORD_HASWELL_FMA void warped_autocorrelation(float (*out)[kShapeOrderMaximum 
         }
     }
     // Rows of kShapeOrderMaximum + 1: the blocks past the order land inside the row, unused.
-    for (u32 s = 0; s < 4; ++s)
-        out[s][0] = energy[s >> 1][4 * (s & 1)];
+    for (u32 s = 0; s < 4; ++s) out[s][0] = energy[s >> 1][4 * (s & 1)];
     for (u32 b = 0; b < blocks; ++b)
         for (u32 h = 0; h < 2; ++h) {
             store4(&out[2 * h][1 + 4 * b], low4(sums[h][b]));
@@ -559,19 +536,16 @@ MAICORD_HASWELL_FMA void warped_autocorrelation(float (*out)[kShapeOrderMaximum 
 inline float warped_gain(const float* a, float warping, u32 order) noexcept {
     const float lambda = -warping;
     float gain = a[order - 1];
-    for (u32 i = order - 1; i-- > 0;)
-        gain = lambda * gain + a[i];
+    for (u32 i = order - 1; i-- > 0;) gain = lambda * gain + a[i];
     return 1.f / (1.f - lambda * gain);
 }
 // Warped coefficients to their monic form, with their magnitudes limited (by bandwidth expansion) to what
 // the quantizer's Q13 holds. Without warping (0) the coefficients are monic already: only the limit acts.
 __attribute__((minsize)) void monic_warped(float* a, float warping, float limit, u32 order) noexcept {
     const auto to_monic = [&]() noexcept {
-        for (u32 i = order - 1; i > 0; --i)
-            a[i - 1] -= warping * a[i];
+        for (u32 i = order - 1; i > 0; --i) a[i - 1] -= warping * a[i];
         const float gain = (1.f - warping * warping) / (1.f + warping * a[0]);
-        for (u32 i = 0; i < order; ++i)
-            a[i] *= gain;
+        for (u32 i = 0; i < order; ++i) a[i] *= gain;
         return gain;
     };
     float gain = to_monic();
@@ -579,14 +553,10 @@ __attribute__((minsize)) void monic_warped(float* a, float warping, float limit,
         float largest = -1;
         u32 at = 0;
         for (u32 i = 0; i < order; ++i)
-            if (absolute_value(a[i]) > largest)
-                largest = absolute_value(a[i]), at = i;
-        if (largest <= limit)
-            return;
-        for (u32 i = 1; i < order; ++i)
-            a[i - 1] += warping * a[i];
-        for (u32 i = 0; i < order; ++i)
-            a[i] *= 1.f / gain;
+            if (absolute_value(a[i]) > largest) largest = absolute_value(a[i]), at = i;
+        if (largest <= limit) return;
+        for (u32 i = 1; i < order; ++i) a[i - 1] += warping * a[i];
+        for (u32 i = 0; i < order; ++i) a[i] *= 1.f / gain;
         bandwidth_expand(a, order,
                          0.99f - (0.8f + 0.1f * static_cast<float>(round)) * (largest - limit) /
                                      (largest * static_cast<float>(at + 1)));
@@ -611,10 +581,8 @@ __attribute__((minsize)) void silk_noise_shape(SilkEncoderChannel* channel,
         const float b = 1.f - channel->speech_activity;
         snr -= 2.f * shape->coding_quality * (0.5f + 0.5f * shape->input_quality) * b * b;
     }
-    if (voiced)
-        snr += 2.f * channel->ltp_correlation;
-    else
-        snr += (-0.4f * snr_db + 6.f) * (1.f - shape->input_quality);
+    if (voiced) snr += 2.f * channel->ltp_correlation;
+    else snr += (-0.4f * snr_db + 6.f) * (1.f - shape->input_quality);
     // The quantization offset: the larger one for unvoiced frames whose energy is steady over 2 ms steps.
     if (voiced) {
         ix.offset = 0;
@@ -624,8 +592,7 @@ __attribute__((minsize)) void silk_noise_shape(SilkEncoderChannel* channel,
         for (u32 k = 0; k < kSegments; ++k) {
             const float log_energy =
                 log2_approximate(static_cast<float>(kSegment) + energy(residual + k * kSegment, kSegment));
-            if (k > 0)
-                variation += absolute_value(log_energy - previous);
+            if (k > 0) variation += absolute_value(log_energy - previous);
             previous = log_energy;
         }
         ix.offset = variation > 0.6f * static_cast<float>(kSegments - 1) ? 0 : 1;
@@ -644,28 +611,24 @@ __attribute__((minsize)) void silk_noise_shape(SilkEncoderChannel* channel,
         copy_bytes(windowed[k] + kShapeSlope, from + kShapeSlope, kShapeFlat * sizeof(float));
         sine_window(windowed[k] + kShapeSlope + kShapeFlat, from + kShapeSlope + kShapeFlat, 2, kShapeSlope);
     }
-    if (complexity.warped)
-        warped_autocorrelation(correlations, windowed, warping, order);
+    if (complexity.warped) warped_autocorrelation(correlations, windowed, warping, order);
     for (u32 k = 0; k < kSilkSubframes; ++k) {
         float* const correlation = correlations[k];
         float reflection[kShapeOrderMaximum];
-        if (!complexity.warped)
-            autocorrelation(correlation, windowed[k], kShapeWindow, order + 1);
+        if (!complexity.warped) autocorrelation(correlation, windowed[k], kShapeWindow, order + 1);
         correlation[0] += correlation[0] * 3e-5f + 1.f; // white noise
         float* const a = shape->ar[k];
         clear_bytes(a, sizeof(shape->ar[k]));
         const float residual_energy = schur(reflection, correlation, order);
         reflection_to_prediction(a, reflection, order);
         shape->gains[k] = square_root(maximum(residual_energy, 0.f));
-        if (complexity.warped)
-            shape->gains[k] *= warped_gain(a, warping, order);
+        if (complexity.warped) shape->gains[k] *= warped_gain(a, warping, order);
         bandwidth_expand(a, order, expansion);
         monic_warped(a, warping, 3.999f, order);
     }
     // The gains follow the SNR target, above a floor of 2 dB.
     const float gain_scale = exp2_approximate(-0.16f * snr), gain_floor = exp2_approximate(0.16f * 2.f);
-    for (u32 k = 0; k < kSilkSubframes; ++k)
-        shape->gains[k] = shape->gains[k] * gain_scale + gain_floor;
+    for (u32 k = 0; k < kSilkSubframes; ++k) shape->gains[k] = shape->gains[k] * gain_scale + gain_floor;
     // Low-frequency shaping (less for noisy input) and the noise tilt.
     const float low = 4.f * (1.f + 0.5f * (channel->input_quality[0] - 1.f)) * channel->speech_activity;
     float tilt;

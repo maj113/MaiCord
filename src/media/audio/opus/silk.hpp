@@ -12,19 +12,11 @@ inline constexpr u32 kSilkFrameMaximum = 320;   // 20 ms at 16 kHz
 inline constexpr u32 kSilkFramesPerPacket = 3;
 inline constexpr u32 kLtpTaps = 5;
 inline constexpr u32 kShellBlock = 16; // excitation samples per pulse-count block
-enum SilkSignal : u8 {
-    kSilkInactive,
-    kSilkUnvoiced,
-    kSilkVoiced
-};
+enum SilkSignal : u8 { kSilkInactive, kSilkUnvoiced, kSilkVoiced };
 // How a frame's gains and pitch lag relate to the frame before it in the packet.
-enum SilkCoding : u8 {
-    kSilkIndependent,
-    kSilkIndependentNoLtpScale,
-    kSilkConditional
-};
+enum SilkCoding : u8 { kSilkIndependent, kSilkIndependentNoLtpScale, kSilkConditional };
 
-// ---- Specification data (silk_tables.cpp) ----
+// Specification data (silk_tables.cpp)
 extern const u8 kTypeOffsetActiveIcdf[4], kTypeOffsetInactiveIcdf[2];
 extern const u8 kGainIcdf[3][8], kGainDeltaIcdf[41];
 extern const u8 kNlsfInterpolationIcdf[5], kNlsfExtensionIcdf[7];
@@ -64,7 +56,6 @@ struct NlsfCodebook {
 };
 extern const NlsfCodebook kNlsfNarrow, kNlsfWide;
 
-// ---- Fixed-point arithmetic of the format ----
 __forceinline i32 shift_left(i32 a, u32 bits) noexcept {
     return static_cast<i32>(static_cast<u32>(a) << bits);
 }
@@ -89,18 +80,14 @@ __forceinline i32 round_shift(i32 a, u32 bits) noexcept {
 __forceinline i64 round_shift(i64 a, u32 bits) noexcept {
     return bits == 1 ? (a >> 1) + (a & 1) : ((a >> (bits - 1)) + 1) >> 1;
 }
-__forceinline i32 saturate_16(i32 a) noexcept {
-    return clamp_value(a, -32768, 32767);
-}
+__forceinline i32 saturate_16(i32 a) noexcept { return clamp_value(a, -32768, 32767); }
 __forceinline i32 saturate_32(i64 a) noexcept {
     return static_cast<i32>(clamp_value<i64>(a, -2147483647 - 1, 2147483647));
 }
 __forceinline i32 shift_left_saturate(i32 a, u32 bits) noexcept {
     return shift_left(clamp_value(a, (-2147483647 - 1) >> bits, 2147483647 >> bits), bits);
 }
-__forceinline i32 leading_zeros(i32 a) noexcept {
-    return a ? __builtin_clz(static_cast<u32>(a)) : 32;
-}
+__forceinline i32 leading_zeros(i32 a) noexcept { return a ? __builtin_clz(static_cast<u32>(a)) : 32; }
 // (1 << q) / b and (a << q) / b to about 14 and 30 bits, and sqrt(x) for x > 0 to about 1 %.
 i32 inverse_q(i32 b, i32 q) noexcept;
 i32 divide_q(i32 a, i32 b, i32 q) noexcept;
@@ -108,7 +95,7 @@ i32 square_root_approximate(i32 x) noexcept;
 // 2^(x / 128) for x in Q7.
 i32 exp2_q7(i32 x) noexcept;
 
-// ---- Shared by decoder and encoder (silk_common.cpp) ----
+// Shared by decoder and encoder (silk_common.cpp)
 // Prediction coefficients (Q12) of normalized line spectral frequencies (Q15), bandwidth-expanded until
 // stable.
 void silk_nlsf_to_lpc(i16* lpc_q12, const i16* nlsf_q15, u32 order) noexcept;
@@ -132,7 +119,6 @@ i32 silk_energy(const i16* x, u32 length, i32* shift) noexcept;
 // Pitch lags of the subframes from the lag index and the contour index.
 void silk_pitch_lags(i32* lags, i32 lag_index, i32 contour, u32 rate_khz, u32 subframes) noexcept;
 
-// ---- Decoder ----
 struct SilkIndices {
     i8 gains[kSilkSubframesMaximum];
     i8 ltp[kSilkSubframesMaximum];
@@ -172,14 +158,12 @@ struct SilkChannel {
     bool lbrr, lbrr_frame[kSilkFramesPerPacket];
     SilkUpsampler upsampler;
     SilkIndices indices;
-    // Comfort noise.
     i32 noise_excitation[kSilkFrameMaximum];
     i16 noise_nlsf[kSilkOrderMaximum];
     i32 noise_state[kSilkOrderMaximum];
     i32 noise_gain_q16;
     i32 noise_seed;
     u32 noise_rate_khz;
-    // Loss concealment.
     u32 loss_count;
     i32 previous_signal;
     i32 conceal_pitch_q8;

@@ -8,12 +8,7 @@
 namespace maicord::opus {
 namespace {
 
-enum FrameKind : u8 {
-    kFrameNone,
-    kFrameDecoded,
-    kFrameNoise,
-    kFramePitch
-};
+enum FrameKind : u8 { kFrameNone, kFrameDecoded, kFrameNoise, kFramePitch };
 constexpr float kEmphasis = 0.85000610f;
 constexpr u32 kConcealPitchMaximum = 720, kConcealPitchMinimum = 100;
 
@@ -37,10 +32,8 @@ i32 decode_laplace(RangeCoder& coder, u32 zero, u32 decay) noexcept {
             value += static_cast<i32>(steps);
             low += 2 * steps;
         }
-        if (symbol < low + share)
-            value = -value;
-        else
-            low += share;
+        if (symbol < low + share) value = -value;
+        else low += share;
     }
     coder.update(low, minimum(low + share, 32768u), 32768);
     return value;
@@ -83,8 +76,7 @@ void decode_fine_energy(RangeCoder& coder, float energy[2][kBands], u32 start, u
                         u32 channels) noexcept {
     for (u32 band = start; band < end; ++band) {
         const i32 bits = fine[band];
-        if (bits <= 0 || coder.tell() + channels * static_cast<u32>(bits) > coder.size * 8)
-            continue;
+        if (bits <= 0 || coder.tell() + channels * static_cast<u32>(bits) > coder.size * 8) continue;
         for (u32 c = 0; c < channels; ++c) {
             const u32 q = coder.raw(static_cast<u32>(bits));
             energy[c][band] +=
@@ -128,10 +120,8 @@ __attribute__((minsize)) void decode_time_frequency(RangeCoder& coder, i8* tf, u
     }
     const i8* const table = kTfSelect[lm] + 4 * transient;
     u32 select = 0;
-    if (select_reserved && table[changed] != table[2 + changed])
-        select = coder.bit(1);
-    for (u32 band = start; band < end; ++band)
-        tf[band] = table[2 * select + static_cast<u32>(tf[band])];
+    if (select_reserved && table[changed] != table[2 + changed]) select = coder.bit(1);
+    for (u32 band = start; band < end; ++band) tf[band] = table[2 * select + static_cast<u32>(tf[band])];
 }
 
 // Short blocks that got no pulse in a band where the two frames before had energy would leave a hole: fill
@@ -152,8 +142,7 @@ void anti_collapse(float* x_all, const u8* collapse_masks, u32 lm, u32 channels,
             const float difference = maximum(0.f, st.energy[c][band] - minimum(previous1, previous2));
             // Short blocks carry less energy than the long ones they are compared with.
             float r = 2.f * exp2_approximate(-difference);
-            if (lm == 3)
-                r *= 1.41421356f;
+            if (lm == 3) r *= 1.41421356f;
             r = minimum(threshold, r) * root;
             float* const x = x_all + c * size + (static_cast<u32>(kBandEdges[band]) << lm);
             bool filled = false;
@@ -165,16 +154,14 @@ void anti_collapse(float* x_all, const u8* collapse_masks, u32 lm, u32 channels,
                     }
                     filled = true;
                 }
-            if (filled)
-                celt_renormalize(x, width << lm, 1.f);
+            if (filled) celt_renormalize(x, width << lm, 1.f);
         }
     }
 }
 
 // Normalized bins times the band energies, in place: the MDCT spectrum of one channel.
 void denormalize(float* x, const float* energy, u32 start, u32 end, u32 lm, u32 n, bool silence) noexcept {
-    if (silence)
-        start = end = 0;
+    if (silence) start = end = 0;
     const u32 first = static_cast<u32>(kBandEdges[start]) << lm, bound = static_cast<u32>(kBandEdges[end])
                                                                          << lm;
     clear_bytes(x, first * static_cast<u32>(sizeof(float)));
@@ -196,8 +183,7 @@ void inverse_transform(const float* spectrum, float* out, bool transient, u32 lm
     const u32 blocks = 1u << lm;
     for (u32 block = 0; block < blocks; ++block) {
         float bins[kShortBlock];
-        for (u32 j = 0; j < kShortBlock; ++j)
-            bins[j] = spectrum[j * blocks + block];
+        for (u32 j = 0; j < kShortBlock; ++j) bins[j] = spectrum[j * blocks + block];
         celt_imdct(bins, out + kShortBlock * block, 3);
     }
 }
@@ -205,24 +191,19 @@ void inverse_transform(const float* spectrum, float* out, bool transient, u32 lm
 void synthesize(float* x, float* const out[2], const float energy[2][kBands], u32 start, u32 end,
                 u32 stream_channels, u32 channels, bool transient, u32 lm, bool silence) noexcept {
     const u32 n = kShortBlock << lm;
-    for (u32 c = 0; c < stream_channels; ++c)
-        denormalize(x + c * n, energy[c], start, end, lm, n, silence);
+    for (u32 c = 0; c < stream_channels; ++c) denormalize(x + c * n, energy[c], start, end, lm, n, silence);
     if (channels == 2 && stream_channels == 1) {
         // A transform reads the bins and the tail of the block before, kOverlap / 2 samples at `out`. A mono
         // stream gives the two channels the same bins. With the same tail, the samples are the same.
         const bool same = bytes_equal(out[0], out[1], kOverlap / 2 * sizeof(float));
         inverse_transform(x, out[0], transient, lm);
-        if (same)
-            copy_bytes(out[1], out[0], (n + kOverlap / 2) * static_cast<u32>(sizeof(float)));
-        else
-            inverse_transform(x, out[1], transient, lm);
+        if (same) copy_bytes(out[1], out[0], (n + kOverlap / 2) * static_cast<u32>(sizeof(float)));
+        else inverse_transform(x, out[1], transient, lm);
     } else if (channels == 1 && stream_channels == 2) {
-        for (u32 i = 0; i < n; ++i)
-            x[i] = 0.5f * x[i] + 0.5f * x[n + i];
+        for (u32 i = 0; i < n; ++i) x[i] = 0.5f * x[i] + 0.5f * x[n + i];
         inverse_transform(x, out[0], transient, lm);
     } else {
-        for (u32 c = 0; c < channels; ++c)
-            inverse_transform(x + c * n, out[c], transient, lm);
+        for (u32 c = 0; c < channels; ++c) inverse_transform(x + c * n, out[c], transient, lm);
     }
 }
 
@@ -247,8 +228,7 @@ MAICORD_HASWELL_FMA void comb_filter(float* y, const float* x, u32 period0, u32 
                                      float gain1, u32 tapset0, u32 tapset1, u32 overlap) noexcept {
     #pragma clang fp contract(off)
     if (gain0 == 0 && gain1 == 0) {
-        if (x != y)
-            copy_bytes(y, x, n * static_cast<u32>(sizeof(float)));
+        if (x != y) copy_bytes(y, x, n * static_cast<u32>(sizeof(float)));
         return;
     }
     period0 = maximum(period0, kPeriodMinimum), period1 = maximum(period1, kPeriodMinimum);
@@ -256,8 +236,7 @@ MAICORD_HASWELL_FMA void comb_filter(float* y, const float* x, u32 period0, u32 
                 g02 = gain0 * kCombTaps[tapset0][2];
     const float g10 = gain1 * kCombTaps[tapset1][0], g11 = gain1 * kCombTaps[tapset1][1],
                 g12 = gain1 * kCombTaps[tapset1][2];
-    if (gain0 == gain1 && period0 == period1 && tapset0 == tapset1)
-        overlap = 0;
+    if (gain0 == gain1 && period0 == period1 && tapset0 == tapset1) overlap = 0;
     for (u32 i = 0; i < overlap; i += 8) {
         const F8 window = load8(kWindow.value + i), fade_in = window * window, fade_out = 1.f - fade_in;
         const float* const p0 = x + i - period0;
@@ -270,20 +249,16 @@ MAICORD_HASWELL_FMA void comb_filter(float* y, const float* x, u32 period0, u32 
         store8(y + i, _mm256_fmadd_ps(fade_in * g12, load8(p1 + 2) + load8(p1 - 2), sum));
     }
     if (gain1 == 0) {
-        if (x != y)
-            copy_bytes(y + overlap, x + overlap, (n - overlap) * static_cast<u32>(sizeof(float)));
+        if (x != y) copy_bytes(y + overlap, x + overlap, (n - overlap) * static_cast<u32>(sizeof(float)));
         return;
     }
     comb_filter_constant(y + overlap, x + overlap, period1, n - overlap, g10, g11, g12);
 }
 // The channels whose samples the decoder holds: one while two output channels are the same.
-__forceinline u32 kept(const CeltDecoder& st) noexcept {
-    return 1u + st.apart;
-}
+__forceinline u32 kept(const CeltDecoder& st) noexcept { return 1u + st.apart; }
 // Gives the right channel its own samples before it can differ from the left one.
 void separate(CeltDecoder& st) noexcept {
-    if (st.channels == 1 || st.apart)
-        return;
+    if (st.channels == 1 || st.apart) return;
     copy_bytes(st.history[1], st.history[0], sizeof(st.history[0]));
     st.emphasis[1] = st.emphasis[0];
     st.apart = true;
@@ -330,10 +305,8 @@ MAICORD_HASWELL_FMA void emit(CeltDecoder& st, float* const out[2], i16* pcm, u3
     // block of eight is in it or out of it whole.
     const auto finish = [&](F8 total, u32 j) MAICORD_HASWELL_FMA noexcept {
         __m128i_u* const to = reinterpret_cast<__m128i_u*>(pcm + j);
-        if (accumulate)
-            total += _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm_loadu_si128(to)));
-        if (j - tap_first < tap_values)
-            store8(frame.tap + (j - tap_first), total);
+        if (accumulate) total += _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm_loadu_si128(to)));
+        if (j - tap_first < tap_values) store8(frame.tap + (j - tap_first), total);
         if (store) {
             const F8 clipped = _mm256_min_ps(_mm256_max_ps(total * gain, splat8(-32768.f)), splat8(32767.f));
             const __m256i words = _mm256_packs_epi32(_mm256_cvtps_epi32(clipped), _mm256_setzero_si256());
@@ -351,8 +324,7 @@ MAICORD_HASWELL_FMA void emit(CeltDecoder& st, float* const out[2], i16* pcm, u3
         }
         st.emphasis[1] = memory_right;
     } else {
-        for (u32 i = 0; i < n; i += 8)
-            finish(scan(out[0] + i, &memory), i);
+        for (u32 i = 0; i < n; i += 8) finish(scan(out[0] + i, &memory), i);
     }
     st.emphasis[0] = memory;
 }
@@ -378,20 +350,17 @@ void correlate_lags(const float* x, const float* y, float* sums, u32 n, u32 lags
     u32 k = 0;
     for (; k + 8 <= lags; k += 8) {
         F8 sum{};
-        for (u32 j = 0; j < n; ++j)
-            sum += splat8(x[j]) * load8(y + j + k);
+        for (u32 j = 0; j < n; ++j) sum += splat8(x[j]) * load8(y + j + k);
         store8(sums + k, sum);
     }
     for (; k + 4 <= lags; k += 4) {
         F4 sum{};
-        for (u32 j = 0; j < n; ++j)
-            sum += splat4(x[j]) * load4(y + j + k);
+        for (u32 j = 0; j < n; ++j) sum += splat4(x[j]) * load4(y + j + k);
         store4(sums + k, sum);
     }
     for (; k < lags; ++k) {
         float sum = 0;
-        for (u32 j = 0; j < n; ++j)
-            sum += x[j] * y[j + k];
+        for (u32 j = 0; j < n; ++j) sum += x[j] * y[j + k];
         sums[k] = sum;
     }
 }
@@ -401,22 +370,18 @@ void autocorrelate(const float* x, float* ac, u32 order, u32 n) noexcept {
     correlate_lags(x, x, ac, fast, order + 1);
     for (u32 k = 0; k <= order; ++k) {
         float tail = 0;
-        for (u32 i = k + fast; i < n; ++i)
-            tail += x[i] * x[i - k];
+        for (u32 i = k + fast; i < n; ++i) tail += x[i] * x[i - k];
         ac[k] += tail;
     }
 }
 // Levinson-Durbin: prediction coefficients a with x[i] + sum a[j] x[i - 1 - j] the residual.
 void levinson(float* lpc, const float* ac, u32 order) noexcept {
     float error = ac[0];
-    for (u32 i = 0; i < order; ++i)
-        lpc[i] = 0;
-    if (!(ac[0] > 1e-10f))
-        return;
+    for (u32 i = 0; i < order; ++i) lpc[i] = 0;
+    if (!(ac[0] > 1e-10f)) return;
     for (u32 i = 0; i < order; ++i) {
         float sum = 0;
-        for (u32 j = 0; j < i; ++j)
-            sum += lpc[j] * ac[i - j];
+        for (u32 j = 0; j < i; ++j) sum += lpc[j] * ac[i - j];
         sum += ac[i + 1];
         const float reflection = -sum / error;
         lpc[i] = reflection;
@@ -435,8 +400,7 @@ void levinson(float* lpc, const float* ac, u32 order) noexcept {
 void best_pitches(const float* correlation, const float* y, u32 length, u32 lags, u32 best[2]) noexcept {
     float energy = 1, best_numerator[2]{-1, -1}, best_denominator[2]{0, 0};
     best[0] = 0, best[1] = 1;
-    for (u32 j = 0; j < length; ++j)
-        energy += y[j] * y[j];
+    for (u32 j = 0; j < length; ++j) energy += y[j] * y[j];
     for (u32 i = 0; i < lags; ++i) {
         if (correlation[i] > 0) {
             const float scaled = correlation[i] * 1e-12f; // squared below
@@ -497,10 +461,8 @@ u32 conceal_pitch(const CeltDecoder& st, float* scratch) noexcept {
     float* const y4 = x4 + kLength / 4;
     static_assert(kHalf + kLength / 4 + (kLength + kLags) / 4 <= 2 * kFrameMaximum);
     float correlation[kLags / 2];
-    for (u32 j = 0; j < kLength / 4; ++j)
-        x4[j] = x[2 * j];
-    for (u32 j = 0; j < (kLength + kLags) / 4; ++j)
-        y4[j] = y[2 * j];
+    for (u32 j = 0; j < kLength / 4; ++j) x4[j] = x[2 * j];
+    for (u32 j = 0; j < (kLength + kLags) / 4; ++j) y4[j] = y[2 * j];
     correlate_lags(x4, y4, correlation, kLength / 4, kLags / 4);
     u32 best[2];
     best_pitches(correlation, y4, kLength / 4, kLags / 4, best);
@@ -511,17 +473,14 @@ u32 conceal_pitch(const CeltDecoder& st, float* scratch) noexcept {
         const u32 from = centre > 2 ? centre - 2 : 0, to = minimum(centre + 3, kLags / 2);
         float sums[5];
         correlate_lags(x, y + from, sums, kLength / 2, to - from);
-        for (u32 i = from; i < to; ++i)
-            correlation[i] = maximum(-1.f, sums[i - from]);
+        for (u32 i = from; i < to; ++i) correlation[i] = maximum(-1.f, sums[i - from]);
     }
     best_pitches(correlation, y, kLength / 2, kLags / 2, best);
     i32 offset = 0;
     if (best[0] > 0 && best[0] < kLags / 2 - 1) { // lean towards the larger neighbour
         const float a = correlation[best[0] - 1], b = correlation[best[0]], c = correlation[best[0] + 1];
-        if (c - a > 0.7f * (b - a))
-            offset = 1;
-        else if (a - c > 0.7f * (b - c))
-            offset = -1;
+        if (c - a > 0.7f * (b - a)) offset = 1;
+        else if (a - c > 0.7f * (b - c)) offset = -1;
     }
     return kConcealPitchMaximum - static_cast<u32>(2 * static_cast<i32>(best[0]) - offset);
 }
@@ -533,16 +492,14 @@ void conceal(CeltDecoder& st, float* scratch, u32 n, u32 lm, u32 start, u32 end)
     separate(st); // rare, and its noise differs per channel
     const u32 channels = st.channels;
     float* out[2];
-    for (u32 c = 0; c < channels; ++c)
-        out[c] = st.history[c] + kHistory - n;
+    for (u32 c = 0; c < channels; ++c) out[c] = st.history[c] + kHistory - n;
     const bool noise = st.conceal_duration >= 40 || start != 0 || st.skip_pitch_conceal;
     if (noise) {
         float* const x = scratch;
         for (u32 c = 0; c < channels; ++c)
             copy_bytes(st.history[c], st.history[c] + n,
                        (kHistory - n + kOverlap) * static_cast<u32>(sizeof(float)));
-        if (st.fold_pending)
-            fold_concealed(st, n);
+        if (st.fold_pending) fold_concealed(st, n);
         const float decay = st.loss_duration == 0 ? 1.5f : 0.5f;
         for (u32 c = 0; c < channels; ++c)
             for (u32 band = start; band < end; ++band)
@@ -566,10 +523,8 @@ void conceal(CeltDecoder& st, float* scratch, u32 n, u32 lm, u32 start, u32 end)
     } else {
         float fade = 1;
         u32 pitch = st.last_pitch;
-        if (st.last_frame != kFramePitch)
-            st.last_pitch = pitch = conceal_pitch(st, scratch);
-        else
-            fade = 0.8f;
+        if (st.last_frame != kFramePitch) st.last_pitch = pitch = conceal_pitch(st, scratch);
+        else fade = 0.8f;
         // Two pitch periods of excitation show whether the signal was decaying.
         const u32 excitation_length = minimum(2 * pitch, kPeriodMaximum);
         for (u32 c = 0; c < channels; ++c) {
@@ -642,22 +597,18 @@ void conceal(CeltDecoder& st, float* scratch, u32 n, u32 lm, u32 start, u32 end)
                 float sum = target[i];
                 for (i32 d = static_cast<i32>(kConcealOrder) - 1; d >= inside; --d)
                     sum -= lpc[d] * target[i - 1 - d];
-                for (i32 d = 0; d < inside; ++d)
-                    sum -= lpc[d] * target[i - 1 - d];
+                for (i32 d = 0; d < inside; ++d) sum -= lpc[d] * target[i - 1 - d];
                 target[i] = sum;
             }
             // The synthesis must not come out louder than what it was copied from.
             float after = 0;
-            for (u32 i = 0; i < length; ++i)
-                after += target[i] * target[i];
+            for (u32 i = 0; i < length; ++i) after += target[i] * target[i];
             if (!(before > 0.2f * after)) {
                 clear_bytes(target, length * static_cast<u32>(sizeof(float)));
             } else if (before < after) {
                 const float ratio = square_root((before + 1) / (after + 1));
-                for (u32 i = 0; i < kOverlap; ++i)
-                    target[i] *= 1.f - kWindow[i] * (1.f - ratio);
-                for (u32 i = kOverlap; i < length; ++i)
-                    target[i] *= ratio;
+                for (u32 i = 0; i < kOverlap; ++i) target[i] *= 1.f - kWindow[i] * (1.f - ratio);
+                for (u32 i = kOverlap; i < length; ++i) target[i] *= ratio;
             }
         }
         st.fold_pending = true;
@@ -686,8 +637,7 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
     const u32 start = frame.start, end = frame.end;
     const u32 lm = n == 960 ? 3 : n == 480 ? 2 : n == 240 ? 1 : 0;
     float* out[2];
-    for (u32 c = 0; c < channels; ++c)
-        out[c] = st.history[c] + kHistory - n;
+    for (u32 c = 0; c < channels; ++c) out[c] = st.history[c] + kHistory - n;
     float x[2 * kFrameMaximum]; // the normalized bins; scratch for the concealment
     if (!coder_pointer || bytes <= 1) {
         conceal(st, x, n, lm, start, end);
@@ -696,8 +646,7 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
     }
     RangeCoder& coder = *coder_pointer;
     // The pitch concealment needs two consecutive frames before it.
-    if (st.loss_duration == 0)
-        st.skip_pitch_conceal = false;
+    if (st.loss_duration == 0) st.skip_pitch_conceal = false;
     if (stream_channels == 1)
         for (u32 band = 0; band < kBands; ++band)
             st.energy[0][band] = maximum(st.energy[0][band], st.energy[1][band]);
@@ -705,10 +654,8 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
     i32 total_bits = static_cast<i32>(bytes * 8);
     i32 tell = static_cast<i32>(coder.tell());
     bool silence = false;
-    if (tell >= total_bits)
-        silence = true;
-    else if (tell == 1)
-        silence = coder.bit(15);
+    if (tell >= total_bits) silence = true;
+    else if (tell == 1) silence = coder.bit(15);
     if (silence) { // as if every remaining bit were read
         tell = total_bits;
         coder.bits_total += static_cast<u32>(tell) - coder.tell();
@@ -721,8 +668,7 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
             const u32 octave = coder.uniform(6);
             period = (16u << octave) + coder.raw(4 + octave) - 1;
             const u32 step = coder.raw(3);
-            if (static_cast<i32>(coder.tell()) + 2 <= total_bits)
-                tapset = coder.icdf(kTapset, 2);
+            if (static_cast<i32>(coder.tell()) + 2 <= total_bits) tapset = coder.icdf(kTapset, 2);
             gain = 0.09375f * static_cast<float>(step + 1);
         }
         tell = static_cast<i32>(coder.tell());
@@ -775,15 +721,13 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
                boost < caps[band]) {
             const bool more = coder.bit(loop_probability);
             tell = static_cast<i32>(coder.tell_fraction());
-            if (!more)
-                break;
+            if (!more) break;
             boost += quanta;
             total_bits -= quanta;
             loop_probability = 1;
         }
         boosts[band] = boost;
-        if (boost > 0)
-            boost_probability = maximum(2u, boost_probability - 1);
+        if (boost > 0) boost_probability = maximum(2u, boost_probability - 1);
     }
     static constexpr u8 kTrim[11]{126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0};
     const u32 trim = tell + (6 << kFractionBits) <= total_bits ? coder.icdf(kTrim, 7) : 5;
@@ -801,8 +745,7 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
     celt_allocate(coder, false, request, &allocation);
     decode_fine_energy(coder, st.energy, start, end, allocation.fine, stream_channels);
 
-    if (stream_channels == 2)
-        separate(st);
+    if (stream_channels == 2) separate(st);
     for (u32 c = 0; c < kept(st); ++c)
         copy_bytes(st.history[c], st.history[c] + n,
                    (kHistory - n + kOverlap) * static_cast<u32>(sizeof(float)));
@@ -828,16 +771,13 @@ __attribute__((minsize)) bool celt_decode(CeltDecoder* decoder, RangeCoder* code
         for (u32 c = 0; c < stream_channels; ++c)
             for (u32 band = 0; band < kBands; ++band)
                 st.energy[c][band] = -28.f;
-    if (st.fold_pending)
-        fold_concealed(st, n);
+    if (st.fold_pending) fold_concealed(st, n);
     synthesize(x, out, st.energy, start, end, stream_channels, kept(st), transient, lm, silence);
     post_filter(st, out, n, lm, period, gain, tapset);
     st.period = period, st.gain = gain, st.tapset = tapset;
-    if (lm != 0)
-        st.period_old = st.period, st.gain_old = st.gain, st.tapset_old = st.tapset;
+    if (lm != 0) st.period_old = st.period, st.gain_old = st.gain, st.tapset_old = st.tapset;
 
-    if (stream_channels == 1)
-        copy_bytes(st.energy[1], st.energy[0], sizeof(st.energy[0]));
+    if (stream_channels == 1) copy_bytes(st.energy[1], st.energy[0], sizeof(st.energy[0]));
     if (!transient) {
         copy_bytes(st.energy2, st.energy1, sizeof(st.energy1));
         copy_bytes(st.energy1, st.energy, sizeof(st.energy));

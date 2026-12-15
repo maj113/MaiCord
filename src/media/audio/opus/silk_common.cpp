@@ -14,8 +14,7 @@ i32 inverse_q(i32 b, i32 q) noexcept {
     const i32 error_q32 = shift_left((1 << 29) - multiply_high_16(normalized, inverse), 3);
     result = add_wrap(result, multiply_high(error_q32, inverse));
     const i32 shift = 61 - headroom - q;
-    if (shift <= 0)
-        return shift_left_saturate(result, static_cast<u32>(-shift));
+    if (shift <= 0) return shift_left_saturate(result, static_cast<u32>(-shift));
     return shift < 32 ? result >> shift : 0;
 }
 
@@ -30,14 +29,12 @@ i32 divide_q(i32 a, i32 b, i32 q) noexcept {
                                     (static_cast<u32>(multiply_top(b_normalized, result)) << 3));
     result = add_wrap(result, multiply_high_16(a_normalized, inverse));
     const i32 shift = 29 + a_headroom - b_headroom - q;
-    if (shift < 0)
-        return shift_left_saturate(result, static_cast<u32>(-shift));
+    if (shift < 0) return shift_left_saturate(result, static_cast<u32>(-shift));
     return shift < 32 ? result >> shift : 0;
 }
 
 i32 square_root_approximate(i32 x) noexcept {
-    if (x <= 0)
-        return 0;
+    if (x <= 0) return 0;
     const i32 zeros = leading_zeros(x);
     // The seven bits after the leading one.
     const u32 rotation = static_cast<u32>(24 - zeros) & 31;
@@ -49,18 +46,14 @@ i32 square_root_approximate(i32 x) noexcept {
 }
 
 i32 exp2_q7(i32 x) noexcept {
-    if (x < 0)
-        return 0;
-    if (x >= 3967)
-        return 2147483647;
+    if (x < 0) return 0;
+    if (x >= 3967) return 2147483647;
     i32 out = 1 << (x >> 7);
     const i32 fraction = x & 0x7f;
     // Piecewise parabolic approximation of the mantissa.
     const i32 curve = add_wrap(fraction, multiply_high_16(multiply_16(fraction, 128 - fraction), -174));
-    if (x < 2048)
-        out += (out * curve) >> 7;
-    else
-        out += (out >> 7) * curve;
+    if (x < 2048) out += (out * curve) >> 7;
+    else out += (out >> 7) * curve;
     return out;
 }
 
@@ -96,8 +89,7 @@ __attribute__((minsize)) void fit_lpc(i16* out_q12, i32* in_q17, u32 order) noex
             }
         }
         largest = round_shift(largest, 5);
-        if (largest <= 32767)
-            break;
+        if (largest <= 32767) break;
         largest = minimum(largest, 163838); // (2^31 - 1 >> 14) + 32767
         const i32 chirp =
             65470 - ((largest - 32767) << 14) / ((largest * static_cast<i32>(index + 1)) >> 2); // 0.999
@@ -134,13 +126,11 @@ i32 inverse_prediction_gain_q24(i32* a, u32 order) noexcept {
     constexpr i32 kGainMinimum = 107374; // 10^-4 in Q30
     i32 gain_q30 = 1 << 30;
     for (u32 k = order - 1; k > 0; --k) {
-        if (a[k] > kLimit || a[k] < -kLimit)
-            return 0;
+        if (a[k] > kLimit || a[k] < -kLimit) return 0;
         const i32 reflection_q31 = -shift_left(a[k], 7);
         const i32 one_minus_square_q30 = (1 << 30) - multiply_top(reflection_q31, reflection_q31);
         gain_q30 = shift_left(multiply_top(gain_q30, one_minus_square_q30), 2);
-        if (gain_q30 < kGainMinimum)
-            return 0;
+        if (gain_q30 < kGainMinimum) return 0;
         const i32 scale_bits = 32 - leading_zeros(absolute_value(one_minus_square_q30));
         const i32 scale = inverse_q(one_minus_square_q30, scale_bits + 30);
         for (u32 n = 0; n < (k + 1) >> 1; ++n) {
@@ -164,8 +154,7 @@ i32 inverse_prediction_gain_q24(i32* a, u32 order) noexcept {
             a[k - n - 1] = static_cast<i32>(new_high);
         }
     }
-    if (a[0] > kLimit || a[0] < -kLimit)
-        return 0;
+    if (a[0] > kLimit || a[0] < -kLimit) return 0;
     const i32 reflection_q31 = -shift_left(a[0], 7);
     const i32 one_minus_square_q30 = (1 << 30) - multiply_top(reflection_q31, reflection_q31);
     gain_q30 = shift_left(multiply_top(gain_q30, one_minus_square_q30), 2);
@@ -207,8 +196,7 @@ __attribute__((minsize)) void silk_nlsf_to_lpc(i16* lpc_q12, const i16* nlsf_q15
     for (u32 i = 0; silk_inverse_prediction_gain(lpc_q12, order) == 0 && i < 16; ++i) {
         // Unstable after rounding: expand the bandwidth a little more each time.
         bandwidth_expand_32(a_q17, order, 65536 - (2 << i));
-        for (u32 k = 0; k < order; ++k)
-            lpc_q12[k] = static_cast<i16>(round_shift(a_q17[k], 5));
+        for (u32 k = 0; k < order; ++k) lpc_q12[k] = static_cast<i16>(round_shift(a_q17[k], 5));
     }
 }
 
@@ -230,8 +218,7 @@ __attribute__((minsize)) void silk_nlsf_stabilize(i16* nlsf, const i16* spacing,
             smallest = difference;
             index = last;
         }
-        if (smallest >= 0)
-            return;
+        if (smallest >= 0) return;
         if (index == 0) {
             nlsf[0] = spacing[0];
         } else if (index == last) {
@@ -239,11 +226,9 @@ __attribute__((minsize)) void silk_nlsf_stabilize(i16* nlsf, const i16* spacing,
         } else {
             // Move the pair apart around its centre, kept where both still have room.
             i32 lowest = 0, highest = 1 << 15;
-            for (i32 k = 0; k < index; ++k)
-                lowest += spacing[k];
+            for (i32 k = 0; k < index; ++k) lowest += spacing[k];
             lowest += spacing[index] >> 1;
-            for (i32 k = last; k > index; --k)
-                highest -= spacing[k];
+            for (i32 k = last; k > index; --k) highest -= spacing[k];
             highest -= spacing[index] >> 1;
             const i32 centre = round_shift(nlsf[index - 1] + nlsf[index], 1);
             // The bounds can cross: the limit then follows the first bound, as the format defines it.
@@ -261,8 +246,7 @@ __attribute__((minsize)) void silk_nlsf_stabilize(i16* nlsf, const i16* spacing,
     for (i32 i = 1; i < last; ++i) {
         const i16 value = nlsf[i];
         i32 j = i - 1;
-        for (; j >= 0 && value < nlsf[j]; --j)
-            nlsf[j + 1] = nlsf[j];
+        for (; j >= 0 && value < nlsf[j]; --j) nlsf[j + 1] = nlsf[j];
         nlsf[j + 1] = value;
     }
     nlsf[0] = static_cast<i16>(maximum<i32>(nlsf[0], spacing[0]));
@@ -298,8 +282,7 @@ __attribute__((minsize)) void silk_nlsf_decode(i16* nlsf_q15, const i8* indices,
         out_q10 = shift_left(indices[i + 1], 10);
         if (out_q10 > 0)
             out_q10 -= 102; // 0.1 in Q10: towards zero
-        else if (out_q10 < 0)
-            out_q10 += 102;
+        else if (out_q10 < 0) out_q10 += 102;
         out_q10 = static_cast<i16>(add_wrap(predicted_q10, multiply_high_16(out_q10, codebook.step_q16)));
         residual_q10[i] = out_q10;
     }
@@ -335,12 +318,10 @@ void silk_lpc_analysis(i16* out, const i16* in, const i16* lpc_q12, u32 length, 
     // The taps in memory order, as two groups of eight samples that end at the newest one (they overlap
     // when the order is 10); the sums wrap, as the reference's do.
     alignas(16) i16 taps[16]{};
-    for (u32 j = 0; j < 8; ++j)
-        taps[j] = lpc_q12[order - 1 - j];
+    for (u32 j = 0; j < 8; ++j) taps[j] = lpc_q12[order - 1 - j];
     // At most eight taps: a vector loop and its tail would cost more bytes than these moves take time.
 #pragma clang loop vectorize(disable)
-    for (u32 j = 8; j < order; ++j)
-        taps[8 + (16 - order) + (j - 8)] = lpc_q12[order - 1 - j];
+    for (u32 j = 8; j < order; ++j) taps[8 + (16 - order) + (j - 8)] = lpc_q12[order - 1 - j];
     const __m128i older = _mm_loadu_si128(reinterpret_cast<const __m128i_u*>(taps));
     const __m128i newer = _mm_loadu_si128(reinterpret_cast<const __m128i_u*>(taps + 8));
     for (u32 i = order; i < length; ++i) {

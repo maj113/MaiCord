@@ -16,17 +16,14 @@ constexpr i32 kEighth = 1 << kFractionBits; // one bit in the allocation's 1/8 b
 // k - 1), ... in order.
 constexpr u8 kPvqLast[15]{176, 176, 176, 176, 176, 176, 96, 54, 37, 28, 24, 19, 18, 16, 14};
 constexpr u32 pvq_length(u32 n) noexcept {
-    if (n < 15)
-        return kPvqLast[n] + 1u;
+    if (n < 15) return kPvqLast[n] + 1u;
     u32 i = 14;
-    while (kPvqLast[i] < n)
-        --i;
+    while (kPvqLast[i] < n) --i;
     return i + 1;
 }
 constexpr u32 pvq_size() noexcept {
     u32 size = 0;
-    for (u32 n = 2; n <= 176; ++n)
-        size += pvq_length(n);
+    for (u32 n = 2; n <= 176; ++n) size += pvq_length(n);
     return size;
 }
 struct PvqTable {
@@ -36,32 +33,24 @@ struct PvqTable {
 constexpr PvqTable build_pvq() noexcept {
     PvqTable table{};
     u32 above[177]{}; // U(n - 1, k), from U(1, k) = 1 for k >= 1
-    for (u32 k = 1; k < 177; ++k)
-        above[k] = 1;
+    for (u32 k = 1; k < 177; ++k) above[k] = 1;
     for (u32 n = 2, at = 0; n <= 176; at += pvq_length(n), ++n) {
         table.row[n] = static_cast<u16>(at);
         for (u32 k = 1; k < pvq_length(n); ++k)
             table.value[at + k] = above[k] + above[k - 1] + table.value[at + k - 1];
-        for (u32 k = 0; k < pvq_length(n); ++k)
-            above[k] = table.value[at + k];
+        for (u32 k = 0; k < pvq_length(n); ++k) above[k] = table.value[at + k];
     }
     return table;
 }
 constexpr PvqTable kPvq = build_pvq();
-__forceinline const u32* pvq_row(u32 n) noexcept {
-    return kPvq.value + kPvq.row[n];
-}
-__forceinline u32 pvq_u(u32 n, u32 k) noexcept {
-    return pvq_row(n)[k];
-}
+__forceinline const u32* pvq_row(u32 n) noexcept { return kPvq.value + kPvq.row[n]; }
+__forceinline u32 pvq_u(u32 n, u32 k) noexcept { return pvq_row(n)[k]; }
 
 // log2 of 1..24 in 1/8 bit: what the intensity band index costs.
 constexpr u8 kLog2Eighths[24]{0,  8,  13, 16, 19, 21, 23, 24, 26, 27, 28, 29,
                               30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37};
 
-__forceinline i32 band_width(u32 band) noexcept {
-    return kBandEdges[band + 1] - kBandEdges[band];
-}
+__forceinline i32 band_width(u32 band) noexcept { return kBandEdges[band + 1] - kBandEdges[band]; }
 __forceinline const u8* pulse_cache(u32 band, i32 lm) noexcept {
     return kPulseCacheBits + kPulseCacheIndex[static_cast<u32>(lm + 1) * kBands + band];
 }
@@ -71,10 +60,8 @@ inline i32 bits_to_pulses(const u8* cache, i32 bits) noexcept {
     --bits;
     for (u32 step = 0; step < 6; ++step) {
         const i32 middle = (low + high + 1) >> 1;
-        if (cache[middle] >= bits)
-            high = middle;
-        else
-            low = middle;
+        if (cache[middle] >= bits) high = middle;
+        else low = middle;
     }
     return bits - (low == 0 ? -1 : cache[low]) <= cache[high] - bits ? low : high;
 }
@@ -153,8 +140,7 @@ MAICORD_HASWELL_FMA void rotate_adjacent(float* x, u32 length, float c, float s)
         x1 = fused(s, x1, c * x2);
     }
     x[length - 1] = x1;
-    if (length < 3)
-        return;
+    if (length < 3) return;
     float x2 = x[length - 2];
     for (i32 i = static_cast<i32>(length) - 3; i >= 0; --i) {
         const float x0 = x[i];
@@ -166,8 +152,7 @@ MAICORD_HASWELL_FMA void rotate_adjacent(float* x, u32 length, float c, float s)
 // Spreads the pulses of a sparse band over neighbouring bins (direction 1 before the search, -1 after
 // decoding).
 void spread_rotation(float* x, u32 length, i32 direction, u32 blocks, u32 pulses, u32 spread) noexcept {
-    if (2 * pulses >= length || spread == kSpreadNone)
-        return;
+    if (2 * pulses >= length || spread == kSpreadNone) return;
     static constexpr u8 kFactor[3]{15, 10, 5};
     const float gain =
         static_cast<float>(length) / static_cast<float>(length + kFactor[spread - 1] * pulses);
@@ -176,34 +161,29 @@ void spread_rotation(float* x, u32 length, i32 direction, u32 blocks, u32 pulses
     u32 stride2 = 0;
     if (length >= 8 * blocks) {
         stride2 = 1; // sqrt(length / blocks), rounded
-        while ((stride2 * stride2 + stride2) * blocks + (blocks >> 2) < length)
-            ++stride2;
+        while ((stride2 * stride2 + stride2) * blocks + (blocks >> 2) < length) ++stride2;
     }
     length /= blocks;
     for (u32 block = 0; block < blocks; ++block) {
         float* const part = x + block * length;
         if (direction < 0) {
-            if (stride2)
-                rotate_pairs(part, length, stride2, s, c);
+            if (stride2) rotate_pairs(part, length, stride2, s, c);
             rotate_adjacent(part, length, c, s);
         } else {
             rotate_adjacent(part, length, c, -s);
-            if (stride2)
-                rotate_pairs(part, length, stride2, s, -c);
+            if (stride2) rotate_pairs(part, length, stride2, s, -c);
         }
     }
 }
 
 // One bit per block of the band: set where the block got at least one pulse.
 u32 collapse_mask(const i32* pulses, u32 n, u32 blocks) noexcept {
-    if (blocks <= 1)
-        return 1;
+    if (blocks <= 1) return 1;
     const u32 per_block = n / blocks;
     u32 mask = 0;
     for (u32 block = 0; block < blocks; ++block) {
         i32 any = 0;
-        for (u32 j = 0; j < per_block; ++j)
-            any |= pulses[block * per_block + j];
+        for (u32 j = 0; j < per_block; ++j) any |= pulses[block * per_block + j];
         mask |= static_cast<u32>(any != 0) << block;
     }
     return mask;
@@ -235,11 +215,9 @@ float decode_pulse_vector(i32* y, u32 n, u32 k, u32 index) noexcept {
     {
         const u32 positive = 2 * k + 1;
         const bool negative = index >= positive;
-        if (negative)
-            index -= positive;
+        if (negative) index -= positive;
         const u32 left = (index + 1) >> 1;
-        if (left)
-            index -= 2 * left - 1;
+        if (left) index -= 2 * left - 1;
         const i32 value = static_cast<i32>(k - left);
         *y++ = negative ? -value : value;
         energy += static_cast<u32>(value * value);
@@ -253,8 +231,7 @@ u32 decode_shape(RangeCoder& coder, float* x, u32 n, u32 k, u32 spread, u32 bloc
     i32 pulses[176];
     const float energy = decode_pulse_vector(pulses, n, k, coder.uniform(pvq_u(n, k) + pvq_u(n, k + 1)));
     const float scale = gain / square_root(energy);
-    for (u32 i = 0; i < n; ++i)
-        x[i] = scale * static_cast<float>(pulses[i]);
+    for (u32 i = 0; i < n; ++i) x[i] = scale * static_cast<float>(pulses[i]);
     spread_rotation(x, n, -1, blocks, k, spread);
     return collapse_mask(pulses, n, blocks);
 }
@@ -268,8 +245,7 @@ u32 pulse_vector_index(const i32* y, u32 n) noexcept {
         --j;
         index += pvq_u(n - j, k);
         k += static_cast<u32>(y[j] < 0 ? -y[j] : y[j]);
-        if (y[j] < 0)
-            index += pvq_u(n - j, k + 1);
+        if (y[j] < 0) index += pvq_u(n - j, k + 1);
     } while (j > 0);
     return index;
 }
@@ -327,8 +303,7 @@ void search_pulses(const float* x, i32* pulses, u32 n, u32 k) noexcept {
         ++pulses[best];
     }
     for (u32 j = 0; j < n; ++j)
-        if (x[j] < 0)
-            pulses[j] = -pulses[j];
+        if (x[j] < 0) pulses[j] = -pulses[j];
 }
 
 u32 encode_shape(RangeCoder& coder, float* x, u32 n, u32 k, u32 spread, u32 blocks) noexcept {
@@ -350,8 +325,7 @@ i32 split_angle(const float* x, const float* y, u32 n, bool stereo) noexcept {
     } else {
         first = celt_inner_product(x, x, n), second = celt_inner_product(y, y, n);
     }
-    if (first + second < 1e-18f)
-        return 0;
+    if (first + second < 1e-18f) return 0;
     return static_cast<i32>(0.5f +
                             16384.f * 0.63661977f * arc_tangent(square_root(second), square_root(first)));
 }
@@ -361,8 +335,7 @@ i32 split_angle(const float* x, const float* y, u32 n, bool stereo) noexcept {
 void intensity_downmix(float* __restrict x, const float* y, float left, float right, u32 n) noexcept {
     const float norm = 1e-15f + square_root(1e-15f + left * left + right * right);
     const float a = left / norm, b = right / norm;
-    for (u32 j = 0; j < n; ++j)
-        x[j] = a * x[j] + b * y[j];
+    for (u32 j = 0; j < n; ++j) x[j] = a * x[j] + b * y[j];
 }
 // Left and right to mid and side (right minus left, the sign stereo_merge undoes). x and y never overlap.
 void stereo_split(float* x, float* __restrict y, u32 n) noexcept {
@@ -395,8 +368,7 @@ void deinterleave(float* x, u32 per_block, u32 blocks, bool hadamard) noexcept {
     const u8* const order = kHadamardOrder + blocks - 2;
     for (u32 block = 0; block < blocks; ++block) {
         float* const to = copy + (hadamard ? order[block] : block) * per_block;
-        for (u32 j = 0; j < per_block; ++j)
-            to[j] = x[j * blocks + block];
+        for (u32 j = 0; j < per_block; ++j) to[j] = x[j * blocks + block];
     }
     copy_bytes(x, copy, n * static_cast<u32>(sizeof(float)));
 }
@@ -406,8 +378,7 @@ void interleave(float* x, u32 per_block, u32 blocks, bool hadamard) noexcept {
     const u8* const order = kHadamardOrder + blocks - 2;
     for (u32 block = 0; block < blocks; ++block) {
         const float* const from = x + (hadamard ? order[block] : block) * per_block;
-        for (u32 j = 0; j < per_block; ++j)
-            copy[j * blocks + block] = from[j];
+        for (u32 j = 0; j < per_block; ++j) copy[j * blocks + block] = from[j];
     }
     copy_bytes(x, copy, n * static_cast<u32>(sizeof(float)));
 }
@@ -439,14 +410,12 @@ struct Split {
 inline i32 angle_steps(i32 n, i32 bits, i32 offset, i32 pulse_cap, bool stereo) noexcept {
     static constexpr i16 kExp2Eighths[8]{16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048};
     i32 pairs = 2 * n - 1;
-    if (stereo && n == 2)
-        --pairs;
+    if (stereo && n == 2) --pairs;
     // The cap keeps at least one pulse for the side of a stereo split at the largest angle.
     i32 log_steps = (bits + pairs * offset) / pairs;
     log_steps = minimum(bits - pulse_cap - (4 << kFractionBits), log_steps);
     log_steps = minimum(8 << kFractionBits, log_steps);
-    if (log_steps < (kEighth >> 1))
-        return 1;
+    if (log_steps < (kEighth >> 1)) return 1;
     return ((kExp2Eighths[log_steps & 7] >> (14 - (log_steps >> kFractionBits))) + 1) >> 1 << 1;
 }
 Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 blocks, u32 blocks_before,
@@ -455,8 +424,7 @@ Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 bloc
     const i32 pulse_cap = kLogN[band.band] + lm * kEighth;
     const i32 offset = (pulse_cap >> 1) - (stereo && n == 2 ? 16 : 4);
     i32 steps = angle_steps(n, *bits, offset, pulse_cap, stereo);
-    if (stereo && band.band >= band.intensity)
-        steps = 1;
+    if (stereo && band.band >= band.intensity) steps = 1;
     const u32 tell = coder.tell_fraction();
     Split split{};
     i32 angle = band.encode ? split_angle(x, y, static_cast<u32>(n), stereo) : 0;
@@ -471,10 +439,8 @@ Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 bloc
                 const i32 delta =
                     fraction_multiply((n - 1) << 7, exact_log2_tangent(exact_cosine(16384 - unquantized),
                                                                        exact_cosine(unquantized)));
-                if (delta > *bits)
-                    angle = steps;
-                else if (delta < -*bits)
-                    angle = 0;
+                if (delta > *bits) angle = steps;
+                else if (delta < -*bits) angle = 0;
             }
         }
         u32 at = static_cast<u32>(angle);
@@ -487,15 +453,11 @@ Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 bloc
             }
             const u32 low = at <= middle ? 3 * at : at - 1 - middle + 3 * (middle + 1);
             const u32 high = at <= middle ? 3 * (at + 1) : at - middle + 3 * (middle + 1);
-            if (band.encode)
-                coder.encode(low, high, total);
-            else
-                coder.update(low, high, total);
+            if (band.encode) coder.encode(low, high, total);
+            else coder.update(low, high, total);
         } else if (blocks_before > 1 || stereo) {
-            if (band.encode)
-                coder.encode_uniform(at, count + 1);
-            else
-                at = coder.uniform(count + 1);
+            if (band.encode) coder.encode_uniform(at, count + 1);
+            else at = coder.uniform(count + 1);
         } else {
             // A triangular distribution.
             const u32 half = count >> 1, total = (half + 1) * (half + 1);
@@ -508,18 +470,15 @@ Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 bloc
             const u32 share = at <= half ? at + 1 : count + 1 - at;
             const u32 low =
                 at <= half ? at * (at + 1) >> 1 : total - ((count + 1 - at) * (count + 2 - at) >> 1);
-            if (band.encode)
-                coder.encode(low, low + share, total);
-            else
-                coder.update(low, low + share, total);
+            if (band.encode) coder.encode(low, low + share, total);
+            else coder.update(low, low + share, total);
         }
         angle = static_cast<i32>(at * 16384u / count);
         if (band.encode && stereo) {
             if (angle == 0)
                 intensity_downmix(x, y, band.band_energy[band.band], band.band_energy[kBands + band.band],
                                   static_cast<u32>(n));
-            else
-                stereo_split(x, y, static_cast<u32>(n));
+            else stereo_split(x, y, static_cast<u32>(n));
         }
     } else if (stereo) {
         if (band.encode) {
@@ -531,15 +490,12 @@ Split code_split(BandCoder& band, float* x, float* y, i32 n, i32* bits, u32 bloc
                               static_cast<u32>(n));
         }
         if (*bits > 2 * kEighth && band.remaining_bits > 2 * kEighth) {
-            if (band.encode)
-                coder.encode_bit(split.invert, 2);
-            else
-                split.invert = coder.bit(2);
+            if (band.encode) coder.encode_bit(split.invert, 2);
+            else split.invert = coder.bit(2);
         } else {
             split.invert = false;
         }
-        if (band.keep_phase)
-            split.invert = false;
+        if (band.keep_phase) split.invert = false;
         angle = 0;
     }
     split.used = static_cast<i32>(coder.tell_fraction() - tell);
@@ -566,17 +522,13 @@ u32 code_single(BandCoder& band, float* x, float* y, float* lowband_out) noexcep
     for (u32 channel = 0; channel < (y ? 2u : 1u); ++channel, at = y) {
         bool negative = band.encode && at[0] < 0;
         if (band.remaining_bits >= kEighth) {
-            if (band.encode)
-                band.coder->encode_raw(negative, 1);
-            else
-                negative = band.coder->raw(1);
+            if (band.encode) band.coder->encode_raw(negative, 1);
+            else negative = band.coder->raw(1);
             band.remaining_bits -= kEighth;
         }
-        if (!band.encode)
-            at[0] = negative ? -1.f : 1.f;
+        if (!band.encode) at[0] = negative ? -1.f : 1.f;
     }
-    if (lowband_out && !band.encode)
-        lowband_out[0] = x[0];
+    if (lowband_out && !band.encode) lowband_out[0] = x[0];
     return 1;
 }
 
@@ -590,8 +542,7 @@ u32 code_partition(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float
         n >>= 1;
         float* const y = x + n;
         --lm;
-        if (blocks == 1)
-            fill = (fill & 1) | (fill << 1);
+        if (blocks == 1) fill = (fill & 1) | (fill << 1);
         blocks = (blocks + 1) >> 1;
         const Split split =
             code_split(band, x, y, static_cast<i32>(n), &bits, blocks, blocks_before, lm, false, &fill);
@@ -615,8 +566,7 @@ u32 code_partition(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float
         if (middle_bits >= side_bits) {
             mask = code_partition(band, x, n, middle_bits, blocks, lowband, lm, gain * middle, fill);
             rebalance = middle_bits - (rebalance - band.remaining_bits);
-            if (rebalance > 3 * kEighth && split.angle != 0)
-                side_bits += rebalance - 3 * kEighth;
+            if (rebalance > 3 * kEighth && split.angle != 0) side_bits += rebalance - 3 * kEighth;
             mask |=
                 code_partition(band, y, n, side_bits, blocks, next_lowband, lm, gain * side, fill >> blocks)
                 << (blocks_before >> 1);
@@ -625,8 +575,7 @@ u32 code_partition(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float
                 code_partition(band, y, n, side_bits, blocks, next_lowband, lm, gain * side, fill >> blocks)
                 << (blocks_before >> 1);
             rebalance = side_bits - (rebalance - band.remaining_bits);
-            if (rebalance > 3 * kEighth && split.angle != 16384)
-                middle_bits += rebalance - 3 * kEighth;
+            if (rebalance > 3 * kEighth && split.angle != 16384) middle_bits += rebalance - 3 * kEighth;
             mask |= code_partition(band, x, n, middle_bits, blocks, lowband, lm, gain * middle, fill);
         }
         return mask;
@@ -640,12 +589,10 @@ u32 code_partition(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float
         band.remaining_bits -= cost;
     }
     if (pseudo) {
-        if (band.encode)
-            return encode_shape(*band.coder, x, n, pulse_count(pseudo), band.spread, blocks);
+        if (band.encode) return encode_shape(*band.coder, x, n, pulse_count(pseudo), band.spread, blocks);
         return decode_shape(*band.coder, x, n, pulse_count(pseudo), band.spread, blocks, gain);
     }
-    if (band.encode)
-        return 0;
+    if (band.encode) return 0;
     const u32 mask = (1u << blocks) - 1;
     fill &= mask;
     if (!fill) {
@@ -673,8 +620,7 @@ u32 code_partition(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float
 // works on blocks in time order.
 u32 code_band(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float* lowband, i32 lm,
               float* lowband_out, float gain, float* lowband_scratch, u32 fill) noexcept {
-    if (n == 1)
-        return code_single(band, x, nullptr, lowband_out);
+    if (n == 1) return code_single(band, x, nullptr, lowband_out);
     const u32 n0 = n;
     u32 per_block = n / blocks;
     const bool long_blocks = blocks == 1;
@@ -689,20 +635,15 @@ u32 code_band(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float* low
     // Recombine blocks for more frequency resolution.
     for (u32 k = 0; k < recombine; ++k) {
         static constexpr u8 kInterleaveBits[16]{0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3};
-        if (band.encode)
-            haar(x, n >> k, 1u << k);
-        if (lowband)
-            haar(lowband, n >> k, 1u << k);
+        if (band.encode) haar(x, n >> k, 1u << k);
+        if (lowband) haar(lowband, n >> k, 1u << k);
         fill = kInterleaveBits[fill & 15] | kInterleaveBits[fill >> 4] << 2;
     }
     blocks >>= recombine;
     per_block <<= recombine;
-    // Or divide them for more time resolution.
     while ((per_block & 1) == 0 && tf_change < 0) {
-        if (band.encode)
-            haar(x, per_block, blocks);
-        if (lowband)
-            haar(lowband, per_block, blocks);
+        if (band.encode) haar(x, per_block, blocks);
+        if (lowband) haar(lowband, per_block, blocks);
         fill |= fill << blocks;
         blocks <<= 1;
         per_block >>= 1;
@@ -715,10 +656,8 @@ u32 code_band(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float* low
     if (blocks_coded > 1 && lowband)
         deinterleave(lowband, per_block >> recombine, blocks_coded << recombine, long_blocks);
     u32 mask = code_partition(band, x, n, bits, blocks, lowband, lm, gain, fill);
-    if (band.encode)
-        return mask;
-    if (blocks_coded > 1)
-        interleave(x, per_block >> recombine, blocks_coded << recombine, long_blocks);
+    if (band.encode) return mask;
+    if (blocks_coded > 1) interleave(x, per_block >> recombine, blocks_coded << recombine, long_blocks);
     per_block = per_block_coded;
     for (u32 k = 0; k < time_divide; ++k) {
         blocks >>= 1;
@@ -735,8 +674,7 @@ u32 code_band(BandCoder& band, float* x, u32 n, i32 bits, u32 blocks, float* low
     blocks <<= recombine;
     if (lowband_out) { // scaled for folding into higher bands
         const float scale = square_root(static_cast<float>(n0));
-        for (u32 j = 0; j < n0; ++j)
-            lowband_out[j] = scale * x[j];
+        for (u32 j = 0; j < n0; ++j) lowband_out[j] = scale * x[j];
     }
     return mask & ((1u << blocks) - 1);
 }
@@ -761,8 +699,7 @@ void stereo_merge(float* x, float* __restrict y, float middle, u32 n) noexcept {
 // Both channels of a band coded jointly: an angle between mid and side, then each of them as a mono band.
 u32 code_band_stereo(BandCoder& band, float* x, float* y, u32 n, i32 bits, u32 blocks, float* lowband,
                      i32 lm, float* lowband_out, float* lowband_scratch, u32 fill) noexcept {
-    if (n == 1)
-        return code_single(band, x, y, lowband_out);
+    if (n == 1) return code_single(band, x, y, lowband_out);
     if (band.encode) {
         // A channel with next to no energy in this band takes the other's shape.
         const float left = band.band_energy[band.band], right = band.band_energy[kBands + band.band];
@@ -794,8 +731,7 @@ u32 code_band_stereo(BandCoder& band, float* x, float* y, u32 n, i32 bits, u32 b
         // The unreduced fill: the side folds even when the angle cleared its bits.
         mask = code_band(band, x2, n, middle_bits, blocks, lowband, lm, lowband_out, 1.f, lowband_scratch,
                          fill_before);
-        if (band.encode)
-            return mask;
+        if (band.encode) return mask;
         y2[0] = -sign * x2[1];
         y2[1] = sign * x2[0];
         const float x0 = middle * x[0], x1 = middle * x[1], y0 = side * y[0], y1 = side * y[1];
@@ -811,21 +747,18 @@ u32 code_band_stereo(BandCoder& band, float* x, float* y, u32 n, i32 bits, u32 b
             mask = code_band(band, x, n, middle_bits, blocks, lowband, lm, lowband_out, 1.f,
                              lowband_scratch, fill);
             rebalance = middle_bits - (rebalance - band.remaining_bits);
-            if (rebalance > 3 * kEighth && split.angle != 0)
-                side_bits += rebalance - 3 * kEighth;
+            if (rebalance > 3 * kEighth && split.angle != 0) side_bits += rebalance - 3 * kEighth;
             mask |= code_band(band, y, n, side_bits, blocks, nullptr, lm, nullptr, side, nullptr,
                               fill >> blocks);
         } else {
             mask = code_band(band, y, n, side_bits, blocks, nullptr, lm, nullptr, side, nullptr,
                              fill >> blocks);
             rebalance = side_bits - (rebalance - band.remaining_bits);
-            if (rebalance > 3 * kEighth && split.angle != 16384)
-                middle_bits += rebalance - 3 * kEighth;
+            if (rebalance > 3 * kEighth && split.angle != 16384) middle_bits += rebalance - 3 * kEighth;
             mask |= code_band(band, x, n, middle_bits, blocks, lowband, lm, lowband_out, 1.f,
                               lowband_scratch, fill);
         }
-        if (band.encode)
-            return mask;
+        if (band.encode) return mask;
         stereo_merge(x, y, middle, n);
     }
     if (split.invert)
@@ -845,18 +778,15 @@ MAICORD_HASWELL_FMA float celt_inner_product(const float* a, const float* b, u32
         even = _mm256_fmadd_ps(load8(a + i), load8(b + i), even);
         odd = _mm256_fmadd_ps(load8(a + i + 8), load8(b + i + 8), odd);
     }
-    if (i + 8 <= n)
-        even = _mm256_fmadd_ps(load8(a + i), load8(b + i), even), i += 8;
+    if (i + 8 <= n) even = _mm256_fmadd_ps(load8(a + i), load8(b + i), even), i += 8;
     float sum = sum8(even + odd);
-    for (; i < n; ++i)
-        sum = fused(a[i], b[i], sum);
+    for (; i < n; ++i) sum = fused(a[i], b[i], sum);
     return sum;
 }
 
 void celt_renormalize(float* x, u32 n, float gain) noexcept {
     const float scale = gain / square_root(1e-15f + celt_inner_product(x, x, n));
-    for (u32 i = 0; i < n; ++i)
-        x[i] *= scale;
+    for (u32 i = 0; i < n; ++i) x[i] *= scale;
 }
 
 __attribute__((minsize)) void celt_band_caps(i32* caps, u32 lm, u32 channels) noexcept {
@@ -892,12 +822,10 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
         const i32 width = band_width(j);
         // Below this a band gets no pulse at all.
         threshold[j] = maximum(channels << kFractionBits, (3 * width << lm << kFractionBits) >> 4);
-        // The tilt of the allocation.
         trim_offset[j] = channels * width * (static_cast<i32>(request.trim) - 5 - lm) *
                              static_cast<i32>(end - j - 1) * (1 << (lm + kFractionBits)) >>
                          6;
-        if (width << lm == 1)
-            trim_offset[j] -= channels << kFractionBits;
+        if (width << lm == 1) trim_offset[j] -= channels << kFractionBits;
     }
     const auto step_bits = [&](u32 step, u32 j) noexcept {
         const i32 bits = channels * band_width(j) * kAllocation[step * kBands + j] << lm >> 2;
@@ -918,23 +846,18 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
                 sum += channels << kFractionBits;
             }
         }
-        if (sum > total)
-            high = middle - 1;
-        else
-            low = middle + 1;
+        if (sum > total) high = middle - 1;
+        else low = middle + 1;
     } while (low <= high);
     high = low--;
     u32 skip_start = start;
     for (u32 j = start; j < end; ++j) {
         i32 lower = step_bits(static_cast<u32>(low), j);
         i32 upper = high >= 11 ? caps[j] : step_bits(static_cast<u32>(high), j);
-        if (high >= 11 && upper > 0)
-            upper = maximum(0, upper + trim_offset[j]);
-        if (low > 0)
-            lower += request.boosts[j];
+        if (high >= 11 && upper > 0) upper = maximum(0, upper + trim_offset[j]);
+        if (low > 0) lower += request.boosts[j];
         upper += request.boosts[j];
-        if (request.boosts[j] > 0)
-            skip_start = j;
+        if (request.boosts[j] > 0) skip_start = j;
         bits1[j] = lower;
         bits2[j] = maximum(0, upper - lower);
     }
@@ -953,20 +876,16 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
                 sum += floor_bits;
             }
         }
-        if (sum > total)
-            high = middle;
-        else
-            low = middle;
+        if (sum > total) high = middle;
+        else low = middle;
     }
     i32* const bits = out->pulses;
     i32 sum = 0;
     bool done = false;
     for (u32 j = end; j-- > start;) {
         i32 value = bits1[j] + (low * bits2[j] >> 6);
-        if (value < threshold[j] && !done)
-            value = value >= floor_bits ? floor_bits : 0;
-        else
-            done = true;
+        if (value < threshold[j] && !done) value = value >= floor_bits ? floor_bits : 0;
+        else done = true;
         value = minimum(value, caps[j]);
         bits[j] = value;
         sum += value;
@@ -996,8 +915,7 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
                     coded <= start + 2 || (band_bits > (depth * width << lm << kFractionBits) >> 4 &&
                                            j <= request.signal_bandwidth);
                 coder.encode_bit(keep, 1);
-                if (keep)
-                    break;
+                if (keep) break;
             } else if (coder.bit(1)) {
                 break;
             }
@@ -1006,8 +924,7 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
         }
         // The skipped band keeps at most one fine energy bit per channel.
         sum -= bits[j] + intensity_reserve;
-        if (intensity_reserve > 0)
-            intensity_reserve = kLog2Eighths[j - start];
+        if (intensity_reserve > 0) intensity_reserve = kLog2Eighths[j - start];
         sum += intensity_reserve;
         bits[j] = band_bits >= floor_bits ? floor_bits : 0;
         sum += bits[j];
@@ -1027,26 +944,21 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
     }
     bool dual = false;
     if (dual_reserve > 0) {
-        if (encode)
-            coder.encode_bit(dual = request.dual_stereo, 1);
-        else
-            dual = coder.bit(1);
+        if (encode) coder.encode_bit(dual = request.dual_stereo, 1);
+        else dual = coder.bit(1);
     }
-    // The rest goes evenly to the coded bands.
     {
         const i32 span = kBandEdges[coded] - kBandEdges[start];
         i32 left = total - sum;
         const i32 per_bin = static_cast<i32>(static_cast<u32>(left) / static_cast<u32>(span));
         left -= span * per_bin;
-        for (u32 j = start; j < coded; ++j)
-            bits[j] += per_bin * band_width(j);
+        for (u32 j = start; j < coded; ++j) bits[j] += per_bin * band_width(j);
         for (u32 j = start; j < coded; ++j) {
             const i32 extra = minimum(left, band_width(j));
             bits[j] += extra;
             left -= extra;
         }
     }
-    // Split each band's bits between fine energy and shape.
     i32 balance = 0;
     u32 j = start;
     for (; j < coded; ++j) {
@@ -1062,16 +974,12 @@ void celt_allocate(RangeCoder& coder, bool encode, const AllocationRequest& requ
             const i32 log_bins = den * (kLogN[j] + lm * kEighth);
             // Fine bits beyond the fair share, by log2(n) / 2 and a constant.
             i32 offset = (log_bins >> 1) - den * 21;
-            if (n == 2)
-                offset += den << kFractionBits >> 2;
-            if (bits[j] + offset < den * 2 << kFractionBits)
-                offset += log_bins >> 2;
-            else if (bits[j] + offset < den * 3 << kFractionBits)
-                offset += log_bins >> 3;
+            if (n == 2) offset += den << kFractionBits >> 2;
+            if (bits[j] + offset < den * 2 << kFractionBits) offset += log_bins >> 2;
+            else if (bits[j] + offset < den * 3 << kFractionBits) offset += log_bins >> 3;
             fine = maximum(0, bits[j] + offset + (den << (kFractionBits - 1)));
             fine = static_cast<i32>(static_cast<u32>(fine) / static_cast<u32>(den)) >> kFractionBits;
-            if (channels * fine > bits[j] >> kFractionBits)
-                fine = bits[j] >> stereo >> kFractionBits;
+            if (channels * fine > bits[j] >> kFractionBits) fine = bits[j] >> stereo >> kFractionBits;
             fine = minimum(fine, static_cast<i32>(kFineBitsMaximum));
             // Rounded down or capped: first in line for a last fine bit.
             second_pass = fine * (den << kFractionBits) >= bits[j] + offset;
@@ -1141,8 +1049,7 @@ void celt_code_bands(RangeCoder& coder, const ShapeRequest& request, const BandA
         const u32 n = scale * static_cast<u32>(band_width(i));
         const i32 tell = static_cast<i32>(coder.tell_fraction());
         // This band's bits and a third of the balance left by the bands before.
-        if (i != start)
-            balance -= tell;
+        if (i != start) balance -= tell;
         const i32 remaining = request.total_bits - tell - 1;
         band.remaining_bits = remaining;
         i32 bits = 0;
@@ -1166,8 +1073,7 @@ void celt_code_bands(RangeCoder& coder, const ShapeRequest& request, const BandA
             }
         }
         band.tf_change = request.tf[i];
-        if (last)
-            lowband_scratch = nullptr;
+        if (last) lowband_scratch = nullptr;
         // The blocks that the folded bands left empty, as far as known.
         i32 effective_lowband = -1;
         u32 x_mask, y_mask;

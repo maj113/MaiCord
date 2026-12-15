@@ -13,7 +13,6 @@ namespace {
 constexpr u32 kOrder = kSilkOrderMaximum;
 constexpr u32 kPadded = kSilkSubframe + kOrder; // a subframe after the samples its predictor needs
 
-// ---- Long-term prediction ----
 // Encoder-side data of the three LTP codebooks: bits per vector (Q5) and the largest gain of each vector's
 // filter over frequency (Q7), which bounds how fast a loss can make the decoder's pitch loop grow.
 constexpr u8 kLtpBits0[8]{15, 131, 138, 138, 155, 155, 173, 173};
@@ -50,14 +49,11 @@ void ltp_correlations(float xx[25], float xt[5], const float* r, i32 lag) noexce
             xx[(lag_index + j) * 5 + j] = xx[j * 5 + lag_index + j] = value;
         }
     }
-    for (u32 j = 0; j < kLtpTaps; ++j)
-        xt[j] = celt_inner_product(column0 - j, r, kSilkSubframe);
+    for (u32 j = 0; j < kLtpTaps; ++j) xt[j] = celt_inner_product(column0 - j, r, kSilkSubframe);
     const float scale =
         1.f / maximum(energy(r, kSilkSubframe + kLtpTaps), 0.03f * 0.5f * (xx[0] + xx[24]) + 1.f);
-    for (u32 i = 0; i < 25; ++i)
-        xx[i] *= scale;
-    for (u32 i = 0; i < 5; ++i)
-        xt[i] *= scale;
+    for (u32 i = 0; i < 25; ++i) xx[i] *= scale;
+    for (u32 i = 0; i < 5; ++i) xt[i] *= scale;
 }
 // The codebook vector with the least residual energy plus rate, for one subframe. Vectors whose gain passes
 // `gain_limit` are penalized. Returns the cost; the residual energy (relative) and the gain go out.
@@ -68,20 +64,17 @@ float quantize_ltp_subframe(i8* index, float* residual, float* gain, const float
     *index = 0, *residual = 1e30f, *gain = 0;
     for (u32 k = 0; k < kLtpVectors[codebook]; ++k, row += kLtpTaps) {
         float b[5];
-        for (u32 i = 0; i < 5; ++i)
-            b[i] = static_cast<float>(row[i]) * (1.f / 128);
+        for (u32 i = 0; i < 5; ++i) b[i] = static_cast<float>(row[i]) * (1.f / 128);
         // 1 - 2 x'X b + b' X'X b
         float error = 1.001f;
         for (u32 i = 0; i < 5; ++i) {
             float sum = -2 * xt[i];
-            for (u32 j = 0; j < 5; ++j)
-                sum += xx[i * 5 + j] * b[j];
+            for (u32 j = 0; j < 5; ++j) sum += xx[i * 5 + j] * b[j];
             error += sum * b[i];
         }
         const float vector_gain = static_cast<float>(kLtpGain[codebook][k]) * (1.f / 128);
         const float penalty = maximum(vector_gain - gain_limit, 0.f) * 8.f;
-        if (error < 0)
-            continue;
+        if (error < 0) continue;
         // The residual energy as bits at high rate (6 dB a bit and sample), plus half the index's bits.
         const float cost = 0.5f * (static_cast<float>(kSilkSubframe) * log2_approximate(error + penalty) +
                                    static_cast<float>(kLtpBits[codebook][k]) * (1.f / 32));
@@ -125,7 +118,6 @@ __attribute__((minsize)) float quantize_ltp(SilkEncoderChannel* channel,
     return -3.f * log2_approximate(maximum(best_residual * 0.25f, 1e-9f)); // coding gain in dB
 }
 
-// ---- Short-term prediction ----
 // Burg's method over `subframes` blocks of kPadded samples: prediction coefficients a (x[i] predicted as
 // the sum of a[j] x[i - 1 - j]) with the prediction gain limited to 1 / minimum_inverse_gain. Returns the
 // residual energy.
@@ -166,7 +158,6 @@ float burg(float* a, const float* x, float minimum_inverse_gain, u32 subframes) 
         }
         caf[n + 1] = tmp1;
         cab[n + 1] = tmp2;
-        // The next reflection coefficient.
         double numerator = cab[n + 1], backward = cab[0], forward = caf[0];
         for (u32 k = 0; k < n; ++k) {
             numerator += cab[n - k] * af[k];
@@ -178,8 +169,7 @@ float burg(float* a, const float* x, float minimum_inverse_gain, u32 subframes) 
         if (next_gain <= static_cast<double>(minimum_inverse_gain)) {
             // The gain limit: this coefficient reaches it exactly, the rest stay zero.
             rc = square_root(1 - static_cast<double>(minimum_inverse_gain) / inverse_gain);
-            if (numerator > 0)
-                rc = -rc;
+            if (numerator > 0) rc = -rc;
             inverse_gain = static_cast<double>(minimum_inverse_gain);
             limited = true;
         } else {
@@ -192,8 +182,7 @@ float burg(float* a, const float* x, float minimum_inverse_gain, u32 subframes) 
         }
         af[n] = rc;
         if (limited) {
-            for (u32 k = n + 1; k < kOrder; ++k)
-                af[k] = 0;
+            for (u32 k = n + 1; k < kOrder; ++k) af[k] = 0;
             break;
         }
         for (u32 k = 0; k <= n + 1; ++k) {
@@ -204,8 +193,7 @@ float burg(float* a, const float* x, float minimum_inverse_gain, u32 subframes) 
     }
     double residual;
     if (limited) {
-        for (u32 s = 0; s < subframes; ++s)
-            c0 -= static_cast<double>(energy(x + s * kPadded, kOrder));
+        for (u32 s = 0; s < subframes; ++s) c0 -= static_cast<double>(energy(x + s * kPadded, kOrder));
         residual = c0 * inverse_gain;
     } else {
         residual = caf[0];
@@ -216,8 +204,7 @@ float burg(float* a, const float* x, float minimum_inverse_gain, u32 subframes) 
         }
         residual -= 1e-5 * c0 * norm;
     }
-    for (u32 k = 0; k < kOrder; ++k)
-        a[k] = static_cast<float>(-af[k]);
+    for (u32 k = 0; k < kOrder; ++k) a[k] = static_cast<float>(-af[k]);
     return static_cast<float>(residual);
 }
 
@@ -244,16 +231,14 @@ MAICORD_HASWELL_FMA void lpc_to_nlsf(i16* nlsf, const float* a_in) noexcept {
         for (u32 side = 0; side < 2; ++side) {
             float* const poly = side ? q : p;
             for (u32 k = 2; k <= kHalf; ++k) {
-                for (u32 n = kHalf; n > k; --n)
-                    poly[n - 2] -= poly[n];
+                for (u32 n = kHalf; n > k; --n) poly[n - 2] -= poly[n];
                 poly[k - 2] -= 2 * poly[k];
             }
         }
         // Each step waits for the one before: fused, a step takes one instruction's time.
         const auto evaluate = [](const float* poly, float x) MAICORD_HASWELL_FMA noexcept {
             __m128 y = _mm_set_ss(poly[kHalf]);
-            for (u32 n = kHalf; n-- > 0;)
-                y = _mm_fmadd_ss(y, _mm_set_ss(x), _mm_set_ss(poly[n]));
+            for (u32 n = kHalf; n-- > 0;) y = _mm_fmadd_ss(y, _mm_set_ss(x), _mm_set_ss(poly[n]));
             return _mm_cvtss_f32(y);
         };
         const auto cosine = [](u32 k) noexcept { return static_cast<float>(kLsfCosine[k]) * (1.f / 4096); };
@@ -281,13 +266,11 @@ MAICORD_HASWELL_FMA void lpc_to_nlsf(i16* nlsf, const float* a_in) noexcept {
                     const float x_mid = 0.5f * (x_low + x_high), y_mid = evaluate(poly, x_mid);
                     if ((y_low <= 0 && y_mid >= 0) || (y_low >= 0 && y_mid <= 0))
                         x_high = x_mid, y_high = y_mid;
-                    else
-                        x_low = x_mid, y_low = y_mid, assumed = false;
+                    else x_low = x_mid, y_low = y_mid, assumed = false;
                 }
                 if (assumed) {
                     const float y = evaluate(poly, x_low);
-                    if ((y < 0) == (y_low < 0))
-                        y_low = y, assumed = false;
+                    if ((y < 0) == (y_low < 0)) y_low = y, assumed = false;
                 }
                 const float denominator = y_low - y_high;
                 const float x_root = !assumed && denominator != 0
@@ -310,8 +293,7 @@ MAICORD_HASWELL_FMA void lpc_to_nlsf(i16* nlsf, const float* a_in) noexcept {
                 assumed = false;
             }
         }
-        if (found_all)
-            return;
+        if (found_all) return;
         if (attempt == 16) { // give up: a flat spectrum
             for (u32 i = 0; i < kOrder; ++i)
                 nlsf[i] = static_cast<i16>((i + 1) * 32768 / (kOrder + 1));
@@ -335,12 +317,10 @@ void interpolate_nlsf(i16* __restrict out, const i16* from, const i16* to, i32 f
 // The residual of x under quantized coefficients (Q12), from out[kOrder] on.
 void lpc_residual(float* out, const float* x, const i16* lpc_q12, u32 length) noexcept {
     float a[kOrder];
-    for (u32 i = 0; i < kOrder; ++i)
-        a[i] = static_cast<float>(lpc_q12[i]) * (1.f / 4096);
+    for (u32 i = 0; i < kOrder; ++i) a[i] = static_cast<float>(lpc_q12[i]) * (1.f / 4096);
     for (u32 i = kOrder; i < length; ++i) {
         float sum = x[i];
-        for (u32 j = 0; j < kOrder; ++j)
-            sum -= a[j] * x[i - 1 - j];
+        for (u32 j = 0; j < kOrder; ++j) sum -= a[j] * x[i - 1 - j];
         out[i] = sum;
     }
 }
@@ -359,8 +339,7 @@ void nlsf_weights(i16* weights, const i16* nlsf) noexcept {
 // there is one (b the five taps around `lagged`, which is `from` one pitch period earlier). `to` never
 // overlaps `from` (__restrict, as for interpolate_nlsf).
 inline void scale_input(float* __restrict to, const float* from, float gain, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        to[i] = from[i] * gain;
+    for (u32 i = 0; i < count; ++i) to[i] = from[i] * gain;
 }
 void scale_unpredicted(float* to, const float* from, const float* lagged, const float* b, float gain,
                        u32 count) noexcept {
@@ -379,8 +358,7 @@ __attribute__((minsize)) void silk_find_prediction(SilkEncoderChannel* channel,
                                                    const float* residual, const float* x) noexcept {
     SilkIndices& ix = channel->indices;
     float inverse_gain[kSilkSubframes];
-    for (u32 k = 0; k < kSilkSubframes; ++k)
-        inverse_gain[k] = 1.f / shape.gains[k];
+    for (u32 k = 0; k < kSilkSubframes; ++k) inverse_gain[k] = 1.f / shape.gains[k];
     // The input each subframe's short-term predictor sees: normalized by the subframe's gain, and for
     // voiced frames with the quantized pitch prediction taken out.
     float lpc_in[kSilkSubframes * kPadded];
@@ -421,8 +399,7 @@ __attribute__((minsize)) void silk_find_prediction(SilkEncoderChannel* channel,
     }
     // The total prediction gain is limited: less after a reset, more with the pitch predictor's share.
     float minimum_inverse_gain;
-    if (channel->first_frame)
-        minimum_inverse_gain = 1.f / 1e2f;
+    if (channel->first_frame) minimum_inverse_gain = 1.f / 1e2f;
     else
         minimum_inverse_gain =
             exp2_approximate(out->ltp_coding_gain / 3) / 1e4f / (0.25f + 0.75f * shape.coding_quality);
@@ -455,8 +432,7 @@ __attribute__((minsize)) void silk_find_prediction(SilkEncoderChannel* channel,
             previous_energy = blended_energy;
         }
     }
-    if (ix.interpolation == 4)
-        lpc_to_nlsf(nlsf, a);
+    if (ix.interpolation == 4) lpc_to_nlsf(nlsf, a);
 
     // Quantize, with weights that for an interpolated frame also reflect the blended first half.
     i16 weights[kOrder];

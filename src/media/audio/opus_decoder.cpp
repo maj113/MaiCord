@@ -11,20 +11,8 @@ namespace maicord {
 namespace {
 using namespace opus;
 
-enum Mode : u32 {
-    kNoMode,
-    kSilkOnly,
-    kHybrid,
-    kCeltOnly
-};
-enum Bandwidth : u32 {
-    kNoBandwidth,
-    kNarrow,
-    kMedium,
-    kWide,
-    kSuperWide,
-    kFull
-};
+enum Mode : u32 { kNoMode, kSilkOnly, kHybrid, kCeltOnly };
+enum Bandwidth : u32 { kNoBandwidth, kNarrow, kMedium, kWide, kSuperWide, kFull };
 constexpr u32 kFrame2_5 = 120, kFrame5 = 240, kFrame10 = 480, kFrame20 = 960;
 constexpr u32 kFramesMaximum = 48; // of 2.5 ms in 120 ms
 
@@ -37,7 +25,6 @@ struct State {
     u32 bandwidth, mode, previous_mode;
     u32 frame_size;
     bool previous_redundancy; // the last frame ended with a redundant CELT frame
-    u32 final_range;
     SilkDecoder silk;
     CeltDecoder celt;
 };
@@ -47,7 +34,6 @@ __forceinline State& state_of(OpusDecoder* decoder) noexcept {
     return *reinterpret_cast<State*>(decoder->state);
 }
 
-// ---- Packets ----
 struct Packet {
     u32 mode, bandwidth, channels;
     u32 frame_size; // samples of one frame at 48 kHz
@@ -82,20 +68,17 @@ constexpr Table<u16, 32> build_configurations() noexcept {
 constexpr Table<u16, 32> kConfigurations = build_configurations();
 // One or two bytes of frame length; 0 when the bytes are missing.
 u32 parse_size(const u8* data, u32 available, u32* size) noexcept {
-    if (available < 1)
-        return 0;
+    if (available < 1) return 0;
     if (data[0] < 252) {
         *size = data[0];
         return 1;
     }
-    if (available < 2)
-        return 0;
+    if (available < 2) return 0;
     *size = 4u * data[1] + data[0];
     return 2;
 }
 __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) noexcept {
-    if (!packet.count)
-        return false;
+    if (!packet.count) return false;
     const u8* data = packet.data;
     const u32 toc = *data++;
     u32 left = packet.count - 1;
@@ -111,8 +94,7 @@ __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) n
         break;
     case 1: // two frames of equal size
         out->count = 2;
-        if (left & 1)
-            return false;
+        if (left & 1) return false;
         last = left / 2;
         out->sizes[0] = static_cast<u16>(last);
         break;
@@ -120,31 +102,26 @@ __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) n
         out->count = 2;
         u32 size;
         const u32 used = parse_size(data, left, &size);
-        if (!used || size > left - used)
-            return false;
+        if (!used || size > left - used) return false;
         data += used, left -= used;
         out->sizes[0] = static_cast<u16>(size);
         last = left - size;
         break;
     }
     default: { // any number of frames, with optional padding
-        if (left < 1)
-            return false;
+        if (left < 1) return false;
         const u32 header = *data++;
         --left;
         out->count = header & 0x3f;
-        if (!out->count || out->frame_size * out->count > kOpusDecoderMaximumFrames)
-            return false;
+        if (!out->count || out->frame_size * out->count > kOpusDecoderMaximumFrames) return false;
         if (header & 0x40) {
             u32 byte;
             do {
-                if (!left)
-                    return false;
+                if (!left) return false;
                 byte = *data++;
                 --left;
                 const u32 padding = byte == 255 ? 254 : byte;
-                if (padding > left)
-                    return false;
+                if (padding > left) return false;
                 left -= padding;
             } while (byte == 255);
         }
@@ -153,20 +130,16 @@ __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) n
             for (u32 i = 0; i + 1 < out->count; ++i) {
                 u32 size;
                 const u32 used = parse_size(data, left, &size);
-                if (!used || size > left - used)
-                    return false;
+                if (!used || size > left - used) return false;
                 data += used, left -= used;
                 out->sizes[i] = static_cast<u16>(size);
-                if (used + size > last)
-                    return false;
+                if (used + size > last) return false;
                 last -= used + size;
             }
         } else {
             last = left / out->count;
-            if (last * out->count != left)
-                return false;
-            for (u32 i = 0; i + 1 < out->count; ++i)
-                out->sizes[i] = static_cast<u16>(last);
+            if (last * out->count != left) return false;
+            for (u32 i = 0; i + 1 < out->count; ++i) out->sizes[i] = static_cast<u16>(last);
         }
         break;
     }
@@ -178,7 +151,6 @@ __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) n
     return true;
 }
 
-// ---- Frames ----
 __forceinline i16 round_sample(float value) noexcept {
     return static_cast<i16>(_mm_cvt_ss2si(_mm_set_ss(clamp_value(value, -32768.f, 32767.f))));
 }
@@ -190,22 +162,17 @@ void cross_fade(const float* from, const float* to, float* out, u32 channels) no
             out[i * channels + c] = weight * to[i * channels + c] + (1.f - weight) * from[i * channels + c];
     }
 }
-// The sample loops of the mode transitions and of a header gain.
 void to_float(float* out, const i16* in, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        out[i] = static_cast<float>(in[i]);
+    for (u32 i = 0; i < count; ++i) out[i] = static_cast<float>(in[i]);
 }
 void scale(float* x, u32 count, float gain) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        x[i] *= gain;
+    for (u32 i = 0; i < count; ++i) x[i] *= gain;
 }
 void scale(i16* pcm, u32 count, float gain) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        pcm[i] = round_sample(static_cast<float>(pcm[i]) * gain);
+    for (u32 i = 0; i < count; ++i) pcm[i] = round_sample(static_cast<float>(pcm[i]) * gain);
 }
 void store_scaled(i16* pcm, const float* x, u32 count, float gain) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        pcm[i] = round_sample(x[i] * gain);
+    for (u32 i = 0; i < count; ++i) pcm[i] = round_sample(x[i] * gain);
 }
 
 // Working memory of one call, shared by a frame and the concealment it may ask for. What a fade mixes stays
@@ -250,16 +217,14 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
             do {
                 const i32 done =
                     decode_frame(st, scratch, nullptr, 0, pcm, minimum(audio_size, kFrame20), false);
-                if (done < 0)
-                    return done;
+                if (done < 0) return done;
                 pcm += static_cast<u32>(done) * channels;
                 audio_size -= static_cast<u32>(done);
             } while (audio_size > 0);
             return static_cast<i32>(frame_size);
         }
         if (audio_size < kFrame20) {
-            if (audio_size > kFrame10)
-                audio_size = kFrame10;
+            if (audio_size > kFrame10) audio_size = kFrame10;
             else if (mode != kSilkOnly && audio_size > kFrame5 && audio_size < kFrame10)
                 audio_size = kFrame5;
         }
@@ -282,8 +247,7 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
     if (mode != kCeltOnly) {
         i16* const short_pcm = scratch.short_pcm;
         i16* silk_pcm = frame_size < kFrame10 ? short_pcm : pcm;
-        if (st.previous_mode == kCeltOnly)
-            silk_decoder_reset(&st.silk);
+        if (st.previous_mode == kCeltOnly) silk_decoder_reset(&st.silk);
         SilkFrame frame{};
         frame.channels_out = channels;
         frame.stream_channels = st.silk.channels_stream;
@@ -332,8 +296,7 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
         }
     }
     const u32 start_band = mode != kCeltOnly ? 17 : 0;
-    if (redundancy)
-        transition = false;
+    if (redundancy) transition = false;
     if (transition && mode != kCeltOnly)
         decode_frame(st, scratch, nullptr, 0, pcm, minimum(kFrame5, audio_size), false,
                      side); // CELT: pcm stays as it is
@@ -347,8 +310,7 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
                            : fade_in  ? minimum(kFrame5, frame_size)
                            : fade_out ? kFrame2_5
                                       : 0;
-    if (mode != kCeltOnly)
-        to_float(tap, pcm + edge_start * channels, edge_count * channels);
+    if (mode != kCeltOnly) to_float(tap, pcm + edge_start * channels, edge_count * channels);
 
     if (bandwidth != kNoBandwidth)
         st.celt_end = bandwidth == kNarrow      ? 13
@@ -358,18 +320,15 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
     CeltFrame celt{};
     celt.stream_channels = st.stream_channels;
     celt.end = st.celt_end;
-    u32 redundant_range = 0;
     const auto decode_redundant = [&]() noexcept {
         RangeCoder redundant;
         redundant.start_decode(data + length, redundancy_bytes);
         celt.samples = kFrame5, celt.start = 0, celt.accumulate = false;
         celt.tap = side, celt.tap_start = 0, celt.tap_count = kFrame5, celt.tap_only = true;
         celt_decode(&st.celt, &redundant, redundancy_bytes, celt, pcm);
-        redundant_range = st.celt.range;
     };
-    // The redundant frame of a switch from CELT comes first in time; its final range always counts.
-    if (redundancy && celt_to_silk)
-        decode_redundant();
+    // The redundant frame of a switch from CELT comes first in time.
+    if (redundancy && celt_to_silk) decode_redundant();
     celt.gain = st.gain;
     celt.tap = tap, celt.tap_start = edge_start, celt.tap_count = edge_count,
     celt.tap_only = wide != nullptr;
@@ -381,7 +340,6 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
         celt.samples = minimum(kFrame20, frame_size), celt.start = start_band,
         celt.accumulate = mode != kCeltOnly;
         celt_ok = celt_decode(&st.celt, fec || !data ? nullptr : &coder, length, celt, pcm);
-        st.final_range = st.celt.range;
         gained = frame_size;
     } else {
         // After hybrid frames the CELT layer fades out through a silent frame.
@@ -390,17 +348,13 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
             RangeCoder silence;
             silence.start_decode(kSilence, 2);
             celt.samples = kFrame2_5, celt.start = 0, celt.accumulate = true;
-            if (edge_start)
-                celt.tap_count = 0;
-            else
-                celt.tap_count = minimum(edge_count, kFrame2_5);
+            if (edge_start) celt.tap_count = 0;
+            else celt.tap_count = minimum(edge_count, kFrame2_5);
             celt_decode(&st.celt, &silence, 2, celt, pcm);
             gained = kFrame2_5;
         }
-        st.final_range = coder.range;
     }
-    if (st.gain != 1.f && !wide)
-        scale(pcm + gained * channels, (frame_size - gained) * channels, st.gain);
+    if (st.gain != 1.f && !wide) scale(pcm + gained * channels, (frame_size - gained) * channels, st.gain);
     if (fade_out) {
         // A switch to CELT: the redundant frame restarts CELT and its second half replaces the end of this
         // frame.
@@ -420,7 +374,6 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
         scale(wide, frame_size * channels, st.gain);
     else if (fade_in || fade_out)
         store_scaled(pcm + edge_start * channels, edge, edge_count * channels, st.gain);
-    st.final_range = length <= 1 ? 0 : st.final_range ^ redundant_range;
     st.previous_mode = mode;
     st.previous_redundancy = redundancy && !celt_to_silk;
     return celt_ok ? static_cast<i32>(audio_size) : -1;
@@ -430,8 +383,7 @@ bool conceal(State& st, FrameScratch& scratch, i16* pcm, u32 frames) noexcept {
     for (u32 done = 0; done < frames;) {
         const i32 produced =
             decode_frame(st, scratch, nullptr, 0, pcm + done * st.channels, frames - done, false);
-        if (produced <= 0)
-            return false;
+        if (produced <= 0) return false;
         done += static_cast<u32>(produced);
     }
     return true;
@@ -455,19 +407,18 @@ void opus_decoder_start(OpusDecoder* decoder, u32 channels, i32 gain_q8) noexcep
     st.celt_end = kBands;
     reset(st);
 }
-void opus_decoder_reset(OpusDecoder* decoder) noexcept {
-    reset(state_of(decoder));
-}
-u32 opus_decoder_final_range(const OpusDecoder* decoder) noexcept {
-    return reinterpret_cast<const State*>(decoder->state)->final_range;
-}
+void opus_decoder_reset(OpusDecoder* decoder) noexcept { reset(state_of(decoder)); }
 
-__attribute__((minsize)) u32 opus_decode(OpusDecoder* decoder, ConstSlice<u8> packet,
-                                         Slice<i16> pcm) noexcept {
+namespace {
+
+// The PCM16 output of a packet into `work`, and with `wide` its float output. A CELT frame after a CELT frame has no
+// fade with another mode, so its float samples go out before the PCM16 saturation; every other frame's float output
+// is its saturated PCM16 samples.
+__attribute__((minsize)) u32 decode_packet(OpusDecoder* decoder, ConstSlice<u8> packet, i16* work,
+                                           float* wide) noexcept {
     State& st = state_of(decoder);
     Packet parsed;
-    if (!parse_packet(packet, &parsed))
-        return 0;
+    if (!parse_packet(packet, &parsed)) return 0;
     const u32 frames = parsed.count * parsed.frame_size;
     st.mode = parsed.mode;
     st.bandwidth = parsed.bandwidth;
@@ -476,62 +427,44 @@ __attribute__((minsize)) u32 opus_decode(OpusDecoder* decoder, ConstSlice<u8> pa
     const u8* data = parsed.data;
     FrameScratch scratch;
     for (u32 i = 0, done = 0; i < parsed.count; ++i, done += parsed.frame_size) {
-        if (decode_frame(st, scratch, data, parsed.sizes[i], pcm.data + done * st.channels, frames - done,
-                         false) < 0)
-            return 0;
-        data += parsed.sizes[i];
-    }
-    return frames;
-}
-
-// The float output of a packet. A CELT frame after a CELT frame has no fade with another mode, so its samples go
-// out before the PCM16 saturation. Every other frame goes out as its saturated PCM16 samples.
-__attribute__((minsize)) u32 opus_decode_float(OpusDecoder* decoder, ConstSlice<u8> packet, Slice<i16> work,
-                                               float* pcm) noexcept {
-    State& st = state_of(decoder);
-    Packet parsed;
-    if (!parse_packet(packet, &parsed))
-        return 0;
-    const u32 frames = parsed.count * parsed.frame_size;
-    st.mode = parsed.mode;
-    st.bandwidth = parsed.bandwidth;
-    st.frame_size = parsed.frame_size;
-    st.stream_channels = parsed.channels;
-    const u8* data = parsed.data;
-    FrameScratch scratch;
-    for (u32 i = 0, done = 0; i < parsed.count; ++i, done += parsed.frame_size) {
-        i16* const to = work.data + done * st.channels;
-        float* const wide = pcm + done * st.channels;
-        const bool direct = parsed.mode == kCeltOnly && parsed.sizes[i] > 1 &&
+        i16* const to = work + done * st.channels;
+        float* const out = wide ? wide + done * st.channels : nullptr;
+        const bool direct = out && parsed.mode == kCeltOnly && parsed.sizes[i] > 1 &&
                             (st.previous_mode == kCeltOnly || st.previous_mode == kNoMode);
-        if (decode_frame(st, scratch, data, parsed.sizes[i], to, frames - done, false, direct ? wide : nullptr) < 0)
+        if (decode_frame(st, scratch, data, parsed.sizes[i], to, frames - done, false, direct ? out : nullptr) < 0)
             return 0;
-        const u32 count = parsed.frame_size * st.channels;
-        if (!direct)
-            to_float(wide, to, count);
-        scale(wide, count, 1.f / 32768.f);
+        if (out) {
+            const u32 count = parsed.frame_size * st.channels;
+            if (!direct) to_float(out, to, count);
+            scale(out, count, 1.f / 32768.f);
+        }
         data += parsed.sizes[i];
     }
     return frames;
+}
+
+} // namespace
+
+u32 opus_decode(OpusDecoder* decoder, ConstSlice<u8> packet, Slice<i16> pcm) noexcept {
+    return decode_packet(decoder, packet, pcm.data, nullptr);
+}
+u32 opus_decode_float(OpusDecoder* decoder, ConstSlice<u8> packet, Slice<i16> work, float* pcm) noexcept {
+    return decode_packet(decoder, packet, work.data, pcm);
 }
 
 __attribute__((minsize)) u32 opus_decode_lost(OpusDecoder* decoder, ConstSlice<u8> next, u32 frames,
                                               Slice<i16> pcm) noexcept {
     State& st = state_of(decoder);
-    if (!frames || frames > kOpusDecoderMaximumFrames || frames % kFrame2_5)
-        return 0;
+    if (!frames || frames > kOpusDecoderMaximumFrames || frames % kFrame2_5) return 0;
     FrameScratch scratch;
-    if (!next.count)
-        return conceal(st, scratch, pcm.data, frames) ? frames : 0;
+    if (!next.count) return conceal(st, scratch, pcm.data, frames) ? frames : 0;
     Packet parsed;
-    if (!parse_packet(next, &parsed))
-        return 0;
+    if (!parse_packet(next, &parsed)) return 0;
     // The redundant copy covers one frame of the packet's size, at the end of the gap; CELT has none.
     if (frames < parsed.frame_size || parsed.mode == kCeltOnly || st.mode == kCeltOnly)
         return conceal(st, scratch, pcm.data, frames) ? frames : 0;
     const u32 before = frames - parsed.frame_size;
-    if (before && !conceal(st, scratch, pcm.data, before))
-        return 0;
+    if (before && !conceal(st, scratch, pcm.data, before)) return 0;
     st.mode = parsed.mode;
     st.bandwidth = parsed.bandwidth;
     st.frame_size = parsed.frame_size;
@@ -544,8 +477,7 @@ __attribute__((minsize)) u32 opus_decode_lost(OpusDecoder* decoder, ConstSlice<u
 
 bool opus_packet_has_fec(ConstSlice<u8> packet) noexcept {
     Packet parsed;
-    if (!parse_packet(packet, &parsed) || parsed.mode == kCeltOnly || !parsed.sizes[0])
-        return false;
+    if (!parse_packet(packet, &parsed) || parsed.mode == kCeltOnly || !parsed.sizes[0]) return false;
     // The first byte of the first frame: voice activity flags of its 20 ms frames, then the LBRR flag, per
     // channel.
     const u32 silk_frames = parsed.frame_size > kFrame20 ? parsed.frame_size / kFrame20 : 1;

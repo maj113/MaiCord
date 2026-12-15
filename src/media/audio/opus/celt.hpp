@@ -17,9 +17,7 @@ inline constexpr u32 kFineBitsMaximum = 8;
 // A table built at compile time (a constexpr function cannot return an array).
 template <typename T, u32 Count> struct Table {
     T value[Count];
-    constexpr const T& operator[](u32 index) const noexcept {
-        return value[index];
-    }
+    constexpr const T& operator[](u32 index) const noexcept { return value[index]; }
 };
 
 // Band b covers MDCT bins kBandEdges[b] << LM up to kBandEdges[b + 1] << LM.
@@ -34,23 +32,12 @@ extern const float kEnergyMeans[kBands];
 extern const Table<float, kOverlap> kWindow;
 extern const i8 kTfSelect[4][8];
 
-enum Spread : u32 {
-    kSpreadNone,
-    kSpreadLight,
-    kSpreadNormal,
-    kSpreadAggressive
-};
+enum Spread : u32 { kSpreadNone, kSpreadLight, kSpreadNormal, kSpreadAggressive };
 
 // The instructions themselves: the library names would set errno where the build keeps it.
-inline float square_root(float value) noexcept {
-    return __builtin_elementwise_sqrt(value);
-}
-inline double square_root(double value) noexcept {
-    return __builtin_elementwise_sqrt(value);
-}
-inline float floor_value(float value) noexcept {
-    return __builtin_elementwise_floor(value);
-}
+inline float square_root(float value) noexcept { return __builtin_elementwise_sqrt(value); }
+inline double square_root(double value) noexcept { return __builtin_elementwise_sqrt(value); }
+inline float floor_value(float value) noexcept { return __builtin_elementwise_floor(value); }
 // 2^x for x below 127, within 2 ulp; log2 of a positive x, within 1e-6.
 float exp2_approximate(float x) noexcept;
 float log2_approximate(float x) noexcept;
@@ -115,15 +102,13 @@ struct ShapeRequest {
 void celt_code_bands(RangeCoder& coder, const ShapeRequest& request, const BandAllocation& allocation,
                      float* x, float* y, u8* collapse_masks, u32* seed) noexcept;
 
-inline u32 celt_random(u32 seed) noexcept {
-    return 1664525u * seed + 1013904223u;
-}
+inline u32 celt_random(u32 seed) noexcept { return 1664525u * seed + 1013904223u; }
 // Scales the N values of x to the norm `gain`.
 void celt_renormalize(float* x, u32 n, float gain) noexcept;
 float celt_inner_product(const float* a, const float* b, u32 n) noexcept;
 
 struct CeltDecoder {
-    u32 channels; // output channels
+    u32 channels;
     // Cleared by celt_decoder_reset.
     u32 range; // final range of the last frame, which also seeds the noise of the next
     u32 last_pitch;
@@ -166,7 +151,7 @@ bool celt_decode(CeltDecoder* decoder, RangeCoder* coder, u32 bytes, const CeltF
 
 // The CELT layer of the hybrid encoder: bands 17 to 20 of 20 ms frames.
 struct CeltEncoder {
-    u32 channels; // input channels
+    u32 channels;
     // Cleared by celt_encoder_reset.
     u32 range;
     float delayed_intra; // how much an intra frame would cost in prediction, accumulated

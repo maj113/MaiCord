@@ -28,8 +28,7 @@ struct FrameControl {
 
 void reset_noise(SilkChannel& ch) noexcept {
     const i32 step = 32767 / static_cast<i32>(ch.order + 1);
-    for (u32 i = 0; i < ch.order; ++i)
-        ch.noise_nlsf[i] = static_cast<i16>(step * static_cast<i32>(i + 1));
+    for (u32 i = 0; i < ch.order; ++i) ch.noise_nlsf[i] = static_cast<i16>(step * static_cast<i32>(i + 1));
     ch.noise_gain_q16 = 0;
     ch.noise_seed = 3176576;
 }
@@ -58,8 +57,7 @@ __attribute__((minsize)) void set_rate(SilkChannel& ch, u32 rate_khz) noexcept {
         ch.upsampler.input_delay = kInputDelay[(rate_khz >> 2) - 2];
         // Twice the input rate over the output rate in Q16, rounded up.
         i32 step = shift_left(static_cast<i32>((rate_khz * 1000u << 15) / 48000u), 2);
-        while (multiply_high(step, 48000) < static_cast<i32>(rate_khz * 2000))
-            ++step;
+        while (multiply_high(step, 48000) < static_cast<i32>(rate_khz * 2000)) ++step;
         ch.upsampler.step_q16 = step;
         ch.ltp_memory = 20 * rate_khz;
         ch.order = rate_khz == 16 ? 16 : 10;
@@ -77,7 +75,6 @@ __forceinline const NlsfCodebook& codebook(const SilkChannel& ch) noexcept {
     return ch.rate_khz == 16 ? kNlsfWide : kNlsfNarrow;
 }
 
-// ---- Side information ----
 __attribute__((minsize)) void decode_indices(SilkChannel& ch, RangeCoder& coder, u32 frame_index,
                                              bool redundant, SilkCoding coding) noexcept {
     SilkIndices& ix = ch.indices;
@@ -93,8 +90,7 @@ __attribute__((minsize)) void decode_indices(SilkChannel& ch, RangeCoder& coder,
         ix.gains[0] = static_cast<i8>(coder.icdf(kGainIcdf[ix.signal], 8) << 3);
         ix.gains[0] = static_cast<i8>(ix.gains[0] + static_cast<i8>(coder.icdf(kUniform8Icdf, 8)));
     }
-    for (u32 i = 1; i < ch.subframes; ++i)
-        ix.gains[i] = static_cast<i8>(coder.icdf(kGainDeltaIcdf, 8));
+    for (u32 i = 1; i < ch.subframes; ++i) ix.gains[i] = static_cast<i8>(coder.icdf(kGainDeltaIcdf, 8));
     // Line spectral frequencies: a first stage vector, then a residual per coefficient.
     const NlsfCodebook& cb = codebook(ch);
     ix.nlsf[0] =
@@ -104,10 +100,8 @@ __attribute__((minsize)) void decode_indices(SilkChannel& ch, RangeCoder& coder,
     silk_nlsf_unpack(table_offsets, prediction, cb, static_cast<u32>(ix.nlsf[0]));
     for (u32 i = 0; i < cb.order; ++i) {
         i32 value = static_cast<i32>(coder.icdf(cb.residual_icdf + table_offsets[i], 8));
-        if (value == 0)
-            value -= static_cast<i32>(coder.icdf(kNlsfExtensionIcdf, 8));
-        else if (value == 8)
-            value += static_cast<i32>(coder.icdf(kNlsfExtensionIcdf, 8));
+        if (value == 0) value -= static_cast<i32>(coder.icdf(kNlsfExtensionIcdf, 8));
+        else if (value == 8) value += static_cast<i32>(coder.icdf(kNlsfExtensionIcdf, 8));
         ix.nlsf[i + 1] = static_cast<i8>(value - 4);
     }
     ix.interpolation = ch.subframes == 4 ? static_cast<i8>(coder.icdf(kNlsfInterpolationIcdf, 8)) : 4;
@@ -142,8 +136,6 @@ __attribute__((minsize)) void decode_indices(SilkChannel& ch, RangeCoder& coder,
     ix.seed = static_cast<i8>(coder.icdf(kUniform4Icdf, 8));
 }
 
-// ---- Excitation ----
-// Splits `count` pulses between the two halves of a block.
 __forceinline void decode_split(i16* first, i16* second, RangeCoder& coder, i32 count,
                                 const u8* table) noexcept {
     if (count > 0) {
@@ -183,10 +175,8 @@ void decode_pulses(RangeCoder& coder, i16* pulses, i32 signal, i32 offset, u32 f
         }
     }
     for (u32 i = 0; i < blocks; ++i) {
-        if (sums[i] > 0)
-            decode_shell(pulses + i * kShellBlock, coder, sums[i]);
-        else
-            clear_bytes(pulses + i * kShellBlock, kShellBlock * sizeof(i16));
+        if (sums[i] > 0) decode_shell(pulses + i * kShellBlock, coder, sums[i]);
+        else clear_bytes(pulses + i * kShellBlock, kShellBlock * sizeof(i16));
     }
     for (u32 i = 0; i < blocks; ++i)
         if (shifts[i] > 0) {
@@ -220,7 +210,6 @@ void decode_pulses(RangeCoder& coder, i16* pulses, i32 signal, i32 offset, u32 f
         }
 }
 
-// ---- Parameters ----
 __attribute__((minsize)) void decode_parameters(SilkChannel& ch, FrameControl& control,
                                                 SilkCoding coding) noexcept {
     const SilkIndices& ix = ch.indices;
@@ -230,8 +219,7 @@ __attribute__((minsize)) void decode_parameters(SilkChannel& ch, FrameControl& c
     silk_nlsf_decode(nlsf, ix.nlsf, codebook(ch));
     silk_nlsf_to_lpc(control.lpc_q12[1], nlsf, ch.order);
     // The first half of the frame may use NLSFs interpolated from the previous frame's.
-    if (ch.first_frame)
-        ch.indices.interpolation = 4;
+    if (ch.first_frame) ch.indices.interpolation = 4;
     if (ix.interpolation < 4) {
         i16 interpolated[kSilkOrderMaximum];
         for (u32 i = 0; i < ch.order; ++i)
@@ -350,7 +338,6 @@ void synthesize_lpc(i32* state, const i32* residual, i16* out, const i16* lpc, u
     }
 }
 
-// ---- Synthesis of a decoded frame ----
 void decode_core(SilkChannel& ch, FrameControl& control, i16* out, const i16* pulses) noexcept {
     const SilkIndices& ix = ch.indices;
     const u32 subframe_length = ch.subframe_length;
@@ -450,7 +437,6 @@ void decode_core(SilkChannel& ch, FrameControl& control, i16* out, const i16* pu
     copy_bytes(ch.lpc_state, lpc_state, sizeof(ch.lpc_state));
 }
 
-// ---- Concealment ----
 // Remembers what a decoded frame needs for concealing the next one.
 __attribute__((minsize)) void conceal_update(SilkChannel& ch, const FrameControl& control) noexcept {
     ch.previous_signal = ch.indices.signal;
@@ -462,8 +448,7 @@ __attribute__((minsize)) void conceal_update(SilkChannel& ch, const FrameControl
              ++j) {
             const i16* const taps = control.ltp_q14 + (ch.subframes - 1 - j) * kLtpTaps;
             i32 sum = 0;
-            for (u32 i = 0; i < kLtpTaps; ++i)
-                sum += taps[i];
+            for (u32 i = 0; i < kLtpTaps; ++i) sum += taps[i];
             if (sum > gain_q14) {
                 gain_q14 = sum;
                 ch.conceal_pitch_q8 = control.lags[ch.subframes - 1 - j] << 8;
@@ -509,8 +494,7 @@ void conceal(SilkChannel& ch, FrameControl& control, i16* frame) noexcept {
     i32 ltp_state[kHistoryMaximum + kSilkFrameMaximum]; // Q14
     i16 whitened[kHistoryMaximum];
     const i32 gains_q10[2]{ch.conceal_gains_q16[0] >> 6, ch.conceal_gains_q16[1] >> 6};
-    if (ch.first_frame)
-        clear_bytes(ch.conceal_lpc, sizeof(ch.conceal_lpc));
+    if (ch.first_frame) clear_bytes(ch.conceal_lpc, sizeof(ch.conceal_lpc));
     // The noise source is the quieter of the last two subframes of excitation.
     const i32* random_source;
     {
@@ -528,8 +512,7 @@ void conceal(SilkChannel& ch, FrameControl& control, i16* frame) noexcept {
         if (energy1 >> shift2 < energy2 >> shift1)
             random_source = ch.excitation + maximum(0, last - static_cast<i32>(ch.conceal_subframe_length) -
                                                            static_cast<i32>(kRandomBuffer));
-        else
-            random_source = ch.excitation + maximum(0, last - static_cast<i32>(kRandomBuffer));
+        else random_source = ch.excitation + maximum(0, last - static_cast<i32>(kRandomBuffer));
     }
     i16* const ltp = ch.conceal_ltp;
     i32 noise_scale_q14 = ch.conceal_noise_scale_q14;
@@ -544,8 +527,7 @@ void conceal(SilkChannel& ch, FrameControl& control, i16* frame) noexcept {
         noise_scale_q14 = 1 << 14;
         if (ch.previous_signal == kSilkVoiced) {
             // The part of the excitation that the long-term predictor did not explain.
-            for (u32 i = 0; i < kLtpTaps; ++i)
-                noise_scale_q14 -= ltp[i];
+            for (u32 i = 0; i < kLtpTaps; ++i) noise_scale_q14 -= ltp[i];
             noise_scale_q14 = maximum<i32>(3277, static_cast<i16>(noise_scale_q14)); // 0.2
             noise_scale_q14 =
                 static_cast<i16>(multiply_16(noise_scale_q14, ch.conceal_ltp_scale_q14) >> 14);
@@ -587,7 +569,6 @@ void conceal(SilkChannel& ch, FrameControl& control, i16* frame) noexcept {
         ch.conceal_pitch_q8 = minimum(ch.conceal_pitch_q8, static_cast<i32>(18 * ch.rate_khz) << 8);
         lag = round_shift(ch.conceal_pitch_q8, 8);
     }
-    // Short-term synthesis in place over the excitation.
     i32* const lpc_state = ltp_state + ch.ltp_memory - kSilkOrderMaximum;
     copy_bytes(lpc_state, ch.lpc_state, sizeof(ch.lpc_state));
     synthesize_lpc(lpc_state + kSilkOrderMaximum, lpc_state + kSilkOrderMaximum, frame, lpc, ch.order,
@@ -595,8 +576,7 @@ void conceal(SilkChannel& ch, FrameControl& control, i16* frame) noexcept {
     copy_bytes(ch.lpc_state, lpc_state + ch.frame_length, sizeof(ch.lpc_state));
     ch.conceal_seed = seed;
     ch.conceal_noise_scale_q14 = static_cast<i16>(noise_scale_q14);
-    for (u32 i = 0; i < kSilkSubframesMaximum; ++i)
-        control.lags[i] = lag;
+    for (u32 i = 0; i < kSilkSubframesMaximum; ++i) control.lags[i] = lag;
 }
 
 // The first decoded frame after concealment fades in from the concealed level when it is louder.
@@ -609,10 +589,8 @@ void conceal_glue(SilkChannel& ch, i16* frame, u32 length) noexcept {
     if (ch.last_frame_lost) {
         i32 shift;
         i32 energy = silk_energy(frame, length, &shift);
-        if (shift > ch.concealed_energy_shift)
-            ch.concealed_energy >>= shift - ch.concealed_energy_shift;
-        else if (shift < ch.concealed_energy_shift)
-            energy >>= ch.concealed_energy_shift - shift;
+        if (shift > ch.concealed_energy_shift) ch.concealed_energy >>= shift - ch.concealed_energy_shift;
+        else if (shift < ch.concealed_energy_shift) energy >>= ch.concealed_energy_shift - shift;
         if (energy > ch.concealed_energy) {
             const i32 zeros = leading_zeros(ch.concealed_energy) - 1;
             ch.concealed_energy = shift_left(ch.concealed_energy, static_cast<u32>(zeros));
@@ -624,8 +602,7 @@ void conceal_glue(SilkChannel& ch, i16* frame, u32 length) noexcept {
             for (u32 i = 0; i < length; ++i) {
                 frame[i] = static_cast<i16>(multiply_high_16(gain_q16, frame[i]));
                 gain_q16 += slope_q16;
-                if (gain_q16 > 1 << 16)
-                    break;
+                if (gain_q16 > 1 << 16) break;
             }
         }
     }
@@ -643,7 +620,6 @@ void comfort_noise(SilkChannel& ch, const FrameControl& control, i16* frame, u32
         for (u32 i = 0; i < ch.order; ++i)
             ch.noise_nlsf[i] = static_cast<i16>(
                 ch.noise_nlsf[i] + multiply_high_16(ch.previous_nlsf[i] - ch.noise_nlsf[i], 16348));
-        // The excitation of the loudest subframe goes into the noise buffer.
         i32 loudest = 0;
         u32 subframe = 0;
         for (u32 i = 0; i < ch.subframes; ++i)
@@ -681,8 +657,7 @@ void comfort_noise(SilkChannel& ch, const FrameControl& control, i16* frame, u32
     i32 signal[kSilkFrameMaximum + kSilkOrderMaximum]; // Q14
     {
         u32 mask = 255;
-        while (mask > length)
-            mask >>= 1;
+        while (mask > length) mask >>= 1;
         i32 seed = ch.noise_seed;
         for (u32 i = 0; i < length; ++i) {
             seed = next_random(seed);
@@ -696,8 +671,7 @@ void comfort_noise(SilkChannel& ch, const FrameControl& control, i16* frame, u32
     i16 noise[kSilkFrameMaximum];
     synthesize_lpc(signal + kSilkOrderMaximum, signal + kSilkOrderMaximum, noise, lpc, ch.order, gain_q10,
                    length);
-    for (u32 i = 0; i < length; ++i)
-        frame[i] = static_cast<i16>(saturate_16(frame[i] + noise[i]));
+    for (u32 i = 0; i < length; ++i) frame[i] = static_cast<i16>(saturate_16(frame[i] + noise[i]));
     copy_bytes(ch.noise_state, signal + length, sizeof(ch.noise_state));
 }
 
@@ -734,7 +708,6 @@ __attribute__((minsize)) void decode_frame(SilkChannel& ch, RangeCoder* coder, i
     ch.previous_lag = control.lags[ch.subframes - 1];
 }
 
-// ---- Stereo ----
 __attribute__((minsize)) void decode_stereo_weights(RangeCoder& coder, i32* weights_q13) noexcept {
     u32 index[2][3];
     const u32 joint = coder.icdf(kStereoJointIcdf, 8);
@@ -767,10 +740,8 @@ void unmix_stereo(SilkDecoder& st, i16* x1, i16* x2, const i32* weights_q13, u32
     const i32 delta0 = round_shift(multiply_16(weights_q13[0] - st.predictor_q13[0], denominator_q16), 16);
     const i32 delta1 = round_shift(multiply_16(weights_q13[1] - st.predictor_q13[1], denominator_q16), 16);
     for (u32 n = 0; n < length; ++n) {
-        if (n < interpolated)
-            w0 += delta0, w1 += delta1;
-        else
-            w0 = weights_q13[0], w1 = weights_q13[1];
+        if (n < interpolated) w0 += delta0, w1 += delta1;
+        else w0 = weights_q13[0], w1 = weights_q13[1];
         i32 sum = shift_left(x1[n] + x1[n + 2] + shift_left(x1[n + 1], 1), 9); // Q11
         sum = add_wrap(shift_left(x2[n + 1], 8), multiply_high_16(sum, w0));   // Q8
         sum = add_wrap(sum, multiply_high_16(shift_left(x1[n + 1], 11), w1));
@@ -785,7 +756,6 @@ void unmix_stereo(SilkDecoder& st, i16* x1, i16* x2, const i32* weights_q13, u32
     }
 }
 
-// ---- Upsampling to 48 kHz ----
 // Twice the rate through two three-stage allpass chains (the reference's coefficients, Q16): one chain per
 // 64-bit lane, the even outputs from the first.
 void upsample_twice(i32* s, i16* out, const i16* in, u32 length) noexcept {
@@ -820,8 +790,7 @@ void upsample_twice(i32* s, i16* out, const i16* in, u32 length) noexcept {
     _mm_storeu_si128(reinterpret_cast<__m128i_u*>(state[0]), s0);
     _mm_storeu_si128(reinterpret_cast<__m128i_u*>(state[1]), s1);
     _mm_storeu_si128(reinterpret_cast<__m128i_u*>(state[2]), s2);
-    for (u32 stage = 0; stage < 3; ++stage)
-        s[stage] = state[stage][0], s[3 + stage] = state[stage][2];
+    for (u32 stage = 0; stage < 3; ++stage) s[stage] = state[stage][0], s[3 + stage] = state[stage][2];
 }
 // The interpolation filter's position pattern repeats every twelve outputs at the three input rates,
 // although the step is rounded up: over a batch of 10 ms the rounding error stays below one row of the
@@ -844,7 +813,6 @@ i16* upsample_block(SilkUpsampler& up, i16* out, const i16* in, u32 length) noex
     i16 doubled[2 * kBatch + kTaps];
     copy_bytes(doubled, up.fir, sizeof(up.fir));
     const i32 step = up.step_q16;
-    // Where each of twelve outputs reads, and its filter.
     u32 offsets[12];
     const i16* rows[12];
     for (i32 n = 0; n < 12; ++n) {
@@ -887,8 +855,7 @@ i16* upsample_block(SilkUpsampler& up, i16* out, const i16* in, u32 length) noex
         in += count;
         length -= count;
         copy_bytes(doubled, doubled + 2 * count, kTaps * sizeof(i16));
-        if (!length)
-            break;
+        if (!length) break;
     }
     copy_bytes(up.fir, doubled, sizeof(up.fir));
     return out;
@@ -932,8 +899,7 @@ __attribute__((minsize)) u32 silk_decode(SilkDecoder* decoder, RangeCoder* coder
         for (u32 n = 0; n < stream_channels; ++n)
             ch[n].frames_decoded = 0;
     // A stream that turns stereo starts its second channel afresh.
-    if (stream_channels > st.channels_stream)
-        reset_channel(ch[1]);
+    if (stream_channels > st.channels_stream) reset_channel(ch[1]);
     const bool stereo_to_mono =
         stream_channels == 1 && st.channels_stream == 2 && frame.rate_khz == ch[0].rate_khz;
     if (ch[0].frames_decoded == 0)
@@ -956,34 +922,29 @@ __attribute__((minsize)) u32 silk_decode(SilkDecoder* decoder, RangeCoder* coder
     if (lost != 1 && ch[0].frames_decoded == 0) {
         // The packet header: voice activity of every frame and the presence of redundant (LBRR) frames.
         for (u32 n = 0; n < stream_channels; ++n) {
-            for (u32 i = 0; i < ch[n].frames_per_packet; ++i)
-                ch[n].active[i] = coder->bit(1);
+            for (u32 i = 0; i < ch[n].frames_per_packet; ++i) ch[n].active[i] = coder->bit(1);
             ch[n].lbrr = coder->bit(1);
         }
         for (u32 n = 0; n < stream_channels; ++n) {
             clear_bytes(ch[n].lbrr_frame, sizeof(ch[n].lbrr_frame));
-            if (!ch[n].lbrr)
-                continue;
+            if (!ch[n].lbrr) continue;
             if (ch[n].frames_per_packet == 1) {
                 ch[n].lbrr_frame[0] = true;
             } else {
                 const u32 flags =
                     coder->icdf(ch[n].frames_per_packet == 2 ? kLbrrFlags2Icdf : kLbrrFlags3Icdf, 8) + 1;
-                for (u32 i = 0; i < ch[n].frames_per_packet; ++i)
-                    ch[n].lbrr_frame[i] = flags >> i & 1;
+                for (u32 i = 0; i < ch[n].frames_per_packet; ++i) ch[n].lbrr_frame[i] = flags >> i & 1;
             }
         }
         if (lost == 0) {
             // Regular decoding skips the redundant frames, which come first.
             for (u32 i = 0; i < ch[0].frames_per_packet; ++i)
                 for (u32 n = 0; n < stream_channels; ++n) {
-                    if (!ch[n].lbrr_frame[i])
-                        continue;
+                    if (!ch[n].lbrr_frame[i]) continue;
                     i16 pulses[kSilkFrameMaximum];
                     if (stream_channels == 2 && n == 0) {
                         decode_stereo_weights(*coder, weights_q13);
-                        if (!ch[1].lbrr_frame[i])
-                            mid_only = coder->icdf(kStereoMidOnlyIcdf, 8);
+                        if (!ch[1].lbrr_frame[i]) mid_only = coder->icdf(kStereoMidOnlyIcdf, 8);
                     }
                     decode_indices(ch[n], *coder, i, true,
                                    i > 0 && ch[n].lbrr_frame[i - 1] ? kSilkConditional : kSilkIndependent);
@@ -999,8 +960,7 @@ __attribute__((minsize)) u32 silk_decode(SilkDecoder* decoder, RangeCoder* coder
             // The mid-only flag exists when the side is not marked as coded.
             if ((lost == 0 && !ch[1].active[index]) || (lost == 2 && !ch[1].lbrr_frame[index]))
                 mid_only = coder->icdf(kStereoMidOnlyIcdf, 8);
-            else
-                mid_only = false;
+            else mid_only = false;
         } else {
             weights_q13[0] = st.predictor_q13[0];
             weights_q13[1] = st.predictor_q13[1];
@@ -1025,14 +985,12 @@ __attribute__((minsize)) u32 silk_decode(SilkDecoder* decoder, RangeCoder* coder
         if (n == 0 || has_side) {
             const i32 frame_index = static_cast<i32>(ch[0].frames_decoded) - static_cast<i32>(n);
             SilkCoding coding;
-            if (frame_index <= 0)
-                coding = kSilkIndependent;
+            if (frame_index <= 0) coding = kSilkIndependent;
             else if (lost == 2)
                 coding = ch[n].lbrr_frame[frame_index - 1] ? kSilkConditional : kSilkIndependent;
             else if (n > 0 && st.previous_mid_only)
                 coding = kSilkIndependentNoLtpScale; // the side's predictor state is well defined
-            else
-                coding = kSilkConditional;
+            else coding = kSilkConditional;
             decode_frame(ch[n], coder, samples[n] + 2, lost, coding);
         } else {
             clear_bytes(samples[n] + 2, length * static_cast<u32>(sizeof(i16)));
@@ -1054,14 +1012,12 @@ __attribute__((minsize)) u32 silk_decode(SilkDecoder* decoder, RangeCoder* coder
         // After a switch to mono the right channel's upsampler keeps running in case the stream turns
         // stereo again.
         const bool two = stream_channels == 2 || stereo_to_mono;
-        if (two)
-            upsample(ch[1].upsampler, upsampled[1], samples[stream_channels - 1] + 1, length);
+        if (two) upsample(ch[1].upsampler, upsampled[1], samples[stream_channels - 1] + 1, length);
         interleave(pcm, upsampled[0], upsampled[two], out_length);
     }
     if (lost == 1) {
         // Without the clamp a gain that was falling could bounce back after the loss.
-        for (u32 n = 0; n < st.channels_stream; ++n)
-            ch[n].last_gain_index = 10;
+        for (u32 n = 0; n < st.channels_stream; ++n) ch[n].last_gain_index = 10;
     } else {
         st.previous_mid_only = mid_only;
     }

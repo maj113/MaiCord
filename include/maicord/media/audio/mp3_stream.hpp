@@ -40,16 +40,12 @@ struct Mp3Packet {
     u64 decoded_first_frame;
     u32 duration_frames, trim_front_frames, trim_back_frames;
     Mp3Error error;
-    bool ok() const noexcept {
-        return error == Mp3Error::none;
-    }
+    bool ok() const noexcept { return error == Mp3Error::none; }
 };
 struct Mp3DecodeResult {
     Mp3Error error;
     u32 frames;
-    bool ok() const noexcept {
-        return error == Mp3Error::none;
-    }
+    bool ok() const noexcept { return error == Mp3Error::none; }
 };
 
 // Borrowed Layer-III stream of at most 64MiB. Header scan counts actual PCM

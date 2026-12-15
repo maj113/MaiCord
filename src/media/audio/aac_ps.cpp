@@ -24,9 +24,7 @@ void expand(const float* bands, float* hybrid) noexcept {
 }
 
 // QMF bands 3..63 are hybrid bands 10..70: seven vectors of eight from QMF band 3, and one that ends at band 63.
-__forceinline u32 chunk(u32 j) noexcept {
-    return j < 7 ? 3 + 8 * j : kBands - 8;
-}
+__forceinline u32 chunk(u32 j) noexcept { return j < 7 ? 3 + 8 * j : kBands - 8; }
 // The centre frequencies of the ten hybrid bands of QMF bands 0..2, in eighths of a QMF band (Table 8.47).
 constexpr i8 kHybridCentres[10] = {-3, -1, 1, 3, 5, 7, 10, 14, 18, 22};
 // The hybrid filters' prototypes, taps 0..6 of 13 (symmetric): QMF band 0 into eight bands; bands 1 and 2 into two,
@@ -61,8 +59,7 @@ AacError read_parameters(const Sbr& s, Bits& b, u32 envelopes, i8 (*values)[34],
         for (u32 j = 0; j < count; ++j) {
             const i32 delta = prefix_decode(s.codes + kCodeStart[table], kCodeSize[table], b) - kCodeOffset[table];
             v = time ? previous[j] + delta : v + delta;
-            if (v < low || v > high)
-                return AacError::invalid_stream;
+            if (v < low || v > high) return AacError::invalid_stream;
             values[e][j] = static_cast<i8>(v);
         }
     }
@@ -79,14 +76,11 @@ void map_to_20(const i8* in, u32 count, i8* out) noexcept {
             const u32 first = kPairs[b][0], last = kPairs[b][1];
             if (b < 4) // thirds: twice the band of its side, once the shared one
                 out[b] = static_cast<i8>(b & 1 ? (in[first] + 2 * in[last]) / 3 : (2 * in[first] + in[last]) / 3);
-            else if (b == 18)
-                out[b] = static_cast<i8>((in[28] + in[29] + in[30] + in[31]) / 4);
-            else
-                out[b] = static_cast<i8>((in[first] + in[last]) / 2);
+            else if (b == 18) out[b] = static_cast<i8>((in[28] + in[29] + in[30] + in[31]) / 4);
+            else out[b] = static_cast<i8>((in[first] + in[last]) / 2);
         }
     } else {
-        for (u32 b = 0; b < 20; ++b)
-            out[b] = in[count == 10 ? b / 2 : b];
+        for (u32 b = 0; b < 20; ++b) out[b] = in[count == 10 ? b / 2 : b];
     }
 }
 
@@ -103,16 +97,14 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
         f.enable_iid = static_cast<u8>(b.get(1));
         if (f.enable_iid) {
             const u32 mode = b.get(3);
-            if (mode > 5)
-                return AacError::invalid_stream;
+            if (mode > 5) return AacError::invalid_stream;
             f.iid_bands = kParameterCounts[mode];
             f.iid_quant = mode > 2;
         }
         f.enable_icc = static_cast<u8>(b.get(1));
         if (f.enable_icc) {
             const u32 mode = b.get(3);
-            if (mode > 5)
-                return AacError::invalid_stream;
+            if (mode > 5) return AacError::invalid_stream;
             f.icc_bands = kParameterCounts[mode];
         }
         f.enable_extension = static_cast<u8>(b.get(1));
@@ -122,8 +114,7 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
     f.borders[0] = -1;
     for (u32 e = 1; e <= envelopes; ++e) {
         f.borders[e] = static_cast<i8>(frame_class ? b.get(5) : (e * kSlots >> (envelopes >> 1)) - 1);
-        if (f.borders[e] < f.borders[e - 1])
-            return AacError::invalid_stream;
+        if (f.borders[e] < f.borders[e - 1]) return AacError::invalid_stream;
     }
     clear_bytes(f.iid, sizeof(f.iid));
     clear_bytes(f.icc, sizeof(f.icc));
@@ -134,30 +125,24 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
     }
     if (error == AacError::none && f.enable_icc)
         error = read_parameters(s, b, envelopes, f.icc, p.icc, f.icc_bands, 4, 0, 7);
-    if (error != AacError::none)
-        return error;
+    if (error != AacError::none) return error;
     if (f.enable_extension) { // IPD and OPD: not in the baseline decoder
         u32 count = b.get(4);
-        if (count == 15)
-            count += b.get(8);
+        if (count == 15) count += b.get(8);
         b.skip(count * 8);
     }
     // A last envelope ending before the frame's end repeats the parameters to it.
     if (!envelopes || f.borders[envelopes] < static_cast<i8>(kSlots - 1)) {
         const i8* iid = envelopes ? f.iid[envelopes - 1] : p.iid;
         const i8* icc = envelopes ? f.icc[envelopes - 1] : p.icc;
-        if (f.enable_iid)
-            copy_bytes(f.iid[envelopes], iid, 34);
-        if (f.enable_icc)
-            copy_bytes(f.icc[envelopes], icc, 34);
+        if (f.enable_iid) copy_bytes(f.iid[envelopes], iid, 34);
+        if (f.enable_icc) copy_bytes(f.icc[envelopes], icc, 34);
         ++envelopes;
         f.borders[envelopes] = kSlots - 1;
     }
     f.envelopes = static_cast<u8>(envelopes);
-    if (b.error())
-        return AacError::truncated;
-    if (b.position() - start > bits)
-        return AacError::invalid_stream;
+    if (b.error()) return AacError::truncated;
+    if (b.position() - start > bits) return AacError::invalid_stream;
     f.present = header || p.started;
     return AacError::none;
 }
@@ -295,12 +280,10 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         // Stereo bands 0 and 1 take hybrid bands 1, 2 and 0, 3; bands 2..13 one each; the others a run each.
         power[0] = energy[1] + energy[2];
         power[1] = energy[0] + energy[3];
-        for (u32 i = 2; i < 14; ++i)
-            power[i] = energy[i + 2];
+        for (u32 i = 2; i < 14; ++i) power[i] = energy[i + 2];
         for (u32 i = 14; i < kPsBands; ++i) {
             float sum = 0;
-            for (u32 k = kBandStart[i - 14]; k < kBandStart[i - 13]; ++k)
-                sum += energy[k];
+            for (u32 k = kBandStart[i - 14]; k < kBandStart[i - 13]; ++k) sum += energy[k];
             power[i] = sum;
         }
         for (u32 i = 0; i < kPsBands; ++i) {
@@ -361,15 +344,13 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         for (u32 b = 0; b < kPsBands; ++b) {
             const float* matrix =
                 p.matrices[(p.enable_iid ? iid[b] : 0) + 7 + 23 * p.iid_quant][p.enable_icc ? icc[b] : 0];
-            for (u32 i = 0; i < 4; ++i)
-                next[i][b] = matrix[i];
+            for (u32 i = 0; i < 4; ++i) next[i][b] = matrix[i];
         }
         const i32 from = f.borders[e], to = f.borders[e + 1];
         const float width = to > from ? 1.0f / static_cast<float>(to - from) : 1.0f;
         for (u32 i = 0; i < 4; ++i) {
             float steps[kPsBands];
-            for (u32 b = 0; b < kPsBands; ++b)
-                steps[b] = (next[i][b] - p.mix[i][b]) * width;
+            for (u32 b = 0; b < kPsBands; ++b) steps[b] = (next[i][b] - p.mix[i][b]) * width;
             expand(p.mix[i], mix[i]);
             expand(steps, step[i]);
         }
@@ -393,8 +374,7 @@ void ps_apply(Sbr& s, u32 top) noexcept {
                     x[0] = h[0] + h[1] + h[2] + h[3] + h[4] + h[5];
                     x[1] = h[6] + h[7];
                     x[2] = g[0] + g[1];
-                    for (u32 j = 0; j < 8; ++j)
-                        store8(x + chunk(j), mixed(7 + chunk(j)));
+                    for (u32 j = 0; j < 8; ++j) store8(x + chunk(j), mixed(7 + chunk(j)));
                 }
             }
         }
@@ -402,7 +382,6 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     }
     copy_bytes(p.iid, f.iid[f.envelopes - 1], sizeof(p.iid));
     copy_bytes(p.icc, f.icc[f.envelopes - 1], sizeof(p.icc));
-    // The filter memories move on by a frame.
     copy_bytes(p.s_re, p.s_re[kSlots], 14 * sizeof(p.s_re[0]));
     copy_bytes(p.s_im, p.s_im[kSlots], 14 * sizeof(p.s_im[0]));
     for (u32 m = 0; m < 3; ++m) {

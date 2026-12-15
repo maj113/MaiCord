@@ -5,18 +5,8 @@
 namespace maicord {
 inline constexpr u32 kWavePcmMaximumEncodedBytes = 64u * 1024u * 1024u;
 inline constexpr u32 kWavePcmMaximumChunks = 4096;
-enum class WavePcmError : u8 {
-    none,
-    malformed,
-    unsupported,
-    truncated,
-    capacity,
-    end_of_stream
-};
-enum class WavePcmEncoding : u8 {
-    integer_pcm,
-    ieee_float
-};
+enum class WavePcmError : u8 { none, malformed, unsupported, truncated, capacity, end_of_stream };
+enum class WavePcmEncoding : u8 { integer_pcm, ieee_float };
 struct WavePcmSource {
     ConstSlice<u8> encoded, data;
     u64 total_frames;
@@ -29,9 +19,7 @@ struct WavePcmSource {
 struct WavePcmDecodeResult {
     u32 frames;
     WavePcmError error;
-    bool ok() const noexcept {
-        return error == WavePcmError::none;
-    }
+    bool ok() const noexcept { return error == WavePcmError::none; }
 };
 // Complete little-endian RIFF/WAVE only. The source borrows immutable encoded
 // storage until the last decode. No index, scratch allocation, or host API is used.

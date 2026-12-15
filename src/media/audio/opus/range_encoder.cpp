@@ -35,15 +35,11 @@ void RangeCoder::finish() noexcept {
         carry_out(end >> 23);
         end = (end << 8) & 0x7fffffffu;
     }
-    if (last != kNoByte || scale)
-        carry_out(0);
-    for (; window_bits >= 8; window_bits -= 8, window >>= 8)
-        put_back(window & 0xff);
-    if (error)
-        return;
+    if (last != kNoByte || scale) carry_out(0);
+    for (; window_bits >= 8; window_bits -= 8, window >>= 8) put_back(window & 0xff);
+    if (error) return;
     clear_bytes(data + front, size - front - back);
-    if (!window_bits)
-        return;
+    if (!window_bits) return;
     // The last raw bits share a byte with the end of the range coder's data.
     if (back >= size) {
         error = true;

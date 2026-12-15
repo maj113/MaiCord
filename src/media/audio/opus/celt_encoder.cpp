@@ -12,7 +12,6 @@ constexpr u32 kBlocks = 1u << kLm;
 constexpr float kEmphasis = 0.85000610f;
 constexpr float kPi = 3.14159265358979f;
 
-// ---- Analysis of the time signal ----
 // A second-order predictor of x[i] from x[i - delay] and x[i - 2 delay], fitted forwards and backwards at
 // once. False when the signal is too close to singular for one.
 bool tone_predictor(const float* x, u32 length, u32 delay, float* lpc) noexcept {
@@ -36,8 +35,7 @@ bool tone_predictor(const float* x, u32 length, u32 delay, float* lpc) noexcept 
     const float r12 = r01 + edges;
     const float c00 = r00 + r22, c01 = r01 + r12, c11 = 2 * r11, c02 = 2 * r02, c12 = r12 + r01;
     const float denominator = c00 * c11 - c01 * c01;
-    if (denominator < 0.001f * c00 * c11)
-        return false;
+    if (denominator < 0.001f * c00 * c11) return false;
     const float second = c02 * c11 - c01 * c12;
     lpc[1] = second >= denominator ? 1.f : second <= -denominator ? -1.f : second / denominator;
     const float first = c00 * c12 - c02 * c01;
@@ -141,7 +139,6 @@ bool analyze_transient(const float* const in[2], u32 channels, bool allow_weak, 
     return transient;
 }
 
-// ---- Spectrum ----
 // The MDCT of each channel: one long block, or eight short ones with their bins interleaved.
 void transform(const float* const in[2], float* freq, u32 channels, u32 stream_channels,
                bool short_blocks) noexcept {
@@ -154,8 +151,7 @@ void transform(const float* const in[2], float* freq, u32 channels, u32 stream_c
         float block[kShortBlock];
         for (u32 b = 0; b < kBlocks; ++b) {
             celt_mdct(in[c] + b * kShortBlock, block, kLm);
-            for (u32 j = 0; j < kShortBlock; ++j)
-                out[b + j * kBlocks] = block[j];
+            for (u32 j = 0; j < kShortBlock; ++j) out[b + j * kBlocks] = block[j];
         }
     }
     if (channels == 2 && stream_channels == 1)
@@ -180,11 +176,9 @@ inline void normalize_bands(float* x, const float amplitude[2][kBands], u32 chan
             float* const bins = x + c * kFrame + (static_cast<u32>(kBandEdges[band]) << kLm);
             const u32 count = static_cast<u32>(kBandEdges[band + 1] - kBandEdges[band]) << kLm;
             const float gain = 1.f / (1e-27f + amplitude[c][band]);
-            for (u32 j = 0; j < count; ++j)
-                bins[j] *= gain;
+            for (u32 j = 0; j < count; ++j) bins[j] *= gain;
         }
 }
-// Pre-emphasis of one channel's frame in place.
 inline void emphasize(float* x, float* state) noexcept {
     float memory = *state;
     for (u32 i = 0; i < kFrame; ++i) {
@@ -195,11 +189,9 @@ inline void emphasize(float* x, float* state) noexcept {
     *state = memory;
 }
 inline void add(float* out, const float* a, const float* b, u32 n) noexcept {
-    for (u32 i = 0; i < n; ++i)
-        out[i] = a[i] + b[i];
+    for (u32 i = 0; i < n; ++i) out[i] = a[i] + b[i];
 }
 
-// ---- Dynamic allocation ----
 inline float median3(const float* x) noexcept {
     const float low = minimum(x[0], x[1]), high = maximum(x[0], x[1]);
     return high < x[2] ? high : low < x[2] ? x[2] : low;
@@ -212,8 +204,7 @@ inline float median5(const float* x) noexcept {
         const float a = t0, b = t1;
         t0 = t3, t3 = a, t1 = t4, t4 = b;
     }
-    if (t2 > t1)
-        return t1 < t3 ? minimum(t2, t3) : minimum(t4, t1);
+    if (t2 > t1) return t1 < t3 ? minimum(t2, t3) : minimum(t4, t1);
     return t2 < t3 ? minimum(t1, t3) : minimum(t2, t4);
 }
 // Extra bits for the bands that stand out above what their neighbours mask (and around a pure tone):
@@ -222,8 +213,7 @@ __attribute__((minsize)) void analyze_boosts(const float log_energy[2][kBands],
                                              const float log_energy2[2][kBands], u32 channels, i32* boosts,
                                              i32 effective_bytes, Tone tone) noexcept {
     clear_bytes(boosts, kBands * sizeof(i32));
-    if (effective_bytes < static_cast<i32>(30 + 5 * kLm))
-        return;
+    if (effective_bytes < static_cast<i32>(30 + 5 * kLm)) return;
     float follower[2][kBands];
     u32 last = 0;
     for (u32 c = 0; c < channels; ++c) {
@@ -232,15 +222,12 @@ __attribute__((minsize)) void analyze_boosts(const float log_energy[2][kBands],
         f[0] = e[0];
         for (u32 i = 1; i < kEnd; ++i) {
             // The last band at least 3 dB above the one before bounds the search: bandlimited signals.
-            if (e[i] > e[i - 1] + 0.5f)
-                last = i;
+            if (e[i] > e[i - 1] + 0.5f) last = i;
             f[i] = minimum(f[i - 1] + 1.5f, e[i]);
         }
-        for (u32 i = last; i-- > 0;)
-            f[i] = minimum(f[i], minimum(f[i + 1] + 2.f, e[i]));
+        for (u32 i = last; i-- > 0;) f[i] = minimum(f[i], minimum(f[i + 1] + 2.f, e[i]));
         // A median filter keeps single bands from triggering.
-        for (u32 i = 2; i < kEnd - 2; ++i)
-            f[i] = maximum(f[i], median5(e + i - 2) - 1.f);
+        for (u32 i = 2; i < kEnd - 2; ++i) f[i] = maximum(f[i], median5(e + i - 2) - 1.f);
         float edge = median3(e) - 1.f;
         f[0] = maximum(f[0], edge), f[1] = maximum(f[1], edge);
         edge = median3(e + kEnd - 3) - 1.f;
@@ -262,24 +249,18 @@ __attribute__((minsize)) void analyze_boosts(const float log_energy[2][kBands],
         } else {
             excess[i] = maximum(0.f, log_energy[0][i] - follower[0][i]);
         }
-        if (i >= 12)
-            excess[i] *= 0.5f;
+        if (i >= 12) excess[i] *= 0.5f;
     }
     if (tone.strength > 0.98f) {
         const i32 bin = static_cast<i32>(0.5f + tone.frequency * (120.f / kPi));
         for (u32 i = kStart; i < kEnd; ++i) {
             const i32 low = kBandEdges[i], high = kBandEdges[i + 1];
-            if (bin >= low && bin <= high)
-                excess[i] += 2.f;
-            if (bin >= low - 1 && bin <= high + 1)
-                excess[i] += 1.f;
-            if (bin >= low - 2 && bin <= high + 2)
-                excess[i] += 1.f;
-            if (bin >= low - 3 && bin <= high + 3)
-                excess[i] += 0.5f;
+            if (bin >= low && bin <= high) excess[i] += 2.f;
+            if (bin >= low - 1 && bin <= high + 1) excess[i] += 1.f;
+            if (bin >= low - 2 && bin <= high + 2) excess[i] += 1.f;
+            if (bin >= low - 3 && bin <= high + 3) excess[i] += 0.5f;
         }
-        if (bin >= kBandEdges[kEnd])
-            excess[kEnd - 1] += 2.f, excess[kEnd - 2] += 1.f;
+        if (bin >= kBandEdges[kEnd]) excess[kEnd - 1] += 2.f, excess[kEnd - 2] += 1.f;
     }
     for (u32 i = kStart; i < kEnd; ++i) {
         const float amount = minimum(excess[i], 4.f);
@@ -290,7 +271,6 @@ __attribute__((minsize)) void analyze_boosts(const float log_energy[2][kBands],
     }
 }
 
-// ---- Band energies ----
 void encode_laplace(RangeCoder& coder, i32* value, u32 zero, u32 decay) noexcept {
     u32 low = 0, share = zero;
     i32 magnitude = *value;
@@ -329,8 +309,7 @@ i32 code_coarse_energy(RangeCoder& coder, const float target[2][kBands], float e
     static constexpr u8 kSmallEnergy[3]{2, 1, 0};
     const u8* const model = kEnergyModel[kLm][intra];
     const float prediction = intra ? 0.f : kPrediction, beta = intra ? kBetaIntra : kBeta;
-    if (static_cast<i32>(coder.tell()) + 3 <= budget)
-        coder.encode_bit(intra, 3);
+    if (static_cast<i32>(coder.tell()) + 3 <= budget) coder.encode_bit(intra, 3);
     float previous[2]{};
     i32 badness = 0;
     for (u32 band = kStart; band < kEnd; ++band)
@@ -342,18 +321,15 @@ i32 code_coarse_energy(RangeCoder& coder, const float target[2][kBands], float e
             const float decay_bound = maximum(-28.f, energy[c][band]) - max_decay;
             if (step < 0 && x < decay_bound) {
                 step += static_cast<i32>(decay_bound - x);
-                if (step > 0)
-                    step = 0;
+                if (step > 0) step = 0;
             }
             const i32 wanted = step;
             // Short of bits, stay within what the cheap codes below can say.
             const i32 tell = static_cast<i32>(coder.tell());
             const i32 bits_left = budget - tell - 3 * static_cast<i32>(channels * (kEnd - band));
             if (band != kStart && bits_left < 30) {
-                if (bits_left < 24)
-                    step = minimum(1, step);
-                if (bits_left < 16)
-                    step = maximum(-1, step);
+                if (bits_left < 24) step = minimum(1, step);
+                if (bits_left < 16) step = maximum(-1, step);
             }
             if (budget - tell >= 15) {
                 const u32 index = 2 * minimum(band, 20u);
@@ -395,8 +371,7 @@ __attribute__((minsize)) void quantize_coarse_energy(RangeCoder& coder, CeltEnco
             distortion += d * d;
         }
     distortion = minimum(200.f, distortion);
-    if (static_cast<i32>(coder.tell()) + 3 > budget)
-        two_pass = intra = false;
+    if (static_cast<i32>(coder.tell()) + 3 > budget) two_pass = intra = false;
     const float max_decay = 16.f; // four bands: never the byte-count limit of wider ranges
     const RangeCoder start_state = coder;
     float energy_intra[2][kBands], error_intra[2][kBands];
@@ -413,8 +388,7 @@ __attribute__((minsize)) void quantize_coarse_energy(RangeCoder& coder, CeltEnco
         u8 saved[64];
         const u32 save_bytes = intra_state.front - start_state.front;
         const bool saved_all = save_bytes <= sizeof(saved);
-        if (saved_all)
-            copy_bytes(saved, coder.data + start_state.front, save_bytes);
+        if (saved_all) copy_bytes(saved, coder.data + start_state.front, save_bytes);
         coder = start_state;
         const i32 badness =
             code_coarse_energy(coder, target, st.energy, error, channels, false, budget, max_decay);
@@ -440,8 +414,7 @@ __attribute__((minsize)) void encode_fine_energy(RangeCoder& coder, float energy
                                                  u32 channels) noexcept {
     for (u32 band = kStart; band < kEnd; ++band) {
         const i32 bits = fine[band];
-        if (bits <= 0 || coder.tell() + channels * static_cast<u32>(bits) > coder.size * 8)
-            continue;
+        if (bits <= 0 || coder.tell() + channels * static_cast<u32>(bits) > coder.size * 8) continue;
         const i32 steps = 1 << bits;
         for (u32 c = 0; c < channels; ++c) {
             const i32 q = clamp_value(
@@ -495,12 +468,9 @@ __attribute__((minsize)) void encode_time_frequency(RangeCoder& coder, i8* tf, b
         log_probability = transient ? 4 : 5;
     }
     const i8* const table = kTfSelect[kLm] + 4 * transient;
-    if (select_reserved && table[changed] != table[2 + changed])
-        coder.encode_bit(select != 0, 1);
-    else
-        select = 0;
-    for (u32 band = kStart; band < kEnd; ++band)
-        tf[band] = table[2 * select + static_cast<u32>(tf[band])];
+    if (select_reserved && table[changed] != table[2 + changed]) coder.encode_bit(select != 0, 1);
+    else select = 0;
+    for (u32 band = kStart; band < kEnd; ++band) tf[band] = table[2 * select + static_cast<u32>(tf[band])];
 }
 
 // Left and right apart rather than mid and side when that is the sparser pair, judged on the bands below 4
@@ -584,10 +554,8 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
     }
     transform(in, freq, input_channels, channels, transient);
     band_energies(freq, amplitude, log_energy, channels);
-    if (!second_transform)
-        copy_bytes(log_energy2, log_energy, sizeof(log_energy));
-    if (transient_coded)
-        coder.encode_bit(transient, 3);
+    if (!second_transform) copy_bytes(log_energy2, log_energy, sizeof(log_energy));
+    if (transient_coded) coder.encode_bit(transient, 3);
     float* const x = freq;
     normalize_bands(x, amplitude, channels);
     i32 boosts[kBands];
@@ -635,14 +603,12 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
             const bool more = j < boosts[band];
             coder.encode_bit(more, log_probability);
             tell = static_cast<i32>(coder.tell_fraction());
-            if (!more)
-                break;
+            if (!more) break;
             boost += quantum;
             total_boost += quantum;
             log_probability = 1;
         }
-        if (j)
-            boost_log_probability = maximum(2u, boost_log_probability - 1);
+        if (j) boost_log_probability = maximum(2u, boost_log_probability - 1);
         boosts[band] = boost;
     }
     bool dual_stereo = false;
@@ -655,12 +621,9 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
         const i32 rate = equivalent_rate / 1000, previous = static_cast<i32>(st.intensity);
         i32 i = 0;
         for (; i < 21; ++i)
-            if (rate < kThresholds[i])
-                break;
-        if (i > previous && rate < kThresholds[previous] + kHysteresis[previous])
-            i = previous;
-        if (i < previous && rate > kThresholds[previous - 1] - kHysteresis[previous - 1])
-            i = previous;
+            if (rate < kThresholds[i]) break;
+        if (i > previous && rate < kThresholds[previous] + kHysteresis[previous]) i = previous;
+        if (i < previous && rate > kThresholds[previous - 1] - kHysteresis[previous - 1]) i = previous;
         st.intensity = clamp_value(static_cast<u32>(i), kStart, kEnd);
     }
     constexpr u32 kTrimValue = 5;
@@ -678,15 +641,12 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
                                       total_boost + kByte - 1) >>
                                          (kFractionBits + 3));
         i32 target = maximum(0, vbr_rate - static_cast<i32>((9 * channels + 4) << kFractionBits));
-        if (frame.silk_offset < 100)
-            target += 12 << kFractionBits;
-        if (frame.silk_offset > 100)
-            target -= 18 << kFractionBits;
+        if (frame.silk_offset < 100) target += 12 << kFractionBits;
+        if (frame.silk_offset > 100) target -= 18 << kFractionBits;
         // More for transients and for vowels with strong temporal spikes; a strong transient gets at least
         // enough for its first two bands to fold rather than fill with noise.
         target += static_cast<i32>((tf_estimate - 0.25f) * static_cast<float>(50 << kFractionBits));
-        if (tf_estimate > 0.7f)
-            target = maximum(target, 50 << kFractionBits);
+        if (tf_estimate > 0.7f) target = maximum(target, 50 << kFractionBits);
         target += tell;
         bytes = static_cast<u32>(minimum(
             static_cast<i32>(bytes), maximum(smallest, (target + (kByte >> 1)) >> (kFractionBits + 3))));
@@ -730,8 +690,7 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
     u32 seed = st.range;
     celt_code_bands(coder, shape, allocation, x, channels == 2 ? x + kFrame : nullptr, collapse_masks,
                     &seed);
-    if (anti_collapse_reserve > 0)
-        coder.encode_raw(st.consecutive_transients < 2, 1);
+    if (anti_collapse_reserve > 0) coder.encode_raw(st.consecutive_transients < 2, 1);
     encode_final_energy(coder, st.energy, error, allocation,
                         static_cast<i32>(bytes * 8) - static_cast<i32>(coder.tell()), channels);
 
@@ -739,8 +698,7 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
     for (u32 c = 0; c < channels; ++c)
         for (u32 band = kStart; band < kEnd; ++band)
             st.energy_error[c][band] = clamp_value(error[c][band], -0.5f, 0.5f);
-    if (input_channels == 2 && channels == 1)
-        copy_bytes(st.energy[1], st.energy[0], sizeof(st.energy[0]));
+    if (input_channels == 2 && channels == 1) copy_bytes(st.energy[1], st.energy[0], sizeof(st.energy[0]));
     st.consecutive_transients = transient || transient_disabled ? st.consecutive_transients + 1 : 0;
     st.range = coder.range;
     coder.finish();

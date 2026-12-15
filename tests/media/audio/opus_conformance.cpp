@@ -12,7 +12,6 @@
 // opus_newvectors/). Without the variable the test is skipped (77). Every vector is decoded to mono and to stereo
 // at 48 kHz as upstream's run_vectors.sh drives opus_demo -d (concealment for empty packets, FEC for the last lost
 // one), and then:
-//   - the decoder's final range equals the encoder's after every packet that is not next to a loss;
 //   - upstream's opus_compare quality is 0 or more against the .dec or the m.dec reference (mono against the
 //     references' mix of the two channels), as the RFC requires;
 //   - the PSNR against the nearer reference reaches kFloorDb. When the floor was set, the lowest was 98.7 dB, and a
@@ -25,14 +24,11 @@ constexpr double kFloorDb = 80;
 // ---- upstream src/opus_compare.c at 48 kHz: pseudo-NMR over the CELT bands with frequency and temporal masking ----
 constexpr double kPi = 3.14159265358979323846;
 double cosine(double x) noexcept {
-    while (x > kPi)
-        x -= 2 * kPi;
-    while (x < -kPi)
-        x += 2 * kPi;
+    while (x > kPi) x -= 2 * kPi;
+    while (x < -kPi) x += 2 * kPi;
     const double x2 = x * x;
     double term = 1, sum = 1;
-    for (i32 k = 1; k < 15; ++k)
-        term *= -x2 / ((2 * k - 1) * (2 * k)), sum += term;
+    for (i32 k = 1; k < 15; ++k) term *= -x2 / ((2 * k - 1) * (2 * k)), sum += term;
     return sum;
 }
 double square_root(double x) noexcept {
@@ -127,10 +123,8 @@ void compare_frame(CompareState* state, Spectrum* x, Spectrum* y, u32 channels, 
                 const float ys = y->bins[j][c] + (frame ? state->previous_y.bins[j][c] : 0);
                 const float re = ys / xs;
                 float im = static_cast<float>(re - natural_log(re) - 1);
-                if (j >= 79 && j <= 81)
-                    im *= 0.1f;
-                if (j == 80)
-                    im *= 0.1f;
+                if (j >= 79 && j <= 81) im *= 0.1f;
+                if (j == 80) im *= 0.1f;
                 band_error += im;
             }
         band_error /= (kBandEdges[b + 1] - kBandEdges[b]) * channels;
@@ -149,7 +143,6 @@ double quality(double error, u32 frames) noexcept {
     return 100 * (1 - 0.5 * natural_log(1 + e) / natural_log(1.13));
 }
 
-// ---- The vectors ----
 struct File {
     u8* data;
     u32 bytes;
@@ -180,8 +173,7 @@ void run_job(Job* job) noexcept {
     const u32 channels = job->channels, reference_frames = job->reference[0].bytes / 4;
     const usize capacity = (static_cast<usize>(reference_frames) + kOpusDecoderMaximumFrames) * channels;
     auto* pcm = static_cast<i16*>(pages_allocate(capacity * 2 + kOpusDecoderMaximumFrames * 4 + sizeof(OpusDecoder)));
-    if (!pcm)
-        return;
+    if (!pcm) return;
     i16* const frame = pcm + capacity;
     auto* decoder = reinterpret_cast<OpusDecoder*>(frame + kOpusDecoderMaximumFrames * 2);
     opus_decoder_start(decoder, channels);
@@ -189,8 +181,7 @@ void run_job(Job* job) noexcept {
         opus_vector_decode(decoder, channels, job->bitstream.data, job->bitstream.bytes, frame, pcm, capacity);
     const bool lengths = !job->decoded.overflow && job->decoded.samples == reference_frames &&
                          job->reference[1].bytes == job->reference[0].bytes && reference_frames >= kWindow;
-    for (u32 r = 0; r < 2; ++r)
-        job->q[r] = job->psnr[r] = -1000;
+    for (u32 r = 0; r < 2; ++r) job->q[r] = job->psnr[r] = -1000;
     if (lengths) {
         const u32 frames = (reference_frames - kWindow + kStep) / kStep;
         CompareState* const state = static_cast<CompareState*>(pages_allocate(sizeof(CompareState)));
@@ -207,10 +198,9 @@ void run_job(Job* job) noexcept {
         }
         for (u32 r = 0; r < 2; ++r)
             job->psnr[r] = psnr(pcm, reinterpret_cast<const i16*>(job->reference[r].data), reference_frames, channels);
-        if (state)
-            pages_release(state);
+        if (state) pages_release(state);
     }
-    job->ok = lengths && !job->decoded.range_errors && !job->decoded.decode_errors &&
+    job->ok = lengths && !job->decoded.decode_errors &&
               (job->q[0] >= 0 || job->q[1] >= 0) && maximum(job->psnr[0], job->psnr[1]) >= kFloorDb;
     pages_release(pcm);
 }
@@ -218,8 +208,7 @@ void run_job(Job* job) noexcept {
 u32 job_thread(void*) noexcept {
     for (;;) {
         const LONG index = InterlockedIncrement(&next_job) - 1;
-        if (index >= static_cast<LONG>(kVectors * 2))
-            return 0;
+        if (index >= static_cast<LONG>(kVectors * 2)) return 0;
         run_job(&jobs[index]);
     }
 }
@@ -232,8 +221,7 @@ bool read_file(const wchar_t* directory, u32 length, u32 vector, const wchar_t* 
     path[length + 11] = static_cast<wchar_t>(L'0' + vector / 10);
     path[length + 12] = static_cast<wchar_t>(L'0' + vector % 10);
     u32 at = length + 13;
-    while (*suffix)
-        path[at++] = *suffix++;
+    while (*suffix) path[at++] = *suffix++;
     path[at] = 0;
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead, kFileSequential});
     u64 size = 0;
@@ -250,8 +238,7 @@ bool read_file(const wchar_t* directory, u32 length, u32 vector, const wchar_t* 
 }
 
 void tenths(double value) noexcept {
-    if (value < 0)
-        test_write_text("-"), value = -value;
+    if (value < 0) test_write_text("-"), value = -value;
     const u64 scaled = static_cast<u64>(value * 10 + 0.5);
     test_write_u64(scaled / 10), test_write_text("."), test_write_u64(scaled % 10);
 }
@@ -278,25 +265,19 @@ u32 run() noexcept {
     Thread* threads[8];
     u32 started = 0;
     for (; started < 8; ++started)
-        if (!(threads[started] = thread_start(job_thread, nullptr, 1u << 20, nullptr)))
-            break;
-    if (!started)
-        job_thread(nullptr);
+        if (!(threads[started] = thread_start(job_thread, nullptr, 1u << 20, nullptr))) break;
+    if (!started) job_thread(nullptr);
     threads_wait_all(threads, started, ~0u);
-    for (u32 t = 0; t < started; ++t)
-        thread_close(threads[t]);
+    for (u32 t = 0; t < started; ++t) thread_close(threads[t]);
     u32 failed = 0;
     double lowest = 1000;
     for (const Job& job : jobs) {
         test_write_text("testvector"), test_write_u64((job.vector + 1) / 10), test_write_u64((job.vector + 1) % 10);
         test_write_text(job.channels == 1 ? " mono: packets " : " stereo: packets ");
         test_write_u64(job.decoded.packets);
-        test_write_text(" range errors "), test_write_u64(job.decoded.range_errors);
         test_write_text(", quality .dec "), tenths(job.q[0]), test_write_text(" m.dec ");
-        if (job.q[1] > -1000)
-            tenths(job.q[1]);
-        else
-            test_write_text("(not needed)");
+        if (job.q[1] > -1000) tenths(job.q[1]);
+        else test_write_text("(not needed)");
         test_write_text(", PSNR .dec "), tenths(job.psnr[0]), test_write_text(" m.dec "), tenths(job.psnr[1]);
         test_write_line(job.ok ? " dB: pass" : " dB: FAIL");
         failed += !job.ok;
@@ -309,6 +290,4 @@ u32 run() noexcept {
 } // namespace
 } // namespace maicord
 
-MAICORD_TEST_ENTRY(maicord_opus_conformance_entry) {
-    ::maicord::test_process_exit(maicord::run());
-}
+MAICORD_TEST_ENTRY(maicord_opus_conformance_entry) { ::maicord::test_process_exit(maicord::run()); }

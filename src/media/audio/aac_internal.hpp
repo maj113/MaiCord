@@ -47,17 +47,13 @@ struct Bits {
     u32 total() const noexcept {
         return static_cast<u32>(end - data) * 8;
     }
-    u32 position() const noexcept {
-        return static_cast<u32>(next - data) * 8 - count;
-    }
+    u32 position() const noexcept { return static_cast<u32>(next - data) * 8 - count; }
     bool error() const noexcept { // a read past the frame's end; it stays
         return position() > total();
     }
     // To bit `position` of the frame; past its end is an error.
     void seek(u32 position) noexcept;
-    void skip(u32 bits) noexcept { // any count of bits
-        seek(position() + bits);
-    }
+    void skip(u32 bits) noexcept { seek(position() + bits); }
 };
 
 // A prefix code of SBR or PS in code order: per codeword its first 20 bits as a number (the codeword's bits, then
@@ -72,9 +68,7 @@ float power_quarters(i32 quarters) noexcept;
 double log2_of(double x) noexcept;
 double exp2_of(double x) noexcept;
 // A square root without libm (the instruction).
-__forceinline float root(float x) noexcept {
-    return __builtin_elementwise_sqrt(x);
-}
+__forceinline float root(float x) noexcept { return __builtin_elementwise_sqrt(x); }
 
 // The DCT-IV, y(k) = sum x(j) cos(pi / size (k + 1/2)(j + 1/2)), of 64, 128 and 1024 points, through a complex FFT of
 // half the points between two rotations (P. Duhamel, Y. Mahieux and J. P. Petit, "A fast algorithm for the
@@ -125,8 +119,7 @@ struct Canonical {
 // the transient fixture.
 constexpr u32 kCodeBits = 9;
 
-// ---- SBR (aac_sbr.cpp) ----------------------------------------------------------------------------------------------
-
+// SBR (aac_sbr.cpp)
 constexpr u32 kMaximumEnvelopes = 5;
 constexpr u32 kHighBands = 48; // the most QMF bands SBR replicates
 
@@ -167,8 +160,7 @@ struct SbrChannel {
     alignas(64) float synthesis[1152 + 32 * 128];
 };
 
-// ---- PS (aac_ps.cpp) ----------------------------------------------------------------------------------------------
-
+// PS (aac_ps.cpp)
 constexpr u32 kPsBands = 20;  // parameter bands of the baseline decoder
 constexpr u32 kHybridBands = 71;
 constexpr u32 kHybridRow = 72; // the hybrid signals' rows: 71 bands and a zero, whole vectors of eight
@@ -195,7 +187,6 @@ struct Ps {
     alignas(64) float d_re[kSlots][kHybridRow], d_im[kSlots][kHybridRow];
     float transient[kSlots][kPsBands];
     alignas(32) float band_mix[4][kHybridRow + 8], band_step[4][kHybridRow + 8]; // expand()'s rows
-    // Tables.
     float matrices[46][8][4];
     alignas(32) float hybrid_re[7][8], hybrid_im[7][8]; // [tap][band]: the eight bands of a tap in one vector
     // The decorrelator per all-pass band: the fractional delay, each link's fractional delay and its coefficient
@@ -205,7 +196,7 @@ struct Ps {
 };
 
 struct Sbr {
-    u32 rate;                    // the output rate
+    u32 rate;
     bool started, reset;         // a valid header seen; its tables changed this frame
     bool present, coupling;      // the frame carried SBR data; its stereo coupling
     bool header_present, staged_reset;
@@ -224,7 +215,6 @@ struct Sbr {
     float gains[kMaximumEnvelopes][2][kHighBands]; // per envelope: the gains, the noise levels
     float sine_gain[kMaximumEnvelopes][kHighBands];
     alignas(64) float work[3][kBands];
-    // Tables.
     alignas(64) float analysis_window[320], synthesis_window[640];
     float noise_re[512 + kHighBands], noise_im[512 + kHighBands];
     u32 codes[604 + 210];
@@ -253,7 +243,6 @@ struct Aac {
     u8 shape[2], edge_shape; // the last frame's window shapes; the shape of rise_edge plus 1, 0 for none
     aac::Channel channel[2];
     u8 mid_side[aac::kMaximumBands];
-    // The filter bank's arrays start on cache lines.
     alignas(64) float overlap[2][aac::kLines];
     // The core's output of the frame. Before that, its bytes hold the frame being decoded and zeros after it (Bits).
     alignas(64) float pcm[2][aac::kLines + 8];

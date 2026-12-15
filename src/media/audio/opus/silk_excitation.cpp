@@ -95,8 +95,7 @@ void set_shaping(Subframe& sub, const SilkShape& shape, u32 k, float w, u32 orde
     sub.entry[1] = pair(w2 * w2, 0.f);
     sub.carry = splat8(w2 * w2);
     // silk_noise_shape clears each row before it writes the first `order` coefficients.
-    for (u32 p = 0; p < kPairs; ++p)
-        sub.ar[p] = pair(shape.ar[k][2 * p], shape.ar[k][2 * p + 1]);
+    for (u32 p = 0; p < kPairs; ++p) sub.ar[p] = pair(shape.ar[k][2 * p], shape.ar[k][2 * p + 1]);
     sub.blocks = (order + 3) / 4;
     sub.harmonic = shape.harmonic_gain[k];
     sub.tilt = splat4(shape.tilt[k]);
@@ -181,20 +180,16 @@ void scale_states(SilkQuantizerState* nsq, Decisions& d, const i16* x, i32* scal
     const i32 gain = frame.gains_q16[subframe];
     i32 inverse_q31 = inverse_q(maximum(gain, 1), 47);
     const i32 inverse_q26 = round_shift(inverse_q31, 5);
-    for (u32 i = 0; i < kSilkSubframe; ++i)
-        scaled[i] = multiply_high(x[i], inverse_q26);
+    for (u32 i = 0; i < kSilkSubframe; ++i) scaled[i] = multiply_high(x[i], inverse_q26);
     if (nsq->rewhite) {
-        if (subframe == 0)
-            inverse_q31 = shift_left(multiply_high_16(inverse_q31, frame.ltp_scale_q14), 2);
+        if (subframe == 0) inverse_q31 = shift_left(multiply_high_16(inverse_q31, frame.ltp_scale_q14), 2);
         for (i32 i = nsq->ltp_index - lag - static_cast<i32>(kLtpTaps / 2); i < nsq->ltp_index; ++i)
             ltp_q15[i] = multiply_high_16(inverse_q31, whitened[i]);
     }
-    if (gain == nsq->previous_gain_q16)
-        return;
+    if (gain == nsq->previous_gain_q16) return;
     const i32 adjust = divide_q(nsq->previous_gain_q16, gain, 16);
     const float factor = static_cast<float>(adjust) * (1.f / 65536);
-    for (i32 i = nsq->ltp_shape_index - kPast; i < nsq->ltp_shape_index; ++i)
-        nsq->ltp_shape[i] *= factor;
+    for (i32 i = nsq->ltp_shape_index - kPast; i < nsq->ltp_shape_index; ++i) nsq->ltp_shape[i] *= factor;
     if (voiced && !nsq->rewhite)
         for (i32 i = nsq->ltp_index - lag - static_cast<i32>(kLtpTaps / 2); i < nsq->ltp_index - delay; ++i)
             ltp_q15[i] = multiply_high(adjust, ltp_q15[i]);
@@ -203,8 +198,7 @@ void scale_states(SilkQuantizerState* nsq, Decisions& d, const i16* x, i32* scal
     for (u32 i = 0; i < kOrder; ++i)
         for (u32 k = 0; k < kLanes; ++k)
             d.lpc[i][k] = multiply_high(adjust, static_cast<i32>(d.lpc[i][k]));
-    for (F8& sections : d.chain)
-        sections *= factor;
+    for (F8& sections : d.chain) sections *= factor;
     for (I8* history : d.past)
         for (u32 i = 0; i < kDecisionDelay; ++i) {
             history[i][kPrediction] = multiply_high(adjust, history[i][kPrediction]);
@@ -232,8 +226,7 @@ MAICORD_HASWELL_FMA void quantize_subframe(SilkQuantizerState* nsq, Decisions& d
     I4 cost = d.cost_q10;
     F4 difference = d.difference, lf_ar = d.lf_ar;
     F4 shape;
-    for (u32 k = 0; k < kLanes; ++k)
-        shape[k] = as<float>(d.past[k][newest][kShape]);
+    for (u32 k = 0; k < kLanes; ++k) shape[k] = as<float>(d.past[k][newest][kShape]);
     for (i32 i = 0; i < static_cast<i32>(kSilkSubframe); ++i) {
         // Long-term prediction and harmonic noise shaping: the same for every history, a pitch period back.
         i32 ltp_prediction = 0;
@@ -328,13 +321,11 @@ MAICORD_HASWELL_FMA void quantize_subframe(SilkQuantizerState* nsq, Decisions& d
             const auto permute = [](auto v, I8 map) MAICORD_HASWELL noexcept {
                 return as<decltype(v)>(_mm256_permutevar8x32_epi32(as<__m256i>(v), as<__m256i>(map)));
             };
-            for (u32 p = 0; p < 2 * sub.blocks; ++p)
-                d.chain[p] = permute(d.chain[p], sections);
+            for (u32 p = 0; p < 2 * sub.blocks; ++p) d.chain[p] = permute(d.chain[p], sections);
             const I8 outputs = (lanes8 >> 1) == into ? (lanes8 & 1) + 2 * source : lanes8;
             for (i32 j = i + 1; j < i + static_cast<i32>(kOrder); ++j)
                 d.lpc[j] = permute(d.lpc[j], outputs);
-            for (u32 j = 0; j < kDecisionDelay; ++j)
-                d.past[to][j] = d.past[from][j];
+            for (u32 j = 0; j < kDecisionDelay; ++j) d.past[to][j] = d.past[from][j];
         }
         if (sub.index > 0 || i >= delay) {
             const I8 settled = d.past[winner][oldest];
@@ -375,8 +366,7 @@ MAICORD_HASWELL_FMA void quantize_subframe(SilkQuantizerState* nsq, Decisions& d
         d.past[3][newest] = as<I8>(__builtin_shufflevector(high, high2, 2, 3, 10, 11, 6, 7, 14, 15));
         delayed_gain[newest] = gain_q10;
     }
-    for (u32 j = 0; j < kOrder; ++j)
-        d.lpc[j] = d.lpc[kSilkSubframe + j];
+    for (u32 j = 0; j < kOrder; ++j) d.lpc[j] = d.lpc[kSilkSubframe + j];
     d.seed = as<I4>(seed);
     d.cost_q10 = cost;
     d.difference = difference;
@@ -403,13 +393,11 @@ void silk_quantize(SilkQuantizerState* nsq, SilkIndices* indices, const i16* x, 
     d.cost_q10 = I4{};
     d.lf_ar = splat4(nsq->lf_ar);
     d.difference = splat4(nsq->difference);
-    for (u32 p = 0; p < kPairs; ++p)
-        d.chain[p] = pair(nsq->ar_shape[2 * p], nsq->ar_shape[2 * p + 1]);
+    for (u32 p = 0; p < kPairs; ++p) d.chain[p] = pair(nsq->ar_shape[2 * p], nsq->ar_shape[2 * p + 1]);
     for (u32 i = 0; i < kOrder; ++i)
         d.lpc[i] = L4{nsq->lpc_q14[i], nsq->lpc_q14[i], nsq->lpc_q14[i], nsq->lpc_q14[i]};
     clear_bytes(d.past, sizeof(d.past));
-    for (I8* history : d.past)
-        history[0][kShape] = as<i32>(nsq->ltp_shape[kSilkHistory - 1]);
+    for (I8* history : d.past) history[0][kShape] = as<i32>(nsq->ltp_shape[kSilkHistory - 1]);
     const i32 offset_q10 = kQuantizationOffsets[indices->signal >> 1][indices->offset];
     i32 newest = 0;
     // A decision must be final before the long-term predictor reads it.
@@ -481,8 +469,7 @@ void silk_quantize(SilkQuantizerState* nsq, SilkIndices* indices, const i16* x, 
     const u32 best = least_cost(d.cost_q10, idle);
     indices->seed = static_cast<i8>(d.seed_start[best]);
     flush(frame.gains_q16[kSilkSubframes - 1] >> 6, 8);
-    for (u32 i = 0; i < kOrder; ++i)
-        nsq->lpc_q14[i] = static_cast<i32>(d.lpc[i][best]);
+    for (u32 i = 0; i < kOrder; ++i) nsq->lpc_q14[i] = static_cast<i32>(d.lpc[i][best]);
     for (u32 p = 0; p < kPairs; ++p) {
         nsq->ar_shape[2 * p] = d.chain[p][best];
         nsq->ar_shape[2 * p + 1] = d.chain[p][4 + best];

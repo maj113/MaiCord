@@ -1,4 +1,5 @@
 #include "maicord/media/audio/wave_pcm.hpp"
+#include "maicord/core/byte_order.hpp"
 
 namespace maicord {
 namespace {
@@ -8,14 +9,6 @@ struct WaveFixture {
     float samples[16];
     WavePcmSource source;
 } fixture{};
-void put16(u8* p, u16 v) noexcept {
-    p[0] = static_cast<u8>(v);
-    p[1] = static_cast<u8>(v >> 8);
-}
-void put32(u8* p, u32 v) noexcept {
-    for (u32 i = 0; i < 4; ++i)
-        p[i] = static_cast<u8>(v >> (i * 8));
-}
 void begin() noexcept {
     fixture.count = 12;
     copy_bytes(fixture.bytes, "RIFF", 4);
@@ -24,37 +17,35 @@ void begin() noexcept {
 u32 chunk(const char* name, ConstSlice<u8> bytes) noexcept {
     const u32 start = fixture.count;
     copy_bytes(fixture.bytes + start, name, 4);
-    put32(fixture.bytes + start + 4, bytes.count);
+    byte_store_le32(fixture.bytes + start + 4, bytes.count);
     copy_bytes(fixture.bytes + start + 8, bytes.data, bytes.count);
     fixture.count += 8 + bytes.count;
     if (bytes.count & 1)
         fixture.bytes[fixture.count++] = 0xa5; // Padding has no sample meaning.
-    put32(fixture.bytes + 4, fixture.count - 8);
+    byte_store_le32(fixture.bytes + 4, fixture.count - 8);
     return start + 8;
 }
 void format(u16 tag, u16 channels, u16 bits, u32 rate = 48000, bool extensible = false, u16 valid_bits = 0,
             u32 mask = 0) noexcept {
     u8 fmt[40]{};
-    put16(fmt, extensible ? 0xfffe : tag);
-    put16(fmt + 2, channels);
-    put32(fmt + 4, rate);
+    byte_store_le16(fmt, extensible ? 0xfffe : tag);
+    byte_store_le16(fmt + 2, channels);
+    byte_store_le32(fmt + 4, rate);
     const u16 align = static_cast<u16>(channels * (bits / 8));
-    put32(fmt + 8, rate * align);
-    put16(fmt + 12, align);
-    put16(fmt + 14, bits);
+    byte_store_le32(fmt + 8, rate * align);
+    byte_store_le16(fmt + 12, align);
+    byte_store_le16(fmt + 14, bits);
     if (extensible) {
-        put16(fmt + 16, 22);
-        put16(fmt + 18, valid_bits ? valid_bits : bits);
-        put32(fmt + 20, mask);
-        put32(fmt + 24, tag);
+        byte_store_le16(fmt + 16, 22);
+        byte_store_le16(fmt + 18, valid_bits ? valid_bits : bits);
+        byte_store_le32(fmt + 20, mask);
+        byte_store_le32(fmt + 24, tag);
         const u8 tail[12]{0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71};
         copy_bytes(fmt + 28, tail, 12);
     }
     fixture.fmt_offset = chunk("fmt ", {fmt, extensible ? 40u : 16u});
 }
-void samples(ConstSlice<u8> bytes) noexcept {
-    fixture.data_offset = chunk("data", bytes);
-}
+void samples(ConstSlice<u8> bytes) noexcept { fixture.data_offset = chunk("data", bytes); }
 bool parse() noexcept {
     return wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count}) == WavePcmError::none;
 }
@@ -134,24 +125,23 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
         begin();
         format(3, 2, 32, 48000, ext != 0, 32, ext ? 3 : 0);
         u8 ieee[16]{};
-        put32(ieee, 0x3f000000);
-        put32(ieee + 4, 0xbf000000);
-        put32(ieee + 8, 0x40000000);
-        put32(ieee + 12, 0xc0000000);
+        byte_store_le32(ieee, 0x3f000000);
+        byte_store_le32(ieee + 4, 0xbf000000);
+        byte_store_le32(ieee + 8, 0x40000000);
+        byte_store_le32(ieee + 12, 0xc0000000);
         samples({ieee, 16});
         check(parse() && fixture.source.encoding == WavePcmEncoding::ieee_float &&
                   wave_pcm_decode(fixture.source, 0, 2, {fixture.samples, 4}).ok() &&
                   fixture.samples[0] == 0.5f && fixture.samples[1] == -0.5f && fixture.samples[2] == 1 &&
                   fixture.samples[3] == -1,
               "wave standard and extensible IEEE float32 preserve stereo values with bounded clipping");
-        put32(fixture.bytes + fixture.data_offset + 12, 0x7fc00001);
-        for (auto& sample : fixture.samples)
-            sample = 9;
+        byte_store_le32(fixture.bytes + fixture.data_offset + 12, 0x7fc00001);
+        for (auto& sample : fixture.samples) sample = 9;
         check(wave_pcm_decode(fixture.source, 0, 2, {fixture.samples, 4}).error ==
                       WavePcmError::malformed &&
                   fixture.samples[0] == 9 && fixture.samples[3] == 9,
               "wave float NaN later in a block fails before any output sample write");
-        put32(fixture.bytes + fixture.data_offset + 12, 0x7f800000);
+        byte_store_le32(fixture.bytes + fixture.data_offset + 12, 0x7f800000);
         check(wave_pcm_decode(fixture.source, 0, 2, {fixture.samples, 4}).error ==
                       WavePcmError::malformed &&
                   fixture.samples[0] == 9,
@@ -168,12 +158,12 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
         check(wave_pcm_parse(&fixture.source, {fixture.bytes, cut}) != WavePcmError::none &&
                   unchanged(retained),
               "wave every truncated prefix rejects without replacing retained metadata");
-    put32(fixture.bytes + 4, fixture.count - 9);
+    byte_store_le32(fixture.bytes + 4, fixture.count - 9);
     check(wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count}) == WavePcmError::malformed &&
               unchanged(retained),
           "wave exact RIFF length rejects trailing bytes instead of hiding a second container");
-    put32(fixture.bytes + 4, fixture.count - 8);
-    put32(fixture.bytes + fixture.data_offset - 4, 0xffffffffu);
+    byte_store_le32(fixture.bytes + 4, fixture.count - 8);
+    byte_store_le32(fixture.bytes + fixture.data_offset - 4, 0xffffffffu);
     check(wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count}) == WavePcmError::truncated &&
               unchanged(retained),
           "wave overflowing chunk size is bounded using wide arithmetic before data access");
@@ -186,7 +176,7 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
     format(1, 1, 8);
     samples({pcm16, 1});
     --fixture.count;
-    put32(fixture.bytes + 4, fixture.count - 8);
+    byte_store_le32(fixture.bytes + 4, fixture.count - 8);
     check(wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count}) == WavePcmError::truncated,
           "wave odd data requires the RIFF word padding byte");
     begin();
@@ -222,28 +212,28 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
         auto* fmt = fixture.bytes + fixture.fmt_offset;
         switch (issue) {
         case 0:
-            put16(fmt + 18, 0);
+            byte_store_le16(fmt + 18, 0);
             break;
         case 1:
-            put16(fmt + 18, 25);
+            byte_store_le16(fmt + 18, 25);
             break;
         case 2:
-            put16(fmt + 12, 4);
+            byte_store_le16(fmt + 12, 4);
             break;
         case 3:
-            put32(fmt + 8, 1);
+            byte_store_le32(fmt + 8, 1);
             break;
         case 4:
-            put16(fmt + 16, 21);
+            byte_store_le16(fmt + 16, 21);
             break;
         case 5:
-            put32(fmt + 20, 3);
+            byte_store_le32(fmt + 20, 3);
             break;
         case 6:
             fmt[28] = 1;
             break;
         default:
-            put32(fmt + 24, 6);
+            byte_store_le32(fmt + 24, 6);
             break;
         }
         const auto error = wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count});
@@ -274,8 +264,7 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
     check(wave_pcm_parse(&fixture.source, {fixture.bytes, fixture.count}) == WavePcmError::unsupported,
           "wave RF64 requires a distinct implementation and remains unsupported");
     begin();
-    for (u32 i = 0; i < kWavePcmMaximumChunks - 2; ++i)
-        chunk("JUNK", {nullptr, 0});
+    for (u32 i = 0; i < kWavePcmMaximumChunks - 2; ++i) chunk("JUNK", {nullptr, 0});
     format(1, 1, 16);
     samples({pcm16, 4});
     check(parse(), "wave accepts exactly the bounded chunk inventory without an index allocation");
@@ -292,12 +281,11 @@ void test_wave_pcm(void (*check)(bool, const char*) noexcept) noexcept {
     format(1, 1, 8, 16000);
     fixture.data_offset = fixture.count + 8;
     copy_bytes(fixture.bytes + fixture.count, "data", 4);
-    put32(fixture.bytes + fixture.count + 4, 32001);
-    for (u32 i = 0; i < 32001; ++i)
-        fixture.bytes[fixture.data_offset + i] = 128;
+    byte_store_le32(fixture.bytes + fixture.count + 4, 32001);
+    for (u32 i = 0; i < 32001; ++i) fixture.bytes[fixture.data_offset + i] = 128;
     fixture.count += 8 + 32002;
     fixture.bytes[fixture.count - 1] = 0;
-    put32(fixture.bytes + 4, fixture.count - 8);
+    byte_store_le32(fixture.bytes + 4, fixture.count - 8);
     check(parse() && fixture.source.total_frames == 32001 &&
               wave_pcm_decode(fixture.source, 32000, 8192, {fixture.samples, 1}).ok() &&
               fixture.samples[0] == 0,

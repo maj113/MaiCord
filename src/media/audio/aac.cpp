@@ -23,14 +23,13 @@ constexpr u32 kSampleRates[13] = {96000, 88200, 64000, 48000, 44100, 32000, 2400
 // I0(x) by its power series.
 double bessel_i0(double x) noexcept {
     double term = 1.0, sum = 1.0;
-    for (u32 k = 1; k < 60; ++k)
-        sum += term *= x * x * 0.25 / (static_cast<double>(k) * k);
+    for (u32 k = 1; k < 60; ++k) sum += term *= x * x * 0.25 / (static_cast<double>(k) * k);
     return sum;
 }
 
 } // namespace
 
-// ---- Mathematics without a library: the tables are built once per decoder, in double precision -------------------
+// Mathematics without a library: the tables are built once per decoder, in double precision.
 
 // By their power series, after the whole turns are taken off: within half a turn 14 terms reach double precision.
 __attribute__((minsize)) void cos_sin(double angle, double* cosine, double* sine) noexcept {
@@ -58,12 +57,9 @@ __declspec(noinline) __attribute__((minsize)) float power43(u32 q) noexcept {
     constexpr u64 one = 0x3ff0000000000000ull;
     const double x = q;
     double cube_root = __builtin_bit_cast(double, one + (__builtin_bit_cast(u64, x) - one) / 3);
-    for (u32 i = 0; i < 4; ++i)
-        cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
+    for (u32 i = 0; i < 4; ++i) cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
     return q ? static_cast<float>(x * cube_root) : 0.0f;
 }
-
-// ---- The transform ------------------------------------------------------------------------------------------------
 
 namespace {
 
@@ -84,7 +80,6 @@ MAICORD_HASWELL_FMA __forceinline F8 multiply_add(F8 a, F8 b, F8 c) noexcept {
 template <typename V> struct Complex {
     V re, im;
 };
-// The values at re / im times the factors at wr / wi.
 template <typename V>
 MAICORD_HASWELL_FMA __forceinline Complex<V> rotate(const float* re, const float* im, const float* wr,
                                                     const float* wi) noexcept {
@@ -221,7 +216,6 @@ void circle(float* cosines, float* sines, u32 count, double first, double step, 
     }
 }
 
-// The rotations of each size and the FFT twiddles.
 void build_transform(Transform& t) noexcept {
     float* rotation = t.rotations;
     for (u32 size = kLines; size >= 64; size = size == kLines ? kShortLines : size / 2) {
@@ -251,19 +245,14 @@ void build_windows(Aac& d) noexcept {
             return bessel_i0(kPi * (kind == 0 ? 4.0 : 6.0) * __builtin_elementwise_sqrt(1.0 - x * x));
         };
         double total = 0, sum = 0;
-        for (u32 j = 0; j <= n; ++j)
-            total += term(j);
+        for (u32 j = 0; j <= n; ++j) total += term(j);
         for (u32 j = 0; j < n; ++j)
             rise[n + j] = static_cast<float>(__builtin_elementwise_sqrt((sum += term(j)) / total));
     }
 }
 
-// ---- Entropy-coded data ------------------------------------------------------------------------------------------
-
 // A symbol's row in symbol_power and symbol_signs: a quadruple (the first 324 symbols) has two rows, a pair one.
-u32 symbol_row(u32 index) noexcept {
-    return index < 324 ? 2 * index : index + 324;
-}
+u32 symbol_row(u32 index) noexcept { return index < 324 ? 2 * index : index + 324; }
 // A codeword's entry: its symbol's row (for the scalefactor book, 11, its index) << 5 | the bits to pass, which
 // are the codeword's `length` and a sign bit per marked value (symbol_signs, built before).
 u32 symbol_entry(const Aac& d, u32 book, u32 index, u32 length) noexcept {
@@ -302,8 +291,7 @@ void build_books(Aac& d) noexcept {
 // sign bits and the stream's next four bits, the sign bit of each value's float, in its top byte.
 void build_symbols(Aac& d) noexcept {
     float* const power = d.power43;
-    for (u32 q = 0; q < kPowerEntries; ++q)
-        power[q] = power43(q);
+    for (u32 q = 0; q < kPowerEntries; ++q) power[q] = power43(q);
     for (u32 book = 0; book < 11; ++book) {
         const u32 values = book < 4 ? 4 : 2, bits = book < 4 ? 2 : book == 10 ? 5 : 4;
         const i32 offset = book < 2 ? -1 : book == 4 || book == 5 ? -4 : 0;
@@ -329,10 +317,8 @@ void build_symbols(Aac& d) noexcept {
 
 // The scalefactor band offsets of layout `row` (offsets[0], zero, stays), from its widths (aac_tables.inc); its count.
 u8 band_offsets(const u8* rows, const u8* widths, u32 row, u16* offsets) noexcept {
-    for (u32 r = 0; r < row; ++r)
-        widths += rows[r];
-    for (u32 i = 0; i < rows[row]; ++i)
-        offsets[i + 1] = static_cast<u16>(offsets[i] + 4 * widths[i]);
+    for (u32 r = 0; r < row; ++r) widths += rows[r];
+    for (u32 i = 0; i < rows[row]; ++i) offsets[i + 1] = static_cast<u16>(offsets[i] + 4 * widths[i]);
     return rows[row];
 }
 #pragma clang attribute pop
@@ -376,8 +362,7 @@ i32 prefix_decode(const u32* code, u32 count, Bits& b) noexcept {
     u32 low = 0;
     while (count > 1) {
         const u32 half = count / 2;
-        if (code[low + half] >> 12 <= w)
-            low += half;
+        if (code[low + half] >> 12 <= w) low += half;
         count -= half;
     }
     b.advance((code[low] >> 7) & 31);
@@ -398,21 +383,17 @@ AacError parse_ics_info(const Aac& d, Bits& b, Ics& ics) noexcept {
     // A short block's seven grouping bits: a one keeps the next window in the group. A long block's one bit announces
     // predictor data: AAC Main, not LC.
     const u32 grouping = b.get(is_short ? 7 : 1);
-    if (!is_short && grouping)
-        return AacError::unsupported;
+    if (!is_short && grouping) return AacError::unsupported;
     ics.groups = 1, ics.group_length[0] = 1;
     for (u32 i = 0; is_short && i < 7; ++i) {
-        if ((grouping >> (6 - i)) & 1u)
-            ++ics.group_length[ics.groups - 1];
-        else
-            ics.group_length[ics.groups++] = 1;
+        if ((grouping >> (6 - i)) & 1u) ++ics.group_length[ics.groups - 1];
+        else ics.group_length[ics.groups++] = 1;
     }
     ics.windows = is_short ? 8 : 1;
     ics.num_swb = is_short ? d.short_count : d.long_count;
     ics.bands = is_short ? d.short_bands : d.long_bands;
     ics.tns_max_bands = (is_short ? kAacTnsMaxBandsShort : kAacTnsMaxBandsLong)[d.rate_index];
-    if (b.error())
-        return AacError::truncated;
+    if (b.error()) return AacError::truncated;
     return ics.max_sfb > ics.num_swb ? AacError::invalid_stream : AacError::none;
 }
 
@@ -424,20 +405,16 @@ AacError parse_sections(Bits& b, Channel& c) noexcept {
     for (u32 g = 0; g < ics.groups; ++g) {
         u32 k = 0;
         while (k < ics.max_sfb) {
-            if (b.error())
-                return AacError::truncated;
+            if (b.error()) return AacError::truncated;
             const u32 book = b.get(4);
-            if (book == kReservedBook)
-                return AacError::invalid_stream;
+            if (book == kReservedBook) return AacError::invalid_stream;
             u32 length = 0, increment;
             do {
                 increment = b.get(length_bits);
                 length += increment;
             } while (increment == escape && !b.error());
-            if (k + length > ics.max_sfb)
-                return AacError::invalid_stream;
-            for (u32 i = 0; i < length; ++i)
-                c.band_type[index + k + i] = static_cast<u8>(book);
+            if (k + length > ics.max_sfb) return AacError::invalid_stream;
+            for (u32 i = 0; i < length; ++i) c.band_type[index + k + i] = static_cast<u8>(book);
             k += length;
         }
         index += ics.max_sfb;
@@ -469,8 +446,7 @@ AacError parse_scalefactors(const Aac& d, Bits& b, Channel& c, u32 global_gain) 
             }
             value = running[kind] + delta;
             const i32 bounded = value < kLow[kind] ? kLow[kind] : value > kHigh[kind] ? kHigh[kind] : value;
-            if (kind == 0 && bounded != value)
-                return AacError::invalid_stream;
+            if (kind == 0 && bounded != value) return AacError::invalid_stream;
             running[kind] = value = bounded;
         }
         c.value[index] = static_cast<i16>(value);
@@ -480,17 +456,14 @@ AacError parse_scalefactors(const Aac& d, Bits& b, Channel& c, u32 global_gain) 
 
 AacError parse_pulses(Bits& b, Channel& c) noexcept {
     c.pulse_count = 0;
-    if (!b.get(1))
-        return AacError::none;
+    if (!b.get(1)) return AacError::none;
     const u32 count = b.get(2) + 1, start_band = b.get(6);
-    if (c.ics.sequence == kEightShort || start_band >= c.ics.num_swb)
-        return AacError::invalid_stream;
+    if (c.ics.sequence == kEightShort || start_band >= c.ics.num_swb) return AacError::invalid_stream;
     u32 position = c.ics.bands[start_band];
     for (u32 i = 0; i < count; ++i) {
         position += b.get(5);
         const u32 amplitude = b.get(4);
-        if (position >= kLines)
-            return AacError::invalid_stream;
+        if (position >= kLines) return AacError::invalid_stream;
         c.pulse_position[i] = static_cast<u16>(position);
         c.pulse_amplitude[i] = static_cast<u8>(amplitude);
     }
@@ -513,25 +486,21 @@ AacError parse_tns(Bits& b, Channel& c) noexcept {
     const bool is_short = ics.sequence == kEightShort;
     for (u32 w = 0; w < ics.windows; ++w) {
         c.tns_filters[w] = static_cast<u8>(b.get(is_short ? 1 : 2));
-        if (!c.tns_filters[w])
-            continue;
+        if (!c.tns_filters[w]) continue;
         const u32 resolution_bits = b.get(1) + 3;
         for (u32 f = 0; f < c.tns_filters[w]; ++f) {
             c.tns_length[w][f] = static_cast<u8>(b.get(is_short ? 4 : 6));
             const u32 order = b.get(is_short ? 3 : 5);
-            if (order > (is_short ? 7u : 12u))
-                return AacError::invalid_stream;
+            if (order > (is_short ? 7u : 12u)) return AacError::invalid_stream;
             c.tns_order[w][f] = static_cast<u8>(order);
-            if (!order)
-                continue;
+            if (!order) continue;
             c.tns_direction[w][f] = static_cast<u8>(b.get(1));
             const u32 bits = resolution_bits - b.get(1); // less coefficient compression
             const u32 sign = 1u << (bits - 1);           // the index is signed: `bits` bits of two's complement
             for (u32 i = 0; i < order; ++i)
                 c.tns_coefficient[w][f][i] = kTnsSine[resolution_bits - 3][((b.get(bits) ^ sign) - sign) & 15];
         }
-        if (b.error())
-            return AacError::truncated;
+        if (b.error()) return AacError::truncated;
     }
     return AacError::none;
 }
@@ -573,8 +542,7 @@ bool read_band(const Aac& d, Bits& bits, u32 book, float gain, float* out, u32 w
     bool valid = true;
     Bits b = bits;
     for (u32 k = 0; k < width; k += step) {
-        if (!(k & step))
-            b.fill();
+        if (!(k & step)) b.fill();
         const u64 w = b.window;
         const u32 entry = codeword(d, book - 1, w), index = entry >> 5, passed = entry & 31;
         b.advance(passed);
@@ -601,8 +569,7 @@ constexpr U4 kAdds = {kAdd, kAdd * (kStep + 1), kAdd * (kStep2 + kStep + 1), kAd
 __declspec(noinline) __attribute__((minsize)) void apply_pulses(Channel& c) noexcept {
     for (u32 i = 0; i < c.pulse_count; ++i) {
         u32 sfb = 0;
-        while (c.ics.bands[sfb + 1] <= c.pulse_position[i])
-            ++sfb;
+        while (c.ics.bands[sfb + 1] <= c.pulse_position[i]) ++sfb;
         if (sfb >= c.ics.max_sfb || c.band_type[sfb] == kZeroBook || c.band_type[sfb] >= kNoiseBook)
             continue;
         const float gain = power_quarters(c.value[sfb] - 100);
@@ -625,8 +592,7 @@ AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
     for (u32 g = 0; g < ics.groups; ++g) {
         for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
             const u32 book = c.band_type[index];
-            if (book == kZeroBook || book > kNoiseBook)
-                continue;
+            if (book == kZeroBook || book > kNoiseBook) continue;
             const u32 start = ics.bands[sfb], width = ics.bands[sfb + 1] - start; // a multiple of 4 lines
             const float gain = power_quarters(c.value[index] - (book == kNoiseBook ? 0 : 100));
             for (u32 w = 0; w < ics.group_length[g]; ++w) {
@@ -642,8 +608,7 @@ AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
                         state = state * kSteps[3] + kAdds[3];
                     }
                     const F4 scale = splat4(sum4(energy) > 0 ? gain / root(sum4(energy)) : 0.0f);
-                    for (u32 k = 0; k < width; k += 4)
-                        store4(out + k, load4(out + k) * scale);
+                    for (u32 k = 0; k < width; k += 4) store4(out + k, load4(out + k) * scale);
                 } else {
                     // The two floats after the band are another band's (or, at the end of a short window, the next
                     // window's): read_band's last pair runs over them.
@@ -656,8 +621,7 @@ AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
         }
         window += ics.group_length[g];
     }
-    if (c.pulse_count)
-        apply_pulses(c);
+    if (c.pulse_count) apply_pulses(c);
     return AacError::none;
 }
 
@@ -705,24 +669,20 @@ __attribute__((minsize)) void apply_tns(Channel& c) noexcept {
             const u32 top = bottom;
             bottom = top > c.tns_length[w][f] ? top - c.tns_length[w][f] : 0;
             const u32 order = c.tns_order[w][f];
-            if (!order)
-                continue;
+            if (!order) continue;
             // The reflection coefficients as the coefficients of the all-pole filter (the step-up recursion). These
             // loops stay plain: 12 taps at most.
             float lpc[13] = {1.0f}, next[13];
             for (u32 m = 1; m <= order; ++m) {
                 const float k = c.tns_coefficient[w][f][m - 1];
 #pragma clang loop vectorize(disable) unroll(disable)
-                for (u32 i = 1; i < m; ++i)
-                    next[i] = lpc[i] + k * lpc[m - i];
+                for (u32 i = 1; i < m; ++i) next[i] = lpc[i] + k * lpc[m - i];
 #pragma clang loop vectorize(disable) unroll(disable)
-                for (u32 i = 1; i < m; ++i)
-                    lpc[i] = next[i];
+                for (u32 i = 1; i < m; ++i) lpc[i] = next[i];
                 lpc[m] = k;
             }
             const u32 start_line = ics.bands[minimum(bottom, limit)], end_line = ics.bands[minimum(top, limit)];
-            if (end_line <= start_line)
-                continue;
+            if (end_line <= start_line) continue;
             // Upward from the first line, or downward from the last: each line less the filter of the lines before,
             // from the oldest to the newest, so only the last step waits for the line before (kept in a register).
             const i32 stride = c.tns_direction[w][f] ? -1 : 1;
@@ -733,15 +693,12 @@ __attribute__((minsize)) void apply_tns(Channel& c) noexcept {
                 u32 i = minimum(m, order);
                 const float* past = at - stride * static_cast<i32>(i);
 #pragma clang loop vectorize(disable) unroll(disable)
-                for (; i > 1; --i, past += stride)
-                    value -= *past * lpc[i];
+                for (; i > 1; --i, past += stride) value -= *past * lpc[i];
                 *at = last = value - last * lpc[1];
             }
         }
     }
 }
-
-// ---- The filterbank ----------------------------------------------------------------------------------------------
 
 // The IMDCT x of `size` lines is the DCT-IV y unfolded: x(m) = y(size / 2 + m) below size / 2, -y(3 size / 2 - 1 - m)
 // up to 3 size / 2, -y(m - 3 size / 2) above. Its first half times `rise` goes to `first` (added to `base`), its
@@ -778,8 +735,7 @@ __attribute__((minsize)) void synthesize(Aac& d, u32 ch, const Channel& c) noexc
                 d.edge_shape = static_cast<u8>(shape + 1);
                 clear_bytes(d.rise_edge, 448 * sizeof(float));
                 copy_bytes(d.rise_edge + 448, d.rise_short[shape], sizeof(d.rise_short[0]));
-                for (u32 n = 576; n < kLines; n += 8)
-                    store8(d.rise_edge + n, splat8(1.0f));
+                for (u32 n = 576; n < kLines; n += 8) store8(d.rise_edge + n, splat8(1.0f));
             }
             (stop ? rise : fall) = d.rise_edge;
         }
@@ -793,14 +749,11 @@ __attribute__((minsize)) void synthesize(Aac& d, u32 ch, const Channel& c) noexc
             unfold(d.spectrum, kShortLines, at, w == 0 ? d.rise_short[previous] : d.rise_short[current],
                    d.rise_short[current], at, at + kShortLines, true);
         }
-        for (u32 n = 0; n < kLines; n += 8)
-            store8(d.pcm[ch] + n, load8(z + n) + load8(d.overlap[ch] + n));
+        for (u32 n = 0; n < kLines; n += 8) store8(d.pcm[ch] + n, load8(z + n) + load8(d.overlap[ch] + n));
         copy_bytes(d.overlap[ch], z + kLines, sizeof(d.overlap[ch]));
     }
     d.shape[ch] = static_cast<u8>(current);
 }
-
-// ---- Elements ----------------------------------------------------------------------------------------------------
 
 // Element and channel glue, once per frame: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
@@ -808,22 +761,15 @@ __attribute__((minsize)) void synthesize(Aac& d, u32 ch, const Channel& c) noexc
 AacError read_channel(Aac& d, Bits& b, Channel& c, bool common_window) noexcept {
     const u32 global_gain = b.get(8);
     AacError error = common_window ? AacError::none : parse_ics_info(d, b, c.ics);
-    if (error != AacError::none)
-        return error;
-    if ((error = parse_sections(b, c)) != AacError::none)
-        return error;
-    if ((error = parse_scalefactors(d, b, c, global_gain)) != AacError::none)
-        return error;
-    if ((error = parse_pulses(b, c)) != AacError::none)
-        return error;
-    for (u32 w = 0; w < kShortWindows; ++w)
-        c.tns_filters[w] = 0;
-    if (b.get(1) && (error = parse_tns(b, c)) != AacError::none)
-        return error;
+    if (error != AacError::none) return error;
+    if ((error = parse_sections(b, c)) != AacError::none) return error;
+    if ((error = parse_scalefactors(d, b, c, global_gain)) != AacError::none) return error;
+    if ((error = parse_pulses(b, c)) != AacError::none) return error;
+    for (u32 w = 0; w < kShortWindows; ++w) c.tns_filters[w] = 0;
+    if (b.get(1) && (error = parse_tns(b, c)) != AacError::none) return error;
     if (b.get(1))
         return AacError::unsupported; // gain control: SSR
-    if (b.error())
-        return AacError::truncated;
+    if (b.error()) return AacError::truncated;
     return read_spectrum(d, b, c, d.staged_random);
 }
 
@@ -834,21 +780,17 @@ AacError read_pair(Aac& d, Bits& b) noexcept {
     u32 mask_present = 0;
     if (common) {
         AacError error = parse_ics_info(d, b, left.ics);
-        if (error != AacError::none)
-            return error;
+        if (error != AacError::none) return error;
         right.ics = left.ics;
         mask_present = b.get(2);
-        if (mask_present == 3)
-            return AacError::invalid_stream;
+        if (mask_present == 3) return AacError::invalid_stream;
         const u32 bands = left.ics.groups * left.ics.max_sfb;
         for (u32 i = 0; i < bands; ++i)
             d.mid_side[i] = mask_present == 2 ? 1 : mask_present == 1 ? static_cast<u8>(b.get(1)) : 0;
     }
     AacError error = read_channel(d, b, left, common);
-    if (error == AacError::none)
-        error = read_channel(d, b, right, common);
-    if (error != AacError::none)
-        return error;
+    if (error == AacError::none) error = read_channel(d, b, right, common);
+    if (error != AacError::none) return error;
     apply_stereo(d, left, right, mask_present != 0);
     return AacError::none;
 }
@@ -897,8 +839,7 @@ __attribute__((minsize)) Aac* aac_initialize(void* memory, const AacConfiguratio
     d->channels = configuration.channels;
     d->core_channels = configuration.core_channels;
     for (u32 i = 0; i < 13; ++i)
-        if (kSampleRates[i] == configuration.core_sample_rate)
-            d->rate_index = i;
+        if (kSampleRates[i] == configuration.core_sample_rate) d->rate_index = i;
     build_windows(*d);
     build_transform(d->transform);
     build_symbols(*d);
@@ -908,8 +849,7 @@ __attribute__((minsize)) Aac* aac_initialize(void* memory, const AacConfiguratio
     // clear_bytes above cleared the overlap and the window shapes.
     d->random_state = kNoiseSeed;
     d->sbr = configuration.sbr;
-    if (d->sbr)
-        sbr_initialize(d->sbr_state, configuration.sample_rate);
+    if (d->sbr) sbr_initialize(d->sbr_state, configuration.sample_rate);
     return d;
 }
 
@@ -917,56 +857,45 @@ void aac_reset(Aac* d) noexcept {
     clear_bytes(d->overlap, sizeof(d->overlap));
     clear_bytes(d->shape, sizeof(d->shape));
     d->random_state = kNoiseSeed;
-    if (d->sbr)
-        sbr_reset(d->sbr_state);
+    if (d->sbr) sbr_reset(d->sbr_state);
 }
 
-// The frame's elements and the calls of its stages, once a frame: compiled for size.
 __attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame, float* pcm) noexcept {
-    if (frame.count > 8192)
-        return AacError::invalid_input;
+    if (frame.count > 8192) return AacError::invalid_input;
     // The reader's copy of the frame, with zeros after it, in the bytes of the output: the filter bank writes it later.
     u8* const copy = reinterpret_cast<u8*>(d->pcm);
     copy_bytes(copy, frame.data, frame.count);
     clear_bytes(copy + frame.count, 16);
     Bits b{copy, copy, copy + frame.count, 0, 0};
     d->staged_random = d->random_state;
-    if (d->sbr)
-        d->sbr_state.present = false;
+    if (d->sbr) d->sbr_state.present = false;
     u32 decoded = 0;
     for (bool done = false; !done;) {
         const u32 element = b.get(3);
-        if (b.error())
-            return AacError::truncated;
+        if (b.error()) return AacError::truncated;
         AacError error = AacError::none;
         switch (element) {
         case kSingle:
-            if (decoded + 1 > d->core_channels)
-                return AacError::invalid_stream;
+            if (decoded + 1 > d->core_channels) return AacError::invalid_stream;
             b.get(4);
-            if ((error = read_channel(*d, b, d->channel[decoded], false)) == AacError::none)
-                ++decoded;
+            if ((error = read_channel(*d, b, d->channel[decoded], false)) == AacError::none) ++decoded;
             break;
         case kPair:
-            if (decoded + 2 > d->core_channels)
-                return AacError::invalid_stream;
+            if (decoded + 2 > d->core_channels) return AacError::invalid_stream;
             b.get(4);
-            if ((error = read_pair(*d, b)) == AacError::none)
-                decoded += 2;
+            if ((error = read_pair(*d, b)) == AacError::none) decoded += 2;
             break;
         case kData: {
             b.get(4);
             const bool aligned = b.get(1) != 0;
             u32 count = b.get(8);
-            if (count == 255)
-                count += b.get(8);
+            if (count == 255) count += b.get(8);
             b.skip((aligned ? -b.position() & 7u : 0u) + count * 8);
             break;
         }
         case kFill: {
             u32 count = b.get(4);
-            if (count == 15)
-                count += b.get(8) - 1;
+            if (count == 15) count += b.get(8) - 1;
             // An SBR payload (extension types 13, and 14 with a CRC) follows its channel element.
             b.fill();
             const u32 type = count && !b.error() ? static_cast<u32>(b.window >> 60) : 0;
@@ -984,13 +913,10 @@ __attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame, float
         default: // coupling channel, LFE, program config: not in a mono or stereo AAC-LC stream
             return AacError::unsupported;
         }
-        if (error != AacError::none)
-            return error;
-        if (b.error())
-            return AacError::truncated;
+        if (error != AacError::none) return error;
+        if (b.error()) return AacError::truncated;
     }
-    if (decoded != d->core_channels)
-        return AacError::invalid_stream;
+    if (decoded != d->core_channels) return AacError::invalid_stream;
     for (u32 ch = 0; ch < decoded; ++ch) {
         apply_tns(d->channel[ch]);
         synthesize(*d, ch, d->channel[ch]);

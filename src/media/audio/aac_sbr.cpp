@@ -49,8 +49,7 @@ double log2_of(double x) noexcept {
     // ln m = 2 atanh((m - 1) / (m + 1)), the series in s^2 (s at most 1/3).
     const double s = (m - 1) / (m + 1), s2 = s * s;
     double term = s, sum = 0;
-    for (u32 k = 1; k < 60; k += 2, term *= s2)
-        sum += term / k;
+    for (u32 k = 1; k < 60; k += 2, term *= s2) sum += term / k;
     return exponent + 2 * sum / 0.69314718055994530942;
 }
 double exp2_of(double x) noexcept {
@@ -67,11 +66,9 @@ double exp2_of(double x) noexcept {
 namespace {
 
 // INT(x + 0.5) of the standard, for positive x.
-i32 round_of(double x) noexcept {
-    return static_cast<i32>(x + 0.5);
-}
+i32 round_of(double x) noexcept { return static_cast<i32>(x + 0.5); }
 
-// ---- Frequency band tables (4.6.18.3) ------------------------------------------------------------------------------
+// Frequency band tables (4.6.18.3)
 
 // Insertion sort: at most 48 values.
 template <typename T> void sort_ascending(T* v, u32 count) noexcept {
@@ -97,8 +94,7 @@ void make_bands(i32* widths, u32 start, u32 stop, u32 count) noexcept {
 
 bool in_list(const u8* list, u32 count, u32 value) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (list[i] == value)
-            return true;
+        if (list[i] == value) return true;
     return false;
 }
 
@@ -114,24 +110,20 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
         i32 widths[13];
         make_bands(widths, stop_min, 64, 13);
         k2 = static_cast<i32>(stop_min);
-        for (u32 k = 0; k < h.stop_freq; ++k)
-            k2 += widths[k];
+        for (u32 k = 0; k < h.stop_freq; ++k) k2 += widths[k];
     } else {
         k2 = (h.stop_freq == 14 ? 2 : 3) * k0;
     }
     k2 = minimum(k2, 64);
-    if (k0 < 1 || k2 - k0 > (rate <= 32000 ? 48 : rate == 44100 ? 35 : 32) || k2 <= k0)
-        return false;
+    if (k0 < 1 || k2 - k0 > (rate <= 32000 ? 48 : rate == 44100 ? 35 : 32) || k2 <= k0) return false;
     u8 master[kHighBands + 1];
     i32 count;
     if (!h.freq_scale) {
         const i32 dk = h.alter_scale + 1;
         count = ((k2 - k0 + (dk & 2)) >> dk) << 1;
-        if (count <= 0 || h.xover_band >= count)
-            return false;
+        if (count <= 0 || h.xover_band >= count) return false;
         i32 widths[kHighBands + 1];
-        for (i32 k = 1; k <= count; ++k)
-            widths[k] = dk;
+        for (i32 k = 1; k <= count; ++k) widths[k] = dk;
         const i32 rest = k2 - k0 - count * dk;
         if (rest < 0) {
             --widths[1];
@@ -140,28 +132,23 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
             ++widths[count];
         }
         master[0] = static_cast<u8>(k0);
-        for (i32 k = 1; k <= count; ++k)
-            master[k] = static_cast<u8>(master[k - 1] + widths[k]);
+        for (i32 k = 1; k <= count; ++k) master[k] = static_cast<u8>(master[k - 1] + widths[k]);
     } else {
         const u32 half_bands = 7 - h.freq_scale;
         const bool two_regions = 49 * k2 > 110 * k0;
         const i32 k1 = two_regions ? 2 * k0 : k2;
         const i32 count0 = round_of(half_bands * log2_of(static_cast<double>(k1) / k0)) * 2;
-        if (count0 <= 0 || count0 > static_cast<i32>(kHighBands))
-            return false;
+        if (count0 <= 0 || count0 > static_cast<i32>(kHighBands)) return false;
         i32 widths0[kHighBands];
         make_bands(widths0, static_cast<u32>(k0), static_cast<u32>(k1), static_cast<u32>(count0));
-        if (widths0[0] <= 0)
-            return false;
+        if (widths0[0] <= 0) return false;
         count = count0;
         master[0] = static_cast<u8>(k0);
-        for (i32 k = 0; k < count0; ++k)
-            master[k + 1] = static_cast<u8>(master[k] + widths0[k]);
+        for (i32 k = 0; k < count0; ++k) master[k + 1] = static_cast<u8>(master[k] + widths0[k]);
         if (two_regions) {
             const double warp = h.alter_scale ? 1.0 / 1.3 : 1.0;
             const i32 count1 = round_of(half_bands * warp * log2_of(static_cast<double>(k2) / k1)) * 2;
-            if (count1 <= 0 || count0 + count1 > static_cast<i32>(kHighBands))
-                return false;
+            if (count1 <= 0 || count0 + count1 > static_cast<i32>(kHighBands)) return false;
             i32 widths1[kHighBands];
             make_bands(widths1, static_cast<u32>(k1), static_cast<u32>(k2), static_cast<u32>(count1));
             if (widths1[0] < widths0[count0 - 1]) {
@@ -171,32 +158,25 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
                 widths1[count1 - 1] -= change;
                 sort_ascending(widths1, static_cast<u32>(count1));
             }
-            if (widths1[0] <= 0)
-                return false;
+            if (widths1[0] <= 0) return false;
             for (i32 k = 0; k < count1; ++k)
                 master[count0 + k + 1] = static_cast<u8>(master[count0 + k] + widths1[k]);
             count += count1;
         }
-        if (h.xover_band >= count)
-            return false;
+        if (h.xover_band >= count) return false;
     }
-    // The derived tables.
     t.k0 = static_cast<u8>(k0);
     t.n_high = static_cast<u8>(count - h.xover_band);
     t.n_low = static_cast<u8>((t.n_high + 1) >> 1);
-    for (u32 k = 0; k <= t.n_high; ++k)
-        t.high[k] = master[h.xover_band + k];
+    for (u32 k = 0; k <= t.n_high; ++k) t.high[k] = master[h.xover_band + k];
     t.kx = t.high[0];
     t.m = static_cast<u8>(t.high[t.n_high] - t.kx);
-    if (t.kx + t.m > 64 || t.kx > 32 || t.m > kHighBands)
-        return false;
+    if (t.kx + t.m > 64 || t.kx > 32 || t.m > kHighBands) return false;
     const u32 odd = t.n_high & 1;
     t.low[0] = t.high[0];
-    for (u32 k = 1; k <= t.n_low; ++k)
-        t.low[k] = t.high[2 * k - odd];
+    for (u32 k = 1; k <= t.n_low; ++k) t.low[k] = t.high[2 * k - odd];
     const i32 noises = maximum(1, round_of(h.noise_bands * log2_of(static_cast<double>(k2) / t.kx)));
-    if (noises > 5)
-        return false;
+    if (noises > 5) return false;
     t.n_noise = static_cast<u8>(noises);
     t.noise[0] = t.low[0];
     for (u32 k = 1, at = 0; k <= t.n_noise; ++k) {
@@ -209,12 +189,10 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
     if (goal < static_cast<u32>(t.kx + t.m))
         while (master[k] < goal)
             ++k;
-    else
-        k = static_cast<u32>(count);
+    else k = static_cast<u32>(count);
     t.patches = 0;
     do {
-        if (k == last_k && msb == last_msb)
-            return false;
+        if (k == last_k && msb == last_msb) return false;
         last_k = k;
         last_msb = msb;
         // From k down, the first border whose patch fits below the source's top.
@@ -222,14 +200,11 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
         for (i32 i = static_cast<i32>(k); i >= 0; --i) {
             sb = master[i];
             odd_start = (sb + t.k0) & 1;
-            if (sb <= t.k0 - 1 + msb - odd_start)
-                break;
+            if (sb <= t.k0 - 1 + msb - odd_start) break;
         }
-        if (t.patches > 5)
-            return false;
+        if (t.patches > 5) return false;
         const u32 bands = sb > usb ? sb - usb : 0;
-        if (bands + odd_start > t.k0)
-            return false;
+        if (bands + odd_start > t.k0) return false;
         t.patch_bands[t.patches] = static_cast<u8>(bands);
         t.patch_start[t.patches] = static_cast<u8>(t.k0 - odd_start - bands);
         if (bands) {
@@ -239,11 +214,9 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
         } else {
             msb = t.kx;
         }
-        if (master[k] - sb < 3)
-            k = static_cast<u32>(count);
+        if (master[k] - sb < 3) k = static_cast<u32>(count);
     } while (sb != static_cast<u32>(t.kx + t.m));
-    if (t.patches > 1 && t.patch_bands[t.patches - 1] < 3)
-        --t.patches;
+    if (t.patches > 1 && t.patch_bands[t.patches - 1] < 3) --t.patches;
     if (!t.patches) // six stay: the standard's limit is five, the Coding Technologies check streams use six
         return false;
     // The limiter bands (4.6.18.3.6): the low table and the patch borders, merged where they are closer than the
@@ -256,10 +229,8 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
         for (u32 p = 1; p <= t.patches; ++p)
             borders[p] = static_cast<u8>(borders[p - 1] + t.patch_bands[p - 1]);
         u32 n = t.n_low + 1;
-        for (u32 i = 0; i < n; ++i)
-            t.limit[i] = t.low[i];
-        for (u32 p = 1; p < t.patches; ++p)
-            t.limit[n++] = borders[p];
+        for (u32 i = 0; i < n; ++i) t.limit[i] = t.low[i];
+        for (u32 p = 1; p < t.patches; ++p) t.limit[n++] = borders[p];
         sort_ascending(t.limit, n);
         u32 count_limit = n - 1, out = 0, in = 1;
         const float fraction = kFraction[h.limiter_bands - 1];
@@ -285,8 +256,7 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
     return true;
 }
 
-// ---- The bitstream (4.4.2.8) ---------------------------------------------------------------------------------------
-
+// The bitstream (4.4.2.8)
 void read_header(Bits& b, SbrHeader& h) noexcept {
     h.amp_res = static_cast<u8>(b.get(1));
     h.start_freq = static_cast<u8>(b.get(4));
@@ -311,64 +281,49 @@ AacError read_grid(Bits& b, SbrFrame& f, u8 amp_res) noexcept {
     u8* t = f.borders;
     if (f.frame_class == kFixFix) {
         envelopes = 1u << b.get(2);
-        if (envelopes > 4)
-            return AacError::invalid_stream;
-        if (envelopes == 1)
-            f.amp_res = 0;
+        if (envelopes > 4) return AacError::invalid_stream;
+        if (envelopes == 1) f.amp_res = 0;
         const u32 step = (16 + (envelopes >> 1)) / envelopes;
         t[0] = 0;
-        for (u32 e = 1; e < envelopes; ++e)
-            t[e] = static_cast<u8>(t[e - 1] + step);
+        for (u32 e = 1; e < envelopes; ++e) t[e] = static_cast<u8>(t[e - 1] + step);
         t[envelopes] = 16;
         const u8 resolution = static_cast<u8>(b.get(1));
-        for (u32 e = 0; e < envelopes; ++e)
-            f.resolution[e] = resolution;
+        for (u32 e = 0; e < envelopes; ++e) f.resolution[e] = resolution;
     } else { // a variable first border (classes 2, 3) or last border (1, 3), with relative borders after or before it
         const bool first = f.frame_class & 2, last = f.frame_class & 1;
         t[0] = static_cast<u8>(first ? b.get(2) : 0);
         const u32 end = 16 + (last ? b.get(2) : 0), lead = first ? b.get(2) : 0, trail = last ? b.get(2) : 0;
         envelopes = lead + trail + 1;
-        if (envelopes > kMaximumEnvelopes)
-            return AacError::invalid_stream;
-        for (u32 e = 0; e < lead; ++e)
-            t[e + 1] = static_cast<u8>(t[e] + 2 * b.get(2) + 2);
+        if (envelopes > kMaximumEnvelopes) return AacError::invalid_stream;
+        for (u32 e = 0; e < lead; ++e) t[e + 1] = static_cast<u8>(t[e] + 2 * b.get(2) + 2);
         t[envelopes] = static_cast<u8>(end);
-        for (u32 e = envelopes - 1; e > lead; --e)
-            t[e] = static_cast<u8>(t[e + 1] - 2 * b.get(2) - 2);
+        for (u32 e = envelopes - 1; e > lead; --e) t[e] = static_cast<u8>(t[e + 1] - 2 * b.get(2) - 2);
         pointer = b.get(kPointerBits[envelopes]);
         for (u32 e = 0; e < envelopes; ++e) // class 1 lists the resolutions from the last envelope
             f.resolution[f.frame_class == kFixVar ? envelopes - 1 - e : e] = static_cast<u8>(b.get(1));
     }
-    if (pointer > envelopes + 1)
-        return AacError::invalid_stream;
+    if (pointer > envelopes + 1) return AacError::invalid_stream;
     for (u32 e = 0; e < envelopes; ++e)
-        if (t[e] >= t[e + 1] || t[e + 1] > 19)
-            return AacError::invalid_stream;
+        if (t[e] >= t[e + 1] || t[e + 1] > 19) return AacError::invalid_stream;
     f.envelopes = static_cast<u8>(envelopes);
     f.noises = static_cast<u8>(envelopes > 1 ? 2 : 1);
     f.noise_borders[0] = t[0];
     f.noise_borders[f.noises] = t[envelopes];
     if (f.noises > 1) {
         u32 middle;
-        if (f.frame_class == kFixFix)
-            middle = envelopes >> 1;
-        else if (f.frame_class & 1)
-            middle = envelopes - maximum<u32>(pointer > 0 ? pointer - 1 : 0, 1);
-        else
-            middle = pointer == 0 ? 1 : pointer == 1 ? envelopes - 1 : pointer - 1;
+        if (f.frame_class == kFixFix) middle = envelopes >> 1;
+        else if (f.frame_class & 1) middle = envelopes - maximum<u32>(pointer > 0 ? pointer - 1 : 0, 1);
+        else middle = pointer == 0 ? 1 : pointer == 1 ? envelopes - 1 : pointer - 1;
         f.noise_borders[1] = t[middle];
     }
     f.transient = 0;
-    if ((f.frame_class & 1) && pointer)
-        f.transient = static_cast<u8>(envelopes + 2 - pointer);
-    else if (f.frame_class == kVarFix && pointer > 1)
-        f.transient = static_cast<u8>(pointer);
+    if ((f.frame_class & 1) && pointer) f.transient = static_cast<u8>(envelopes + 2 - pointer);
+    else if (f.frame_class == kVarFix && pointer > 1) f.transient = static_cast<u8>(pointer);
     return AacError::none;
 }
 
 void read_flags(Bits& b, u8* flags, u32 count) noexcept {
-    for (u32 i = 0; i < count; ++i)
-        flags[i] = static_cast<u8>(b.get(1));
+    for (u32 i = 0; i < count; ++i) flags[i] = static_cast<u8>(b.get(1));
 }
 
 AacError read_envelope(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, const SbrChannel& c,
@@ -387,8 +342,7 @@ AacError read_envelope(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, c
             for (u32 j = 0; j < bands; ++j) {
                 const u32 k = resolution == previous ? j : resolution ? (j + odd) >> 1 : j ? 2 * j - odd : 0;
                 const i32 v = before[k] + delta * decode(s, time, b);
-                if (v < 0 || v > 127)
-                    return AacError::invalid_stream;
+                if (v < 0 || v > 127) return AacError::invalid_stream;
                 value[j] = static_cast<u8>(v);
             }
         } else {
@@ -396,8 +350,7 @@ AacError read_envelope(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, c
             value[0] = static_cast<u8>(v);
             for (u32 j = 1; j < bands; ++j) {
                 v += delta * decode(s, frequency, b);
-                if (v < 0 || v > 127)
-                    return AacError::invalid_stream;
+                if (v < 0 || v > 127) return AacError::invalid_stream;
                 value[j] = static_cast<u8>(v);
             }
         }
@@ -415,12 +368,9 @@ AacError read_noise(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, cons
         const u8* before = e ? f.noise[e - 1] : c.noise;
         i32 v = 0;
         for (u32 j = 0; j < t.n_noise; ++j) {
-            if (f.noise_time_delta[e])
-                v = before[j] + delta * decode(s, time, b);
-            else
-                v = j ? v + delta * decode(s, frequency, b) : delta * static_cast<i32>(b.get(5));
-            if (v < 0 || v > 30)
-                return AacError::invalid_stream;
+            if (f.noise_time_delta[e]) v = before[j] + delta * decode(s, time, b);
+            else v = j ? v + delta * decode(s, frequency, b) : delta * static_cast<i32>(b.get(5));
+            if (v < 0 || v > 30) return AacError::invalid_stream;
             value[j] = static_cast<u8>(v);
         }
     }
@@ -434,13 +384,10 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
         b.get(channels == 1 ? 4 : 8); // bs_reserved
     s.coupling = channels == 2 && b.get(1);
     AacError error = read_grid(b, f[0], amp_res);
-    if (error != AacError::none)
-        return error;
+    if (error != AacError::none) return error;
     if (channels == 2) {
-        if (s.coupling)
-            f[1] = f[0];
-        else if ((error = read_grid(b, f[1], amp_res)) != AacError::none)
-            return error;
+        if (s.coupling) f[1] = f[0];
+        else if ((error = read_grid(b, f[1], amp_res)) != AacError::none) return error;
     }
     for (u32 ch = 0; ch < channels; ++ch) {
         read_flags(b, f[ch].time_delta, f[ch].envelopes);
@@ -453,33 +400,27 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
     for (u32 step = 0; step < 2 * channels; ++step) {
         const u32 ch = s.coupling ? step / 2 : step % channels, noise = s.coupling ? step % 2 : step / channels;
         error = (noise ? read_noise : read_envelope)(s, t, b, f[ch], c[ch], s.coupling && ch);
-        if (error != AacError::none)
-            return error;
+        if (error != AacError::none) return error;
     }
     for (u32 ch = 0; ch < channels; ++ch) {
         f[ch].harmonic_flag = static_cast<u8>(b.get(1));
-        if (f[ch].harmonic_flag)
-            read_flags(b, f[ch].harmonic, t.n_high);
+        if (f[ch].harmonic_flag) read_flags(b, f[ch].harmonic, t.n_high);
     }
     s.ps_frame.present = false;
     if (b.get(1)) { // bs_extended_data
         u32 size = b.get(4);
-        if (size == 15)
-            size += b.get(8);
+        if (size == 15) size += b.get(8);
         u32 left = size * 8;
         const u32 end = b.position() + left;
         while (left > 7 && !b.error()) {
             const u32 id = b.get(2);
             left -= 2;
-            if (id != 2 || channels != 1)
-                break;
+            if (id != 2 || channels != 1) break;
             const u32 at = b.position();
-            if ((error = ps_parse(s, b, left)) != AacError::none)
-                return error;
+            if ((error = ps_parse(s, b, left)) != AacError::none) return error;
             left -= b.position() - at;
         }
-        if (b.position() > end)
-            return AacError::invalid_stream;
+        if (b.position() > end) return AacError::invalid_stream;
         b.seek(end);
     }
     return b.error() ? AacError::truncated : AacError::none;
@@ -489,25 +430,21 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
 
 AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
     const u32 end = b.position() + bits;
-    if (end > b.total())
-        return AacError::truncated;
+    if (end > b.total()) return AacError::truncated;
     s.present = false;
     s.header_present = false;
-    if (crc)
-        b.get(10);
+    if (crc) b.get(10);
     if (b.get(1)) {
         SbrHeader h;
         read_header(b, h);
-        if (b.error())
-            return AacError::truncated;
+        if (b.error()) return AacError::truncated;
         s.header_present = true;
         s.staged_header = h;
         s.staged_reset = !s.started || h.start_freq != s.header.start_freq || h.stop_freq != s.header.stop_freq ||
                          h.xover_band != s.header.xover_band || h.freq_scale != s.header.freq_scale ||
                          h.alter_scale != s.header.alter_scale || h.noise_bands != s.header.noise_bands;
         if (s.staged_reset || h.limiter_bands != s.header.limiter_bands) {
-            if (!build_tables(h, s.rate, s.staged_tables))
-                return AacError::invalid_stream;
+            if (!build_tables(h, s.rate, s.staged_tables)) return AacError::invalid_stream;
         } else {
             s.staged_tables = s.tables;
         }
@@ -515,10 +452,8 @@ AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
     if (s.started || s.header_present) {
         const AacError error = read_data(s, s.header_present ? s.staged_tables : s.tables, b, channels,
                                          s.header_present ? s.staged_header.amp_res : s.header.amp_res);
-        if (error != AacError::none)
-            return error;
-        if (b.position() > end)
-            return AacError::invalid_stream;
+        if (error != AacError::none) return error;
+        if (b.position() > end) return AacError::invalid_stream;
         s.present = true;
     }
     b.seek(end);
@@ -547,10 +482,8 @@ void sbr_initialize(Sbr& s, u32 rate) noexcept {
     for (u32 table = 0, entry = 0, more = 0; table < 16; ++table) {
         u32 start = 0;
         for (u32 i = 0; i < (table < 10 ? kSbrCodeSizes[table] : kPsCodeSizes[table - 10]); ++i) {
-            if (more)
-                --more, ++entry;
-            else
-                more = runs[0] >> 4, entry = (runs[0] & 15u) << 8 | runs[1], runs += 2;
+            if (more) --more, ++entry;
+            else more = runs[0] >> 4, entry = (runs[0] & 15u) << 8 | runs[1], runs += 2;
             *code++ = start << 12 | entry;
             start += 1u << (20 - (entry >> 7));
         }
@@ -577,8 +510,6 @@ void sbr_reset(Sbr& s) noexcept {
             p.mix[i][b] = p.matrices[7][0][i];
 }
 #pragma clang attribute pop
-
-// ---- Signal processing ---------------------------------------------------------------------------------------------
 
 namespace {
 
@@ -623,8 +554,7 @@ void synthesis(Aac& d, Sbr& s, SbrChannel& c, float* out) noexcept {
     float* const v = c.synthesis;
     for (u32 l = 0; l < kSlots; ++l) {
         float* const at = v + 4096 - 128 * (l + 1);
-        for (u32 k = 0; k < 64; k += 8)
-            store8(reversed + k, reverse8(load8(c.x_im[l] + 56 - k)));
+        for (u32 k = 0; k < 64; k += 8) store8(reversed + k, reverse8(load8(c.x_im[l] + 56 - k)));
         dct4(d.transform, c.x_re[l], cosine, 64);
         dct4(d.transform, reversed, sine, 64);
         for (u32 n = 0; n < 64; n += 8) {
@@ -716,10 +646,8 @@ __declspec(noinline) __attribute__((minsize)) void envelope_gains(Sbr& s, SbrCha
             }
         for (u32 i = 0; i < bands; ++i) {
             u8 present = 0;
-            for (u32 q = table[i]; q < table[i + 1]; ++q)
-                present |= sines[e + 1][q - kx];
-            for (u32 q = table[i]; q < table[i + 1]; ++q)
-                sine_band[q - kx] = present;
+            for (u32 q = table[i]; q < table[i + 1]; ++q) present |= sines[e + 1][q - kx];
+            for (u32 q = table[i]; q < table[i + 1]; ++q) sine_band[q - kx] = present;
         }
         const bool delta = !(static_cast<i32>(e) == transient || static_cast<i32>(e) == previous_transient);
         const float* const now = current[e];
@@ -815,8 +743,7 @@ __attribute__((minsize)) void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f
     }
     float chirp[kHighBands + 8];
     for (u32 q = 0, g = 0; q < kHighBands + 8; ++q) {
-        while (g + 1 < t.n_noise && kx + q >= t.noise[g + 1])
-            ++g;
+        while (g + 1 < t.n_noise && kx + q >= t.noise[g + 1]) ++g;
         chirp[q] = c.chirp[g];
     }
     // The patches (4.6.18.6.3): each a run of low bands copied up, filtered by the chirped predictor of its band.
@@ -864,11 +791,9 @@ __attribute__((minsize)) void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f
             const u32 bands = f.resolution[e] ? t.n_high : t.n_low;
             for (u32 i = 0; i < bands; ++i) {
                 float sum = 0;
-                for (u32 k = table[i]; k < table[i + 1]; ++k)
-                    sum += current[e][k - kx];
+                for (u32 k = table[i]; k < table[i + 1]; ++k) sum += current[e][k - kx];
                 sum /= static_cast<float>((to - from) * (table[i + 1] - table[i]));
-                for (u32 k = table[i]; k < table[i + 1]; ++k)
-                    current[e][k - kx] = sum;
+                for (u32 k = table[i]; k < table[i + 1]; ++k) current[e][k - kx] = sum;
             }
         }
     }
@@ -880,8 +805,7 @@ __attribute__((minsize)) void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f
     static constexpr float kSmooth[6] = {0.33333333333333f, 0.30150283239582f, 0.21816949906249f,
                                          0.11516383427084f, 0.03183050093751f, 1.0f}; // the last: no smoothing
     const float (*rows[4 + 38])[kHighBands];
-    for (u32 j = 0; j < 4; ++j)
-        rows[j] = s.reset ? s.gains[0] : c.gains[j];
+    for (u32 j = 0; j < 4; ++j) rows[j] = s.reset ? s.gains[0] : c.gains[j];
     for (u32 e = 0, i = first; i < last; ++i) {
         e += i == 2u * f.borders[e + 1];
         const float (**const row)[kHighBands] = rows + 4 + i - first;
@@ -912,8 +836,7 @@ __attribute__((minsize)) void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f
             store8(y_im, load8(y_im) * gain + (sine != zero ? sine * imaginary_sign : noise_im));
         }
     }
-    for (u32 j = 0; j < 4; ++j)
-        copy_bytes(c.gains[j], rows[last - first + j], sizeof(c.gains[j]));
+    for (u32 j = 0; j < 4; ++j) copy_bytes(c.gains[j], rows[last - first + j], sizeof(c.gains[j]));
     c.noise_index = (c.noise_index + (last - first) * m) & 511;
     c.sine_index = (c.sine_index + last - first) & 3;
 }
@@ -936,8 +859,7 @@ __attribute__((minsize)) void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexce
     }
     const bool active = s.started && s.present;
     const u32 kx = active ? s.tables.kx : 32, m = active ? s.tables.m : 0;
-    if (active)
-        dequantize(s, channels);
+    if (active) dequantize(s, channels);
     for (u32 ch = 0; ch < channels; ++ch) {
         SbrChannel& c = s.channel[ch];
         analysis(d, s, c, d.pcm[ch]);
@@ -991,13 +913,10 @@ __attribute__((minsize)) void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexce
     s.m_previous = static_cast<u8>(m);
     const bool stereo_from_mono = d.channels == 2 && channels == 1;
     const bool stereo = stereo_from_mono && active && (s.ps.started || s.ps_frame.present);
-    if (stereo)
-        ps_apply(s, kx + m);
+    if (stereo) ps_apply(s, kx + m);
     const u32 outputs = stereo_from_mono && !stereo ? 1 : d.channels;
-    for (u32 ch = 0; ch < outputs; ++ch)
-        synthesis(d, s, s.channel[ch], out[ch]);
-    if (outputs < d.channels)
-        copy_bytes(out[1], out[0], sizeof(out[0]));
+    for (u32 ch = 0; ch < outputs; ++ch) synthesis(d, s, s.channel[ch], out[ch]);
+    if (outputs < d.channels) copy_bytes(out[1], out[0], sizeof(out[0]));
 }
 
 } // namespace maicord::aac

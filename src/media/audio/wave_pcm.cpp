@@ -4,8 +4,7 @@
 namespace maicord {
 namespace {
 WavePcmError format(WavePcmSource& s, const u8* p, u32 bytes) noexcept {
-    if (bytes < 16)
-        return WavePcmError::malformed;
+    if (bytes < 16) return WavePcmError::malformed;
     u16 tag = byte_load_le16(p);
     const u16 channels = byte_load_le16(p + 2);
     s.sample_rate = byte_load_le32(p + 4);
@@ -15,8 +14,7 @@ WavePcmError format(WavePcmSource& s, const u8* p, u32 bytes) noexcept {
     if (bytes != 16 && (bytes < 18 || u32{byte_load_le16(p + 16)} != bytes - 18))
         return WavePcmError::malformed;
     if (tag == 0xfffe) {
-        if (bytes < 40 || byte_load_le16(p + 16) < 22)
-            return WavePcmError::malformed;
+        if (bytes < 40 || byte_load_le16(p + 16) < 22) return WavePcmError::malformed;
         s.valid_bits = byte_load_le16(p + 18);
         s.channel_mask = byte_load_le32(p + 20);
         static constexpr u8 guid_tail[12]{0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71};
@@ -24,8 +22,7 @@ WavePcmError format(WavePcmSource& s, const u8* p, u32 bytes) noexcept {
             return WavePcmError::unsupported;
         tag = static_cast<u16>(byte_load_le32(p + 24));
     }
-    if (tag != 1 && tag != 3)
-        return WavePcmError::unsupported;
+    if (tag != 1 && tag != 3) return WavePcmError::unsupported;
     if ((channels != 1 && channels != 2) || s.sample_rate < 8000 || s.sample_rate > 192000 ||
         (s.container_bits != 8 && s.container_bits != 16 && s.container_bits != 24 &&
          s.container_bits != 32) ||
@@ -44,54 +41,42 @@ WavePcmError format(WavePcmSource& s, const u8* p, u32 bytes) noexcept {
 inline u32 sample_bits(const u8* p, u32 bytes) noexcept {
     u32 v = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 i = 0; i < bytes; ++i)
-        v |= u32{p[i]} << (8 * i);
+    for (u32 i = 0; i < bytes; ++i) v |= u32{p[i]} << (8 * i);
     return v;
 }
 } // namespace
 WavePcmError wave_pcm_parse(WavePcmSource* output, ConstSlice<u8> encoded) noexcept {
-    if (encoded.count > kWavePcmMaximumEncodedBytes)
-        return WavePcmError::capacity;
-    if (encoded.count < 12)
-        return WavePcmError::truncated;
+    if (encoded.count > kWavePcmMaximumEncodedBytes) return WavePcmError::capacity;
+    if (encoded.count < 12) return WavePcmError::truncated;
     if (!bytes_equal(encoded.data, "RIFF", 4) || !bytes_equal(encoded.data + 8, "WAVE", 4))
         return WavePcmError::unsupported;
     const u64 end = u64{byte_load_le32(encoded.data + 4)} + 8;
-    if (end > encoded.count)
-        return WavePcmError::truncated;
-    if (end != encoded.count || end < 12)
-        return WavePcmError::malformed;
+    if (end > encoded.count) return WavePcmError::truncated;
+    if (end != encoded.count || end < 12) return WavePcmError::malformed;
     WavePcmSource candidate{};
     candidate.encoded = encoded;
     bool fmt = false, data = false;
     u32 offset = 12, chunks = 0;
     while (offset < encoded.count) {
-        if (++chunks > kWavePcmMaximumChunks)
-            return WavePcmError::capacity;
-        if (encoded.count - offset < 8)
-            return WavePcmError::truncated;
+        if (++chunks > kWavePcmMaximumChunks) return WavePcmError::capacity;
+        if (encoded.count - offset < 8) return WavePcmError::truncated;
         const auto* chunk = encoded.data + offset;
         const u32 size = byte_load_le32(chunk + 4);
         const u64 next = u64{offset} + 8 + size + (size & 1u);
-        if (next > encoded.count)
-            return WavePcmError::truncated;
+        if (next > encoded.count) return WavePcmError::truncated;
         if (bytes_equal(chunk, "fmt ", 4)) {
-            if (fmt || data)
-                return WavePcmError::malformed;
+            if (fmt || data) return WavePcmError::malformed;
             const auto result = format(candidate, chunk + 8, size);
-            if (result != WavePcmError::none)
-                return result;
+            if (result != WavePcmError::none) return result;
             fmt = true;
         } else if (bytes_equal(chunk, "data", 4)) {
-            if (!fmt || data || !size || size % candidate.block_align)
-                return WavePcmError::malformed;
+            if (!fmt || data || !size || size % candidate.block_align) return WavePcmError::malformed;
             candidate.data = {chunk + 8, size};
             data = true;
         }
         offset = static_cast<u32>(next);
     }
-    if (!fmt || !data)
-        return WavePcmError::malformed;
+    if (!fmt || !data) return WavePcmError::malformed;
     candidate.total_frames = candidate.data.count / candidate.block_align;
     candidate.ready = true;
     *output = candidate;
@@ -99,8 +84,7 @@ WavePcmError wave_pcm_parse(WavePcmSource* output, ConstSlice<u8> encoded) noexc
 }
 WavePcmDecodeResult wave_pcm_decode(const WavePcmSource& source, u64 first_frame, u32 requested,
                                     Slice<float> output) noexcept {
-    if (first_frame == source.total_frames)
-        return {0, WavePcmError::end_of_stream};
+    if (first_frame == source.total_frames) return {0, WavePcmError::end_of_stream};
     const u32 frames = static_cast<u32>(minimum<u64>(requested, source.total_frames - first_frame));
     const u32 samples = frames * source.channels, bytes = source.container_bits / 8;
     const u8* p = source.data.data + first_frame * source.block_align;

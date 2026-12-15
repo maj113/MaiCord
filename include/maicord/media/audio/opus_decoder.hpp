@@ -34,7 +34,4 @@ u32 opus_decode_float(OpusDecoder*, ConstSlice<u8> packet, Slice<i16> work, floa
 u32 opus_decode_lost(OpusDecoder*, ConstSlice<u8> next, u32 frames, Slice<i16> pcm) noexcept;
 // True when the packet carries a redundant copy of the frame before it.
 bool opus_packet_has_fec(ConstSlice<u8> packet) noexcept;
-// The range coder's final state after the last packet, which equals the encoder's for a conformant decoder;
-// 0 after a concealed frame. For tests.
-u32 opus_decoder_final_range(const OpusDecoder*) noexcept;
 } // namespace maicord

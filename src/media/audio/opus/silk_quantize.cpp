@@ -10,7 +10,6 @@ namespace {
 
 constexpr u32 kOrder = kSilkOrderMaximum;
 
-// ---- Line spectral frequencies ----
 constexpr i32 kAmplitude = 4; // residual indices coded without an extension symbol
 constexpr i32 kAmplitudeExtended = 10;
 constexpr u32 kPaths = 4; // kept by the residual quantizer
@@ -22,10 +21,8 @@ inline void smallest(i32* values, u32* where, u32 count, u32 keep) noexcept {
     for (u32 i = 0; i < count; ++i) {
         const i32 value = values[i];
         u32 j = minimum(i, keep);
-        if (j == keep && value >= values[keep - 1])
-            continue;
-        if (j == keep)
-            --j;
+        if (j == keep && value >= values[keep - 1]) continue;
+        if (j == keep) --j;
         for (; j > 0 && value < values[j - 1]; --j) {
             values[j] = values[j - 1];
             where[j] = where[j - 1];
@@ -139,8 +136,7 @@ i32 quantize_residual(i8* indices, const i16* x_q10, const i16* weights_q5, cons
         I4 upper = swap & 1, current = index, link = lane, better = cost, worse = alternative;
         for (;;) {
             const Extreme rest = least(worse), kept = greatest(better);
-            if (rest.value[0] >= maximum(kept.value[0], 0))
-                break;
+            if (rest.value[0] >= maximum(kept.value[0], 0)) break;
             // Path `to` continues path `from` with its other choice.
             const u32 from = rest.at, to = kept.value[0] > 0 ? kept.at : 0;
             const I4 into = lane == static_cast<i32>(to);
@@ -212,8 +208,7 @@ __attribute__((minsize)) void silk_nlsf_encode(i8* indices, i16* nlsf_q15, const
         // Plus what the first stage index costs.
         const i32 probability_q8 = vector == 0 ? 256 - icdf[0] : icdf[vector - 1] - icdf[vector];
         cost += multiply_16((8 << 7) - log2_q7(probability_q8), mu_q20 >> 2);
-        if (cost < best_cost)
-            best_cost = cost, best = s;
+        if (cost < best_cost) best_cost = cost, best = s;
     }
     indices[0] = static_cast<i8>(candidates[best]);
     copy_bytes(indices + 1, residuals[best], cb.order);
@@ -229,8 +224,7 @@ __attribute__((minsize)) void silk_gains_quantize(i8* indices, i32* gains_q16, i
     for (u32 k = 0; k < kSilkSubframes; ++k) {
         i32 index = multiply_high_16(kScale, log2_q7(gains_q16[k]) - kOffset);
         // Round towards the previous value: hysteresis.
-        if (index < *previous)
-            ++index;
+        if (index < *previous) ++index;
         index = clamp_value(index, 0, kLevels - 1);
         if (k == 0) {
             index = clamp_value(index, *previous + kStepMinimum, kLevels - 1);
@@ -239,13 +233,11 @@ __attribute__((minsize)) void silk_gains_quantize(i8* indices, i32* gains_q16, i
             index -= *previous;
             // Steps above the threshold count double.
             const i32 threshold = 2 * kStepMaximum - kLevels + *previous;
-            if (index > threshold)
-                index = threshold + ((index - threshold + 1) >> 1);
+            if (index > threshold) index = threshold + ((index - threshold + 1) >> 1);
             index = clamp_value(index, kStepMinimum, kStepMaximum);
             if (index > threshold)
                 *previous = static_cast<i8>(minimum(*previous + (index << 1) - threshold, kLevels - 1));
-            else
-                *previous = static_cast<i8>(*previous + index);
+            else *previous = static_cast<i8>(*previous + index);
             index -= kStepMinimum;
         }
         indices[k] = static_cast<i8>(index);

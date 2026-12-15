@@ -28,7 +28,6 @@ struct alignas(32) State {
     float high_band_gain; // of the last frame
     float high_pass[2][2];
     float delay[2][kDelay];
-    u32 final_range;
     SilkEncoder silk;
     CeltEncoder celt;
 };
@@ -42,8 +41,7 @@ __forceinline State& state_of(OpusEncoder* encoder) noexcept {
 // quality.
 i32 equivalent_rate(i32 bitrate, bool hybrid, i32 complexity, i32 loss) noexcept {
     i32 rate = bitrate * (90 + complexity) / 100;
-    if (!hybrid)
-        return rate - rate * loss / (12 * loss + 20);
+    if (!hybrid) return rate - rate * loss / (12 * loss + 20);
     if (complexity < 2)
         rate = rate * 4 / 5; // a single quantizer state
     return rate - rate * loss / (6 * loss + 10);
@@ -61,18 +59,15 @@ i32 silk_share(i32 rate, bool fec, i32 channels) noexcept {
     rate /= channels;
     const u32 column = fec ? 2 : 1;
     u32 i = 1;
-    while (i < 7 && kTable[i][0] <= rate)
-        ++i;
+    while (i < 7 && kTable[i][0] <= rate) ++i;
     i32 share;
-    if (i == 7)
-        share = kTable[6][column] + (rate - kTable[6][0]) / 2;
+    if (i == 7) share = kTable[6][column] + (rate - kTable[6][0]) / 2;
     else
         share = (kTable[i - 1][column] * (kTable[i][0] - rate) +
                  kTable[i][column] * (rate - kTable[i - 1][0])) /
                 (kTable[i][0] - kTable[i - 1][0]);
     share *= channels;
-    if (channels == 2 && rate >= 12000)
-        share -= 1000;
+    if (channels == 2 && rate >= 12000) share -= 1000;
     return share;
 }
 
@@ -109,8 +104,7 @@ MAICORD_HASWELL_FMA void high_pass(float (*state)[2], float frequency, const i16
 }
 // The gain from `before` to `now` along the squared window, then held.
 __forceinline float fade(u32 i, float before, float now) noexcept {
-    if (i >= kOverlap)
-        return now;
+    if (i >= kOverlap) return now;
     const float w = kWindow.value[i] * kWindow.value[i];
     return w * now + (1.f - w) * before;
 }
@@ -132,18 +126,13 @@ void opus_encoder_start(OpusEncoder* encoder, const OpusEncoderProfile& profile)
     celt_encoder_reset(&st.celt);
 }
 
-u32 opus_encoder_final_range(const OpusEncoder* encoder) noexcept {
-    return reinterpret_cast<const State*>(encoder->state)->final_range;
-}
-
 u32 opus_encode(OpusEncoder* encoder, const i16* pcm, u8* packet) noexcept {
     State& st = state_of(encoder);
     const u32 channels = st.channels;
     const i32 bitrate = static_cast<i32>(st.bitrate), complexity = static_cast<i32>(st.complexity),
               loss = static_cast<i32>(st.loss_percent);
     bool silent = true;
-    for (u32 i = 0; i < kFrame * channels && silent; ++i)
-        silent = pcm[i] == 0;
+    for (u32 i = 0; i < kFrame * channels && silent; ++i) silent = pcm[i] == 0;
 
     // Stereo is coded as such above a rate threshold, with hysteresis; the last stereo frame before a
     // switch fades its width out.
@@ -161,10 +150,8 @@ u32 opus_encode(OpusEncoder* encoder, const i16* pcm, u8* packet) noexcept {
     }
     const i32 equivalent = equivalent_rate(bitrate, true, complexity, loss);
     // Redundant frames when losses are expected and the rate carries them, with hysteresis.
-    if (loss == 0)
-        st.fec = false;
-    else
-        st.fec = equivalent > multiply_high_16((st.fec ? 21000 : 23000) * (125 - minimum(loss, 25)), 655);
+    if (loss == 0) st.fec = false;
+    else st.fec = equivalent > multiply_high_16((st.fec ? 21000 : 23000) * (125 - minimum(loss, 25)), 655);
 
     const i32 total_rate = (bitrate * 6 / 300 - 8) * 50; // less the packet's first byte
     const i32 silk_rate = silk_share(total_rate, st.fec, static_cast<i32>(stream_channels));
@@ -232,8 +219,7 @@ u32 opus_encode(OpusEncoder* encoder, const i16* pcm, u8* packet) noexcept {
     }
 
     // No redundant CELT frame follows the SILK layer (a mode switch would send one).
-    if (coder.tell() + 17 + 20 <= 8 * kPayloadBytes)
-        coder.encode_bit(false, 12);
+    if (coder.tell() + 17 + 20 <= 8 * kPayloadBytes) coder.encode_bit(false, 12);
     u32 bytes = 0;
     if (coder.tell() <= 8 * kPayloadBytes) {
         float* const celt_input[2]{delayed[0], delayed[1]};
@@ -246,14 +232,12 @@ u32 opus_encode(OpusEncoder* encoder, const i16* pcm, u8* packet) noexcept {
         celt_frame.silk_offset = silk.offset_q10;
         bytes = celt_encode(&st.celt, coder, celt_input, kPayloadBytes, celt_frame);
     }
-    st.final_range = st.celt.range;
     st.stream_channels = stream_channels;
     packet[0] = static_cast<u8>(0x78 | (stream_channels == 2) << 2); // full-band hybrid, 20 ms, one frame
     if (bytes == 0) {
         // The SILK layer overran the packet, which the bit budget makes all but impossible: a frame without
         // content, which the decoder conceals.
         packet[1] = 0;
-        st.final_range = 0;
         return 2;
     }
     return bytes + 1;

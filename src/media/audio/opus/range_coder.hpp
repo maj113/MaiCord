@@ -29,9 +29,7 @@ struct RangeCoder {
     u32 last;   // the last front byte: its low bit belongs to the next symbol
     bool error; // a uniform integer above its bound: the frame is corrupt
 
-    u32 next_front() noexcept {
-        return front < size ? data[front++] : 0;
-    }
+    u32 next_front() noexcept { return front < size ? data[front++] : 0; }
     void normalize() noexcept {
         while (range <= 0x800000u) {
             bits_total += 8;
@@ -53,9 +51,7 @@ struct RangeCoder {
         normalize();
     }
     // Bits used so far, rounded up; tell_fraction() in 1/8 bit.
-    u32 tell() const noexcept {
-        return bits_total - bit_length(range);
-    }
+    u32 tell() const noexcept { return bits_total - bit_length(range); }
     u32 tell_fraction() const noexcept {
         static constexpr u16 kCorrection[8]{35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535};
         const u32 length = bit_length(range);
@@ -86,8 +82,7 @@ struct RangeCoder {
     bool bit(u32 log_probability) noexcept {
         const u32 set = range >> log_probability;
         const bool result = value < set;
-        if (!result)
-            value -= set;
+        if (!result) value -= set;
         range = result ? set : range - set;
         normalize();
         return result;
@@ -98,8 +93,7 @@ struct RangeCoder {
         u32 high = range, low, symbol = 0;
         for (;; ++symbol) {
             low = step * table[symbol];
-            if (value >= low)
-                break;
+            if (value >= low) break;
             high = low;
         }
         value -= low;
@@ -143,8 +137,7 @@ struct RangeCoder {
         const u32 symbol = decode(top);
         update(symbol, symbol + 1, top);
         const u32 result = symbol << bits | raw(bits);
-        if (result <= maximum_value)
-            return result;
+        if (result <= maximum_value) return result;
         error = true;
         return maximum_value;
     }
@@ -163,16 +156,12 @@ struct RangeCoder {
         scale = 0;
     }
     void put_front(u32 byte) noexcept {
-        if (front + back < size)
-            data[front++] = static_cast<u8>(byte);
-        else
-            error = true;
+        if (front + back < size) data[front++] = static_cast<u8>(byte);
+        else error = true;
     }
     void put_back(u32 byte) noexcept {
-        if (front + back < size)
-            data[size - ++back] = static_cast<u8>(byte);
-        else
-            error = true;
+        if (front + back < size) data[size - ++back] = static_cast<u8>(byte);
+        else error = true;
     }
     // The next eight bits with a carry in bit 8.
     void carry_out(u32 symbol) noexcept {
@@ -181,10 +170,8 @@ struct RangeCoder {
             return;
         }
         const u32 carry = symbol >> 8;
-        if (last != kNoByte)
-            put_front(last + carry);
-        for (; scale; --scale)
-            put_front((0xff + carry) & 0xff);
+        if (last != kNoByte) put_front(last + carry);
+        for (; scale; --scale) put_front((0xff + carry) & 0xff);
         last = symbol & 0xff;
     }
     void normalize_encode() noexcept {
@@ -217,8 +204,7 @@ struct RangeCoder {
     }
     void encode_bit(bool set, u32 log_probability) noexcept {
         const u32 share = range >> log_probability, rest = range - share;
-        if (set)
-            value += rest;
+        if (set) value += rest;
         range = set ? share : rest;
         normalize_encode();
     }
