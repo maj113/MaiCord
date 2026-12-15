@@ -238,7 +238,12 @@ void build_link(Ctx& c) noexcept {
 #endif
                     : utf8_literal("MaiCord hasn't checked this theme, and it won't update on its own. A theme is data: it changes how MaiCord looks and runs no code."),
                 UiStoreFill::warning_tint, UiStoreInk::warning);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A phone's dialog is too narrow for the picture beside its facts: the facts go under it.
+    auto& row = c.b.open(c.in.touch ? UiStoreKind::column : UiStoreKind::row);
+#else
     auto& row = c.b.open(UiStoreKind::row);
+#endif
     row.gap = 16;
     auto& view = c.b.open(UiStoreKind::preview);
     view.variant = static_cast<u8>(l.previewing && l.kind == CatalogKind::effect ? UiStoreAspect::live : UiStoreAspect::fixed);

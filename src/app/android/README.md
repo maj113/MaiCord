@@ -296,6 +296,8 @@ the composer's attachments do (Android gives no path), and opens Edit Image on i
 Settings' images and files read their choice the same way (`application_image_source_read`). Import theme imports
 its choice from the source on the theme worker (`client_theme_io_submit_import_source`), and the installed copy takes
 its display name. The store's Open file reads its package from the source (`application_packages_begin_source`).
+The store's dialogs (Install from link and its install card, Remove) centre in the section's pane, and the install
+card's facts go under its picture.
 The profile editor's dialogs (Edit Image, Change Avatar Decoration, Change Profile Effect, Change Nameplate) are pages
 of their own (`UiProfileDialogContent::page`): the window clear of the system bars, with no scrim or corner, 48 dp
 buttons, a 48 dp close and zoom slider band. Each takes every gesture while it shows (`form_gesture`): a tap is its

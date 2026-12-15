@@ -717,6 +717,11 @@ void build_and_commit(UiSettingsScene* settings) noexcept {
     ui_store_scene_begin(&g->scene);
     store_page_build(&g->scene, in);
     UiRect modal = settings->layout.modal;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page's dialogs centre in its section's pane: the stack's modal spans the list, the section and the page
+    // after it, which put them off the right edge of a phone.
+    if (in.touch) modal = settings->layout.panel;
+#endif
     ui_store_scene_commit(&g->scene, g->host_clip, g->host_page, modal);
 }
 
@@ -852,8 +857,14 @@ bool application_store_synchronize(UiSettingsScene* settings) noexcept {
         }
     }
     const u64 stamp = sources_stamp() ^ (static_cast<u64>(settings->theme_geometry_revision) << 40);
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiRect& modal = settings->stack_width > 0 ? settings->layout.panel : settings->layout.modal;
+    const bool moved = !ui_rect_equal(page_rect, g->host_page) || !ui_rect_equal(clip, g->host_clip) ||
+                       !ui_rect_equal(modal, g->scene.modal);
+#else
     const bool moved = !ui_rect_equal(page_rect, g->host_page) || !ui_rect_equal(clip, g->host_clip) ||
                        !ui_rect_equal(settings->layout.modal, g->scene.modal);
+#endif
     if (g->dirty || stamp != g->stamp || moved) {
         g->host_page = page_rect;
         g->host_clip = clip;
