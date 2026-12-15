@@ -7,11 +7,10 @@ namespace maicord {
 // The Gateway connection indicator of the window caption. While the session is not live, the caption's title gives
 // way to "Connecting…" with a spinner, to "Disconnected" with the countdown to the next attempt, or to "Connection
 // failed" once retries stop. A session that comes back after the indicator showed says "Connected" for a moment, then
-// the title returns. The host reports what its sources say and ticks the indicator from frames. It has no timer of
-// its own: the host wakes at ui_connection_indicator_next_wake, which is zero while the session is up and nothing
-// shows.
+// the title returns. The host reports what its sources say and ticks the indicator. It has no timer of its own: the
+// host wakes at ui_connection_indicator_next_wake and ticks it then, with or without a frame that draws it. The wake is
+// zero while the session is up and nothing shows.
 
-// What the sources report.
 enum class UiConnectionLink : u8 {
     // READY or RESUMED.
     up,
@@ -23,7 +22,6 @@ enum class UiConnectionLink : u8 {
     stopped,
 };
 
-// What the caption shows.
 enum class UiConnectionStatus : u8 { hidden, connecting, connected, disconnected, failed, stopped };
 
 // A loss shorter than this shows nothing: a reconnect that Discord asks for resumes within it.

@@ -8,11 +8,7 @@ namespace maicord {
 struct PopupScene;
 struct UiTextMeasureCache;
 
-enum class PopupMediaPresentationStatus : u8 {
-    skip,
-    ready,
-    invalid,
-};
+enum class PopupMediaPresentationStatus : u8 { skip, ready, invalid };
 
 struct PopupMediaCommand {
     UiRect rectangle;

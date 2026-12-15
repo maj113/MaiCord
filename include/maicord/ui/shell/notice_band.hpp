@@ -49,9 +49,7 @@ UiNoticeBandPart ui_notice_band_hit(const UiNoticeBandGeometry& geometry, float 
 // the X, clipped to the shown height.
 bool ui_notice_band_paint(PaintStream* stream, const UiNoticeBand& band, const UiNoticeBandGeometry& geometry,
                           const Theme& theme) noexcept;
-// The ink of the band's text, button label and X.
 Color ui_notice_band_ink(const UiNoticeBand& band, const Theme& theme) noexcept;
-// The text style flags of the band's line and button.
 inline constexpr u32 kUiNoticeTextStyle = text_style_none;
 inline constexpr u32 kUiNoticeActionStyle = text_style_bold;
 

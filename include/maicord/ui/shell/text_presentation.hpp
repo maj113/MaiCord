@@ -25,8 +25,7 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                                    const NavigationView& navigation, const Theme& theme,
                                    const ShellNavigationScene& channel_scene,
                                    const MessageComposerScene* composer_scene,
-                                   const GuildMemberStore* members,
-                                   const UiRect* composer_text_rectangle, UiTextOutput* stream,
+                                   const GuildMemberStore* members, UiTextOutput* stream,
                                    const UserStore* users, const GuildRailScene* guild_scene,
                                    u64 visual_selected_channel_id = 0,
                                    // Places the composer option bar's detail after its name.
@@ -34,4 +33,9 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
 // The member list rows alone. Appends without resetting the output.
 bool shell_text_presentation_member_output(const MemberListScene& member_scene, const Theme& theme,
                                            UiTextOutput* stream) noexcept;
+// The composer's draft or placeholder (or its recording bar), at `composer_text_rectangle` when it has an area, and
+// Follow's label on Send. The client projects it after the member list rows, last in the shell, so typing changes no
+// other shell text. Appends without resetting the output.
+bool shell_text_presentation_composer_output(const MessageComposerScene& composer_scene, const Theme& theme,
+                                             const UiRect* composer_text_rectangle, UiTextOutput* stream) noexcept;
 } // namespace maicord

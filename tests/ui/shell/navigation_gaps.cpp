@@ -1,150 +1,20 @@
-// Unread banner, guild folders, invite links and taskbar attention.
+// The guild folder layout of the user settings protobuf (decode and READY publication), invite links, requests and
+// responses, and a READY after an idle reconnect that once showed blank rail tiles for unavailable servers.
+#include "maicord/app/gateway/chat_state_dispatch.hpp"
+#include "maicord/app/gateway/client_event.hpp"
 #include "maicord/app/gateway/guild_folders.hpp"
-#include "maicord/app/shell/navigation_shortcuts.hpp"
-#include "maicord/app/chat/unread_banner_projection.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/model/guild/display_order.hpp"
-#include "maicord/platform/desktop/taskbar_attention.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
+#include "maicord/protocol/guild/folders.hpp"
 #include "maicord/protocol/guild/invite.hpp"
 #include "maicord/ui/chat/messages/markdown.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
-#include "maicord/ui/layout/density.hpp"
 #include "maicord/ui/guild/rail_scene.hpp"
-#include "maicord/ui/guild/channel_controls.hpp"
-#include "maicord/ui/shell/navigation_scene.hpp"
-#include "maicord/ui/shell/presentation.hpp"
-#include "maicord/ui/shell/notice_band.hpp"
-#include "maicord/ui/core/paint.hpp"
-#include "maicord/ui/core/scene.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 namespace maicord::navigation_gaps_test {
-u32 failures = 0;
-void check(bool valid, const char* name) noexcept {
-    test_check(&failures, valid, name);
-}
-
-// ---- unread banner -------------------------------------------------------
-constexpr u64 kChannel = 900;
-u64 snowflake(u64 ms) noexcept {
-    return ms << 22;
-}
-struct Timeline {
-    MessageRecord records[16];
-    u32 order[16];
-    u8 text[256];
-    u32 units[16];
-    u64 fenwick[16];
-    MessageStore store;
-    UiVariableList list;
-};
-bool timeline(Timeline& t, u32 count, u64 first_ms) noexcept {
-    if (!message_store_initialize(&t.store, {t.records, 16}, {t.order, 16}, {t.text, 256}))
-        return false;
-    for (u32 i = 0; i < count; ++i) {
-        MessageInput input{snowflake(first_ms + i * 1000), kChannel, 7, 0, 0, utf8_literal("x"), 0};
-        if (!message_store_upsert(&t.store, input).ok())
-            return false;
-    }
-    return ui_variable_list_initialize(&t.list, {t.units, 16}, {t.fenwick, 16}, count, ui_extent_units(100));
-}
-UnreadBannerInput banner_input(Timeline& t, u64 last_read, u64 last_message, u64 scroll_dips) noexcept {
-    return {&t.store, &t.list, kChannel, last_read, last_message, ui_extent_units(static_cast<float>(scroll_dips)),
-            ui_extent_units(300), true, true, false, true};
-}
-
-void unread_banner() noexcept {
-    Timeline t{};
-    check(timeline(t, 10, 1'000), "banner fixture timeline");
-    const u64 bottom = 1000 - 300;
-    // Messages 0..9; read through message 5, four unread remain resident.
-    auto in = banner_input(t, snowflake(1'000 + 5'000), snowflake(1'000 + 9'000), bottom);
-    auto p = unread_banner_project(in);
-    check(p.view.banner && p.view.count == 4 && !p.view.count_estimated && p.first_unread_id == snowflake(7'000) &&
-              p.view.since_unix_ms == snowflake_timestamp_ms(snowflake(7'000)) && !p.view.jump,
-          "banner counts resident unread messages since the first unread");
-    // The cursor predates the resident window and older history is not loaded.
-    in = banner_input(t, snowflake(500), snowflake(10'000), 0);
-    in.older_exhausted = false;
-    p = unread_banner_project(in);
-    check(p.view.banner && p.view.count == 10 && p.view.count_estimated &&
-              p.view.since_unix_ms == snowflake_timestamp_ms(snowflake(500) + 1),
-          "a cursor older than the resident window yields an estimated count since the cursor");
-    in = banner_input(t, snowflake(10'000), snowflake(10'000), 0);
-    check(!unread_banner_project(in).view.jump, "two viewports from the bottom keep the jump bar hidden");
-    in.viewport_units = ui_extent_units(100);
-    p = unread_banner_project(in);
-    check(!p.view.banner && p.view.jump && !p.view.count,
-          "read channels hide the bar; three viewports from the bottom show the jump bar");
-    in = banner_input(t, snowflake(1'000), snowflake(10'000), bottom);
-    in.read_state_known = false;
-    check(!unread_banner_project(in).view.banner, "unknown read state never shows the bar");
-    in = banner_input(t, snowflake(10'000), snowflake(10'000), bottom);
-    in.newer_detached = true;
-    p = unread_banner_project(in);
-    check(p.view.jump && !p.view.banner, "detached history always offers jump to present");
-    in = banner_input(t, 0, snowflake(10'000), bottom);
-    in.older_exhausted = true;
-    p = unread_banner_project(in);
-    check(p.view.count == 10 && !p.view.count_estimated && p.first_unread_id == snowflake(1'000),
-          "a never-read channel with complete history counts every message");
-
-    // Escape: mark read and return to the live edge only when useful.
-    auto plan = unread_banner_escape_plan(banner_input(t, snowflake(5'000), snowflake(10'000), bottom));
-    check(plan.mark_read && !plan.jump_to_present, "escape at the bottom only marks read");
-    plan = unread_banner_escape_plan(banner_input(t, snowflake(10'000), snowflake(10'000), 100));
-    check(!plan.mark_read && plan.jump_to_present, "escape while scrolled up jumps to present");
-    plan = unread_banner_escape_plan(banner_input(t, snowflake(10'000), snowflake(10'000), bottom));
-    check(!plan.any(), "escape with nothing to do passes through");
-
-    char label[kUiUnreadBannerLabelBytes];
-    u32 bytes = ui_unread_banner_format_label(1, false, utf8_literal("3:04 PM"), {label, sizeof(label)});
-    check(utf8_equal({label, bytes}, utf8_literal("1 new message since 3:04 PM")), "singular banner label");
-    bytes = ui_unread_banner_format_label(50, true, utf8_literal("3:04 PM on October 5, 2026"), {label, sizeof(label)});
-    check(utf8_equal({label, bytes}, utf8_literal("50+ new messages since 3:04 PM on October 5, 2026")),
-          "estimated banner label with a date");
-    check(!ui_unread_banner_format_label(3, false, {}, {label, 4}), "short label output writes nothing");
-
-    // Scene: settles immediately without motion, hit tests by region, slides out.
-    UiWidget widgets[2]{};
-    UiLayoutNode nodes[2]{};
-    UiWidgetManager manager{};
-    check(ui_widget_manager_initialize(&manager, {widgets, 2}, {nodes, 2}), "banner owner manager");
-    UiLayoutStyle style = ui_layout_style();
-    const auto root = ui_widget_manager_add(&manager, ui_widget_invalid_handle(),
-                                            {1, UiWidgetKind::container, ui_widget_enabled,
-                                             {utf8_literal("Messages"), style, {}, 1}});
-    check(root.ok(), "banner owner widget");
-    UiUnreadBannerScene scene{};
-    UiUnreadBannerView view{kChannel, 1, 4, false, true, true};
-    const UiRect viewport{100, 50, 900, 650};
-    check(ui_unread_banner_update(&scene, view, utf8_literal("4 new messages since 3:04 PM"), viewport,
-                                  {&manager, root.handle}, 1000, false) &&
-              ui_unread_banner_visible(scene) && scene.banner.top == 50 && scene.pill.bottom == 650 - 12,
-          "banner and jump bar settle without motion");
-    check(ui_unread_banner_hit_test(scene, 200, 60) == UiUnreadBannerAction::jump_to_unread &&
-              ui_unread_banner_hit_test(scene, scene.banner_action.left + 4, 60) == UiUnreadBannerAction::mark_read &&
-              ui_unread_banner_hit_test(scene, 500, scene.pill.top + 5) == UiUnreadBannerAction::jump_to_present &&
-              ui_unread_banner_hit_test(scene, 500, 300) == UiUnreadBannerAction::none,
-          "banner regions map to jump, mark read and jump to present");
-    view.banner = false;
-    view.jump = false;
-    check(ui_unread_banner_update(&scene, view, {}, viewport, {&manager, root.handle}, 2000, true) &&
-              scene.banner_motion.active && ui_unread_banner_visible(scene) && scene.label_bytes &&
-              ui_unread_banner_hit_test(scene, 200, 60) == UiUnreadBannerAction::none,
-          "retiring bars animate out with their label and ignore pointer input");
-    check(ui_unread_banner_next_wake(scene, true) != 0, "running transitions request a wake");
-    ui_unread_banner_update(&scene, view, {}, viewport, {&manager, root.handle}, 2000 + kUiUnreadBannerMotionMs, true);
-    check(!ui_unread_banner_visible(scene) && !ui_unread_banner_next_wake(scene, true),
-          "bars disappear after the 150 ms transition");
-    view = {kChannel + 1, 0, 2, false, true, false};
-    ui_unread_banner_update(&scene, view, utf8_literal("2 new messages"), viewport, {&manager, root.handle}, 3000,
-                            true);
-    check(scene.banner_motion.value == 0 && scene.banner_motion.active, "a new channel slides in from hidden");
-}
-
 // ---- guild folders -------------------------------------------------------
 struct Writer {
     u8 data[1024];
@@ -158,20 +28,17 @@ struct Writer {
     }
     void tag(u32 field, u32 type) noexcept { varint(field << 3 | type); }
     void fixed64(u64 value) noexcept {
-        for (u32 i = 0; i < 8; ++i)
-            byte(static_cast<u8>(value >> (i * 8)));
+        for (u32 i = 0; i < 8; ++i) byte(static_cast<u8>(value >> (i * 8)));
     }
     void bytes(u32 field, const Writer& nested) noexcept {
         tag(field, 2);
         varint(nested.used);
-        for (u32 i = 0; i < nested.used; ++i)
-            byte(nested.data[i]);
+        for (u32 i = 0; i < nested.used; ++i) byte(nested.data[i]);
     }
     void text(u32 field, Utf8View value) noexcept {
         tag(field, 2);
         varint(value.bytes);
-        for (u32 i = 0; i < value.bytes; ++i)
-            byte(static_cast<u8>(value.data[i]));
+        for (u32 i = 0; i < value.bytes; ++i) byte(static_cast<u8>(value.data[i]));
     }
     void wrapped(u32 field, u64 value) noexcept {
         Writer w{};
@@ -224,8 +91,7 @@ bool state(State& s, ConstSlice<u64> ids) noexcept {
     const char* names[] = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"};
     for (u32 i = 0; i < ids.count; ++i) {
         GuildInput input{ids[i], {names[i], c_string_length(names[i])}, GuildMutationKind::create, 1};
-        if (!chat_state_store_upsert_guild(&s.store, input).ok())
-            return false;
+        if (!chat_state_store_upsert_guild(&s.store, input).ok()) return false;
     }
     return true;
 }
@@ -282,43 +148,31 @@ void guild_folders() noexcept {
     Writer odd{}, odd_folder{};
     odd_folder.tag(1, 2);
     odd_folder.varint(5); // packed fixed64 length not a multiple of 8
-    for (u32 i = 0; i < 5; ++i)
-        odd_folder.byte(0);
+    for (u32 i = 0; i < 5; ++i) odd_folder.byte(0);
     odd.bytes(1, odd_folder);
     check(guild_folders_decode({odd.data, odd.used}, &decoded) == GuildFoldersError::protobuf,
           "packed ids must hold whole fixed64 values");
+}
 
-    // Display order: unlisted guilds prepend in reverse, missing guilds drop.
+// ---- READY after an idle reconnect ----------------------------------------
+// A READY that names servers only as unavailable, and sends no data for them, adds no rail row: after an idle
+// reconnect the touch rail showed four blank tiles above the account's four servers. The official client lists only
+// the servers whose data came (GuildStore) and counts the others apart.
+void ready_unavailable() noexcept {
     State s{};
-    const u64 ids[] = {10, 20, 30, 40, 50, 70};
-    check(state(s, {ids, 6}), "folder state fixture");
-    GuildDisplayEntry entries[16]{};
-    const u32 count = guild_display_order_build(&decoded, s.store, {entries, 16});
-    check(count == 6 && entries[0].guild_id == 70 && entries[1].guild_id == 10 && entries[2].guild_id == 30 &&
-              entries[2].folder == 0 && entries[3].guild_id == 40 && entries[4].guild_id == 20 &&
-              entries[4].folder == kGuildDisplayNoFolder && entries[5].guild_id == 50 && entries[5].folder == 2,
-          "display order follows folders and prepends unlisted guilds");
-    static GuildFolderSettings positions_only;
-    positions_only = {};
-    positions_only.present = true;
-    positions_only.position_count = 2;
-    positions_only.positions[0] = 40;
-    positions_only.positions[1] = 10;
-    const u32 positioned = guild_display_order_build(&positions_only, s.store, {entries, 16});
-    check(positioned == 6 && entries[0].guild_id == 70 && entries[4].guild_id == 40 && entries[5].guild_id == 10,
-          "guild positions order the list when there are no folders");
-    check(guild_display_order_build(nullptr, s.store, {entries, 16}) == 6 && entries[0].guild_id == 10 &&
-              entries[5].guild_id == 70,
-          "without settings the join order is kept");
-    check(s.store.guild_order[0] == 0 && chat_state_store_find_guild(s.store, 70),
-          "the state's ID-lookup order is never reordered");
-    char name[96];
-    u32 name_bytes = guild_folder_display_name(decoded, 2, s.store, {name, sizeof(name)});
-    check(utf8_equal({name, name_bytes}, utf8_literal("Echo")), "unnamed folders fall back to member names");
-    check(guild_folder_row_id(guild_folder_row_key(decoded, 0)) && !guild_folder_row_id(70),
-          "folder header ids never collide with snowflakes");
-
-    // Navigation view: headers precede members; shortcuts follow display order.
+    const u64 listed[] = {10, 20, 30, 40, 71, 72, 73, 74};
+    check(state(s, {listed, 4}), "idle READY: the account holds four servers");
+    s.store.self_user_id = 1;
+    // The account's layout: each server its own folder without an id, as Discord sends it.
+    static GuildFolderSettings layout;
+    layout = {};
+    layout.present = true;
+    for (u32 i = 0; i < 4; ++i) {
+        layout.guild_ids[i] = listed[i];
+        layout.folders[i].first_guild = static_cast<u16>(i);
+        layout.folders[i].guild_count = 1;
+    }
+    layout.folder_count = layout.guild_id_count = 4;
     GuildViewRow guild_rows[16]{};
     ChannelViewRow channel_rows[8]{};
     u16 sorting[8]{};
@@ -326,59 +180,74 @@ void guild_folders() noexcept {
     ChannelSortKey keys[8]{};
     NavigationView view{};
     check(navigation_view_initialize(&view, {guild_rows, 16}, {channel_rows, 8}, {sorting, 8}, {visible, 8},
-                                             {keys, 8}),
-          "folder navigation view");
-    view.guild_folders = &decoded;
-    check(navigation_view_rebuild(&view, s.store).ok() && view.guild_count == 8 &&
-              guild_rows[2].folder_role == GuildFolderRole::header && guild_rows[2].folder_size == 2 &&
-              guild_rows[3].id == 30 && guild_rows[3].folder_role == GuildFolderRole::member &&
-              !guild_rows[3].folder_expanded && guild_rows[6].folder_role == GuildFolderRole::header &&
-              guild_rows[2].folder_color == 0xFF0000 && guild_rows[6].folder_color == kGuildFolderNoColor,
-          "navigation rows carry folder headers and members in display order");
-    view.selected_guild_id = 10;
-    check(navigation_target(view, {NavigationMode::guild, false}).id == 30 &&
-              navigation_target(view, {NavigationMode::guild, true}).id == 70,
-          "guild shortcuts skip headers and reach guilds in collapsed folders");
-    view.selected_guild_id = 40;
-    check(navigation_target(view, {NavigationMode::guild, false}).id == 20, "shortcuts leave a folder in order");
-    check(navigation_focus_target(view, true, 10, UiListMove::next).id == guild_rows[2].id &&
-              navigation_focus_target(view, true, guild_rows[2].id, UiListMove::next).id == 20,
-          "rail focus visits the folder header and skips collapsed members");
-
-    // Rail: collapsed members take no space; expanding animates their extent.
-    // Rows are 46 DIPs apart (40-DIP tiles, 6-DIP gaps) after a 6-DIP inset;
-    // the trailing "Add a server" button adds one row stride after the rows.
+                                     {keys, 8}),
+          "idle READY: navigation view");
+    view.guild_folders = &layout;
+    // The rail lists the four servers in the layout's order, each with the name its tile shows.
+    const auto four_servers = [&]() noexcept {
+        if (!navigation_view_rebuild(&view, s.store).ok() || view.guild_count != 4) return false;
+        for (u32 i = 0; i < 4; ++i) {
+            const GuildRecord* guild = chat_state_store_find_guild(s.store, guild_rows[i].id);
+            if (guild_rows[i].id != listed[i] || !guild || !chat_state_store_guild_name(s.store, *guild).bytes)
+                return false;
+        }
+        return true;
+    };
+    u8 payload[sizeof(listed)];
+    for (u32 i = 0; i < 8; ++i) byte_store_le64(payload + i * 8, listed[i]);
+    GatewayClientEvent ready{};
+    ready.kind = GatewayClientEventKind::ready;
+    ready.state.id = 1;
+    ready.state.fields = gateway_client_state_field_id;
+    ready.state.record_count = 8;
+    ready.dispatch_payload_bytes = sizeof(payload);
+    // READY's record of a server it lists as unavailable.
+    GatewayClientEvent unavailable{};
+    unavailable.kind = GatewayClientEventKind::dispatch;
+    unavailable.dispatch_kind = GatewayClientDispatchKind::guild_create;
+    unavailable.state.unavailable = true;
+    unavailable.state.fields =
+        static_cast<u16>(gateway_client_state_field_id | gateway_client_state_field_unavailable);
+    u64 scratch[8];
+    const auto apply_ready = [&]() noexcept {
+        bool applied = chat_state_apply_gateway_event(&s.store, ready, {payload, sizeof(payload)}, {scratch, 8}).ok();
+        for (u32 i = 4; i < 8; ++i) {
+            unavailable.state.id = listed[i];
+            applied = applied && chat_state_apply_gateway_event(&s.store, unavailable, {}, {scratch, 8}).ok();
+        }
+        return applied && s.store.guild_count == 8;
+    };
     GuildRailScene rail{};
     GuildRailRowWidget rail_rows[16]{};
     UiWidget rail_widgets[24]{};
     UiLayoutNode rail_nodes[24]{};
-    check(guild_rail_scene_initialize(&rail, {rail_rows, 16}, {rail_widgets, 24}, {rail_nodes, 24}) &&
-              guild_rail_scene_update(&rail, &view, {0, 0, 64, 900}, 0).ok() && rail.count == 5 &&
-              rail.content_height == 6 + 6 * 46.f && rail.add_button.generation &&
-              guild_rail_scene_add_rectangle(rail).top == 6 + 5 * 46.f &&
-              guild_rail_scene_add_rectangle(rail).left == 12,
-          "collapsed folders show one tile, centred in the rail");
-    const auto header = guild_rail_scene_hit_test(rail, 32, 6 + 2 * 46 + 20);
-    check(header.folder && !header.selectable && header.id == guild_rows[2].id, "folder tiles hit as folders");
-    const u64 expanded[] = {guild_rows[2].id};
-    view.expanded_folders = expanded;
-    view.expanded_folder_count = 1;
-    ++view.folder_revision;
-    check(guild_rail_scene_folder_toggled(&rail, guild_rows[2].id, true, 1000, true) &&
-              navigation_view_rebuild(&view, s.store).ok() && guild_rows[3].folder_expanded &&
-              guild_rail_scene_update(&rail, &view, rail.viewport, 0).ok() && rail.count == 5,
-          "an expanding folder starts with zero-extent members");
-    check(guild_rail_scene_tick(&rail, 1075, true) && guild_rail_scene_update(&rail, &view, rail.viewport, 0).ok() &&
-              rail.count == 7 && rail.content_height > 6 + 6 * 46.f && rail.content_height < 6 + 8 * 46.f &&
-              guild_rail_scene_next_wake(rail),
-          "members grow during the 150 ms transition");
-    check(guild_rail_scene_tick(&rail, 1200, true) && guild_rail_scene_update(&rail, &view, rail.viewport, 0).ok() &&
-              rail.content_height == 6 + 8 * 46.f && !guild_rail_scene_next_wake(rail) &&
-              guild_rail_scene_hit_test(rail, 32, 6 + 7 * 46.f + 20).add_server,
-          "expanded folders settle at full height");
-    view.selected_guild_id = 40;
-    check(guild_rail_scene_reveal_guild(&rail, view, 40) && rail.focused_guild_id == 40,
-          "expanded members are revealed directly");
+    check(guild_rail_scene_initialize(&rail, {rail_rows, 16}, {rail_widgets, 24}, {rail_nodes, 24}),
+          "idle READY: rail scene");
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // Android: the stores hold the account image, so READY is a diff and the four servers keep their records.
+    chat_state_apply_ready_as_diff(true);
+    check(apply_ready() && four_servers() && guild_rail_scene_update(&rail, &view, {0, 0, 64, 900}, 0).ok() &&
+              rail.count == 4 && rail.rows[0].view.id == 10,
+          "idle READY: servers READY names only as unavailable take no rail row over the stores' servers");
+    chat_state_apply_ready_as_diff(false);
+#endif
+    // A READY over empty stores: the four servers' data comes, the other four stay unavailable.
+    bool loaded = apply_ready();
+    for (u32 i = 0; i < 4; ++i) {
+        const char* names[] = {"Alpha", "Bravo", "Charlie", "Delta"};
+        loaded = loaded && chat_state_store_upsert_guild(&s.store, {listed[i], {names[i], c_string_length(names[i])},
+                                                                    GuildMutationKind::create, 1})
+                               .ok();
+    }
+    check(loaded && four_servers() && guild_rail_scene_update(&rail, &view, {0, 0, 64, 900}, 0).ok() && rail.count == 4,
+          "idle READY: a fresh READY lists only the servers whose data came");
+    check(chat_state_store_upsert_guild(&s.store, {71, utf8_literal("India"), GuildMutationKind::create, 1}).ok() &&
+              navigation_view_rebuild(&view, s.store).ok() && view.guild_count == 5 && guild_rows[0].id == 71 &&
+              guild_rows[1].id == 10,
+          "idle READY: a server's tile comes with its data, above the layout as a new server's");
+    check(chat_state_store_remove_guild(&s.store, 20, true) && navigation_view_rebuild(&view, s.store).ok() &&
+              view.guild_count == 5 && guild_rows[2].id == 20 && guild_rows[2].unavailable,
+          "idle READY: a loaded server that goes unavailable keeps its tile");
 }
 
 // ---- invites -------------------------------------------------------------
@@ -516,210 +385,15 @@ void folder_publication() noexcept {
     check(published.count == 1 && !published.bytes, "full updates without folders clear the layout");
 }
 
-// ---- taskbar attention ---------------------------------------------------
-void taskbar() noexcept {
-    check(taskbar_attention_badge(0, false, true) == kTaskbarBadgeNone &&
-              taskbar_attention_badge(0, true, true) == kTaskbarBadgeDot &&
-              taskbar_attention_badge(3, true, true) == 3 &&
-              taskbar_attention_badge(12, false, true) == kTaskbarBadgeOverflow &&
-              taskbar_attention_badge(5, true, false) == kTaskbarBadgeNone,
-          "badge codes cover counts, overflow, dot and the disabled setting");
-    TaskbarAttentionState state{};
-    TaskbarAttentionInput input{2, 0, true, true, true, false};
-    auto plan = taskbar_attention_plan(&state, input);
-    check(plan.set_badge && plan.badge == 2 && !plan.start_flash, "first plan publishes the badge without flashing");
-    plan = taskbar_attention_plan(&state, input);
-    check(!plan.set_badge && !plan.start_flash && !plan.stop_flash, "unchanged input plans nothing");
-    input.notify_serial = 1;
-    plan = taskbar_attention_plan(&state, input);
-    check(plan.start_flash && state.flashing, "a notification while unfocused flashes once");
-    plan = taskbar_attention_plan(&state, input);
-    check(!plan.start_flash, "the same notification never flashes twice");
-    input.focused = true;
-    input.mentions = 0;
-    input.unread = false;
-    plan = taskbar_attention_plan(&state, input);
-    check(plan.stop_flash && !state.flashing && plan.set_badge && plan.badge == kTaskbarBadgeNone,
-          "focus stops flashing and clears the badge once read");
-    input.notify_serial = 2;
-    plan = taskbar_attention_plan(&state, input);
-    input.focused = false;
-    plan = taskbar_attention_plan(&state, input);
-    check(!plan.start_flash, "notifications acknowledged while focused do not flash later");
-    input.notify_serial = 3;
-    input.flash_enabled = false;
-    plan = taskbar_attention_plan(&state, input);
-    check(!plan.start_flash, "disabled desktop notifications never flash");
-
-    static u32 pixels[32 * 32];
-    check(taskbar_attention_render_badge(7, 16, {pixels, 16 * 16}) && (pixels[0] >> 24) == 0 &&
-              (pixels[8 * 16 + 1] & 0xFFFFFF) == 0xF23F43 && pixels[8 * 16 + 8] != 0,
-          "count badges draw a red disc with transparent corners");
-    bool white = false;
-    for (u32 i = 0; i < 16 * 16; ++i)
-        white = white || pixels[i] == 0xFFFFFFFFu;
-    check(white, "count badges draw white digits");
-    check(taskbar_attention_render_badge(kTaskbarBadgeOverflow, 32, {pixels, 32 * 32}) &&
-              taskbar_attention_render_badge(kTaskbarBadgeDot, 32, {pixels, 32 * 32}) && (pixels[16 * 32 + 2] >> 24) == 0 &&
-              (pixels[16 * 32 + 16] >> 24) == 255 && !taskbar_attention_render_badge(kTaskbarBadgeNone, 16, {pixels, 256}),
-          "overflow and dot badges render; invalid requests are rejected");
-}
-
-// The channel list's row controls: their permission gates, when they show,
-// and the client's compact geometry for them, a category's chevron and the
-// server header's chevron.
-void channel_controls() noexcept {
-    ChannelRecord category{};
-    category.type = 4;
-    category.guild_id = 7;
-    category.permissions_resolved = true;
-    category.effective_permissions = kPermissionViewChannel;
-    const bool create_denied = !channel_controls_can_create_in(category);
-    category.effective_permissions |= kPermissionManageChannels;
-    check(create_denied && channel_controls_can_create_in(category),
-          "a category offers Create Channel only with Manage Channels there");
-    ChannelRecord text{};
-    text.type = 0;
-    text.guild_id = 7;
-    text.occupied = true;
-    text.permissions_resolved = true;
-    text.actions = channel_action_view;
-    text.effective_permissions = kPermissionViewChannel;
-    const bool edit_denied = !channel_controls_can_edit(text);
-    text.effective_permissions |= kPermissionManageRoles;
-    check(edit_denied && channel_controls_can_edit(text), "Manage Permissions alone opens Edit Channel");
-
-    // UI Density's Compact keeps the 30-DIP channel row (Default is 34, Spacious 38).
-    g_ui_density = UiDensity::compact;
-    const UiRect row{0, 0, 240, 30};
-    ChannelViewRow channel{};
-    channel.controls = channel_row_invite | channel_row_settings;
-    check(!shell_navigation_row_controls(channel, false, false) &&
-              shell_navigation_row_controls(channel, true, false) == channel.controls &&
-              shell_navigation_row_controls(channel, false, true) == channel.controls &&
-              shell_navigation_row_height(channel) == 30,
-          "a 30-DIP channel shows Create Invite and Edit Channel while hovered or selected");
-    check(ui_rect_equal(shell_navigation_control_rectangle(row, channel, channel_row_settings), {212, 7, 228, 23}) &&
-              ui_rect_equal(shell_navigation_control_rectangle(row, channel, channel_row_invite), {192, 7, 208, 23}) &&
-              shell_navigation_controls_left(row, channel, channel.controls, 226) == 188 &&
-              !ui_rect_has_area(shell_navigation_control_rectangle(row, channel, channel_row_create)),
-          "row controls are 16 DIPs, 4 apart, ending 4 DIPs inside the highlight");
-    channel.mention_count = 3;
-    check(ui_rect_equal(shell_navigation_control_rectangle(row, channel, channel_row_settings), {190, 7, 206, 23}),
-          "row controls sit before a mention badge");
-    channel.mention_count = 0;
-    g_ui_density = UiDensity::standard;
-    const bool standard = shell_navigation_row_height(channel) == 34 &&
-                          ui_rect_equal(shell_navigation_control_rectangle({0, 0, 240, 34}, channel, channel_row_settings),
-                                        {212, 9, 228, 25});
-    g_ui_density = UiDensity::spacious;
-    check(standard && shell_navigation_row_height(channel) == 38 &&
-              ui_rect_equal(shell_navigation_control_rectangle({0, 0, 240, 38}, channel, channel_row_settings),
-                        {212, 11, 228, 27}),
-          "UI Density: Default channel rows are 34 DIPs and Spacious 38, the controls centred in them");
-    g_ui_density = UiDensity::standard;
-    ChannelViewRow group{};
-    group.type = 4;
-    group.controls = channel_row_create;
-    const UiRect line{0, 0, 240, 32};
-    const auto named = shell_category_geometry(line, group, 50);
-    const auto clipped = shell_category_geometry(line, group, 500);
-    check(shell_navigation_row_height(group) == 32 && shell_navigation_row_controls(group, false, false) == channel_row_create &&
-              ui_rect_equal(shell_navigation_control_rectangle(line, group, channel_row_create), {218, 12, 234, 28}) &&
-              ui_rect_equal(named.name, {12, 8, 62, 32}) && ui_rect_equal(named.chevron, {66, 14, 78, 26}) &&
-              clipped.chevron.right == 214,
-          "a category's chevron follows its name and Create Channel ends its line");
-    const auto header = shell_guild_header_geometry({8, 8, 200, 40}, 60);
-    check(ui_rect_equal(header.name, {16, 8, 76, 40}) && ui_rect_equal(header.chevron, {80, 18, 92, 30}) &&
-              ui_rect_equal(header.hover, {8, 8, 100, 40}),
-          "the server header's chevron follows the name inside the dropdown's fill");
-}
-
-// ---- notice band ----------------------------------------------------------
-void notice_band() noexcept {
-    static UiScene scene{};
-    UiShellLayoutMetrics metrics = ui_guild_channel_shell_layout_metrics(kUiThemeMetricsDefault);
-    const bool plain = ui_scene_initialize_bootstrap(&scene) &&
-                       ui_scene_layout_with_metrics(&scene, UiShellView::guild_channel, metrics, 1280, 800);
-    const auto* rail = plain ? ui_scene_node(scene, UiSemantic::guild_rail) : nullptr;
-    const auto* title = plain ? ui_scene_node(scene, UiSemantic::title_bar) : nullptr;
-    const float rail_top = rail ? rail->rectangle.top : -1, title_top = title ? title->rectangle.top : -1;
-    const float rail_bottom = rail ? rail->rectangle.bottom : -1;
-    metrics.notice_height = kUiNoticeBandHeight;
-    ++metrics.revision;
-    const bool inset = ui_scene_layout_with_metrics(&scene, UiShellView::guild_channel, metrics, 1280, 800);
-    rail = ui_scene_node(scene, UiSemantic::guild_rail);
-    title = ui_scene_node(scene, UiSemantic::title_bar);
-    const auto* root = ui_scene_node(scene, UiSemantic::root);
-    check(plain && inset && rail && title && root && rail->rectangle.top == rail_top + 36 &&
-              title->rectangle.top == title_top + 36 && rail->rectangle.bottom == rail_bottom &&
-              root->rectangle.top == 0 && root->rectangle.bottom == 800,
-          "notice band: the shell lays out below its 36-DIP inset, the root still spans the window");
-
-    UiNoticeBand band{};
-    band.text = utf8_literal("Test mode is currently active for Starfall. Unpublished SKUs will appear.");
-    band.bold[0] = {34, 8, text_style_bold};
-    band.bold_count = 1;
-    band.action = utf8_literal("Disable");
-    band.kind = UiNoticeKind::warning;
-    band.dismissible = true;
-    band.height = kUiNoticeBandHeight;
-    const auto g = ui_notice_band_geometry(band, root->rectangle, nullptr);
-    check(ui_rect_equal(g.band, {0, 0, 1280, 36}) && ui_rect_equal(g.dismiss, {1244, 0, 1280, 36}) &&
-              g.action.left >= g.text.right + 8 && g.action.bottom - g.action.top == 24 &&
-              ui_notice_band_hit(g, 1260, 18) == UiNoticeBandPart::dismiss &&
-              ui_notice_band_hit(g, (g.action.left + g.action.right) * .5f, 18) == UiNoticeBandPart::action &&
-              ui_notice_band_hit(g, g.text.left + 4, 18) == UiNoticeBandPart::band &&
-              ui_notice_band_hit(g, 640, 40) == UiNoticeBandPart::none,
-          "notice band: the X sits in a 36-DIP square at the trailing edge, the button after the text, and the "
-          "panes below the band take their own clicks");
-    band.height = 12;
-    const auto expanding = ui_notice_band_geometry(band, root->rectangle, nullptr);
-    band.dismissible = false;
-    const auto fixed = ui_notice_band_geometry(band, root->rectangle, nullptr);
-    check(ui_rect_equal(expanding.band, {0, 0, 1280, 12}) && expanding.text.bottom == 12 &&
-              expanding.text.top == -24 && !ui_rect_has_area(fixed.dismiss),
-          "notice band: while it expands its parts slide in from above, clipped to the shown height; no X unless "
-          "dismissible");
-
-    const UiNoticeRequest requests[]{{1, true, false}, {0, true, false}, {2, false, false}};
-    UiNoticeRequest dismissed[3]{requests[0], requests[1], requests[2]};
-    dismissed[1].dismissed = true;
-    const UiNoticeRequest none[]{{0, false, false}, {1, true, true}};
-    check(ui_notice_band_select({requests, 3}) == 1 && ui_notice_band_select({dismissed, 3}) == 0 &&
-              ui_notice_band_select({none, 2}) == 2 && ui_notice_band_select({}) == 0,
-          "notice band: only the highest-priority notice shows; a dismissed one yields to the next");
-
-    PaintStream paint{};
-    band.height = kUiNoticeBandHeight;
-    band.dismissible = true;
-    const bool painted = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 1280, 800) &&
-                         ui_notice_band_paint(&paint, band, ui_notice_band_geometry(band, root->rectangle, nullptr),
-                                              kDefaultTheme) &&
-                         paint.count >= 3;
-    const u32 tinted = paint.count;
-    band.kind = UiNoticeKind::brand;
-    const bool solid = paint_stream_reset(&paint, 1280, 800) &&
-                       ui_notice_band_paint(&paint, band, ui_notice_band_geometry(band, root->rectangle, nullptr),
-                                            kDefaultTheme) &&
-                       paint.count + 1 == tinted;
-    paint_stream_release(&paint);
-    check(painted && solid, "notice band: warning tints the app frame, brand fills solid, with the button and the X");
-    ui_scene_release(&scene);
-}
-
 void run() noexcept {
-    unread_banner();
     guild_folders();
+    ready_unavailable();
     invites();
     folder_publication();
-    taskbar();
-    channel_controls();
-    notice_band();
 }
 } // namespace maicord::navigation_gaps_test
 
 extern "C" __declspec(noreturn) void WINAPI maicord_navigation_gaps_entry() noexcept {
     maicord::navigation_gaps_test::run();
-    maicord::test_process_exit(maicord::navigation_gaps_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

@@ -13,14 +13,12 @@
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/media/core/asset_key.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 namespace {
-const UiThemeMetrics& popup_metrics(const PopupScene& scene) noexcept {
-    return scene.themed_menu && scene.theme_styles && scene.theme_styles->ready
-               ? scene.theme_styles->metrics
-               : kUiThemeMetricsDefault;
-}
 const UiThemeMetrics& popup_paint_metrics(const PopupScene& scene, const Theme& theme) noexcept {
     return scene.themed_menu && theme.styles && theme.styles->ready ? theme.styles->metrics
                                                                     : kUiThemeMetricsDefault;
@@ -41,29 +39,83 @@ bool paint_popup_presence(PaintStream* paint, const UiRect& rectangle, UiPresenc
 bool paint_menu_row_check(const PopupScene& scene, u32 index, const Theme& theme,
                           PaintStream* paint) noexcept {
     const auto& item = scene.items[index];
-    if (!(item.flags & popup_item_checked) || !popup_item_menu_row(item))
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool radio = (item.flags & popup_item_radio) != 0, chevron = (item.media_flags & kPopupItemSheetChevron) != 0;
+    if ((item.media_flags & kPopupItemSheetSwitch) && popup_item_menu_row(item)) {
+        // A switch at the row's end (touch_table.hpp; Discord's sheet rows), the touch layout's one switch.
+        PopupItemLayout row{};
+        if (!popup_scene_resolve_item_layout(scene, index, &row)) return false;
+        const UiRect r = row.row->rectangle;
+        const float inset = ui_touch_row_inset(ui_rect_height(r), kUiTouchSwitchHeight), cy = (r.top + r.bottom) * .5f;
+        const float radius = kUiTouchSwitchHeight * .5f;
+        const UiRect track{r.right - inset - kUiTouchSwitchWidth, cy - radius, r.right - inset, cy + radius};
+        const bool on = (item.media_flags & kPopupItemSheetSwitchOn) != 0;
+        if (item.media_flags & kPopupItemSheetCheckbox) {
+            // A check box at the switch's end (touch_table.hpp): an outline, filled with the accent under a check
+            // while on.
+            constexpr float side = kUiTouchCheck;
+            const UiRect box{track.right - side, cy - side * .5f, track.right, cy + side * .5f};
+            UiPaint p{paint, theme};
+            p.clip(row.clip_rectangle)
+                .rounded_border(box, on ? theme.tokens.emphasis.fill : Color{},
+                                on ? theme.tokens.emphasis.fill : theme.text_secondary,
+                                kUiTouchCheckRadius, 2);
+            if (on) p.icon(UiIcon::check, ui_rect_shrink(box, 3), kDefaultTheme.text_primary);
+            return p.end();
+        }
+        UiSettingsTokens tokens; // the switch's colours
+        ui_settings_fill_tokens(theme, &tokens);
+        UiPaint p{paint, theme};
+        p.clip(row.clip_rectangle);
+        return p
+            .use<ui_touch_switch_paint>(tokens, track, on, ui_touch_switch_elapsed(scene.switch_flip, index + 1u, on),
+                                        scene.switch_flip.reduced, 1.f, false)
+            .end();
+    }
+    if ((!(item.flags & (popup_item_checked | popup_item_radio)) && !chevron) || !popup_item_menu_row(item))
         return true;
+#else
+    if (!(item.flags & popup_item_checked) || !popup_item_menu_row(item)) return true;
+#endif
     PopupItemLayout layout{};
-    if (!popup_scene_resolve_item_layout(scene, index, &layout))
-        return false;
+    if (!popup_scene_resolve_item_layout(scene, index, &layout)) return false;
     auto content = layout.label->content_rectangle;
     if (item.flags & (popup_item_avatar | popup_item_emoji_preview))
+#if defined(MAICORD_TOUCH_SHELL)
+        content.left = minimum(content.right, popup_scene_suggestions(scene)
+                                                  ? popup_suggestion_label(layout.row->rectangle)
+                                                  : layout.row->rectangle.left + 48);
+#else
         content.left = minimum(content.right, layout.row->rectangle.left + 48);
-    const float extent = minimum(popup_metrics(scene).menu_icon, ui_rect_width(content) * .5f);
+#endif
+    const float extent = minimum(popup_scene_metrics(scene).menu_icon, ui_rect_width(content) * .5f);
     const float top = (content.top + content.bottom - extent) * .5f;
     const UiRect slot{content.right - extent, top, content.right, top + extent};
     const auto clip = ui_rect_intersection(slot, layout.clip_rectangle);
-    if (!ui_rect_has_area(clip))
-        return true;
+    if (!ui_rect_has_area(clip)) return true;
     UiPaint p{paint, theme};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch radio (ui_touch_radio_paint), as the settings pages' option rows: its end where the slot's is.
+    if (radio) {
+        const float y = (slot.top + slot.bottom) * .5f, radius = kUiTouchRadio * .5f;
+        const UiRect ring{slot.right - kUiTouchRadio, y - radius, slot.right, y + radius};
+        UiSettingsTokens tokens; // the radio's colours
+        ui_settings_fill_tokens(theme, &tokens);
+        p.clip(ui_rect_intersection(ring, layout.clip_rectangle));
+        return p.use<ui_touch_radio_paint>(tokens, ring, (item.flags & popup_item_checked) != 0 ? 1.f : 0.f, 1.f).end();
+    }
+    if (chevron)
+        return p.clip(clip).icon(UiIcon::chevron_right, slot, menu_row_foreground(item, theme)).end();
+#endif
     return p.clip(clip).icon(UiIcon::check, slot, menu_row_foreground(item, theme)).end();
 }
 
 Color menu_row_foreground(const PopupItem& item, const Theme& theme) noexcept {
-    if (item.flags & popup_item_command_row)
-        return theme.text_primary;
-    if (!(item.flags & popup_item_enabled))
-        return theme.text_secondary;
+    if (item.flags & popup_item_command_row) return theme.text_primary;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (popup_item_sheet_button(item)) return theme.tokens.text.on_accent;
+#endif
+    if (!(item.flags & popup_item_enabled)) return theme.text_secondary;
     return item.flags & popup_item_danger ? ui_foreground_color(theme, theme.notification)
                                           : theme.text_primary;
 }
@@ -71,34 +123,36 @@ Color menu_row_foreground(const PopupItem& item, const Theme& theme) noexcept {
 bool paint_menu_row_icon(const PopupScene& scene, u32 index, const Theme& theme,
                          PaintStream* paint) noexcept {
     const PopupItem& item = scene.items[index];
-    if (!popup_item_menu_row(item))
-        return true;
+    if (!popup_item_menu_row(item)) return true;
     const auto presentation = popup_item_menu_presentation(item);
-    if (!presentation.icon_plus_one)
-        return true;
+    if (!presentation.icon_plus_one) return true;
     UiMenuRowGeometry geometry{};
-    if (!popup_scene_menu_row_geometry(scene, index, &geometry))
-        return false;
+    if (!popup_scene_menu_row_geometry(scene, index, &geometry)) return false;
     const UiRect icon_clip = ui_menu_row_slot_clip(geometry, geometry.icon);
-    if (!ui_rect_has_area(icon_clip))
-        return true;
+    if (!ui_rect_has_area(icon_clip)) return true;
     UiPaint p{paint, theme};
-    if (!p.clip(icon_clip))
-        return false;
+    if (!p.clip(icon_clip)) return false;
     const bool status_icon = item.status && !(item.flags & popup_item_avatar);
     const bool highlighted = (item.flags & popup_item_enabled) &&
                              (scene.selected_index == index || (item.flags & popup_item_checked));
-    const auto slot = geometry.icon;
-    const float x = (slot.left + slot.right) * .5f, y = (slot.top + slot.bottom) * .5f;
     Color icon_color = menu_row_foreground(item, theme);
     if ((item.media_flags & kPopupItemMediaIconTint) && item.media_variant &&
         !(item.flags & (popup_item_avatar | popup_item_emoji_preview)) && (item.flags & popup_item_enabled)) {
         // Role colours are server data and pass through every theme unchanged.
         icon_color = color_from_rgb24(item.media_variant);
     }
-    if (!status_icon)
-        p.icon(ui_menu_row_icon(presentation), geometry.icon, icon_color);
-    else if (!paint_popup_presence(paint, {x - 5, y - 5, x + 5, y + 5}, static_cast<UiPresence>(item.status),
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet's status row (the Account sheet's Online Status): Discord's 16 DIP status icon, its cutouts in the card's
+    // colour.
+    if (status_icon && popup_scene_sheet(scene, scene.kind)) {
+        if (!ui_presence_paint(paint, ui_rect_centered(geometry.icon, 16), static_cast<UiPresence>(item.status),
+                               ui_touch_table_colors(theme).card, theme))
+            p.fail();
+        return p.end();
+    }
+#endif
+    if (!status_icon) p.icon(ui_menu_row_icon(presentation), geometry.icon, icon_color);
+    else if (!paint_popup_presence(paint, ui_rect_centered(geometry.icon, 10), static_cast<UiPresence>(item.status),
                                    highlighted ? theme.surface_high : theme.base_lower, highlighted, theme))
         p.fail();
     return p.end();
@@ -107,6 +161,14 @@ UiRect popup_avatar_rectangle(const UiLayoutNode& row) noexcept {
     const float y = (row.rectangle.top + row.rectangle.bottom) * .5f - 12;
     return {row.rectangle.left + 8, y, row.rectangle.left + 32, y + 24};
 }
+// A row's picture: the avatar's place, or on the suggestion card its own (popup_suggestion_picture).
+#if defined(MAICORD_TOUCH_SHELL)
+UiRect row_picture(const PopupScene& scene, const UiLayoutNode& row) noexcept {
+    return popup_scene_suggestions(scene) ? popup_suggestion_picture(row.rectangle) : popup_avatar_rectangle(row);
+}
+#else
+inline UiRect row_picture(const PopupScene&, const UiLayoutNode& row) noexcept { return popup_avatar_rectangle(row); }
+#endif
 
 // The command picker: rows pad their 40-DIP content by 8
 // DIPs, an app image is 32 DIPs 4 DIPs below the content top with 16 DIPs
@@ -126,11 +188,9 @@ inline bool picker_discovery(const PopupScene& scene) noexcept {
 inline bool picker_scene(const PopupScene& scene) noexcept {
     return popup_items_command_picker({scene.items.data, scene.item_count});
 }
-// Where a picker item's avatar or glyph goes.
 UiRect picker_media_rectangle(const PopupItem& item, const UiLayoutNode& row) noexcept {
     const UiRect r = row.rectangle;
-    if (item.flags & popup_item_command_category)
-        return r;
+    if (item.flags & popup_item_command_category) return r;
     if (item.flags & popup_item_command_section) {
         const float y = (r.top + r.bottom - kPickerHeaderIcon) * .5f;
         return {r.left + kPickerRowPadding, y, r.left + kPickerRowPadding + kPickerHeaderIcon, y + kPickerHeaderIcon};
@@ -152,7 +212,6 @@ float picker_media_radius(const PopupScene& scene, u32 index, const UiRect& medi
                        ((item.flags & popup_item_checked) || scene.selected_index == index);
     return extent * (morph ? .3f : .5f);
 }
-// Text starts after the header icon or row image.
 float picker_text_left(const PopupItem& item, const UiLayoutNode& row) noexcept {
     if (item.flags & popup_item_command_section)
         return item.presentation.icon_plus_one || (item.flags & popup_item_avatar)
@@ -169,8 +228,7 @@ bool picker_keyboard_focus(const PopupScene& scene, u32 index) noexcept {
 }
 float picker_measure(UiTextMeasureCache* measure, const PopupScene& scene, const Utf8View& value, u32 flags,
                      float limit, u16 tag) noexcept {
-    if (!measure || !value.bytes)
-        return limit;
+    if (!measure || !value.bytes) return limit;
     // Unstyled text goes without a span, as shell_text_width measures it: the native shaper refuses an empty span.
     const TextStyleSpan span{0, value.bytes, flags};
     UiTextMeasureValue measured{};
@@ -257,8 +315,7 @@ PickerRow picker_row(const PopupScene& scene, u32 index, const PopupItemLayout& 
     }
     row.title = {left, top, right, top + kPickerTitleLine};
     row.description_rectangle = {left, row.title.bottom + kPickerLineGap, right, bottom};
-    if (!summary.bytes || scene.selected_index != index)
-        return row;
+    if (!summary.bytes || scene.selected_index != index) return row;
     row.summary = true;
     // Without a shaper the name and summary take bounded halves, never byte estimates.
     const float name = measure ? picker_measure(measure, scene, item.label, text_style_bold, right - left, 0x4352)
@@ -270,10 +327,8 @@ PickerRow picker_row(const PopupScene& scene, u32 index, const PopupItemLayout& 
         if (at == summary.bytes || summary.data[at] == '\x1E') {
             const Utf8View part{summary.data + begin, at - begin};
             begin = at + 1;
-            if (part.bytes && part.data[0] == '+')
-                row.optional = part;
-            else if (part.bytes && row.chip_count < kPickerChipCapacity)
-                row.chips[row.chip_count++] = part;
+            if (part.bytes && part.data[0] == '+') row.optional = part;
+            else if (part.bytes && row.chip_count < kPickerChipCapacity) row.chips[row.chip_count++] = part;
             ++parts_count;
         }
     const float slot = parts_count ? maximum(0.f, right - x) / static_cast<float>(parts_count) : 0.f;
@@ -299,8 +354,7 @@ bool paint_picker_item(const PopupScene& scene, u32 index, const PopupItemLayout
     const PopupItem& item = scene.items[index];
     const UiRect r = layout.row->rectangle;
     UiPaint p{paint, theme};
-    if (!p.clip(layout.clip_rectangle))
-        return false;
+    if (!p.clip(layout.clip_rectangle)) return false;
     const bool pointed = scene.selected_index == index && (item.flags & popup_item_enabled);
     if (item.flags & popup_item_command_category) {
         // Built-in's extra 8 DIPs hold the divider unless only Frequently Used
@@ -317,8 +371,7 @@ bool paint_picker_item(const PopupScene& scene, u32 index, const PopupItemLayout
             p.use<ui_background_paint_surface>(r, theme, theme.base_low, theme.base_low, theme.scale.radius_md, 0.f, .9f,
                                                UiBackgroundSurfaceMode::gradient, UiBackgroundTier::low,
                                                UiBackgroundBorderTone::semantic);
-        else if (pointed)
-            p.rounded(r, theme.tokens.state.hover, theme.scale.radius_md);
+        else if (pointed) p.rounded(r, theme.tokens.state.hover, theme.scale.radius_md);
         if (picker_keyboard_focus(scene, index))
             p.rounded_border(ui_rect_shrink(r, -2), Color{}, theme.tokens.border.focus, theme.scale.radius_md + 2, 2);
         if (item.flags & popup_item_avatar)
@@ -328,8 +381,7 @@ bool paint_picker_item(const PopupScene& scene, u32 index, const PopupItemLayout
                    active || pointed ? theme.text_primary : theme.text_secondary);
     } else if (item.flags & popup_item_command_section) {
         const UiRect icon = picker_media_rectangle(item, *layout.row);
-        if (item.flags & popup_item_avatar)
-            p.rounded(icon, theme.interactive, kPickerHeaderIcon * .5f);
+        if (item.flags & popup_item_avatar) p.rounded(icon, theme.interactive, kPickerHeaderIcon * .5f);
         else if (item.presentation.icon_plus_one)
             p.icon(ui_menu_row_icon(item.presentation), icon, theme.text_primary);
     } else if (popup_item_placeholder(item)) {
@@ -370,7 +422,6 @@ bool paint_picker_item(const PopupScene& scene, u32 index, const PopupItemLayout
     }
     return p.end();
 }
-// One picker text run clipped to its item.
 void push_picker_text(UiTextPen<>& text, const PopupScene& scene, u32 index, const PopupItemLayout& layout,
                       const Utf8View& value, const UiRect& rectangle, const Color& color, u32 flags,
                       UiTextAlignment horizontal = UiTextAlignment::start) noexcept {
@@ -386,7 +437,6 @@ void push_picker_text(UiTextPen<>& text, const PopupScene& scene, u32 index, con
                    TextWrapping::no_wrap,
                    TextOverflow::ellipsis});
 }
-// Section headers, the query title and command rows.
 void picker_text(UiTextPen<>& text, const PopupScene& scene, u32 index, const Theme& theme,
                  UiTextMeasureCache* measure) noexcept {
     const PopupItem& item = scene.items[index];
@@ -455,21 +505,133 @@ void picker_text(UiTextPen<>& text, const PopupScene& scene, u32 index, const Th
     push_picker_text(text, scene, index, layout, row.optional, row.optional_rectangle, theme.text_secondary,
                      kTextStyleSizeCodeSm);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A list sheet's header picture (popup_item_sheet_header): kUiTouchHeaderPicture square at its row's start, a user's
+// avatar round, a server's icon with its corners rounded.
+UiRect sheet_header_picture(const UiRect& row) noexcept {
+    return {row.left, row.top, row.left + kUiTouchHeaderPicture, row.top + kUiTouchHeaderPicture};
+}
+float sheet_header_radius(const PopupItem& item) noexcept {
+    return item.flags & popup_item_avatar ? kUiTouchHeaderPicture * .5f : kUiTouchHeaderPictureRadius;
+}
+// A touch sheet (touch_table.hpp): its panel on the touch ground with its top corners rounded and its drag handle,
+// then, under the rows' content top, each run of rows between separators and group titles on a card, a divider
+// between its rows from the label's start.
+void paint_sheet(const PopupScene& scene, const Theme& theme, UiPaint* p, const UiRect& panel) noexcept {
+    const UiTouchTableColors colors = ui_touch_table_colors(theme);
+    const float middle = (panel.left + panel.right) * .5f;
+    p->use<ui_touch_ground_paint>(UiRect{panel.left, panel.top, panel.right, panel.bottom + kUiTouchSheetRadius}, theme,
+                                  kUiTouchSheetRadius)
+        .rounded({middle - kUiTouchHandleWidth * .5f, panel.top + kUiTouchHandleTop, middle + kUiTouchHandleWidth * .5f,
+                  panel.top + kUiTouchHandleTop + kUiTouchHandleHeight},
+                 colors.handle, kUiTouchHandleHeight * .5f)
+        .clip({panel.left, panel.top + kUiTouchSheetContentTop, panel.right, panel.bottom});
+    for (u32 index = 0; index < scene.item_count && (scene.items[index].flags & popup_item_quick_reaction); ++index) {
+        PopupItemLayout layout{};
+        if (!popup_scene_resolve_item_layout(scene, index, &layout)) continue;
+        const UiRect r = layout.row->rectangle;
+        p->rounded(r, colors.tile, kUiTouchTileRadius);
+        if (scene.items[index].presentation.icon_plus_one)
+            p->icon(ui_menu_row_icon(scene.items[index].presentation), ui_rect_centered(r, kUiTouchTileGlyph),
+                    colors.muted);
+    }
+    // Cards first (pass 0), then the dividers over them (pass 1); a filled button's card in the danger colour. The row
+    // a finger holds (its hover, set by the touch shell) takes the pressed fill in its card's shape.
+    UiRect held{};
+    for (u32 pass = 0; pass < 2; ++pass) {
+        UiRect card{};
+        bool button = false;
+        const auto flush = [&]() noexcept {
+            if (ui_rect_has_area(card) && !pass) {
+                p->rounded(card, button ? theme.tokens.accent.danger : colors.card, kUiTouchCardRadius);
+                if (!button && ui_rect_has_area(held) && held.top >= card.top && held.bottom <= card.bottom)
+                    p->clip(held).rounded(card, colors.pressed, kUiTouchCardRadius).unclip();
+            }
+            card = {};
+            button = false;
+        };
+        for (u32 index = 0; index < scene.item_count; ++index) {
+            const PopupItem& item = scene.items[index];
+            PopupItemLayout layout{};
+            const bool row = popup_item_menu_row(item) && !(item.flags & popup_item_group_title) &&
+                             popup_scene_resolve_item_layout(scene, index, &layout);
+            if (!row || (item.flags & popup_item_separator_before)) flush();
+            if (!row) continue;
+            const UiRect r = layout.row->rectangle;
+            if (!pass && ui_widget_handle_equal(scene.widgets.hovered, scene.rows[index].widget)) held = r;
+            UiMenuRowGeometry geometry{};
+            if (ui_rect_has_area(card) && pass)
+                p->fill({popup_scene_menu_row_geometry(scene, index, &geometry) ? geometry.primary.left
+                                                                                 : r.left + kUiTouchRowLabelInset,
+                         r.top, r.right, r.top + kUiTouchRowDivider},
+                        colors.divider);
+            card = ui_rect_has_area(card) ? UiRect{card.left, card.top, card.right, r.bottom} : r;
+            button = popup_item_sheet_button(item);
+        }
+        flush();
+    }
+}
+// The suggestion card (popup_scene_suggestions): the composer box's accessory material in the box's corners, its
+// border the strong border (on a gradient theme the palette's edge, as the box's), no shadow; the row a finger holds
+// takes the pressed state's tint inside the border.
+void paint_suggestions(const PopupScene& scene, const Theme& theme, UiPaint* p, const UiRect& panel) noexcept {
+    p->use<ui_touch_accessory_paint>(panel, theme,
+                                     ui_background_active(theme) ? theme.interactive : theme.tokens.border.strong,
+                                     kUiTouchSuggestionRadius, 1.f);
+    for (u32 index = 0; index < scene.item_count; ++index) {
+        PopupItemLayout layout{};
+        if (!ui_widget_handle_equal(scene.widgets.hovered, scene.rows[index].widget) ||
+            !popup_scene_resolve_item_layout(scene, index, &layout) || !layout.visible)
+            continue;
+        p->clip(layout.clip_rectangle)
+            .rounded(ui_rect_shrink(panel, 1), theme.tokens.state.pressed, kUiTouchSuggestionRadius - 1)
+            .unclip();
+    }
+}
+// An anchored card (PopupScene::card; kUiTouchPopout*): one bordered card, a thick divider under its header and a
+// divider over each row after it, across the card.
+void paint_card(const PopupScene& scene, const Theme& theme, UiPaint* p, const UiRect& panel) noexcept {
+    const UiTouchTableColors colors = ui_touch_table_colors(theme);
+    p->rounded_border(panel, colors.card, colors.divider, kUiTouchCardRadius, kUiTouchRowDivider);
+    for (u32 index = 1; index < scene.item_count; ++index) {
+        PopupItemLayout layout{};
+        if (!popup_scene_resolve_item_layout(scene, index, &layout)) continue;
+        const UiRect r = layout.row->rectangle;
+        // The row a finger holds takes the pressed fill inside the card's border (paint_sheet).
+        if (ui_widget_handle_equal(scene.widgets.hovered, scene.rows[index].widget))
+            p->clip(r)
+                .rounded(ui_rect_shrink(panel, kUiTouchRowDivider), colors.pressed,
+                         kUiTouchCardRadius - kUiTouchRowDivider)
+                .unclip();
+        p->fill({r.left, r.top, r.right, r.top + (index == 1 ? kUiTouchPopoutHeaderDivider : kUiTouchRowDivider)},
+                colors.divider);
+    }
+}
+#endif
 } // namespace
 
 bool popup_presentation_build(const PopupScene& scene, const Theme& theme, PaintStream* paint,
                               UiTextMeasureCache* measure) noexcept {
-    if (!scene.active || scene.item_count == 0)
-        return !scene.active;
+    if (!scene.active || scene.item_count == 0) return !scene.active;
     const UiLayoutNode* panel = popup_scene_layout_node(scene, scene.panel);
-    if (!panel)
-        return false;
+    if (!panel) return false;
     const float panel_radius = popup_paint_metrics(scene, theme).menu_radius;
     // The drop shadow falls outside the panel clip, so it paints first. The pushed clip also forces a distinct
     // paint batch, so the overlay cannot merge into the last base batch and draw under media/text sharing the
     // root clip. Every popup kind shares the popover elevation material on gradient themes.
     UiPaint p{paint, theme};
-    p.popover(panel->rectangle, panel_radius, false);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A card's and the suggestions' rows paint as a sheet's: no pointer plates.
+    const bool card = popup_scene_card(scene), suggestions = popup_scene_suggestions(scene),
+               sheet = card || suggestions || popup_scene_sheet(scene, scene.kind);
+    if (card) paint_card(scene, theme, &p, panel->rectangle);
+    else if (suggestions) paint_suggestions(scene, theme, &p, panel->rectangle);
+    else if (sheet) paint_sheet(scene, theme, &p, panel->rectangle);
+    else
+#else
+    constexpr bool sheet = false;
+#endif
+        p.popover(panel->rectangle, panel_radius, false);
     const bool picker = picker_scene(scene);
     // The picker rail is an inset rounded card in the darkest surface
     // (background-base-lowest) with the composer's corner radius, floating in
@@ -479,7 +641,7 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
         p.use<ui_background_paint_card>(popup_scene_picker_rail(scene), theme, theme.base_lowest,
                                         ui_theme_metrics(theme.styles).edit_radius, UiBackgroundTier::lowest);
     // Rows sit the panel padding inside its corners, so their fills share its corner centres.
-    const float row_radius = ui_inner_radius(panel_radius, popup_metrics(scene).menu_padding);
+    const float row_radius = ui_inner_radius(panel_radius, popup_scene_metrics(scene).menu_padding);
     u32 first = 0, end = 0;
     popup_scene_visible_rows(scene, &first, &end);
     for (u32 index = first; p && index < end; ++index) {
@@ -489,20 +651,25 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
             p.fail();
             break;
         }
-        if (!item_layout.visible)
-            continue;
+        if (!item_layout.visible) continue;
         if (picker) {
-            if (!paint_picker_item(scene, index, item_layout, theme, paint, measure))
-                p.fail();
+            if (!paint_picker_item(scene, index, item_layout, theme, paint, measure)) p.fail();
             continue;
         }
         const UiLayoutNode* layout = item_layout.row;
-        if ((item.flags & popup_item_separator_before) != 0) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // A header's picture waits on a placeholder in its shape.
+        if (sheet && popup_item_sheet_header(item)) {
+            p.rounded(sheet_header_picture(layout->rectangle), theme.interactive, sheet_header_radius(item));
+            continue;
+        }
+#endif
+        if (!sheet && (item.flags & popup_item_separator_before) != 0) {
             const float gap = (item.flags & popup_item_quick_reaction) != 0 ||
                                       (scene.item_count >= kPopupQuickReactionCount &&
                                        (scene.items[0].flags & popup_item_quick_reaction) != 0)
                                   ? kPopupContextSeparatorGap
-                                  : popup_metrics(scene).menu_gap;
+                                  : popup_scene_metrics(scene).menu_gap;
             const float y = layout->rectangle.top - gap * 0.5f;
             p.fill({layout->rectangle.left + 4.0f, y, layout->rectangle.right - 4.0f, y + 1.0f}, theme.interactive);
         }
@@ -515,13 +682,17 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
         const bool lit = (item.flags & popup_item_enabled) &&
                          (scene.selected_index == index || (item.flags & popup_item_checked));
         // Stacked rows inset their plate; quick reaction cells stand apart already.
-        if (lit)
+        if (lit && !sheet)
             p.rounded_border(ui_menu_row_plate(layout->rectangle,
                                                item.flags & popup_item_quick_reaction ? 0.f : theme.scale.space_1),
                              highlight, highlight, row_radius, 0.0f);
         if (item.flags & popup_item_avatar) {
-            const auto avatar = popup_avatar_rectangle(*layout);
+            const auto avatar = row_picture(scene, *layout);
             p.rounded(avatar, theme.interactive, theme.scale.radius_lg);
+#if defined(MAICORD_TOUCH_SHELL)
+            // A sheet's avatar row without a status (Switch Accounts' rows) shows no dot, as Discord's.
+            if (!sheet || item.status)
+#endif
             if (p && !(item.flags & popup_item_command_row) &&
                 !paint_popup_presence(paint, {avatar.right + 1, avatar.bottom - 7, avatar.right + 8, avatar.bottom},
                                       static_cast<UiPresence>(item.status), lit ? highlight : theme.base_lower, lit,
@@ -554,9 +725,40 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
 bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& theme,
                                           UiTextOutput* output, UiTextMeasureCache* measure) noexcept {
     UiTextPen text{output, scene.widgets, kUiNoRect};
-    if (!text.ok() || !scene.active || scene.item_count == 0)
-        return !scene.active;
+    if (!text.ok() || !scene.active || scene.item_count == 0) return !scene.active;
     const bool picker = popup_items_command_picker({scene.items.data, scene.item_count});
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch sheet's labels are body-md, its group titles muted with their link in the link colour, and its title
+    // heading-md, centred under the handle or at the sheet's start (touch_table.hpp).
+    const bool sheet = popup_scene_sheet(scene, scene.kind), card = popup_scene_card(scene);
+    const UiTouchTableColors colors = ui_touch_table_colors(theme);
+    if (const UiLayoutNode* panel = popup_scene_layout_node(scene, scene.panel);
+        sheet && scene.sheet_title.bytes && panel) {
+        const UiRect r = panel->rectangle, title{r.left + kUiTouchSheetPadding, r.top + kUiTouchSheetContentTop,
+                                                 r.right - kUiTouchSheetPadding, r.top + kUiTouchSheetContentTop + 22};
+        text.emit({scene.sheet_title, {&scene.widgets, scene.panel}, title, r, colors.label,
+                   text_style_heading_3 | text_style_bold,
+                   scene.sheet_title_start ? UiTextAlignment::start : UiTextAlignment::center,
+                   UiTextAlignment::center, TextWrapping::no_wrap, TextOverflow::ellipsis});
+        const UiRect subtitle{title.left, title.bottom + 4, title.right, title.bottom + 4 + kUiTouchLabelLine};
+        if (scene.sheet_subtitle.bytes)
+            text.emit({scene.sheet_subtitle, {&scene.widgets, scene.panel}, subtitle, r, colors.label,
+                       text_style_none, UiTextAlignment::center, UiTextAlignment::center, TextWrapping::no_wrap,
+                       TextOverflow::ellipsis});
+    }
+    // The suggestion card's rows are body-md, its emoji glyphs the expression keyboard's, and its title body-sm bold
+    // on its line over the rows (touch_table.hpp's kUiTouchSuggestion*).
+    const bool suggestions = popup_scene_suggestions(scene);
+    if (const UiLayoutNode* panel = popup_scene_layout_node(scene, scene.panel);
+        suggestions && scene.suggestion_title.bytes && panel) {
+        const UiRect r = panel->rectangle;
+        text.emit({scene.suggestion_title, {&scene.widgets, scene.panel},
+                   {r.left + kUiTouchSuggestionTitleInset, r.top, r.right - kUiTouchSuggestionTitleInset,
+                    r.top + kUiTouchSuggestionTitle},
+                   r, colors.label, kTextStyleSizeCodeSm | text_style_bold, UiTextAlignment::start,
+                   UiTextAlignment::center, TextWrapping::no_wrap, TextOverflow::ellipsis});
+    }
+#endif
     u32 first = 0, end = 0;
     popup_scene_visible_rows(scene, &first, &end);
     for (u32 index = first; text.ok() && index < end; ++index) {
@@ -569,19 +771,71 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
             ((item.flags & popup_item_emoji) &&
              !(item.flags & (popup_item_custom_emoji | popup_item_avatar | popup_item_guild_icon)) &&
              regional_flag_sequence(item.label)) ||
+#if defined(MAICORD_TOUCH_SHELL)
+            ((item.flags & popup_item_guild_icon) && item.media_variant && !popup_item_sheet_header(item))) {
+#else
             ((item.flags & popup_item_guild_icon) && item.media_variant)) {
+#endif
             continue;
         }
         const PopupRowWidget& row = scene.rows[index];
         PopupItemLayout item_layout{};
-        if (!popup_scene_resolve_item_layout(scene, index, &item_layout)) {
-            return false;
-        }
-        if (!item_layout.visible) {
+        if (!popup_scene_resolve_item_layout(scene, index, &item_layout)) return false;
+        if (!item_layout.visible) continue;
+        const UiLayoutNode* label = item_layout.label;
+#if defined(MAICORD_TOUCH_SHELL)
+        const bool group = sheet && (item.flags & popup_item_group_title);
+        // A card's header: its name in bold, kUiTouchPopoutHeaderInset in.
+        if (card && index == 0) {
+            const UiRect r = item_layout.row->rectangle;
+            text.emit({item.label, {&scene.widgets, row.label},
+                       {r.left + kUiTouchPopoutHeaderInset, r.top, r.right - kUiTouchPopoutHeaderInset, r.bottom},
+                       item_layout.clip_rectangle, colors.label, kTextStyleSizeCodeMd | text_style_bold,
+                       UiTextAlignment::start, UiTextAlignment::center, TextWrapping::no_wrap,
+                       TextOverflow::ellipsis});
             continue;
         }
-        const UiLayoutNode* label = item_layout.label;
+        // A header's name: bold, kUiTouchHeaderGap beside its picture.
+        if (group && popup_item_sheet_header(item)) {
+            const UiRect r = item_layout.row->rectangle;
+            // A server without a picture: its acronym in the tile (list_sheet_header).
+            if ((item.flags & popup_item_guild_icon) && !item.media_variant && item.detail.bytes)
+                text.emit({item.detail, {&scene.widgets, row.label}, sheet_header_picture(r), item_layout.clip_rectangle,
+                           colors.label,
+                           item.detail.bytes <= 2 ? text_style_heading_3 | text_style_bold : text_style_bold,
+                           UiTextAlignment::center, UiTextAlignment::center, TextWrapping::no_wrap,
+                           TextOverflow::clip});
+            text.emit({item.label, {&scene.widgets, row.label},
+                       {r.left + kUiTouchHeaderPicture + kUiTouchHeaderGap, r.top, r.right,
+                        r.top + kUiTouchHeaderPicture},
+                       item_layout.clip_rectangle, colors.label, text_style_heading_3 | text_style_bold,
+                       UiTextAlignment::start, UiTextAlignment::center, TextWrapping::no_wrap,
+                       TextOverflow::ellipsis});
+            continue;
+        }
+        // The Add reaction tile shows its glyph (paint_sheet), no text.
+        if (sheet && (item.flags & popup_item_quick_reaction) && item.presentation.icon_plus_one) continue;
+        // The nudge: its line in body-sm, muted, centred with its link (the detail) after it.
+        if (group && popup_item_sheet_nudge(item)) {
+            const UiRect r = item_layout.row->rectangle;
+            const float y = (r.top + r.bottom) * .5f, line = kUiTouchSubLabelLine * .5f, space = 4;
+            const float width = ui_rect_width(r),
+                        said = picker_measure(measure, scene, item.label, kTextStyleSizeCodeSm, width, 0x4E55),
+                        link = picker_measure(measure, scene, item.detail, kTextStyleSizeCodeSm, width, 0x4E4C);
+            const float left = maximum(r.left, (r.left + r.right - said - space - link) * .5f);
+            text.emit({item.label, {&scene.widgets, row.label}, {left, y - line, left + said, y + line},
+                       item_layout.clip_rectangle, colors.muted, kTextStyleSizeCodeSm, UiTextAlignment::start,
+                       UiTextAlignment::center, TextWrapping::no_wrap, TextOverflow::ellipsis});
+            text.emit({item.detail, {&scene.widgets, row.label},
+                       {left + said + space, y - line, minimum(r.right, left + said + space + link), y + line},
+                       item_layout.clip_rectangle, ui_emphasis_ink(theme), kTextStyleSizeCodeSm,
+                       UiTextAlignment::start, UiTextAlignment::center, TextWrapping::no_wrap, TextOverflow::clip});
+            continue;
+        }
+        const Color color = group ? colors.muted : menu_row_foreground(item, theme);
+#else
         const Color color = menu_row_foreground(item, theme);
+#endif
         const bool centered = (item.flags & popup_item_emoji) != 0;
         const Utf8View hints[] = {{},
                                   utf8_literal("Ctrl+Z"),
@@ -592,14 +846,14 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
                                   utf8_literal("Del"),
                                   utf8_literal("Ctrl+A")};
         static_assert(sizeof(hints) / sizeof(hints[0]) == popup_shortcut_count);
-        const auto hint =
-            !centered && item.shortcut < popup_shortcut_count ? hints[item.shortcut] : Utf8View{};
+        const auto hint = kPopupShortcutHints && !centered && item.shortcut < popup_shortcut_count
+                              ? hints[item.shortcut]
+                              : Utf8View{};
         UiRect label_rectangle = label->content_rectangle;
         const bool shared_row = popup_item_menu_row(item);
         UiMenuRowGeometry menu_geometry{};
         if (shared_row) {
-            if (!popup_scene_menu_row_geometry(scene, index, &menu_geometry))
-                return false;
+            if (!popup_scene_menu_row_geometry(scene, index, &menu_geometry)) return false;
             label_rectangle = menu_geometry.primary;
         }
         if (!shared_row && (item.flags & (popup_item_avatar | popup_item_emoji_preview)))
@@ -609,10 +863,14 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
         if (glyph_icon && item.detail.bytes)
             text.emit({item.detail,
                        {&scene.widgets, row.label},
-                       popup_avatar_rectangle(*item_layout.row),
+                       row_picture(scene, *item_layout.row),
                        item_layout.clip_rectangle,
                        color,
+#if defined(MAICORD_TOUCH_SHELL)
+                       suggestions ? text_style_picker_touch_emoji : text_style_none,
+#else
                        text_style_none,
+#endif
                        UiTextAlignment::center,
                        UiTextAlignment::center,
                        TextWrapping::no_wrap,
@@ -621,6 +879,9 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
         if (detail_text.bytes) {
             Color detail_color = theme.text_primary;
             detail_color.alpha *= .65f;
+#if defined(MAICORD_TOUCH_SHELL)
+            if (group) detail_color = ui_emphasis_ink(theme);
+#endif
             UiRect detail = shared_row ? menu_geometry.detail : label_rectangle;
             if (!shared_row) {
                 detail.left = detail.right - minimum(180.0f, ui_rect_width(label_rectangle) * .42f);
@@ -661,7 +922,14 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
                    label_rectangle,
                    shared_row ? ui_menu_row_slot_clip(menu_geometry, label_rectangle) : item_layout.clip_rectangle,
                    color,
+#if defined(MAICORD_TOUCH_SHELL)
+                   (item.flags & popup_item_emoji) != 0 ? text_style_picker_emoji
+                   : popup_item_sheet_button(item)      ? kPopupSheetButtonTextStyle
+                   : sheet || card || suggestions       ? kTextStyleSizeCodeMd
+                                                        : text_style_none,
+#else
                    (item.flags & popup_item_emoji) != 0 ? text_style_picker_emoji : text_style_none,
+#endif
                    centered ? UiTextAlignment::center : UiTextAlignment::start,
                    UiTextAlignment::center,
                    TextWrapping::no_wrap,
@@ -693,9 +961,8 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
 PopupMediaPresentationStatus popup_media_presentation_resolve(const PopupScene& scene, u32 index,
                                                               PopupMediaCommand* command) noexcept {
     reset_value<PopupMediaCommand>(command);
-    if (!scene.active || index >= scene.item_count || index >= scene.items.count) {
+    if (!scene.active || index >= scene.item_count || index >= scene.items.count)
         return PopupMediaPresentationStatus::invalid;
-    }
     const PopupItem& item = scene.items[index];
     const bool unicode_cell =
         (item.flags & popup_item_emoji) &&
@@ -709,16 +976,12 @@ PopupMediaPresentationStatus popup_media_presentation_resolve(const PopupScene& 
         return PopupMediaPresentationStatus::skip;
     if (!flag && ((item.flags & (popup_item_custom_emoji | popup_item_avatar | popup_item_emoji_preview |
                                  popup_item_guild_icon)) == 0 ||
-                  ((item.flags & popup_item_guild_icon) && !item.media_variant))) {
+                  ((item.flags & popup_item_guild_icon) && !item.media_variant)))
         return PopupMediaPresentationStatus::skip;
-    }
     PopupItemLayout layout{};
-    if ((!flag && item.media_id == 0) || !popup_scene_resolve_item_layout(scene, index, &layout)) {
+    if ((!flag && item.media_id == 0) || !popup_scene_resolve_item_layout(scene, index, &layout))
         return PopupMediaPresentationStatus::invalid;
-    }
-    if (!layout.visible) {
-        return PopupMediaPresentationStatus::skip;
-    }
+    if (!layout.visible) return PopupMediaPresentationStatus::skip;
     // Custom emoji own a fixed, centered label node in PopupScene; using its
     // rectangle keeps media and Unicode emoji on one layout path.
     *command = PopupMediaCommand{layout.label->rectangle,
@@ -729,14 +992,11 @@ PopupMediaPresentationStatus popup_media_presentation_resolve(const PopupScene& 
                                  (item.flags & popup_item_avatar) != 0,
                                  (item.flags & popup_item_guild_icon) != 0};
     command->regional_flag = flag;
-    if (command->guild_icon) {
-        const auto r = layout.row->rectangle;
-        const float x = (r.left + r.right) * .5f, y = (r.top + r.bottom) * .5f;
-        command->rectangle = {x - 16.0f, y - 16.0f, x + 16.0f, y + 16.0f};
-    }
+    if (command->guild_icon) command->rectangle = ui_rect_centered(layout.row->rectangle, 32);
     if (command->avatar || (item.flags & popup_item_emoji_preview)) {
         const bool picker = picker_scene(scene);
-        command->rectangle = picker ? picker_media_rectangle(item, *layout.row) : popup_avatar_rectangle(*layout.row);
+        command->rectangle =
+            picker ? picker_media_rectangle(item, *layout.row) : row_picture(scene, *layout.row);
         if (picker && command->avatar && (item.flags & popup_item_command_category))
             command->corner_radius = picker_media_radius(scene, index, command->rectangle);
         // A Generic row's icon (a game's) keeps its square, slightly rounded.
@@ -744,6 +1004,12 @@ PopupMediaPresentationStatus popup_media_presentation_resolve(const PopupScene& 
                  !(item.flags & (popup_item_command_row | popup_item_command_section)))
             command->corner_radius = kPickerHeaderIcon * .25f;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (popup_scene_sheet(scene, scene.kind) && popup_item_sheet_header(item)) {
+        command->rectangle = sheet_header_picture(layout.row->rectangle);
+        command->corner_radius = command->avatar ? 0.f : kUiTouchHeaderPictureRadius;
+    }
+#endif
     return PopupMediaPresentationStatus::ready;
 }
 
@@ -758,14 +1024,12 @@ MediaAssetKey popup_media_url_key(u64 url_hash, MediaAttachmentFormat format) no
 
 MediaAssetKey popup_media_asset_key(const PopupMediaCommand& command) noexcept {
     const bool animated = (command.media_flags & 1u) != 0;
-    if (command.regional_flag)
-        return media_asset_regional_flag(command.regional_flag);
+    if (command.regional_flag) return media_asset_regional_flag(command.regional_flag);
     if (command.guild_icon)
         return media_asset_guild_icon(command.media_id, command.media_variant, animated);
     if (command.avatar && (command.media_flags & kPopupItemMediaUrl))
         return popup_media_url_key(command.media_id, static_cast<MediaAttachmentFormat>(command.media_variant));
-    if (command.avatar)
-        return media_asset_user_avatar(command.media_id, command.media_variant, animated);
+    if (command.avatar) return media_asset_user_avatar(command.media_id, command.media_variant, animated);
     return media_asset_custom_emoji(command.media_id, animated);
 }
 } // namespace maicord

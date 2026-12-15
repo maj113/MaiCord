@@ -6,17 +6,15 @@
 
 namespace maicord {
 namespace {
-// The official notice: 36 DIPs, the text in 14 px, an outlined 24-DIP button 8 DIPs after it (10 DIPs of padding),
-// and the X in a 36-DIP square at the trailing edge, its glyph 16 DIPs.
+// The official notice: a 36-DIP band, the text in 14 px, an outlined button after it, and the X in a square at the
+// trailing edge.
 constexpr float kButtonHeight = 24, kButtonPadding = 10, kButtonGap = 8, kDismissGlyph = 16, kSidePadding = 40;
 constexpr u64 kMeasureSource = 0x4e4f'5449'4345'0001ull; // "NOTICE"
 
 float measured_width(UiTextMeasureCache* cache, Utf8View text, ConstSlice<TextStyleSpan> styles, u16 item,
                      float limit) noexcept {
-    if (!text.bytes || limit <= 0)
-        return 0;
-    if (!cache)
-        return limit;
+    if (!text.bytes || limit <= 0) return 0;
+    if (!cache) return limit;
     u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
     for (u32 i = 0; i < styles.count; ++i)
         signature = hash64_mix(signature, (static_cast<u64>(styles[i].byte_offset) << 32) | styles[i].byte_count);
@@ -37,8 +35,7 @@ u32 ui_notice_band_select(ConstSlice<UiNoticeRequest> requests) noexcept {
 UiNoticeBandGeometry ui_notice_band_geometry(const UiNoticeBand& band, const UiRect& root,
                                              UiTextMeasureCache* measure) noexcept {
     UiNoticeBandGeometry g{};
-    if (band.height <= 0 || !band.text.bytes)
-        return g;
+    if (band.height <= 0 || !band.text.bytes) return g;
     // Laid out at the full height and clipped to the shown one while the band expands.
     g.band = {root.left, root.top, root.right, root.top + band.height};
     const float top = root.top + band.height - kUiNoticeBandHeight;
@@ -63,12 +60,9 @@ UiNoticeBandGeometry ui_notice_band_geometry(const UiNoticeBand& band, const UiR
 }
 
 UiNoticeBandPart ui_notice_band_hit(const UiNoticeBandGeometry& g, float x, float y) noexcept {
-    if (!ui_rect_contains(g.band, x, y))
-        return UiNoticeBandPart::none;
-    if (ui_rect_contains(g.dismiss, x, y))
-        return UiNoticeBandPart::dismiss;
-    if (ui_rect_contains(g.action, x, y))
-        return UiNoticeBandPart::action;
+    if (!ui_rect_contains(g.band, x, y)) return UiNoticeBandPart::none;
+    if (ui_rect_contains(g.dismiss, x, y)) return UiNoticeBandPart::dismiss;
+    if (ui_rect_contains(g.action, x, y)) return UiNoticeBandPart::action;
     return UiNoticeBandPart::band;
 }
 
@@ -78,8 +72,7 @@ Color ui_notice_band_ink(const UiNoticeBand& band, const Theme& theme) noexcept 
 
 bool ui_notice_band_paint(PaintStream* stream, const UiNoticeBand& band, const UiNoticeBandGeometry& g,
                           const Theme& theme) noexcept {
-    if (!ui_rect_has_area(g.band))
-        return true;
+    if (!ui_rect_has_area(g.band)) return true;
     const auto& accent = theme.tokens.accent;
     const Color tint = band.kind == UiNoticeKind::warning ? accent.warning
                        : band.kind == UiNoticeKind::danger ? accent.danger
@@ -96,14 +89,9 @@ bool ui_notice_band_paint(PaintStream* stream, const UiNoticeBand& band, const U
         !paint_stream_push_rounded_border(stream, g.action, ui_theme_color_alpha(ink, 0), ink,
                                           theme.scale.radius_sm, 1))
         return false;
-    if (ui_rect_has_area(g.dismiss)) {
-        const float cx = (g.dismiss.left + g.dismiss.right) * .5f, cy = (g.dismiss.top + g.dismiss.bottom) * .5f;
-        if (!ui_icon_paint(stream, UiIcon::close,
-                           {cx - kDismissGlyph * .5f, cy - kDismissGlyph * .5f, cx + kDismissGlyph * .5f,
-                            cy + kDismissGlyph * .5f},
-                           ink))
-            return false;
-    }
+    if (ui_rect_has_area(g.dismiss) &&
+        !ui_icon_paint(stream, UiIcon::close, ui_rect_centered(g.dismiss, kDismissGlyph), ink))
+        return false;
     return paint_stream_pop_clip(stream);
 }
 

@@ -17,9 +17,8 @@ bool row_focusable(const ChannelViewRow& row) noexcept {
                       row.type == kNavigationRequestsRowType);
 }
 
-ShellNavigationSceneResult scene_error(ShellNavigationScene* scene,
+ShellNavigationSceneResult scene_error(const ShellNavigationScene* scene,
                                        ShellNavigationSceneError error) noexcept {
-    saturating_increment(scene->rejected);
     return ShellNavigationSceneResult{error, scene->first, scene->count, scene->scroll_dips, false};
 }
 
@@ -42,10 +41,15 @@ UiLayoutStyle icon_style(const ChannelViewRow& row) noexcept {
     style.width = ui_layout_fixed(extent);
     style.height = ui_layout_fixed(extent);
     style.margin.left = (private_channel ? 16.0f : category ? kShellCategoryNameLeft : kShellChannelIconLeft) +
-                        static_cast<float>(row.depth) * kShellChannelIndent;
+                        shell_navigation_indent(row);
     style.margin.top = category ? kShellCategoryLineTop + (kShellCategoryHeight - kShellCategoryLineTop - extent) * .5f
                                 : ((private_channel ? ui_private_row_height() : shell_navigation_head_height()) - extent) *
                                       0.5f;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch: the avatar centres on the highlight, which starts 4 below the row's top.
+    if (private_channel && g_ui_touch_lists)
+        style.margin.top = kUiTouchPrivateRowHighlightTop + (kUiTouchPrivateRowHighlight - extent) * .5f;
+#endif
     return style;
 }
 
@@ -57,15 +61,24 @@ UiLayoutStyle label_style(const ChannelViewRow& row) noexcept {
     style.vertical_alignment = UiLayoutAlignment::stretch;
     const bool category = row.type == 4;
     const bool private_channel = channel_is_private(row.type);
+    // The Boost Goal's name starts 8 DIPs inside its pill (shell_boost_goal_track), never before the highlight's span.
     style.margin = UiInsets{
-        (private_channel ? 60.0f : category ? kShellCategoryNameLeft : kShellChannelLabelLeft) +
-            static_cast<float>(row.depth) * kShellChannelIndent,
+        (private_channel                       ? 60.0f
+         : category                            ? kShellCategoryNameLeft
+         : row.type == kNavigationBoostRowType ? kShellChannelHighlightLeft + 8.0f
+                                               : kShellChannelLabelLeft) +
+            shell_navigation_indent(row),
         private_channel ? 0.0f : category ? kShellCategoryLineTop : (shell_navigation_head_height() - 20.0f) * .5f,
         row.mention_count != 0 ? ui_mention_badge_width(row.mention_count) + 20.0f
         : private_channel      ? 40.0f
                                : kShellChannelHighlightRight + kShellChannelHighlightLeft,
         0.0f};
     style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_text_content);
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch: the text ends 8 inside the highlight (its age right-aligned there).
+    if (private_channel && g_ui_touch_lists && !row.mention_count)
+        style.margin.right = 2 * kUiTouchPrivateRowInset;
+#endif
     return style;
 }
 
@@ -111,10 +124,8 @@ ShellThreadSpine shell_navigation_thread_spine(UiRect row, float row_height, UiR
 }
 
 float shell_navigation_row_height(const ChannelViewRow& row) noexcept {
-    if (channel_is_private(row.type))
-        return ui_private_row_height();
-    if (row.type == 4)
-        return kShellCategoryHeight;
+    if (channel_is_private(row.type)) return ui_private_row_height();
+    if (row.type == 4) return kShellCategoryHeight;
     if (navigation_lead_row(row.type))
         return shell_navigation_head_height() + (row.collapsed ? kShellNavigationDividerBand : 0.0f);
     return shell_navigation_voice_top(row) + static_cast<float>(row.voice_count) * kShellNavigationVoiceUserHeight +
@@ -122,14 +133,14 @@ float shell_navigation_row_height(const ChannelViewRow& row) noexcept {
 }
 
 u8 shell_navigation_row_controls(const ChannelViewRow& row, bool hovered, bool selected) noexcept {
-    if (row.type == 4)
-        return row.controls & channel_row_create;
+    if (row.type == 4) return row.controls & channel_row_create;
+    // A touch list's channel rows show no Create Invite or Edit Channel: a long press opens its sheet (Discord).
+    if (g_ui_touch_lists) return 0;
     return hovered || selected ? row.controls & (channel_row_invite | channel_row_settings) : 0;
 }
 
 UiRect shell_navigation_control_rectangle(const UiRect& row, const ChannelViewRow& view, ChannelRowControl control) noexcept {
-    if (!(view.controls & control) || (control == channel_row_create) != (view.type == 4))
-        return {};
+    if (!(view.controls & control) || (control == channel_row_create) != (view.type == 4)) return {};
     if (view.type == 4) {
         const float top = row.top + kShellCategoryLineTop +
                           (kShellCategoryHeight - kShellCategoryLineTop - kShellChannelControl) * .5f;
@@ -172,19 +183,16 @@ bool shell_navigation_limit_pill(const UiRect& row, const ChannelViewRow& view, 
 
 u32 shell_navigation_limit_digits(u32 value, char* out) noexcept {
     const u32 count = value >= 1000 ? 4 : value >= 100 ? 3 : 2;
-    for (u32 i = count; i--; value /= 10)
-        out[i] = static_cast<char>('0' + value % 10);
+    for (u32 i = count; i--; value /= 10) out[i] = static_cast<char>('0' + value % 10);
     return count;
 }
 
 // Rows plus the 8 DIP insets above and below them (banner inset excluded). The update validated the view.
 static float shell_navigation_content_height(const NavigationView* view) noexcept {
-    if (!view)
-        return 0.0f;
+    if (!view) return 0.0f;
     float height = 16.0f;
-    for (u32 index = 0; index < view->channel_count; ++index) {
+    for (u32 index = 0; index < view->channel_count; ++index)
         height += shell_navigation_row_height(view->channel_rows[index]);
-    }
     return height;
 }
 
@@ -193,9 +201,8 @@ bool shell_navigation_scene_initialize(ShellNavigationScene* scene,
                                        Slice<UiWidget> widget_storage,
                                        Slice<UiLayoutNode> layout_storage) noexcept {
     if (!row_storage.data || row_storage.count == 0 || !widget_storage.data ||
-        !layout_storage.data || row_storage.count > (~0u - 2u) / 4u) {
+        !layout_storage.data || row_storage.count > (~0u - 2u) / 4u)
         return false;
-    }
     reset_value<ShellNavigationScene>(scene);
     scene->rows = row_storage;
     scene->root = ui_widget_invalid_handle();
@@ -205,32 +212,31 @@ bool shell_navigation_scene_initialize(ShellNavigationScene* scene,
 ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* scene,
                                                          const NavigationView* view, const UiRect& viewport,
                                                          float requested_scroll_dips) noexcept {
-    if (!scene->rows.data || !scene->widgets.storage.data || !ui_rect_valid_or_empty(viewport) ||
-        !ui_coordinate_valid(requested_scroll_dips)) {
+    // shell_navigation_scene_initialize admitted the storage.
+    if (!ui_rect_valid_or_empty(viewport) || !ui_coordinate_valid(requested_scroll_dips))
         return scene_error(scene, ShellNavigationSceneError::invalid_input);
-    }
 
     if (!view || !ui_rect_has_area(viewport)) {
         const bool materialized =
             scene->active || scene->count != 0 || scene->widgets.count != 0 || scene->root.generation != 0;
         const bool changed = materialized || !ui_rect_equal(scene->viewport, viewport);
-        if (materialized)
-            clear_materialization(scene);
+        if (materialized) clear_materialization(scene);
         scene->viewport = viewport;
         scene->source_rows = view ? view->channel_rows : nullptr;
         scene->source_revision = view ? view->channel_revision : 0;
         scene->source_count = view ? view->channel_count : 0;
         scene->content_height = shell_navigation_content_height(view);
         scene->scroll_dips = 0.0f;
-        if (!view) {
-            scene->focused_channel_id = 0;
-        }
+        if (!view) scene->focused_channel_id = 0;
         return ShellNavigationSceneResult{ShellNavigationSceneError::none, 0, 0, 0.0f, changed};
     }
 
-    const bool source_changed = scene->source_rows != view->channel_rows ||
-                                scene->source_revision != view->channel_revision ||
-                                scene->source_count != view->channel_count;
+    bool source_changed = scene->source_rows != view->channel_rows ||
+                          scene->source_revision != view->channel_revision ||
+                          scene->source_count != view->channel_count;
+#if defined(MAICORD_TOUCH_SHELL)
+    source_changed = source_changed || scene->touch_lists != g_ui_touch_lists;
+#endif
     const float inset = shell_navigation_top_inset(*scene);
     const float content_height =
         source_changed ? shell_navigation_content_height(view) + scene->banner_inset : scene->content_height;
@@ -247,9 +253,7 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
     u32 first_visible = 0;
     while (first_visible < view->channel_count) {
         const float height = shell_navigation_row_height(view->channel_rows[first_visible]);
-        if (inset + prefix + height > scroll) {
-            break;
-        }
+        if (inset + prefix + height > scroll) break;
         prefix += height;
         ++first_visible;
     }
@@ -271,29 +275,23 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
     const bool include_spacer = first == 0;
     u32 mention_badges = 0;
     for (u32 local = 0; local < row_count; ++local) {
-        if (view->channel_rows[first + local].mention_count != 0) {
-            ++mention_badges;
-        }
+        if (view->channel_rows[first + local].mention_count != 0) ++mention_badges;
     }
     const u32 required_widgets = 1 + (include_spacer ? 1u : 0u) + row_count * 3u + mention_badges;
     if (row_count > scene->rows.count &&
-        (!scene->row_storage || !ui_virtual_row_storage_grow(scene->row_storage, row_count))) {
+        (!scene->row_storage || !ui_virtual_row_storage_grow(scene->row_storage, row_count)))
         return scene_error(scene, ShellNavigationSceneError::capacity);
-    }
-    if (scene->row_storage) {
+    if (scene->row_storage)
         scene->rows = ui_virtual_row_storage_rows<ShellNavigationRowWidget>(*scene->row_storage);
-    }
-    if (row_count > scene->rows.count || !ui_widget_manager_reserve(&scene->widgets, required_widgets)) {
+    if (row_count > scene->rows.count || !ui_widget_manager_reserve(&scene->widgets, required_widgets))
         return scene_error(scene, ShellNavigationSceneError::capacity);
-    }
 
     const float local_scroll = include_spacer ? scroll : maximum(0.0f, scroll - (inset + first_prefix));
     if (!source_changed && scene->active && scene->first == first && scene->count == row_count) {
         // Only the rebuild below writes layout specifications, so the measured sizes are current.
         if (!ui_widget_manager_set_scroll(&scene->widgets, scene->root, UiPoint{0.0f, local_scroll}) ||
-            !ui_widget_manager_layout_rectangle(&scene->widgets, viewport, true).ok()) {
+            !ui_widget_manager_layout_rectangle(&scene->widgets, viewport, true).ok())
             return scene_error(scene, ShellNavigationSceneError::layout);
-        }
         scene->viewport = viewport;
         scene->content_height = content_height;
         scene->scroll_dips = scroll;
@@ -306,17 +304,13 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
     const UiWidgetResult root = ui_widget_manager_add_keyed(
         &scene->widgets, ui_widget_invalid_handle(), kNavigationRootWidgetId, UiWidgetKind::scroll_view,
         ui_widget_enabled, "ChannelNavigation", ui_layout_scroll_root_style());
-    if (!root.ok()) {
-        return teardown_error(scene, ShellNavigationSceneError::widget);
-    }
+    if (!root.ok()) return teardown_error(scene, ShellNavigationSceneError::widget);
     scene->root = root.handle;
     if (include_spacer) {
         const UiWidgetResult spacer = ui_widget_manager_add_keyed(
             &scene->widgets, root.handle, kNavigationSpacerWidgetId, UiWidgetKind::container, ui_widget_enabled,
             "TopInset", ui_layout_spacer_style(inset));
-        if (!spacer.ok()) {
-            return teardown_error(scene, ShellNavigationSceneError::widget);
-        }
+        if (!spacer.ok()) return teardown_error(scene, ShellNavigationSceneError::widget);
     }
     for (u32 local = 0; local < row_count; ++local) {
         const u32 source_index = first + local;
@@ -328,26 +322,20 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
         const UiWidgetResult added = ui_widget_manager_add_keyed(
             &scene->widgets, root.handle, widget_id, UiWidgetKind::button, flags, row_name.data, row_name.bytes,
             row_style(source));
-        if (!added.ok()) {
-            return teardown_error(scene, ShellNavigationSceneError::widget);
-        }
+        if (!added.ok()) return teardown_error(scene, ShellNavigationSceneError::widget);
         const UiWidgetResult icon = ui_widget_manager_add_keyed(
             &scene->widgets, added.handle, widget_id + 1u, UiWidgetKind::image, ui_widget_enabled, "ChannelIcon",
             icon_style(source));
         const UiWidgetResult label = ui_widget_manager_add_keyed(
             &scene->widgets, added.handle, widget_id + 2u, UiWidgetKind::text, ui_widget_enabled, "ChannelLabel",
             label_style(source));
-        if (!icon.ok() || !label.ok()) {
-            return teardown_error(scene, ShellNavigationSceneError::widget);
-        }
+        if (!icon.ok() || !label.ok()) return teardown_error(scene, ShellNavigationSceneError::widget);
         UiWidgetHandle mention_badge = ui_widget_invalid_handle();
         if (source.mention_count != 0) {
             const UiWidgetResult badge = ui_widget_manager_add_keyed(
                 &scene->widgets, added.handle, widget_id + 3u, UiWidgetKind::custom, ui_widget_enabled,
                 "MentionBadge", mention_badge_style(source.mention_count, channel_is_private(source.type)));
-            if (!badge.ok()) {
-                return teardown_error(scene, ShellNavigationSceneError::widget);
-            }
+            if (!badge.ok()) return teardown_error(scene, ShellNavigationSceneError::widget);
             mention_badge = badge.handle;
         }
         scene->rows[local] = ShellNavigationRowWidget{source,       added.handle,  icon.handle,
@@ -355,14 +343,16 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
     }
 
     if (!ui_widget_manager_set_scroll(&scene->widgets, root.handle, UiPoint{0.0f, local_scroll}) ||
-        !ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok()) {
+        !ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok())
         return teardown_error(scene, ShellNavigationSceneError::layout);
-    }
 
     scene->viewport = viewport;
     scene->source_rows = view->channel_rows;
     scene->source_revision = view->channel_revision;
     scene->source_count = view->channel_count;
+#if defined(MAICORD_TOUCH_SHELL)
+    scene->touch_lists = g_ui_touch_lists;
+#endif
     scene->content_height = content_height;
     scene->scroll_dips = scroll;
     scene->first = first;
@@ -371,16 +361,13 @@ ShellNavigationSceneResult shell_navigation_scene_update(ShellNavigationScene* s
     scene->active = true;
     saturating_increment(scene->rebuilds);
     saturating_increment(scene->layout_passes);
-    if (restore_focus != 0) {
-        shell_navigation_scene_focus_channel(scene, restore_focus);
-    }
+    if (restore_focus != 0) shell_navigation_scene_focus_channel(scene, restore_focus);
     return ShellNavigationSceneResult{ShellNavigationSceneError::none, first, row_count, scroll, true};
 }
 
 bool shell_navigation_scene_set_banner(ShellNavigationScene* scene, float inset, bool header_hovered,
                                        u32 revision) noexcept {
-    if (!ui_extent_valid(inset))
-        return false;
+    if (!ui_extent_valid(inset)) return false;
     const bool changed = scene->banner_inset != inset || scene->banner_header_hovered != header_hovered ||
                          scene->banner_revision != revision;
     if (scene->banner_inset != inset) {
@@ -396,23 +383,19 @@ bool shell_navigation_scene_set_banner(ShellNavigationScene* scene, float inset,
 ShellNavigationSceneResult shell_navigation_scene_scroll(ShellNavigationScene* scene,
                                                          const NavigationView* view,
                                                          float delta_dips) noexcept {
-    if (!ui_coordinate_valid(delta_dips)) {
+    if (!ui_coordinate_valid(delta_dips))
         return scene_error(scene, ShellNavigationSceneError::invalid_input);
-    }
     return shell_navigation_scene_update(scene, view, scene->viewport, scene->scroll_dips + delta_dips);
 }
 
 const ShellNavigationRowWidget* shell_navigation_scene_resolve(const ShellNavigationScene& scene,
                                                                UiWidgetHandle widget) noexcept {
-    if (!ui_widget_manager_resolve(scene.widgets, widget)) {
-        return nullptr;
-    }
+    if (!ui_widget_manager_resolve(scene.widgets, widget)) return nullptr;
     for (u32 index = 0; index < scene.count; ++index) {
         const ShellNavigationRowWidget& row = scene.rows[index];
         if (ui_widget_handle_equal(row.widget, widget) || ui_widget_handle_equal(row.icon, widget) ||
-            ui_widget_handle_equal(row.label, widget) || ui_widget_handle_equal(row.mention_badge, widget)) {
+            ui_widget_handle_equal(row.label, widget) || ui_widget_handle_equal(row.mention_badge, widget))
             return &row;
-        }
     }
     return nullptr;
 }
@@ -448,15 +431,13 @@ bool shell_navigation_scene_focus_channel(ShellNavigationScene* scene, u64 chann
 
 bool shell_navigation_scene_reveal_channel(ShellNavigationScene* scene, const NavigationView& view,
                                            u64 channel_id) noexcept {
-    if (!scene->active || !channel_id)
-        return false;
+    if (!scene->active || !channel_id) return false;
     float top = shell_navigation_top_inset(*scene);
     for (u32 i = 0; i < view.channel_count; ++i) {
         const auto& row = view.channel_rows[i];
         const float extent = shell_navigation_row_height(row);
         if (row.id == channel_id) {
-            if (!row_focusable(row))
-                return false;
+            if (!row_focusable(row)) return false;
             const float height = ui_rect_height(scene->viewport);
             float scroll = scene->scroll_dips;
             if (!ui_scroll_reveal_offset(top, top + extent, scroll, scroll + height, scroll,
@@ -473,9 +454,8 @@ bool shell_navigation_scene_reveal_channel(ShellNavigationScene* scene, const Na
 
 ShellNavigationHit shell_navigation_scene_page(ShellNavigationScene* scene,
                                                const NavigationView& view, bool reverse) noexcept {
-    if (!scene->active || !ui_coordinate_valid(scene->scroll_dips) || scene->scroll_dips < 0 ||
-        !ui_rect_valid(scene->viewport) || !view.channel_rows)
-        return {};
+    // An active scene holds a clamped scroll and a viewport with an area.
+    if (!scene->active) return {};
     struct Source {
         const NavigationView* view;
         u64 first;
@@ -508,8 +488,7 @@ ShellNavigationHit shell_navigation_scene_page(ShellNavigationScene* scene,
             return row_focusable(row);
         },
         &source);
-    if (!target.ok())
-        return {};
+    if (!target.ok()) return {};
     const u64 id = view.channel_rows[target.index].id;
     if (!shell_navigation_scene_update(scene, &view, scene->viewport, ui_extent_dips(target.scroll_units))
              .ok() ||

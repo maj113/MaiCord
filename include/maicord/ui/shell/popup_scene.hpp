@@ -6,6 +6,13 @@
 #include "maicord/core/arena.hpp"
 #include "maicord/ui/core/widget_manager.hpp"
 #include "maicord/ui/core/cursor.hpp"
+#include "maicord/ui/core/scene.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#include "maicord/media/core/asset_key.hpp"
+#include "maicord/ui/text/style.hpp"
+#include "maicord/ui/controls/touch_switch.hpp"
+#endif
 
 namespace maicord {
 struct UiTextMeasureCache;
@@ -19,13 +26,9 @@ inline constexpr float kPopupQuickReactionGap = 4.0f;
 inline constexpr float kPopupQuickReactionTop = 10.0f;
 inline constexpr float kPopupQuickReactionBottomGap = 8.0f;
 inline constexpr float kPopupContextSeparatorGap = 16.0f;
-// The command picker (the application command browser): a fixed
-// 420-DIP panel; a rail card of 32-DIP section icons 40 DIPs apart below an
-// 8-DIP lead, with 8 more DIPs and a divider before Built-in, inset from the
-// panel's left, top and bottom edges by the composer's 8-DIP gap (the body
-// starts the same gap after the card); a body of
-// 32-DIP section headers and 56-DIP rows inset 8 DIPs, sections 16 DIPs apart.
-// Query results drop the rail: a 40-DIP title, then the rows.
+// The command picker (the application command browser): a fixed 420-DIP panel with a rail
+// card of section icons and a body of section headers and rows; the card and the body are
+// inset by the composer's 8-DIP gap. Query results drop the rail: a title, then the rows.
 inline constexpr float kCommandPickerHeight = 420.0f;
 inline constexpr float kCommandRailInset = kUiFloatingSurfaceInset;
 inline constexpr float kCommandRailWidth = 48.0f;
@@ -39,22 +42,11 @@ inline constexpr float kCommandSectionHeight = 32.0f;
 inline constexpr float kCommandRowHeight = 56.0f;
 inline constexpr float kCommandSectionGap = 16.0f;
 inline constexpr float kCommandTitleHeight = 40.0f;
-// The generic autocomplete row and its Loading row.
 inline constexpr float kCommandGenericRowHeight = 36.0f;
 inline constexpr float kCommandGenericLoadingHeight = 40.0f;
 
-enum class PopupKind : u8 {
-    none,
-    context_menu,
-    autocomplete,
-    popover,
-    tooltip,
-    settings_choice,
-};
-enum class PopupPanelMaterial : u8 {
-    tinted,
-    gradient
-};
+enum class PopupKind : u8 { none, context_menu, autocomplete, popover, tooltip, settings_choice };
+enum class PopupPanelMaterial : u8 { tinted, gradient };
 
 struct UiPopupFeedbackStyle {
     float height, text_inset;
@@ -80,6 +72,12 @@ enum PopupItemFlag : u16 {
     popup_item_danger = 1u << 1,
     popup_item_separator_before = 1u << 2,
     popup_item_checked = 1u << 3,
+    // Touch sheets (MAICORD_TOUCH_SHELL; touch_table.hpp): a separator starts a new card, kUiTouchCardGap below the
+    // last. A group title over the card it starts, never actionable itself: its detail is an optional trailing link on
+    // the same line, tapped as the row's action. A radio row: a radio at its end, filled when checked. A group title
+    // with popup_item_avatar or popup_item_guild_icon is a list sheet's header (popup_item_sheet_header).
+    popup_item_group_title = 1u << 4,
+    popup_item_radio = 1u << 5,
     popup_item_emoji = 1u << 6,
     popup_item_custom_emoji = 1u << 7,
     popup_item_quick_reaction = 1u << 8,
@@ -142,6 +140,17 @@ constexpr bool popup_item_placeholder(const PopupItem& item) noexcept {
 // is the URL's hash, media_variant its MediaAttachmentFormat, and the popup's
 // owner resolves the URL.
 inline constexpr u8 kPopupItemMediaUrl = 1u << 3;
+#if defined(MAICORD_TOUCH_SHELL)
+// media_flags bit for a touch sheet's row that opens another sheet: a trailing chevron in the place of a check, after
+// its leading icon (Discord's "Apps ›").
+inline constexpr u8 kPopupItemSheetChevron = 1u << 4;
+// media_flags bits for a touch sheet's row with a switch at its end (touch_table.hpp), on with kPopupItemSheetSwitchOn:
+// a tap flips it in place (popup_scene_set_item_switch) and the sheet stays (Discord's call sheet: Deafen).
+inline constexpr u8 kPopupItemSheetSwitch = 1u << 5, kPopupItemSheetSwitchOn = 1u << 6;
+// With kPopupItemSheetSwitch: a checkbox in the switch's place (Discord's attachment sheet: Mark as spoiler), checked
+// with kPopupItemSheetSwitchOn; it flips in place as the switch does.
+inline constexpr u8 kPopupItemSheetCheckbox = 1u << 7;
+#endif
 static_assert(__is_trivial(PopupItem) && __is_standard_layout(PopupItem));
 static_assert(offsetof(PopupItem, media_flags) == 32 && offsetof(PopupItem, regional_flag) == 34);
 static_assert(offsetof(PopupItem, detail) == 40 && offsetof(PopupItem, media_variant) == 56);
@@ -152,6 +161,8 @@ constexpr bool popup_item_menu_row(const PopupItem& item) noexcept {
                                 popup_item_command_category | popup_item_command_section;
     return (item.flags & specialized) == 0;
 }
+// Rows show their edit-command hint (PopupShortcut) only where a keyboard gives it: never on a touch screen.
+inline constexpr bool kPopupShortcutHints = !kUiTouchShell;
 // The command picker: discovery (led by its category rail) or query results
 // (led by their title). A selected command's option header is not the picker.
 constexpr bool popup_items_command_picker(ConstSlice<PopupItem> items) noexcept {
@@ -176,21 +187,13 @@ struct PopupRowWidget {
     u32 source_index;
 };
 
-enum class PopupSceneError : u8 {
-    none,
-    invalid_input,
-    capacity,
-    widget,
-    layout,
-};
+enum class PopupSceneError : u8 { none, invalid_input, capacity, widget, layout };
 
 struct PopupSceneResult {
     PopupSceneError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == PopupSceneError::none;
-    }
+    constexpr bool ok() const noexcept { return error == PopupSceneError::none; }
 };
 
 struct PopupHit {
@@ -219,6 +222,29 @@ struct PopupScene {
     u32 theme_geometry_revision;
     // Borrowed apply-time bank. Specialized command geometry remains independent.
     const UiResolvedThemeStyles* theme_styles;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet's title (heading-md, centred under its drag handle, or at the sheet's start with sheet_title_start);
+    // empty for none. Set before popup_scene_open. Its subtitle (body-md, centred, 4 under it; the voice channel's
+    // people); empty for none.
+    Utf8View sheet_title, sheet_subtitle;
+    bool sheet_title_start;
+    // A picture under the title (an attachment's thumbnail in the preview atlas) and its size in pixels; set before
+    // popup_scene_open, cleared by popup_scene_close. The sheet shows it aspect-fit (popup_scene_sheet_picture).
+    MediaAssetKey sheet_picture;
+    u32 sheet_picture_width, sheet_picture_height;
+    // The shaped width (DIPs, one line, kPopupSheetButtonTextStyle) of the sheet's filled button's label, which its
+    // owner measures before popup_scene_open (shell_text_width); the button centres its icon and label by it.
+    float sheet_button_width;
+    // Instead of a sheet, an anchored card (Discord's server rail popout, touch_table.hpp's kUiTouchPopout*): its
+    // top-left corner and its width (left, top, right), its first row its header. Set before popup_scene_open, cleared
+    // by popup_scene_close; empty for a sheet.
+    UiRect card;
+    // The sheet rows' latest switch flip (popup_scene_set_item_switch), keyed by item index + 1.
+    UiTouchSwitchMotion switch_flip;
+    // The suggestion card's title over its rows (popup_scene_suggestions; "Emoji matching :sk"); empty for none. Set
+    // before popup_scene_open, and before the rows change in place; cleared by popup_scene_close.
+    Utf8View suggestion_title;
+#endif
     // Optional dormant backing used by initialize_owned: address space is
     // reserved at initialization, pages and arrays are committed when the first
     // popup opens.
@@ -246,6 +272,9 @@ struct PopupScene {
     float picker_scroll_offset;
     float picker_scroll_extent;
     PopupKind kind;
+    // Set by an owner around the popup_scene_open that rebuilds its own open popup (same kind and owner) for new
+    // content: the popup keeps its lifetime (opens), so it does not show its entrance again.
+    bool content_update : 1;
     // selected_index came from the pointer, not the keyboard: the picker rail
     // shows no keyboard focus ring for it once the pointer leaves.
     bool prefer_above : 1;
@@ -254,6 +283,8 @@ struct PopupScene {
     // avatar column); set when the rows open, so a row's geometry does not scan the list.
     bool icon_column : 1;
     bool avatar_column : 1;
+    // Host setting: context menus open as bottom sheets (the touch shell, kUiPopupSheetHandle).
+    bool sheets : 1;
     bool active;
     // Occupies the tail padding after active (see the size assert).
     PopupPanelMaterial panel_material;
@@ -283,6 +314,42 @@ PopupSceneResult popup_scene_open(PopupScene* scene, PopupKind kind, u64 owner_i
 // that replaces the popout) keeps this placement.
 PopupSceneResult popup_scene_open_below(PopupScene* scene, u64 owner_id, ConstSlice<PopupItem> items,
                                         const UiRect& anchor, const UiRect& viewport, float preferred_width) noexcept;
+// A bottom sheet (PopupScene::sheets): a context menu or a popover menu (the account menu, its account switcher) the
+// viewport's full width along its bottom edge, a drag handle band this high over the rows, at most 90% of the
+// viewport high with the rows scrolling inside; the anchor only names the subject.
+inline constexpr float kUiPopupSheetHandle = 16.0f;
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether the popup opens (or is) an anchored card (PopupScene::card).
+inline bool popup_scene_card(const PopupScene& scene) noexcept {
+    return scene.card.right > scene.card.left;
+}
+#endif
+// Whether an autocomplete of `items` opens (or is) the touch layout's suggestion card, as the official mobile app shows
+// the composer's '@', '#' and ':' lists (PopupScene::sheets; not the command picker): a card as wide as the anchor (the
+// composer's box) right above it, inside the viewport (the window clear of the system bars and the keyboard), with
+// touch_table.hpp's kUiTouchSuggestion* title and rows and the box's accessory material.
+// Never in the desktop clients (MAICORD_TOUCH_SHELL).
+inline bool popup_scene_suggestions(const PopupScene& scene, PopupKind kind, ConstSlice<PopupItem> items) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return scene.sheets && kind == PopupKind::autocomplete && !popup_items_command_picker(items);
+#else
+    static_cast<void>(scene), static_cast<void>(kind), static_cast<void>(items);
+    return false;
+#endif
+}
+inline bool popup_scene_suggestions(const PopupScene& scene) noexcept {
+    return popup_scene_suggestions(scene, scene.kind, {scene.items.data, scene.item_count});
+}
+// Whether a popup of `kind` opens as a bottom sheet; never in the desktop clients (MAICORD_TOUCH_SHELL).
+inline bool popup_scene_sheet(const PopupScene& scene, PopupKind kind) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return scene.sheets && !popup_scene_card(scene) &&
+           (kind == PopupKind::context_menu || kind == PopupKind::popover);
+#else
+    static_cast<void>(scene), static_cast<void>(kind);
+    return false;
+#endif
+}
 // Sizes an open menu to its content, as the official client's menus are: wider (from its preferred width up to
 // maximum_width) until each row's label and second line fit on one line, then a second line still too long wraps
 // onto up to kUiMenuDetailLinesMaximum lines. Without a measure or for an autocomplete, the command picker or a
@@ -300,6 +367,13 @@ bool popup_scene_set_feedback(PopupScene*, const Utf8View& text, bool error = fa
 UiRect popup_feedback_slider(const PopupScene&) noexcept;
 bool popup_scene_set_feedback_slider(PopupScene*, u16 value) noexcept;
 bool popup_scene_close(PopupScene* scene) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A sheet row's switch (kPopupItemSheetSwitch) set on or off in place: nothing is laid out again; a change flips it
+// (touch_switch.hpp), moved by popup_scene_tick_switch. False for no row.
+bool popup_scene_set_item_switch(PopupScene* scene, u32 index, bool on) noexcept;
+// Advances a flipped sheet switch to now_ms: true while it moves (the popup needs a frame).
+bool popup_scene_tick_switch(PopupScene* scene, u64 now_ms, bool reduced_motion) noexcept;
+#endif
 // An open popup's panel takes the gradient material (the account menu).
 void popup_scene_set_gradient_panel(PopupScene*) noexcept;
 PopupHit popup_scene_hit_test(const PopupScene& scene, float x, float y) noexcept;
@@ -322,6 +396,46 @@ bool popup_scene_resolve_item_layout(const PopupScene& scene, u32 index, PopupIt
 void popup_scene_visible_rows(const PopupScene& scene, u32* first, u32* end) noexcept;
 bool popup_scene_menu_row_geometry(const PopupScene& scene, u32 index,
                                    UiMenuRowGeometry* geometry) noexcept;
+// The metrics the scene's rows are laid out and painted in: a touch sheet's or an anchored card's (touch_table.hpp's
+// rows over the bound theme's styles), a themed menu's theme's, else the defaults.
+const UiThemeMetrics& popup_scene_metrics(const PopupScene& scene) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A suggestion card's row picture (a member's avatar, an emoji's image or glyph; a menu glyph beside avatars centres
+// on it) in the row `row`: kUiTouchSuggestionPicture square, kUiTouchSuggestionInset in; its label as far again after
+// it. Other menus' rows: a 24 DIP picture 8 in, the label 48 in.
+inline UiRect popup_suggestion_picture(const UiRect& row) noexcept {
+    const float y = (row.top + row.bottom - kUiTouchSuggestionPicture) * .5f;
+    return {row.left + kUiTouchSuggestionInset, y, row.left + kUiTouchSuggestionInset + kUiTouchSuggestionPicture,
+            y + kUiTouchSuggestionPicture};
+}
+inline float popup_suggestion_label(const UiRect& row) noexcept {
+    return row.left + 2 * kUiTouchSuggestionInset + kUiTouchSuggestionPicture;
+}
+// A list sheet's header: its picture (a user's avatar, or a server's icon when it has one) and its name in bold beside
+// it, kUiTouchHeaderPicture high (touch_table.hpp); never actionable.
+constexpr bool popup_item_sheet_header(const PopupItem& item) noexcept {
+    return (item.flags & popup_item_group_title) && (item.flags & (popup_item_avatar | popup_item_guild_icon));
+}
+// A sheet's reaction tiles: its kUiTouchReactionTiles leading popup_item_quick_reaction rows, side by side; a tile
+// with a presentation icon (Add reaction) shows its glyph. The nudge under them: a group title with popup_item_emoji,
+// its label centred with its link after it, tapped anywhere on its line.
+constexpr bool popup_item_sheet_nudge(const PopupItem& item) noexcept {
+    return (item.flags & popup_item_group_title) && (item.flags & popup_item_emoji);
+}
+// A sheet's picture (PopupScene::sheet_picture): aspect-fit in the sheet's width less its card margins and at most
+// kUiTouchSheetPictureShare of the viewport high, centred under the title; empty without one.
+UiRect popup_scene_sheet_picture(const PopupScene& scene) noexcept;
+// A sheet's filled button (UiMenuRowPresentation::sheet_button): its card filled with the danger colour (the only kind
+// the sheets use), its icon and label (kPopupSheetButtonTextStyle, PopupScene::sheet_button_width wide) centred as one
+// in the on-accent colour, kUiTouchSheetButton high.
+inline constexpr u32 kPopupSheetButtonTextStyle = kTextStyleSizeCodeMd | text_style_bold;
+constexpr bool popup_item_sheet_button(const PopupItem& item) noexcept {
+    return item.presentation.sheet_button;
+}
+// Orders `count` sheet rows into their cards: a stable sort by `place` (the card in its high four bits, the rank in
+// the card in the low four), and a separator on each row that starts a card and on no other.
+void popup_items_sheet_cards(Slice<PopupItem> items, u32 count, u8 (*place)(const PopupItem&) noexcept) noexcept;
+#endif
 inline UiCursor ui_popup_scene_cursor(const PopupScene& scene, float x, float y) noexcept {
     return ui_action_cursor(popup_scene_hit_test(scene, x, y).enabled);
 }

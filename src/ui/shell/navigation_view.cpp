@@ -1,5 +1,7 @@
 #include "maicord/ui/shell/navigation_view.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/time.hpp"
+#include "maicord/protocol/messages/thread_browser.hpp"
 #include "maicord/model/guild/channel_reorder.hpp"
 #include "maicord/model/voice/stage_instance_store.hpp"
 #include "maicord/model/voice/channel_info_store.hpp"
@@ -18,26 +20,18 @@
 namespace maicord {
 namespace {
 
-NavigationViewResult view_error(NavigationView* view, NavigationViewError error) noexcept {
-    ++view->rejected;
+NavigationViewResult view_error(NavigationViewError error) noexcept {
     return NavigationViewResult{0, 0, error, false};
 }
 
 bool key_less(const ChannelSortKey& left, const ChannelSortKey& right) noexcept {
-    if (left.group_rank != right.group_rank)
-        return left.group_rank < right.group_rank;
-    if (left.group_position != right.group_position)
-        return left.group_position < right.group_position;
-    if (left.group_id != right.group_id)
-        return left.group_id < right.group_id;
-    if (left.base_position != right.base_position)
-        return left.base_position < right.base_position;
-    if (left.base_id != right.base_id)
-        return left.base_id < right.base_id;
-    if (left.row_rank != right.row_rank)
-        return left.row_rank < right.row_rank;
-    if (left.row_position != right.row_position)
-        return left.row_position < right.row_position;
+    if (left.group_rank != right.group_rank) return left.group_rank < right.group_rank;
+    if (left.group_position != right.group_position) return left.group_position < right.group_position;
+    if (left.group_id != right.group_id) return left.group_id < right.group_id;
+    if (left.base_position != right.base_position) return left.base_position < right.base_position;
+    if (left.base_id != right.base_id) return left.base_id < right.base_id;
+    if (left.row_rank != right.row_rank) return left.row_rank < right.row_rank;
+    if (left.row_position != right.row_position) return left.row_position < right.row_position;
     return left.row_id < right.row_id;
 }
 
@@ -56,8 +50,7 @@ struct SlotMemo {
 };
 // The slot of a channel, or 0xFFFF. The rebuild works with slots: a slot from a record address is a division.
 u16 find_slot(const ChatStateStore& state, SlotMemo* memo, u64 channel_id) noexcept {
-    if (channel_id == 0)
-        return 0xFFFF;
+    if (channel_id == 0) return 0xFFFF;
     const u32 at = static_cast<u32>((channel_id * 0x9E3779B97F4A7C15ull) >> 58);
     if (memo->ids[at] != channel_id) {
         memo->ids[at] = channel_id;
@@ -72,9 +65,7 @@ const ChannelRecord* find_channel(const ChatStateStore& state, SlotMemo* memo, u
 
 bool visual_key(const ChatStateStore& state, SlotMemo* memo, const ChannelRecord& channel,
                 ChannelSortKey* key) noexcept {
-    if (!channel.occupied || channel.guild_id != state.selected_guild_id) {
-        return false;
-    }
+    if (!channel.occupied || channel.guild_id != state.selected_guild_id) return false;
     if (channel_is_private(channel.type)) {
         reset_value(key);
         const auto* metadata = state.private_channels ? private_channel_store_find(*state.private_channels, channel.id) : nullptr;
@@ -87,13 +78,9 @@ bool visual_key(const ChatStateStore& state, SlotMemo* memo, const ChannelRecord
         return true;
     }
     const ChannelRecord* parent = find_channel(state, memo, channel.parent_id);
-    if (parent && parent->guild_id != channel.guild_id) {
-        return false;
-    }
+    if (parent && parent->guild_id != channel.guild_id) return false;
     const ChannelRecord* grandparent = parent ? find_channel(state, memo, parent->parent_id) : nullptr;
-    if (grandparent && grandparent->guild_id != channel.guild_id) {
-        return false;
-    }
+    if (grandparent && grandparent->guild_id != channel.guild_id) return false;
 
     const ChannelRecord* category = nullptr;
     if (channel.type == 4) {
@@ -151,8 +138,7 @@ u16 category_slot(const ChatStateStore& state, SlotMemo* memo, const ChannelReco
     u16 slot = find_slot(state, memo, channel.parent_id);
     if (slot != 0xFFFF && state.channels[slot].type != 4 && channel_is_thread(channel.type))
         slot = find_slot(state, memo, state.channels[slot].parent_id);
-    if (slot == 0xFFFF)
-        return slot;
+    if (slot == 0xFFFF) return slot;
     const ChannelRecord& category = state.channels[slot];
     return category.type == 4 && category.guild_id == state.selected_guild_id &&
                    (category.flags & kChannelObfuscatedFlag) == 0
@@ -160,20 +146,25 @@ u16 category_slot(const ChatStateStore& state, SlotMemo* memo, const ChannelReco
                : u16{0xFFFF};
 }
 
-// A joined thread is listed under its parent when the parent is open or lists
-// everything (not collapsed, not muted); otherwise only while it has mentions
-// or is unread. The open thread always stays.
+// A joined thread lists under its parent, as in the official client, when it has a mention or an unread message;
+// while the parent is open, or lists everything (not collapsed, not muted), also when it is pinned or still active:
+// its last message (or its creation) within its auto-archive time of now. The open thread always stays. A thread
+// listed only for being active lowers *active_until to the second that ends.
 bool thread_listed(const ChatStateStore& state, const ChannelRecord& thread, const ChannelRecord& parent,
-                   bool category_collapsed, u64 open_thread_parent_id) noexcept {
-    if (thread.id == state.selected_channel_id) {
-        return true;
-    }
-    if (!thread.thread_self_joined_known || !thread.thread_self_joined) {
-        return false;
-    }
+                   bool category_collapsed, u64 open_thread_parent_id, u32 now, u32* active_until) noexcept {
+    if (thread.id == state.selected_channel_id) return true;
+    if (!thread.thread_self_joined_known || !thread.thread_self_joined) return false;
+    if (thread.mention_count > 0 || chat_state_store_channel_unread(state, thread)) return true;
     const bool open = parent.id == state.selected_channel_id || parent.id == open_thread_parent_id;
-    return open || (!category_collapsed && !parent.notification_dimmed) || thread.mention_count > 0 ||
-           chat_state_store_channel_unread(state, thread);
+    if (!open && (category_collapsed || parent.notification_dimmed)) return false;
+    if (thread.flags & kThreadBrowserPinnedFlag) return true;
+    const u64 last = thread.last_message_id ? thread.last_message_id : thread.id;
+    const u64 until = minimum<u64>(((last >> 22) + kSnowflakeEpochMilliseconds) / 1000 +
+                                       u64{channel_default_archive_minutes(thread)} * 60,
+                                   ~0u);
+    if (until <= now) return false;
+    if (!*active_until || until < *active_until) *active_until = static_cast<u32>(until);
+    return true;
 }
 
 // A channel in a collapsed category: mentions, the open or connected channel and
@@ -181,12 +172,17 @@ bool thread_listed(const ChatStateStore& state, const ChannelRecord& thread, con
 bool collapsed_keeps(const ChatStateStore& state, const ChannelRecord& channel, u8 flags,
                      u64 connected_voice_id) noexcept {
     if (channel.id == state.selected_channel_id || channel.id == connected_voice_id ||
-        channel.mention_count > 0 || (flags & kHasThreadRow) != 0) {
+        channel.mention_count > 0 || (flags & kHasThreadRow) != 0)
         return true;
-    }
     return !channel.notification_dimmed && channel.type != 2 && channel.type != 13 &&
            (!channel_is_thread_parent(channel.type) || chat_state_store_channel_unread(state, channel));
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch list's conversation is selected only once the chat page showed it (NavigationView::touch_opened_private).
+bool touch_opened(const NavigationView& view, const ChannelRecord& channel) noexcept {
+    return !g_ui_touch_lists || !channel_is_private(channel.type) || channel.id == view.touch_opened_private;
+}
+#endif
 
 bool row_changed(const GuildViewRow& left, const GuildViewRow& right) noexcept {
     return left.id != right.id || left.revision != right.revision || left.generation != right.generation ||
@@ -214,10 +210,8 @@ bool stage_live(const NavigationView& view, u64 channel_id, u8 type) noexcept {
 // Statuses belong to GUILD_VOICE channels only.
 bool voice_subtitle(const NavigationView& view, u64 channel_id, u8 type) noexcept {
     const auto* extras = view.voice_extras;
-    if (type != 2 || !extras)
-        return false;
-    if (channel_id == extras->status_channel_id)
-        return true;
+    if (type != 2 || !extras) return false;
+    if (channel_id == extras->status_channel_id) return true;
     const auto* info = extras->info ? voice_channel_info_store_find(*extras->info, channel_id) : nullptr;
     return info && info->status_bytes;
 }
@@ -226,16 +220,14 @@ inline bool voice_invite(const NavigationView& view, u64 channel_id, u8 type) no
 }
 
 u16 voice_count(const NavigationView& view, u64 channel_id, u8 type) noexcept {
-    if (!view.voice_states || (type != 2 && type != 13))
-        return 0;
+    if (!view.voice_states || (type != 2 && type != 13)) return 0;
     return static_cast<u16>(minimum(voice_state_store_channel(*view.voice_states, channel_id).count,
                                     u32{kNavigationVoiceRowsMaximum}));
 }
 
 bool folder_expanded(const NavigationView& view, u64 id) noexcept {
     for (u32 i = 0; view.expanded_folders && i < view.expanded_folder_count; ++i)
-        if (view.expanded_folders[i] == id)
-            return true;
+        if (view.expanded_folders[i] == id) return true;
     return false;
 }
 void publish_row(NavigationView* view, u32 index, const GuildViewRow& row, bool* changed) noexcept {
@@ -280,17 +272,14 @@ struct ConversationPins {
 };
 // The rebuild calls this for each conversation that holds a mention count, in channel ID order.
 void add_conversation_pin(ConversationPins* pins, const ChatStateStore& state, const ChannelRecord& channel) noexcept {
-    if (!chat_state_store_channel_visible(state, channel))
-        return;
+    if (!chat_state_store_channel_visible(state, channel)) return;
     if (state.private_channels)
         if (const auto* metadata = private_channel_store_find(*state.private_channels, channel.id);
             metadata && private_channel_is_request(*metadata))
             return;
     u32 at = pins->count;
-    while (at && pins->channels[at - 1]->last_message_id < channel.last_message_id)
-        --at;
-    if (at >= pins->limit)
-        return;
+    while (at && pins->channels[at - 1]->last_message_id < channel.last_message_id) --at;
+    if (at >= pins->limit) return;
     for (u32 i = minimum(pins->count, pins->limit - 1); i > at; --i)
         pins->channels[i] = pins->channels[i - 1];
     pins->channels[at] = &channel;
@@ -312,7 +301,7 @@ u32 publish_conversation_pins(NavigationView* view, const ChatStateStore& state,
 }
 // Display order with folder headers after `first` leading rows. When headers
 // would not fit, the flat join order is used; it always fits because pins
-// leave room for state.guild_count.
+// leave room for state.guild_count. Neither lists a guild that is not loaded.
 u32 build_guild_rows(NavigationView* view, const ChatStateStore& state, u32 first, bool* changed) noexcept {
     // As many guilds as the account's store holds (kChatStateGuildCapacity). A stack array walked its guard pages
     // on every rebuild; the rebuild runs on the UI thread and is not re-entered.
@@ -323,12 +312,13 @@ u32 build_guild_rows(NavigationView* view, const ChatStateStore& state, u32 firs
     u32 headers = 0;
     for (u32 i = 0; i < count; ++i)
         headers += display[i].folder != kGuildDisplayNoFolder && (!i || display[i - 1].folder != display[i].folder);
-    if (count != state.guild_count || first + count + headers > view->guild_capacity) {
+    if (state.guild_count > kScratch || first + count + headers > view->guild_capacity) {
         folders = nullptr;
         count = 0;
         for (u32 order = 0; order < state.guild_count && order < kScratch; ++order)
-            display[count++] = {state.guilds[state.guild_order[order]].id, kGuildDisplayNoFolder,
-                                state.guild_order[order]};
+            if (guild_display_loaded(state.guilds[state.guild_order[order]]))
+                display[count++] = {state.guilds[state.guild_order[order]].id, kGuildDisplayNoFolder,
+                                    state.guild_order[order]};
     }
     // Each entry names a live guild of `state` by its slot (both builds above take it from the state).
     u32 rows = first;
@@ -341,8 +331,7 @@ u32 build_guild_rows(NavigationView* view, const ChatStateStore& state, u32 firs
             continue;
         }
         u32 end = i;
-        while (end < count && display[end].folder == folder)
-            ++end;
+        while (end < count && display[end].folder == folder) ++end;
         const auto& record = folders->folders[folder];
         GuildViewRow header{};
         header.id = guild_folder_row_key(*folders, folder);
@@ -404,14 +393,10 @@ bool navigation_view_initialize(NavigationView* view, const Slice<GuildViewRow>&
 
 NavigationViewResult navigation_view_rebuild(NavigationView* view,
                                                             const ChatStateStore& state) noexcept {
-    if (!view->guild_rows || !view->channel_rows || !view->channel_scratch ||
-        !view->channel_visibility_scratch || !view->channel_sort_keys || !state.guilds || !state.channels ||
-        !state.guild_order || !state.channel_order || state.guild_count > view->guild_capacity ||
-        chat_state_store_channel_slot_bound(state) > view->channel_visibility_capacity) {
-        return view_error(view, state.guild_count > view->guild_capacity
-                                    ? NavigationViewError::guild_capacity
-                                    : NavigationViewError::invalid_input);
-    }
+    // navigation_view_initialize admitted the storage; the store keeps its guild order inside its capacity.
+    if (state.guild_count > view->guild_capacity) return view_error(NavigationViewError::guild_capacity);
+    if (chat_state_store_channel_slot_bound(state) > view->channel_visibility_capacity)
+        return view_error(NavigationViewError::invalid_input);
 
     // Every pass reads only the flags of the selected list's slots, and this walk clears them first. Slots outside
     // the list (the parent of a thread in another server) are only written.
@@ -419,6 +404,7 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
     for_each_slot(state, state.selected_guild_id, [&](u32 slot) noexcept { flags[slot] = 0; });
     SlotMemo memo;
     clear_bytes(memo.ids, sizeof(memo.ids));
+    view->thread_active_until = 0;
     for (u32 i = 0; state.home_selected && i < view->pinned_conversations.count; ++i)
         if (const u16 slot = search_slot(state, view->pinned_conversations[i]); slot != 0xFFFF)
             flags[slot] |= kPinned;
@@ -433,41 +419,33 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
     // Channel opt-in ("Show all channels" off) lists opted-in channels only;
     // a category shows through its listed children.
     const bool opt_in = selected_guild && selected_guild->channel_opt_in;
-    // The parent of the open thread counts as open.
     const ChannelRecord* open_channel = chat_state_store_find_channel(state, state.selected_channel_id);
     const u64 open_thread_parent = open_channel && channel_is_thread(open_channel->type) ? open_channel->parent_id : 0;
     // Marks one channel of the selected server's list. The passes after the walks read the marks.
     const auto mark = [&](u32 slot) noexcept {
         const ChannelRecord& channel = state.channels[slot];
-        if (channel.guild_id != state.selected_guild_id)
-            return;
+        if (channel.guild_id != state.selected_guild_id) return;
         const bool thread = channel_is_thread(channel.type);
         u16 owner = 0xFFFF;
         if (channel.type == 4) {
-            if ((channel.flags & kChannelObfuscatedFlag) == 0)
-                flags[slot] |= kCategory;
+            if ((channel.flags & kChannelObfuscatedFlag) == 0) flags[slot] |= kCategory;
         } else if (!thread) {
             owner = category_slot(state, &memo, channel);
-            if (owner != 0xFFFF)
-                flags[owner] |= kHasChildren;
+            if (owner != 0xFFFF) flags[owner] |= kHasChildren;
         }
-        if (hide_muted && channel.notification_dimmed && channel.id != state.selected_channel_id)
-            return;
-        if (opt_in && !channel.opted_in && channel.id != state.selected_channel_id)
-            return;
+        if (hide_muted && channel.notification_dimmed && channel.id != state.selected_channel_id) return;
+        if (opt_in && !channel.opted_in && channel.id != state.selected_channel_id) return;
         if ((channel_is_private(channel.type) && !state.home_selected) ||
             (channel.flags & kChannelObfuscatedFlag) != 0 ||
             (!chat_state_store_channel_visible(state, channel) &&
-             !(view->show_hidden && chat_state_store_channel_hidden(state, channel)))) {
+             !(view->show_hidden && chat_state_store_channel_hidden(state, channel))))
             return;
-        }
         // Message requests stay out of the conversation list (their page lists them); an open one stays while it
         // is the conversation shown.
         if (channel_is_private(channel.type) && state.private_channels &&
             (channel.id != state.selected_channel_id || view->friends_mode)) {
             const auto* metadata = private_channel_store_find(*state.private_channels, channel.id);
-            if (metadata && private_channel_is_request(*metadata))
-                return;
+            if (metadata && private_channel_is_request(*metadata)) return;
         }
         // Archived and unlisted threads (kept in state for discovery) stay off
         // the channel rail; the open conversation stays.
@@ -479,18 +457,16 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         if (thread) {
             // A listed thread keeps its parent in the list.
             const u16 parent = find_slot(state, &memo, channel.parent_id);
-            if (parent == 0xFFFF)
-                return;
+            if (parent == 0xFFFF) return;
             owner = category_slot(state, &memo, channel);
             if (thread_listed(state, channel, state.channels[parent], owner != 0xFFFF && state.channels[owner].collapsed,
-                              open_thread_parent)) {
+                              open_thread_parent, view->now_seconds, &view->thread_active_until)) {
                 flags[slot] |= kListed;
                 flags[parent] |= kHasThreadRow;
             }
         } else if (channel.type != 4 && (owner == 0xFFFF || !state.channels[owner].collapsed)) {
             flags[slot] |= kListed;
-            if (owner != 0xFFFF)
-                flags[owner] |= kHasListedChild;
+            if (owner != 0xFFFF) flags[owner] |= kHasListedChild;
         }
     };
     // The private list gives the conversation pins and, with no server selected, the rows. Only the selected
@@ -499,11 +475,9 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         const ChannelRecord& channel = state.channels[slot];
         if (channel_is_private(channel.type) && channel.mention_count)
             add_conversation_pin(&pins, state, channel);
-        if (!state.selected_guild_id)
-            mark(slot);
+        if (!state.selected_guild_id) mark(slot);
     });
-    if (state.selected_guild_id)
-        for_each_slot(state, state.selected_guild_id, mark);
+    if (state.selected_guild_id) for_each_slot(state, state.selected_guild_id, mark);
     // The channels that the pass above did not list: in a collapsed category, or not a candidate but the parent
     // of a listed thread. A collapsed category folds its channels away except the ones that matter now. What
     // folds away keeps the header.
@@ -516,8 +490,7 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         if (owner == 0xFFFF || !state.channels[owner].collapsed ||
             collapsed_keeps(state, channel, flags[slot], view->connected_voice_channel_id)) {
             flags[slot] |= kListed;
-            if (owner != 0xFFFF)
-                flags[owner] |= kHasListedChild;
+            if (owner != 0xFFFF) flags[owner] |= kHasListedChild;
         } else {
             flags[owner] |= kCollapsedChild;
         }
@@ -530,24 +503,19 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         if ((own & kCategory) &&
             ((own & (kHasListedChild | kCollapsedChild)) ||
              ((own & kCandidate) && !(own & kHasChildren) &&
-              (state.channels[slot].actions & kManageView) == kManageView))) {
+              (state.channels[slot].actions & kManageView) == kManageView)))
             flags[slot] |= kListed;
-        }
     });
     u32 channel_count = 0;
     // A thread listed under a parent in another server fails visual_key, so the rebuild returns invalid_hierarchy.
     for (u32 link = first_link(state, state.selected_guild_id); link; link = state.channels[link - 1].guild_next) {
         const u16 slot = static_cast<u16>(link - 1);
-        if (!(flags[slot] & kListed)) {
-            continue;
-        }
-        if (channel_count >= view->channel_capacity) {
-            return view_error(view, NavigationViewError::channel_capacity);
-        }
+        if (!(flags[slot] & kListed)) continue;
+        if (channel_count >= view->channel_capacity)
+            return view_error(NavigationViewError::channel_capacity);
         ChannelSortKey key{};
-        if (!visual_key(state, &memo, state.channels[slot], &key)) {
-            return view_error(view, NavigationViewError::invalid_hierarchy);
-        }
+        if (!visual_key(state, &memo, state.channels[slot], &key))
+            return view_error(NavigationViewError::invalid_hierarchy);
         // Pinned conversations lead in the user's order; the rest keep their recency.
         if (flags[slot] & kPinned) {
             key.group_rank = 0;
@@ -558,14 +526,9 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         key.slot = slot;
         // Binary insertion into the sorted row order: one side of each comparison stays this key. The keys
         // are unique (row_id), so the order does not depend on the sort.
-        u32 low = 0, high = channel_count;
-        while (low < high) {
-            const u32 middle = (low + high) / 2;
-            if (key_less(key, view->channel_sort_keys[view->channel_scratch[middle]]))
-                high = middle;
-            else
-                low = middle + 1;
-        }
+        const u32 low = sorted_lower_bound(channel_count, [&](u32 middle) noexcept {
+            return !key_less(key, view->channel_sort_keys[view->channel_scratch[middle]]);
+        });
         copy_bytes(view->channel_scratch + low + 1, view->channel_scratch + low,
                    (channel_count - low) * static_cast<u32>(sizeof(u16)));
         view->channel_scratch[low] = static_cast<u16>(channel_count);
@@ -573,31 +536,27 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         ++channel_count;
     }
 
-    // Synthetic rows lead the list: message requests at home, or a server's Boost Goal, Server Hub and events rows
-    // when the host asks for them.
+    // Synthetic rows lead the list: message requests at home, or a server's Server Guide, Boost Goal, Server Hub and
+    // events rows when the host asks for them.
     const bool requests_lead = view->requests_row && state.home_selected;
     const bool guild_lead = !state.home_selected && state.selected_guild_id;
     const bool events_lead = view->events_row && guild_lead;
-    const bool lead_shown[]{view->boost_row && guild_lead, view->hub_row && guild_lead, events_lead,
-                            view->channels_roles_row && guild_lead};
-    static constexpr u64 kLeadIds[]{kNavigationBoostRowId, kNavigationHubRowId, kNavigationEventsRowId,
-                                    kNavigationChannelsRolesRowId};
-    static constexpr u8 kLeadTypes[]{kNavigationBoostRowType, kNavigationHubRowType, kNavigationEventsRowType,
-                                     kNavigationChannelsRolesRowType};
+    const bool lead_shown[]{view->guide_row && guild_lead, view->boost_row && guild_lead, view->hub_row && guild_lead,
+                            events_lead, view->channels_roles_row && guild_lead};
+    static constexpr u64 kLeadIds[]{kNavigationGuideRowId, kNavigationBoostRowId, kNavigationHubRowId,
+                                    kNavigationEventsRowId, kNavigationChannelsRolesRowId};
+    static constexpr u8 kLeadTypes[]{kNavigationGuideRowType, kNavigationBoostRowType, kNavigationHubRowType,
+                                     kNavigationEventsRowType, kNavigationChannelsRolesRowType};
     u32 lead = requests_lead;
-    for (const bool shown : lead_shown)
-        lead += shown;
+    for (const bool shown : lead_shown) lead += shown;
     if (channel_count + lead > view->channel_capacity)
-        return view_error(view, NavigationViewError::channel_capacity);
+        return view_error(NavigationViewError::channel_capacity);
     bool guild_changed = view->selected_guild_id != state.selected_guild_id;
     bool channel_changed = view->channel_count != channel_count + lead ||
                            view->source_events_revision != view->events_revision ||
                            view->source_requests_revision != view->requests_revision ||
                            view->selected_guild_id != state.selected_guild_id ||
                            view->selected_channel_id != state.selected_channel_id;
-    for (u32 order = 0; order < state.guild_count; ++order)
-        if (state.guild_order[order] >= state.guild_capacity)
-            return view_error(view, NavigationViewError::invalid_input);
     const u32 guild_rows =
         build_guild_rows(view, state, publish_conversation_pins(view, state, pins, &guild_changed), &guild_changed);
     if (requests_lead) {
@@ -614,14 +573,12 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         if (events_lead) {
             u32 used = 0;
             const auto add = [&](const char* text) noexcept {
-                while (*text && used < sizeof(view->events_label))
-                    view->events_label[used++] = *text++;
+                while (*text && used < sizeof(view->events_label)) view->events_label[used++] = *text++;
             };
             if (view->event_count) {
-                char digits[10];
-                const u32 count = decimal_write(digits, view->event_count);
-                for (u32 i = 0; i < count && used < sizeof(view->events_label); ++i)
-                    view->events_label[used++] = digits[i];
+                char digits[11];
+                digits[decimal_write(digits, view->event_count)] = 0;
+                add(digits);
                 add(view->event_count == 1 ? " Event" : " Events");
             } else {
                 add("Events");
@@ -630,13 +587,13 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         }
         u32 at = 0;
         for (u32 i = 0; i < sizeof(lead_shown); ++i) {
-            if (!lead_shown[i])
-                continue;
+            if (!lead_shown[i]) continue;
             ChannelViewRow row{};
             row.id = kLeadIds[i];
             row.type = kLeadTypes[i];
             row.revision = view->events_revision;
-            row.collapsed = at + 1 == lead;
+            // A divider closes the band, and parts the Boost Goal from the rows after it (the official client's).
+            row.collapsed = at + 1 == lead || row.type == kNavigationBoostRowType;
             channel_changed = channel_changed || row_changed(view->channel_rows[at], row);
             view->channel_rows[at++] = row;
         }
@@ -654,7 +611,11 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
             channel.generation,
             channel.type,
             key.depth,
-            channel.id == state.selected_channel_id && !(state.home_selected && view->friends_mode),
+            channel.id == state.selected_channel_id && !(state.home_selected && view->friends_mode)
+#if defined(MAICORD_TOUCH_SHELL)
+                && touch_opened(*view, channel)
+#endif
+            ,
             // Voice rows join the call on click; their chat opens from the call. A locked row only explains itself.
             !locked && (channel.type == 4 || channel.type == 15 || channel.type == 16 ||
                         (channel_is_message_capable(channel.type) && !channel_is_voice_chat(channel.type))),
@@ -678,12 +639,10 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         view->channel_rows[order + lead] = row;
     }
     channel_count += lead;
-    for (u32 order = guild_rows; order < view->guild_count; ++order) {
+    for (u32 order = guild_rows; order < view->guild_count; ++order)
         reset_value<GuildViewRow>(&view->guild_rows[order]);
-    }
-    for (u32 order = channel_count; order < view->channel_count; ++order) {
+    for (u32 order = channel_count; order < view->channel_count; ++order)
         reset_value<ChannelViewRow>(&view->channel_rows[order]);
-    }
 
     view->guild_count = guild_rows;
     view->channel_count = channel_count;
@@ -708,9 +667,7 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
 const GuildViewRow* navigation_view_find_guild(const NavigationView& view,
                                                               u64 guild_id) noexcept {
     for (u32 index = 0; index < view.guild_count; ++index) {
-        if (view.guild_rows[index].id == guild_id) {
-            return &view.guild_rows[index];
-        }
+        if (view.guild_rows[index].id == guild_id) return &view.guild_rows[index];
     }
     return nullptr;
 }
@@ -718,9 +675,7 @@ const GuildViewRow* navigation_view_find_guild(const NavigationView& view,
 const ChannelViewRow* navigation_view_find_channel(const NavigationView& view,
                                                                   u64 channel_id) noexcept {
     for (u32 index = 0; index < view.channel_count; ++index) {
-        if (view.channel_rows[index].id == channel_id) {
-            return &view.channel_rows[index];
-        }
+        if (view.channel_rows[index].id == channel_id) return &view.channel_rows[index];
     }
     return nullptr;
 }
@@ -730,8 +685,7 @@ bool navigation_view_refresh_voice(NavigationView* view) noexcept {
     for (u32 i = 0; i < view->channel_count; ++i) {
         auto& row = view->channel_rows[i];
         // The helpers below give 0 and false for every other type, and the rebuild wrote those values.
-        if (row.type != 2 && row.type != 13)
-            continue;
+        if (row.type != 2 && row.type != 13) continue;
         const u16 count = voice_count(*view, row.id, row.type);
         const bool live = stage_live(*view, row.id, row.type);
         const bool subtitle = voice_subtitle(*view, row.id, row.type);

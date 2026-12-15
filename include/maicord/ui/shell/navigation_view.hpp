@@ -5,6 +5,7 @@
 namespace maicord {
 struct GuildFolderSettings;
 struct VoiceStateStore;
+struct UiTextMeasureCache;
 enum class UiPresence : u8;
 
 // conversation: an unread direct message pinned above the servers; the row id
@@ -15,18 +16,14 @@ inline constexpr u32 kNavigationConversationPinMaximum = 20;
 // with this id and type (never a channel; activating it opens the events).
 inline constexpr u64 kNavigationEventsRowId = 0x4556454E54535257ull;
 inline constexpr u8 kNavigationEventsRowType = 0xEE;
-constexpr bool navigation_events_row(u64 id) noexcept {
-    return id == kNavigationEventsRowId;
-}
+constexpr bool navigation_events_row(u64 id) noexcept { return id == kNavigationEventsRowId; }
 // "Message requests" leads the conversation list while requests exist; the
 // row toggles the list between conversations and message requests.
 inline constexpr u64 kNavigationRequestsRowId = 0x4D53475245515257ull;
 inline constexpr u8 kNavigationRequestsRowType = 0xED;
-constexpr bool navigation_requests_row(u64 id) noexcept {
-    return id == kNavigationRequestsRowId;
-}
+constexpr bool navigation_requests_row(u64 id) noexcept { return id == kNavigationRequestsRowId; }
 // The Boost Goal row (boosts toward the goal) and the Server Hub row lead a server's list before the events row.
-// The last of a server's leading rows closes their band with a divider (its `collapsed` is set).
+// The Boost Goal and the last of a server's leading rows end with a divider (their `collapsed` is set).
 inline constexpr u64 kNavigationBoostRowId = 0x424F4F5354475257ull;
 inline constexpr u8 kNavigationBoostRowType = 0xEC;
 inline constexpr u64 kNavigationHubRowId = 0x53504143454E5257ull;
@@ -35,13 +32,20 @@ inline constexpr u8 kNavigationHubRowType = 0xEA;
 // server.
 inline constexpr u64 kNavigationChannelsRolesRowId = 0x4348524F4C455352ull;
 inline constexpr u8 kNavigationChannelsRolesRowType = 0xEB;
+// The Server Guide row leads a server's list (above the Boost Goal row) when the server has a guide.
+inline constexpr u64 kNavigationGuideRowId = 0x4755494445524F57ull;
+inline constexpr u8 kNavigationGuideRowType = 0xE9;
+#if defined(MAICORD_TOUCH_SHELL)
+// The phone's Servers page (the server rail's "+") names the header without a row in the list.
+inline constexpr u64 kNavigationServersRowId = 0x5345525645525357ull;
+#endif
 constexpr bool navigation_lead_row(u8 type) noexcept {
     return type == kNavigationBoostRowType || type == kNavigationHubRowType || type == kNavigationEventsRowType ||
-           type == kNavigationChannelsRolesRowType;
+           type == kNavigationChannelsRolesRowType || type == kNavigationGuideRowType;
 }
 // The rows that show a content page; the header leads with their glyph.
 constexpr bool navigation_page_row(u64 id) noexcept {
-    return id == kNavigationHubRowId || id == kNavigationChannelsRolesRowId;
+    return id == kNavigationHubRowId || id == kNavigationChannelsRolesRowId || id == kNavigationGuideRowId;
 }
 inline constexpr u32 kGuildFolderNoColor = ~0u;
 
@@ -112,6 +116,33 @@ struct ChannelSortKey {
     u8 depth;
     u16 slot;  // the channel's store slot; keys are indexed by projection position
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The selected channel and server in the touch headers (NavigationView::touch_traits): the word after the server's
+// member count (its badge is guild_badge, as on the desktop header), and the lock on the chat header's glyph for a
+// channel that @everyone cannot view.
+enum NavigationTouchTrait : u8 { navigation_touch_discoverable = 4, navigation_touch_locked = 8 };
+// Touch Home's Active Now (Discord's strip under the Messages header): one card for each online friend whose status
+// shows something (ui_user_activity_status): the art (the activity's image, else the custom status's server emoji,
+// else its Unicode emoji, else the activity's glyph, else a status glyph), the friend's avatar with its status, the
+// name, and the status line under it when there is one.
+inline constexpr u32 kNavigationActiveNowCards = 12;
+struct ProfileMedia;
+struct NavigationActiveCard {
+    u64 user_id;
+    Utf8View name, line, emoji;
+    // The activity's large image (its small one when it has no large), keyed by URL, else a custom status's server
+    // emoji; null without one. Its rectangle is the card's art tile (shell_touch_active_card).
+    const ProfileMedia* art;
+    u8 glyph;    // UiActivityGlyph
+    u8 presence; // UiPresence
+};
+struct NavigationActiveNow {
+    const NavigationActiveCard* cards;
+    u32 count, revision;
+    float scroll;                // how far the strip is scrolled left (DIPs, host-set from the finger)
+    UiTextMeasureCache* measure; // measures the cards' names and lines (host-set)
+};
+#endif
 
 struct NavigationView {
     GuildViewRow* guild_rows;
@@ -127,7 +158,6 @@ struct NavigationView {
     u32 revision;
     u32 guild_revision;
     u32 channel_revision;
-    u32 rejected;
     u32 source_guild_mutations;
     u32 source_channel_mutations;
     u32 source_selection_revision;
@@ -171,12 +201,16 @@ struct NavigationView {
     char events_label[24];
     u8 events_label_bytes;
     // Host-set: the Boost Goal row (boost_count of boost_goal boosts), the Server Hub row and the Channels & Roles
-    // row (named Browse Channels when browse_channels is set) for the selected server. Bump events_revision on
-    // change.
-    bool boost_row, hub_row, channels_roles_row, browse_channels;
+    // row (named Browse Channels when browse_channels is set) and the Server Guide row for the selected server. Bump
+    // events_revision on change.
+    bool boost_row, hub_row, channels_roles_row, browse_channels, guide_row;
     // Host-set each frame: the account's own status (application_self_presence), shown on the account panel's avatar.
     UiPresence self_presence;
     u16 boost_count, boost_goal;
+    // Host-set: the selected server's badge before its name in the header (a UiGuildCardBadge, 0 none), its boost
+    // level and whether it has boosts. Bump events_revision on change.
+    u8 guild_badge, guild_boost_tier;
+    bool guild_boosted;
     // Host-set with connected_voice_channel_id; cleared by the rebuild.
     bool connected_voice_stale;
     // Host-set (home): the "Message requests" row with this pending count;
@@ -192,6 +226,28 @@ struct NavigationView {
     // Host-set (home): the pinned conversations in the user's order, which lead the list (ids it does not hold are
     // left out). Bump requests_revision on change.
     ConstSlice<u64> pinned_conversations;
+    // Host-set before a rebuild: the time in Unix seconds that decides which joined threads are still active (their
+    // last activity within their auto-archive time); zero keeps every one.
+    u32 now_seconds;
+    // Set by the rebuild: the Unix second at which the first thread listed only for being active stops being so;
+    // zero when none is. The host rebuilds then.
+    u32 thread_active_until;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Host-set (touch): the selected server channel's online member count for the chat's header; zero hides it. The
+    // selected server's member count and NavigationTouchTrait bits for its header.
+    u32 touch_online, touch_members;
+    u8 touch_traits;
+    // Host-set (touch): the account's name on the You Bar, which the chevron to the account sheet follows.
+    Utf8View touch_you_name;
+    // Host-set (touch): Home's Active Now; null or empty hides the strip.
+    const NavigationActiveNow* touch_active_now;
+    // Host-set (touch): the conversation the chat page showed last in this run; zero before any. A touch list marks a
+    // conversation selected only while it is this one, as Discord's Home does: a selection restored at start is not.
+    // The host bumps requests_revision when it changes.
+    u64 touch_opened_private;
+    // Host-set (touch): the Unix second the voice rows' session timers show (Discord's ticked now); zero hides them.
+    u32 touch_now_s;
+#endif
 };
 
 enum class NavigationViewError : u8 {
@@ -208,9 +264,7 @@ struct NavigationViewResult {
     NavigationViewError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == NavigationViewError::none;
-    }
+    constexpr bool ok() const noexcept { return error == NavigationViewError::none; }
 };
 
 // Leaves the bytes of the caller-owned arrays unchanged: readers use the published row counts, and the rebuild

@@ -10,23 +10,30 @@ namespace maicord {
 struct UiVirtualRowStorageOwner;
 
 inline constexpr u32 kShellNavigationOverscanRows = 2;
-// Guild channel rows: a head of 30, 34 or 38 DIPs (UI Density's Compact, Default and Spacious), whose highlight,
-// 2 DIPs shorter, runs from 6 DIPs in to 8 DIPs before the edge, a 20-DIP glyph 6 DIPs inside the highlight and the
-// name 6 DIPs after it; each depth indents 12 DIPs. Voice channels grow by a 32-DIP row per connected user.
+// Guild channel rows: a head of 30, 34 or 38 DIPs (UI Density's Compact, Default and Spacious; on touch 4 more,
+// Discord mobile's 36-DIP highlight at Default), whose highlight, 2 DIPs shorter, runs from 6 DIPs in to 8 DIPs
+// before the edge, a 20-DIP glyph 6 DIPs inside the highlight and the name 6 DIPs after it; each depth indents 12 DIPs.
+// Voice channels grow by a 32-DIP row per connected user.
 inline float shell_navigation_head_height() noexcept {
+    if (g_ui_touch_lists) return ui_density_channel_head(g_ui_density) + 4.0f;
     return ui_density_channel_head(g_ui_density);
 }
 inline constexpr float kShellNavigationVoiceUserHeight = 32.0f;
 inline constexpr float kShellChannelHighlightLeft = 6.0f, kShellChannelHighlightRight = 8.0f;
 inline constexpr float kShellChannelIcon = 20.0f, kShellChannelIconLeft = 12.0f;
 inline constexpr float kShellChannelLabelLeft = 38.0f, kShellChannelIndent = 12.0f;
-// A category is 32 DIPs: 8 above its 24-DIP line, the name 12 DIPs in and the
-// 12-DIP chevron 4 DIPs after the name.
+// The Boost Goal's pill in its row: 8 DIPs shorter than the head and centred on it, across the highlight's span; on
+// touch 16 DIPs inside the column's sides, as the search pill and the hairlines (Discord's mobile list).
+inline UiRect shell_boost_goal_track(const UiRect& row, bool touch) noexcept {
+    const float centre = row.top + shell_navigation_head_height() * .5f,
+                half = shell_navigation_head_height() * .5f - 4.0f;
+    return {row.left + (touch ? 16.0f : kShellChannelHighlightLeft), centre - half,
+            row.right - (touch ? 16.0f : kShellChannelHighlightRight), centre + half};
+}
 inline constexpr float kShellCategoryHeight = 32.0f, kShellCategoryLineTop = 8.0f;
 inline constexpr float kShellCategoryNameLeft = 12.0f, kShellCategoryChevron = 12.0f, kShellCategoryGap = 4.0f;
-// Row controls (Create Invite and Edit Channel on a hovered or selected
-// channel, a category's Create Channel): 16-DIP buttons 4 DIPs apart, ending
-// 4 DIPs inside the highlight (a category's 6 DIPs from the edge).
+// Row controls: Create Invite and Edit Channel on a hovered or selected channel, a
+// category's Create Channel.
 inline constexpr float kShellChannelControl = 16.0f, kShellChannelControlGap = 4.0f;
 // The rows leading a server's list (events) end with a 9-DIP divider band whose
 // 1-DIP line runs from 12 DIPs in to 3 DIPs before the edge.
@@ -48,6 +55,13 @@ inline constexpr float kShellThreadSpineRadius = 8.0f;
 constexpr bool shell_navigation_thread_row(const ChannelViewRow& row) noexcept {
     return row.type >= 10 && row.type <= 12;
 }
+// A guild row's indent: 12 DIPs a level. A touch list (Discord mobile's) does not indent a category's channels; every
+// channel and category starts 4 DIPs further in, a thread one level more, under its channel's icon.
+inline float shell_navigation_indent(const ChannelViewRow& row) noexcept {
+    if (g_ui_touch_lists && !channel_is_private(row.type))
+        return 4.0f + (shell_navigation_thread_row(row) ? kShellChannelIndent : 0.0f);
+    return static_cast<float>(row.depth) * kShellChannelIndent;
+}
 struct ShellThreadSpine {
     UiPoint rail_top, arc_start, arc_end, arm_end;
     float continue_bottom; // rail end below the elbow; arc_start.y when it stops
@@ -57,13 +71,7 @@ struct ShellThreadSpine {
 ShellThreadSpine shell_navigation_thread_spine(UiRect row, float row_height, UiRect icon, bool first,
                                                bool continues) noexcept;
 
-enum class ShellNavigationSceneError : u8 {
-    none,
-    invalid_input,
-    capacity,
-    widget,
-    layout,
-};
+enum class ShellNavigationSceneError : u8 { none, invalid_input, capacity, widget, layout };
 
 struct ShellNavigationSceneResult {
     ShellNavigationSceneError error;
@@ -72,9 +80,7 @@ struct ShellNavigationSceneResult {
     float scroll_dips;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == ShellNavigationSceneError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ShellNavigationSceneError::none; }
 };
 
 struct ShellNavigationRowWidget {
@@ -109,8 +115,11 @@ struct ShellNavigationScene {
     u32 count;
     u32 rebuilds;
     u32 layout_passes;
-    u32 rejected;
     bool active;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The rows were laid out for touch (g_ui_touch_lists): a shell that changes between the two lays them out again.
+    bool touch_lists;
+#endif
     // Drag-and-drop reorder: the dimmed source and the drop line or ring.
     NavigationDragVisual drag;
     // Host-set through shell_navigation_scene_set_banner: the list's extra top

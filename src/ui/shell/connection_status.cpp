@@ -15,19 +15,15 @@ UiConnectionStatus target(const UiConnectionIndicator& c, u64 now_ms, u32* secon
         return c.shown == UiConnectionStatus::hidden || (c.shown == UiConnectionStatus::connected && !confirming)
                    ? UiConnectionStatus::hidden
                    : UiConnectionStatus::connected;
-    case UiConnectionLink::failed:
-        return UiConnectionStatus::failed;
-    case UiConnectionLink::stopped:
-        return UiConnectionStatus::stopped;
-    case UiConnectionLink::down:
-        break;
+    case UiConnectionLink::failed: return UiConnectionStatus::failed;
+    case UiConnectionLink::stopped: return UiConnectionStatus::stopped;
+    case UiConnectionLink::down: break;
     }
     // A short loss shows nothing new; a running confirmation ends first.
     if ((c.shown == UiConnectionStatus::hidden || c.shown == UiConnectionStatus::connected) &&
         now_ms - c.down_ms < kUiConnectionGraceMs)
         return confirming ? UiConnectionStatus::connected : UiConnectionStatus::hidden;
-    if (c.retry_at_ms <= now_ms)
-        return UiConnectionStatus::connecting;
+    if (c.retry_at_ms <= now_ms) return UiConnectionStatus::connecting;
     const u64 remaining = (c.retry_at_ms - now_ms + 999) / 1000;
     *seconds = remaining < 0xFFFF'FFFFull ? static_cast<u32>(remaining) : 0xFFFF'FFFFu;
     return UiConnectionStatus::disconnected;
@@ -37,10 +33,8 @@ UiConnectionStatus target(const UiConnectionIndicator& c, u64 now_ms, u32* secon
 
 bool ui_connection_indicator_set(UiConnectionIndicator* c, UiConnectionLink link, u64 retry_at_ms,
                                  u64 now_ms) noexcept {
-    if (link == UiConnectionLink::up)
-        c->down_ms = 0;
-    else if (c->link == UiConnectionLink::up)
-        c->down_ms = now_ms;
+    if (link == UiConnectionLink::up) c->down_ms = 0;
+    else if (c->link == UiConnectionLink::up) c->down_ms = now_ms;
     c->link = link;
     c->retry_at_ms = link == UiConnectionLink::down ? retry_at_ms : 0;
     return ui_connection_indicator_tick(c, now_ms);
@@ -49,10 +43,8 @@ bool ui_connection_indicator_set(UiConnectionIndicator* c, UiConnectionLink link
 bool ui_connection_indicator_tick(UiConnectionIndicator* c, u64 now_ms) noexcept {
     u32 seconds = 0;
     const UiConnectionStatus shown = target(*c, now_ms, &seconds);
-    if (shown == c->shown && seconds == c->seconds)
-        return false;
-    if (shown != c->shown)
-        c->shown_ms = now_ms;
+    if (shown == c->shown && seconds == c->seconds) return false;
+    if (shown != c->shown) c->shown_ms = now_ms;
     c->shown = shown;
     c->seconds = seconds;
     return true;
@@ -61,12 +53,9 @@ bool ui_connection_indicator_tick(UiConnectionIndicator* c, u64 now_ms) noexcept
 u64 ui_connection_indicator_next_wake(const UiConnectionIndicator& c) noexcept {
     const u64 confirm_end = c.shown == UiConnectionStatus::connected ? c.shown_ms + kUiConnectionConfirmMs : 0;
     switch (c.link) {
-    case UiConnectionLink::up:
-        return confirm_end;
-    case UiConnectionLink::down:
-        break;
-    default:
-        return 0;
+    case UiConnectionLink::up: return confirm_end;
+    case UiConnectionLink::down: break;
+    default: return 0;
     }
     if (c.shown == UiConnectionStatus::hidden || c.shown == UiConnectionStatus::connected) {
         const u64 grace_end = c.down_ms + kUiConnectionGraceMs;
@@ -80,18 +69,12 @@ u64 ui_connection_indicator_next_wake(const UiConnectionIndicator& c) noexcept {
 
 Utf8View ui_connection_indicator_text(const UiConnectionIndicator& c, Slice<char> output) noexcept {
     switch (c.shown) {
-    case UiConnectionStatus::connecting:
-        return utf8_literal("Connecting\xE2\x80\xA6");
-    case UiConnectionStatus::connected:
-        return utf8_literal("Connected");
-    case UiConnectionStatus::failed:
-        return utf8_literal("Connection failed");
-    case UiConnectionStatus::stopped:
-        return utf8_literal("Disconnected");
-    case UiConnectionStatus::disconnected:
-        break;
-    case UiConnectionStatus::hidden:
-        return {};
+    case UiConnectionStatus::connecting: return utf8_literal("Connecting\xE2\x80\xA6");
+    case UiConnectionStatus::connected: return utf8_literal("Connected");
+    case UiConnectionStatus::failed: return utf8_literal("Connection failed");
+    case UiConnectionStatus::stopped: return utf8_literal("Disconnected");
+    case UiConnectionStatus::disconnected: break;
+    case UiConnectionStatus::hidden: return {};
     }
     TextWriter writer{output, 0, output.data != nullptr};
     writer.add("Disconnected \xC2\xB7 retrying in ");

@@ -97,7 +97,6 @@ struct UiTabStripLayout {
 // `area`: the strip's room (tab top to bar bottom). Narrower than a "+" and one tab draws nothing.
 UiTabStripLayout ui_tab_strip_layout(const UiRect& area, const UiTabStripView& view) noexcept;
 
-// The strip's ink, icon and button boxes.
 UiRect ui_tab_strip_tab(const UiTabStripLayout&, u32 index) noexcept;
 UiRect ui_tab_strip_icon(const UiTabStripLayout&, u32 index) noexcept;
 UiRect ui_tab_strip_close(const UiTabStripLayout&, u32 index) noexcept;

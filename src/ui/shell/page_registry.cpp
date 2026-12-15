@@ -6,9 +6,7 @@
 namespace maicord {
 namespace {
 
-bool valid_key(UiPageKey key) noexcept {
-    return key.owner_id && key.page_id;
-}
+bool valid_key(UiPageKey key) noexcept { return key.owner_id && key.page_id; }
 
 u32 find_index(const UiPageRegistry& registry, UiPageKey key) noexcept {
     for (u32 index = 0; index < registry.count; ++index) {
@@ -23,8 +21,7 @@ UiPageResult ui_page_registry_register(UiPageRegistry* registry, const UiPage& p
     if (!registry->storage.data || !valid_key(page.key) || !page.label.data ||
         !page.label.bytes || !utf8_validate(page.label).valid)
         return {UiPageError::invalid_argument, false};
-    if (find_index(*registry, page.key) != kUiPageNoSelection)
-        return {UiPageError::duplicate_key, false};
+    if (find_index(*registry, page.key) != kUiPageNoSelection) return {UiPageError::duplicate_key, false};
     if (registry->count == registry->storage.count) return {UiPageError::capacity, false};
     registry->storage[registry->count++] = page;
     if (registry->selected_index == kUiPageNoSelection) registry->selected_index = 0;
@@ -33,8 +30,7 @@ UiPageResult ui_page_registry_register(UiPageRegistry* registry, const UiPage& p
 }
 
 UiPageResult ui_page_registry_select(UiPageRegistry* registry, UiPageKey key) noexcept {
-    if (!registry->storage.data || !valid_key(key))
-        return {UiPageError::invalid_argument, false};
+    if (!registry->storage.data || !valid_key(key)) return {UiPageError::invalid_argument, false};
     const u32 index = find_index(*registry, key);
     if (index == kUiPageNoSelection) return {UiPageError::not_found, false};
     const bool changed = registry->selected_index != index;

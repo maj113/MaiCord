@@ -9,13 +9,11 @@ using Drop = NavigationDropKind;
 // The row a pointer is over, splitting the gaps between rows evenly; the
 // first and last rows extend to the list ends.
 u32 row_at(ConstSlice<NavigationDragRow> rows, float y, float gap) noexcept {
-    if (!rows.count)
-        return ~0u;
+    if (!rows.count) return ~0u;
     for (u32 i = 0; i < rows.count; ++i) {
         const float bottom = i + 1 < rows.count ? (rows[i].rect.bottom + rows[i + 1].rect.top) * .5f
                                                 : rows[i].rect.bottom + gap * .5f;
-        if (y < bottom)
-            return i;
+        if (y < bottom) return i;
     }
     return rows.count - 1;
 }
@@ -40,8 +38,7 @@ void navigation_drag_press(NavigationDrag* drag, NavigationDragList list, u64 so
                                 ? kind == Kind::guild || kind == Kind::nested_guild || kind == Kind::folder
                                 : kind == Kind::text || kind == Kind::voice || kind == Kind::category ||
                                       kind == Kind::conversation);
-    if (!draggable)
-        return;
+    if (!draggable) return;
     drag->phase = NavigationDragPhase::armed;
     drag->list = list;
     drag->source_id = source_id;
@@ -50,14 +47,11 @@ void navigation_drag_press(NavigationDrag* drag, NavigationDragList list, u64 so
 }
 
 bool navigation_drag_move(NavigationDrag* drag, UiPoint point) noexcept {
-    if (drag->phase == NavigationDragPhase::idle)
-        return false;
+    if (drag->phase == NavigationDragPhase::idle) return false;
     drag->pointer = point;
-    if (drag->phase != NavigationDragPhase::armed)
-        return false;
+    if (drag->phase != NavigationDragPhase::armed) return false;
     const float dx = point.x - drag->origin.x, dy = point.y - drag->origin.y;
-    if (dx * dx + dy * dy < kNavigationDragThreshold * kNavigationDragThreshold)
-        return false;
+    if (dx * dx + dy * dy < kNavigationDragThreshold * kNavigationDragThreshold) return false;
     drag->phase = NavigationDragPhase::dragging;
     reset_value(&drag->target);
     return true;
@@ -66,19 +60,16 @@ bool navigation_drag_move(NavigationDrag* drag, UiPoint point) noexcept {
 bool navigation_drag_release(NavigationDrag* drag, NavigationDragTarget* drop) noexcept {
     const bool committed = drag->phase == NavigationDragPhase::dragging && drag->target.drop != Drop::none &&
                            drag->target.id;
-    if (committed)
-        *drop = drag->target;
+    if (committed) *drop = drag->target;
     reset_value(drag);
     return committed;
 }
 
 NavigationDragTarget navigation_drag_guild_target(const NavigationDrag& drag, ConstSlice<NavigationDragRow> rows,
                                                   float y, float gap) noexcept {
-    if (drag.phase != NavigationDragPhase::dragging || drag.list != NavigationDragList::guilds)
-        return {};
+    if (drag.phase != NavigationDragPhase::dragging || drag.list != NavigationDragList::guilds) return {};
     const u32 index = row_at(rows, y, gap);
-    if (index == ~0u)
-        return {};
+    if (index == ~0u) return {};
     const auto& row = rows[index];
     const bool source_folder = drag.source_kind == Kind::folder;
     if (row.kind == Kind::none || (row.id == drag.source_id && (row.kind == Kind::folder) == source_folder))
@@ -86,42 +77,33 @@ NavigationDragTarget navigation_drag_guild_target(const NavigationDrag& drag, Co
     const float at = fraction(row, y);
     if (source_folder) {
         // Folders stay top level: nested guilds are not neighbours for them.
-        if (row.kind == Kind::nested_guild)
-            return {};
+        if (row.kind == Kind::nested_guild) return {};
         return place(row, at < .5f ? Drop::before : Drop::after, gap);
     }
     const bool combinable = row.kind == Kind::guild || row.kind == Kind::folder;
-    if (combinable && at >= .25f && at < .75f)
-        return place(row, Drop::combine, gap);
+    if (combinable && at >= .25f && at < .75f) return place(row, Drop::combine, gap);
     return place(row, at < .5f ? Drop::before : Drop::after, gap);
 }
 
 NavigationDragTarget navigation_drag_channel_target(const NavigationDrag& drag, ConstSlice<NavigationDragRow> rows,
                                                     float y) noexcept {
-    if (drag.phase != NavigationDragPhase::dragging || drag.list != NavigationDragList::channels)
-        return {};
+    if (drag.phase != NavigationDragPhase::dragging || drag.list != NavigationDragList::channels) return {};
     const u32 index = row_at(rows, y, 0);
-    if (index == ~0u)
-        return {};
+    if (index == ~0u) return {};
     const auto& row = rows[index];
-    if (row.id == drag.source_id || row.kind == Kind::none)
-        return {};
+    if (row.id == drag.source_id || row.kind == Kind::none) return {};
     const float at = fraction(row, y);
     if (drag.source_kind == Kind::category) {
-        if (row.kind != Kind::category)
-            return {};
+        if (row.kind != Kind::category) return {};
         return place(row, at < .5f ? Drop::before : Drop::after, 0);
     }
-    if (row.kind == Kind::category)
-        return place(row, Drop::into, 0);
-    if (row.kind != drag.source_kind)
-        return {};
+    if (row.kind == Kind::category) return place(row, Drop::into, 0);
+    if (row.kind != drag.source_kind) return {};
     return place(row, at < .5f ? Drop::before : Drop::after, 0);
 }
 
 NavigationDragVisual navigation_drag_update_target(NavigationDrag* drag, const NavigationDragTarget& target) noexcept {
-    if (drag->phase != NavigationDragPhase::dragging)
-        return {};
+    if (drag->phase != NavigationDragPhase::dragging) return {};
     drag->target = target;
     const bool ring = target.drop == Drop::combine || target.drop == Drop::into;
     return {drag->source_id, target.drop != Drop::none ? target.indicator : UiRect{}, true, ring};
@@ -129,8 +111,7 @@ NavigationDragVisual navigation_drag_update_target(NavigationDrag* drag, const N
 
 float navigation_drag_autoscroll(UiRect viewport, float y, u64 elapsed_ms) noexcept {
     const float height = ui_rect_height(viewport);
-    if (height <= 0 || !elapsed_ms)
-        return 0;
+    if (height <= 0 || !elapsed_ms) return 0;
     const float band = height < kNavigationDragEdge * 3 ? height / 3 : kNavigationDragEdge;
     const float seconds = static_cast<float>(elapsed_ms > 100 ? 100 : elapsed_ms) / 1000.f;
     if (y < viewport.top + band) {

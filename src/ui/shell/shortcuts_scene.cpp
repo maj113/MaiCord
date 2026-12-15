@@ -26,22 +26,17 @@ bool valid_row(const UiShortcutsRow& row) noexcept {
         return false;
     for (u32 chord = 0; chord < 2; ++chord)
         for (u32 key = 0; key < row.key_counts[chord]; ++key)
-            if (!row.keys[chord][key].bytes || !valid_view(row.keys[chord][key], 32))
-                return false;
+            if (!row.keys[chord][key].bytes || !valid_view(row.keys[chord][key], 32)) return false;
     return true;
 }
 bool initialize(UiShortcutsScene& s) noexcept {
-    if (s.storage.arena.base)
-        return true;
-    if (!ui_scene_open(&s.storage, &s.widgets, 4))
-        return false;
+    if (s.storage.arena.base) return true;
+    if (!ui_scene_open(&s.storage, &s.widgets, 4)) return false;
     s.root = ui_scene_part_root(&s.widgets, utf8_literal("Keyboard shortcuts"));
-    if (!s.root.generation)
-        return false;
+    if (!s.root.generation) return false;
     s.close = ui_scene_part(&s.widgets, s.root, UiWidgetKind::button, utf8_literal("Close keyboard shortcuts"));
     return s.close.generation;
 }
-// Estimated key cap width for a key label.
 float key_width(const Utf8View& key) noexcept {
     return maximum(kCapHeight, ui_settings_text_width(key, kKeyEm) * 1.1f + 14);
 }
@@ -53,14 +48,12 @@ float chord_width(const UiShortcutsRow& row, u32 chord) noexcept {
 }
 float caps_width(const UiShortcutsRow& row) noexcept {
     float width = chord_width(row, 0) + chord_width(row, 1);
-    if (row.key_counts[0] && row.key_counts[1])
-        width += kChordGap;
+    if (row.key_counts[0] && row.key_counts[1]) width += kChordGap;
     return width;
 }
 // A label that would not fit beside its key caps wraps onto a second line.
 float row_height(const UiShortcutsRow& row, float column_width) noexcept {
-    if (row.header)
-        return kHeaderHeight;
+    if (row.header) return kHeaderHeight;
     const float available = column_width - caps_width(row) - 12;
     return ui_settings_text_width(row.label, kLabelEm) * 1.04f > available ? kTallRowHeight : kRowHeight;
 }
@@ -74,8 +67,7 @@ void layout_rows(UiShortcutsScene& s) noexcept {
     float heights[2]{};
     for (u32 i = 0; i < rows.count;) {
         u32 end = i + 1;
-        while (end < rows.count && !rows[end].header)
-            ++end;
+        while (end < rows.count && !rows[end].header) ++end;
         const u32 column = s.columns == 2 && heights[1] < heights[0] ? 1 : 0;
         float y = heights[column] + (heights[column] > 0 && rows[i].header ? 12.f : 0.f);
         const float x = column * (column_width + kColumnGap);
@@ -101,15 +93,13 @@ UiRect absolute(const UiShortcutsScene& s, u32 index) noexcept {
 bool each_cap(const UiShortcutsRow& row, const UiRect& r, UiVisitRef<const Utf8View&, const UiRect&> visit) noexcept {
     float right = r.right;
     for (i32 chord = 1; chord >= 0; --chord) {
-        if (!row.key_counts[chord])
-            continue;
+        if (!row.key_counts[chord]) continue;
         float x = right - chord_width(row, static_cast<u32>(chord));
         right = x - kChordGap;
         const float top = (r.top + r.bottom - kCapHeight) * .5f;
         for (u32 key = 0; key < row.key_counts[chord]; ++key) {
             const float width = key_width(row.keys[chord][key]);
-            if (!visit(row.keys[chord][key], UiRect{x, top, x + width, top + kCapHeight}))
-                return false;
+            if (!visit(row.keys[chord][key], UiRect{x, top, x + width, top + kCapHeight})) return false;
             x += width + kCapGap;
         }
         if (chord == 1 && row.key_counts[0] && !visit(Utf8View{}, UiRect{right, top, right + kChordGap, top + kCapHeight}))
@@ -119,22 +109,17 @@ bool each_cap(const UiShortcutsRow& row, const UiRect& r, UiVisitRef<const Utf8V
 }
 } // namespace
 
-bool ui_shortcuts_scene_current(const UiShortcutsScene& s) noexcept {
-    return current(s);
-}
+bool ui_shortcuts_scene_current(const UiShortcutsScene& s) noexcept { return current(s); }
 bool ui_shortcuts_scene_update(UiShortcutsScene* s, const UiShortcutsContent* content, UiRect viewport) noexcept {
-    if (current(*s) && s->content == content && ui_rect_equal(s->viewport, viewport))
-        return true;
+    if (current(*s) && s->content == content && ui_rect_equal(s->viewport, viewport)) return true;
     if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 ||
         ui_rect_height(viewport) < 240 || content->rows.count > kUiShortcutsMaximumRows ||
         (content->rows.count && !content->rows.data) || !valid_view(content->title, 128) ||
         !valid_view(content->query, 256) || !valid_view(content->placeholder, 128) || !valid_view(content->empty, 256))
         return false;
     for (u32 i = 0; i < content->rows.count; ++i)
-        if (!valid_row(content->rows[i]))
-            return false;
-    if (!initialize(*s))
-        return false;
+        if (!valid_row(content->rows[i])) return false;
+    if (!initialize(*s)) return false;
     const bool rebuilt = !s->active || s->content_revision != content->revision || s->content != content;
     s->content = content;
     s->content_revision = content->revision;
@@ -151,8 +136,7 @@ bool ui_shortcuts_scene_update(UiShortcutsScene* s, const UiShortcutsContent* co
     s->search = {left + padding, top + 62, s->panel.right - padding, top + 98};
     s->body = {left + padding, top + 114, s->panel.right - padding, s->panel.bottom - padding};
     layout_rows(*s);
-    if (rebuilt)
-        s->scroll = 0;
+    if (rebuilt) s->scroll = 0;
     s->scroll = minimum(s->scroll, scroll_limit(*s));
     s->active = true;
     ui_widget_manager_place_part(&s->widgets, s->close, s->close_rectangle, s->panel, true, true);
@@ -163,24 +147,18 @@ bool ui_shortcuts_scene_update(UiShortcutsScene* s, const UiShortcutsContent* co
     ++s->revision;
     return true;
 }
-void ui_shortcuts_scene_release(UiShortcutsScene* s) noexcept {
-    ui_scene_release(s);
-}
+void ui_shortcuts_scene_release(UiShortcutsScene* s) noexcept { ui_scene_release(s); }
 UiShortcutsTarget ui_shortcuts_scene_hit_test(const UiShortcutsScene& s, float x, float y) noexcept {
-    if (!current(s) || !ui_rect_contains(s.viewport, x, y))
-        return UiShortcutsTarget::none;
+    if (!current(s) || !ui_rect_contains(s.viewport, x, y)) return UiShortcutsTarget::none;
     if (!ui_rect_contains(s.panel, x, y) || ui_rect_contains(s.close_rectangle, x, y))
         return UiShortcutsTarget::close;
-    if (ui_rect_contains(s.search, x, y))
-        return UiShortcutsTarget::search;
+    if (ui_rect_contains(s.search, x, y)) return UiShortcutsTarget::search;
     return ui_rect_contains(s.body, x, y) ? UiShortcutsTarget::body : UiShortcutsTarget::none;
 }
 bool ui_shortcuts_scene_scroll(UiShortcutsScene* s, float delta) noexcept {
-    if (!current(*s))
-        return false;
+    if (!current(*s)) return false;
     const float next = minimum(maximum(0.f, s->scroll + delta), scroll_limit(*s));
-    if (next == s->scroll)
-        return false;
+    if (next == s->scroll) return false;
     s->scroll = next;
     ++s->revision;
     return true;
@@ -190,17 +168,14 @@ bool ui_shortcuts_scene_set_hover(UiShortcutsScene* s, float x, float y, bool* c
     return current(*s) && ui_scene_hover(&s->widgets, &s->revision, x, y, changed);
 }
 bool ui_shortcuts_scene_row(const UiShortcutsScene& s, u32 index, UiRect* rectangle) noexcept {
-    if (!current(s) || index >= s.row_count)
-        return false;
+    if (!current(s) || index >= s.row_count) return false;
     const auto r = absolute(s, index);
-    if (r.bottom <= s.body.top || r.top >= s.body.bottom)
-        return false;
+    if (r.bottom <= s.body.top || r.top >= s.body.bottom) return false;
     *rectangle = r;
     return true;
 }
 bool ui_shortcuts_scene_paint(const UiShortcutsScene& s, const Theme& t, PaintStream* out) noexcept {
-    if (!current(s))
-        return true;
+    if (!current(s)) return true;
     const auto q = s.search;
     UiPaint p{out, t};
     p.dialog(s.viewport, s.panel)
@@ -219,9 +194,7 @@ bool ui_shortcuts_scene_paint(const UiShortcutsScene& s, const Theme& t, PaintSt
     p.clip(s.body);
     for (u32 i = 0; p && i < s.row_count; ++i) {
         UiRect r{};
-        if (!ui_shortcuts_scene_row(s, i, &r) || s.content->rows[i].header)
-            continue;
-        // Hairline between rows of a group.
+        if (!ui_shortcuts_scene_row(s, i, &r) || s.content->rows[i].header) continue;
         if (i + 1 < s.row_count && !s.content->rows[i + 1].header)
             p.separator({r.left, r.bottom - 1, r.right, r.bottom});
         each_cap(s.content->rows[i], r, [&](Utf8View key, UiRect cap) noexcept {
@@ -232,7 +205,6 @@ bool ui_shortcuts_scene_paint(const UiShortcutsScene& s, const Theme& t, PaintSt
         });
     }
     if (s.content_height > ui_rect_height(s.body)) {
-        // Overlay scrollbar thumb.
         const float track = ui_rect_height(s.body);
         const float thumb = maximum(32.f, track * track / s.content_height);
         const float top = s.body.top + (track - thumb) * (s.scroll / scroll_limit(s));
@@ -242,8 +214,7 @@ bool ui_shortcuts_scene_paint(const UiShortcutsScene& s, const Theme& t, PaintSt
     return p.end();
 }
 bool ui_shortcuts_scene_text_output(const UiShortcutsScene& s, const Theme& t, UiTextOutput* out) noexcept {
-    if (!current(s))
-        return true;
+    if (!current(s)) return true;
     UiTextPen<UiTextClip::region> text{out, s.widgets, s.panel, s.body};
     const auto& c = *s.content;
     const auto q = s.search;
@@ -256,8 +227,7 @@ bool ui_shortcuts_scene_text_output(const UiShortcutsScene& s, const Theme& t, U
                     ui_text_in_body | ui_text_center).ok();
     for (u32 i = 0; text.ok() && i < s.row_count; ++i) {
         UiRect r{};
-        if (!ui_shortcuts_scene_row(s, i, &r))
-            continue;
+        if (!ui_shortcuts_scene_row(s, i, &r)) continue;
         const auto& row = c.rows[i];
         if (row.header) {
             text(s.root, row.label, {r.left, r.top + 8, r.right, r.bottom}, ui_foreground_color(t, t.tokens.emphasis.outline),

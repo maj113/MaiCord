@@ -27,13 +27,7 @@ enum class UiCaptionPart : u8 {
 
 // The update badge: hidden unless an update is on its way, being verified
 // (installing), ready to install, or failed to download or stage.
-enum class UiCaptionUpdate : u8 {
-    hidden,
-    downloading,
-    installing,
-    ready,
-    failed,
-};
+enum class UiCaptionUpdate : u8 { hidden, downloading, installing, ready, failed };
 
 inline constexpr u32 kUiCaptionButtonCount = 3;
 
@@ -157,12 +151,7 @@ Color ui_caption_bar_title_color(const Theme& theme, const UiCaptionBarState& st
 // What Windows hit-tests as its own: the drag band, the window menu and
 // Maximize (snap layouts). Minimize, Close and the items are client controls,
 // which keeps the system's caption-button tooltip away from them.
-enum class UiCaptionNative : u8 {
-    client,
-    caption,
-    system_menu,
-    maximize,
-};
+enum class UiCaptionNative : u8 { client, caption, system_menu, maximize };
 UiCaptionNative ui_caption_bar_native(UiCaptionPart part) noexcept;
 // Window buttons and trailing items show their name as a tooltip.
 bool ui_caption_bar_part_tooltip(UiCaptionPart part) noexcept;

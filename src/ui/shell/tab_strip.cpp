@@ -19,29 +19,15 @@ constexpr float kDot = 6.f;
 // How far a hovered tab's fill stops short of the bar's lower edge.
 constexpr float kStep = 4.f;
 
-float snap(float value, float scale) noexcept {
-    const float pixels = value * scale;
-    return static_cast<float>(static_cast<i32>(pixels + (pixels < 0 ? -.5f : .5f))) / scale;
-}
-
-Color mix(const Color& a, const Color& b, float t) noexcept {
-    return {a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t,
-            a.alpha + (b.alpha - a.alpha) * t};
-}
-
 // A `size` square centred on `x` (centre) and the area's middle.
 UiRect centred(const UiTabStripLayout& layout, float x, float size) noexcept {
     const float top = (layout.area.top + layout.area.bottom - size) * .5f;
     return {x - size * .5f, top, x + size * .5f, top + size};
 }
 
-bool narrow(const UiTabStripLayout& layout, u32 index) noexcept {
-    return layout.width[index] < kNarrow;
-}
+bool narrow(const UiTabStripLayout& layout, u32 index) noexcept { return layout.width[index] < kNarrow; }
 
-bool closable(const UiTabStripLayout& layout, u32 index) noexcept {
-    return (layout.closable >> index) & 1;
-}
+bool closable(const UiTabStripLayout& layout, u32 index) noexcept { return (layout.closable >> index) & 1; }
 
 // How far the close button has come in: at once on the active and the wide tabs, else with the hover fill.
 float reveal(const UiTabStripView& view, const UiTabStripLayout& layout, u32 index) noexcept {
@@ -51,7 +37,7 @@ float reveal(const UiTabStripView& view, const UiTabStripLayout& layout, u32 ind
 }
 
 UiRect snapped(const UiRect& r, float scale) noexcept {
-    return {snap(r.left, scale), snap(r.top, scale), snap(r.right, scale), snap(r.bottom, scale)};
+    return {ui_snap_to_pixel(r.left, scale), ui_snap_to_pixel(r.top, scale), ui_snap_to_pixel(r.right, scale), ui_snap_to_pixel(r.bottom, scale)};
 }
 
 } // namespace
@@ -60,17 +46,14 @@ UiTabStripLayout ui_tab_strip_layout(const UiRect& area, const UiTabStripView& v
     UiTabStripLayout layout{};
     layout.area = area;
     const float room = area.right - area.left;
-    if (!(room >= kUiTabButton + kUiTabMinimum))
-        return layout;
-    const u32 count = minimum<u32>(view.count, kUiTabCapacity);
+    if (!(room >= kUiTabButton + kUiTabMinimum)) return layout;
+    const u32 count = view.count;
     // The live items (not closing) and the active one's rank among them.
     u32 live = 0, active = ~0u;
     for (u32 i = 0; i < count; ++i) {
         const u8 flags = view.items[i].flags;
-        if (flags & kUiTabClosing)
-            continue;
-        if (flags & kUiTabActive)
-            active = live;
+        if (flags & kUiTabClosing) continue;
+        if (flags & kUiTabActive) active = live;
         ++live;
     }
     // The active tab keeps its own minimum while the others shrink to theirs.
@@ -94,8 +77,7 @@ UiTabStripLayout ui_tab_strip_layout(const UiRect& area, const UiTabStripView& v
         float slot = 0;
         if (!(view.items[i].flags & kUiTabClosing)) {
             const bool is_active = rank == active;
-            if (is_active || rank + beyond < fit)
-                slot = is_active ? active_width : width;
+            if (is_active || rank + beyond < fit) slot = is_active ? active_width : width;
             layout.beyond |= static_cast<u32>(is_active && beyond) << i;
             ++rank;
         }
@@ -123,8 +105,7 @@ UiTabStripLayout ui_tab_strip_layout(const UiRect& area, const UiTabStripView& v
         const bool hovered = (view.hovered.kind == UiTabHitKind::tab || view.hovered.kind == UiTabHitKind::close ||
                               view.hovered.kind == UiTabHitKind::icon) &&
                              view.hovered.index == i;
-        if ((item.flags & kUiTabPlaying) && !(item.flags & kUiTabClosing))
-            layout.playing |= 1u << i;
+        if ((item.flags & kUiTabPlaying) && !(item.flags & kUiTabClosing)) layout.playing |= 1u << i;
         // The active tab and the wide ones always show their close button; the others while the pointer is on them
         // (their hover fill fades it in and out).
         if (!(item.flags & kUiTabClosing) && layout.width[i] >= kUiTabMinimum &&
@@ -148,24 +129,21 @@ UiRect ui_tab_strip_tab(const UiTabStripLayout& layout, u32 index) noexcept {
 
 UiRect ui_tab_strip_icon(const UiTabStripLayout& layout, u32 index) noexcept {
     const UiRect tab = ui_tab_strip_tab(layout, index);
-    if (!ui_rect_has_area(tab) || (narrow(layout, index) && closable(layout, index)))
-        return {};
+    if (!ui_rect_has_area(tab) || (narrow(layout, index) && closable(layout, index))) return {};
     return centred(layout, narrow(layout, index) ? (tab.left + tab.right) * .5f : tab.left + kPad + kIcon * .5f,
                    kIcon);
 }
 
 UiRect ui_tab_strip_close(const UiTabStripLayout& layout, u32 index) noexcept {
     const UiRect tab = ui_tab_strip_tab(layout, index);
-    if (!ui_rect_has_area(tab) || !closable(layout, index))
-        return {};
+    if (!ui_rect_has_area(tab) || !closable(layout, index)) return {};
     return centred(layout, narrow(layout, index) ? (tab.left + tab.right) * .5f : tab.right - kGap - kClose * .5f,
                    kClose);
 }
 
 UiTabLabel ui_tab_strip_label(const UiTabStripLayout& layout, u32 index) noexcept {
     const float slot = layout.slot_width[index];
-    if (slot < kUiTabLabelMinimum)
-        return {};
+    if (slot < kUiTabLabelMinimum) return {};
     // A tab that is opening (its fade is below 1) grows its label with it; the others keep the settled width.
     return {layout.left[index] + kLabelLeft,
             (layout.fade[index] < 1 ? minimum(slot, layout.width[index]) : slot) - kLabelLeft - kPad};
@@ -173,8 +151,7 @@ UiTabLabel ui_tab_strip_label(const UiTabStripLayout& layout, u32 index) noexcep
 
 float ui_tab_strip_label_fade(const UiTabStripView& view, const UiTabStripLayout& layout, u32 index,
                               float right) noexcept {
-    if (!closable(layout, index))
-        return 1.0f;
+    if (!closable(layout, index)) return 1.0f;
     const float clear = minimum(maximum((ui_tab_strip_close(layout, index).left - right) / kFade, 0.0f), 1.0f);
     return 1 - reveal(view, layout, index) * (1 - clear);
 }
@@ -183,23 +160,19 @@ Color ui_tab_strip_ink(const Theme& theme, const UiTabStripView& view, const UiT
                        bool window_active) noexcept {
     const auto& tokens = theme.tokens.caption;
     const UiTabItem& item = view.items[index];
-    Color ink = mix(window_active ? tokens.icon : tokens.icon_inactive,
-                    window_active ? tokens.text : tokens.text_inactive, maximum(item.hover, item.select));
+    Color ink = ui_theme_color_mix(window_active ? tokens.icon : tokens.icon_inactive,
+                                   window_active ? tokens.text : tokens.text_inactive, maximum(item.hover, item.select));
     ink.alpha *= layout.fade[index] * ((item.flags & kUiTabMissing) ? kDim : 1.0f);
     return ink;
 }
 
 UiTabHit ui_tab_strip_hit(const UiTabStripLayout& layout, float x, float y) noexcept {
-    if (!ui_rect_contains(layout.area, x, y))
-        return {};
-    if (ui_rect_contains(layout.plus, x, y))
-        return {UiTabHitKind::plus, 0};
-    if (ui_rect_contains(layout.overflow, x, y))
-        return {UiTabHitKind::overflow, 0};
+    if (!ui_rect_contains(layout.area, x, y)) return {};
+    if (ui_rect_contains(layout.plus, x, y)) return {UiTabHitKind::plus, 0};
+    if (ui_rect_contains(layout.overflow, x, y)) return {UiTabHitKind::overflow, 0};
     for (u32 i = kUiTabCapacity; i-- > 0;) {
         // Closing and hidden tabs take no input, whatever is left of them mid-transition.
-        if (!(layout.slot_width[i] > 0) || !ui_rect_contains(ui_tab_strip_tab(layout, i), x, y))
-            continue;
+        if (!(layout.slot_width[i] > 0) || !ui_rect_contains(ui_tab_strip_tab(layout, i), x, y)) continue;
         const UiRect close = ui_tab_strip_close(layout, i);
         const bool on_close = ui_rect_has_area(close) && x >= close.left - kGap * .5f && x < close.right + kGap * .5f;
         const bool on_icon = ((layout.playing >> i) & 1) && ui_rect_contains(ui_tab_strip_icon(layout, i), x, y);
@@ -210,38 +183,26 @@ UiTabHit ui_tab_strip_hit(const UiTabStripLayout& layout, float x, float y) noex
 
 UiRect ui_tab_strip_hit_rect(const UiTabStripLayout& layout, UiTabHit hit) noexcept {
     switch (hit.kind) {
-    case UiTabHitKind::tab:
-        return ui_tab_strip_tab(layout, hit.index);
-    case UiTabHitKind::close:
-        return ui_tab_strip_close(layout, hit.index);
-    case UiTabHitKind::icon:
-        return ui_tab_strip_icon(layout, hit.index);
-    case UiTabHitKind::plus:
-        return layout.plus;
-    case UiTabHitKind::overflow:
-        return layout.overflow;
-    default:
-        return {};
+    case UiTabHitKind::tab: return ui_tab_strip_tab(layout, hit.index);
+    case UiTabHitKind::close: return ui_tab_strip_close(layout, hit.index);
+    case UiTabHitKind::icon: return ui_tab_strip_icon(layout, hit.index);
+    case UiTabHitKind::plus: return layout.plus;
+    case UiTabHitKind::overflow: return layout.overflow;
+    default: return {};
     }
 }
 
 Utf8View ui_tab_strip_hit_name(const UiTabStripView& view, UiTabHit hit) noexcept {
     switch (hit.kind) {
     case UiTabHitKind::tab:
-        return hit.index >= view.count ? Utf8View{}
-               : view.items[hit.index].tooltip.bytes ? view.items[hit.index].tooltip
-                                                     : view.items[hit.index].label;
-    case UiTabHitKind::close:
-        return utf8_literal("Close tab");
+        return view.items[hit.index].tooltip.bytes ? view.items[hit.index].tooltip : view.items[hit.index].label;
+    case UiTabHitKind::close: return utf8_literal("Close tab");
     case UiTabHitKind::icon:
-        return hit.index < view.count && view.items[hit.index].icon == UiIcon::audio_lines ? utf8_literal("Pause")
-                                                                                            : utf8_literal("Play");
+        return view.items[hit.index].icon == UiIcon::audio_lines ? utf8_literal("Pause") : utf8_literal("Play");
     case UiTabHitKind::plus:
         return view.plus_page ? utf8_literal("Pin this media") : utf8_literal("Pin this channel");
-    case UiTabHitKind::overflow:
-        return utf8_literal("All tabs");
-    default:
-        return {};
+    case UiTabHitKind::overflow: return utf8_literal("All tabs");
+    default: return {};
     }
 }
 
@@ -250,22 +211,19 @@ u32 ui_tab_strip_drag_slot(const UiTabStripLayout& layout, u32 dragged, float x)
     u32 last = dragged;
     for (u32 i = 0; i < kUiTabCapacity; ++i) {
         // The active tab drawn beyond the hidden ones is no place to land: the tab would vanish among them.
-        if (i == dragged || !(layout.slot_width[i] > 0) || ((layout.beyond >> i) & 1))
-            continue;
-        if (layout.slot_left[i] + layout.slot_width[i] * .5f >= x)
-            return i > dragged ? i - 1 : i;
+        if (i == dragged || !(layout.slot_width[i] > 0) || ((layout.beyond >> i) & 1)) continue;
+        if (layout.slot_left[i] + layout.slot_width[i] * .5f >= x) return i > dragged ? i - 1 : i;
         last = i;
     }
     return maximum(last, dragged);
 }
 
 u64 ui_tab_strip_stamp(const UiTabStripView& view) noexcept {
-    const u32 count = minimum<u32>(view.count, kUiTabCapacity);
-    const u32 state[]{count, view.plus_enabled, static_cast<u32>(view.hovered.kind) << 8 | view.hovered.index,
+    const u32 state[]{view.count, view.plus_enabled, static_cast<u32>(view.hovered.kind) << 8 | view.hovered.index,
                       static_cast<u32>(view.pressed.kind) << 8 | view.pressed.index,
                       __builtin_bit_cast(u32, view.remaining), __builtin_bit_cast(u32, view.drag_left)};
     u64 hash = hash64_words(kHash64Seed, state, sizeof(state));
-    for (u32 i = 0; i < count; ++i) {
+    for (u32 i = 0; i < view.count; ++i) {
         const UiTabItem& item = view.items[i];
         hash = hash64_words(hash, item.label.data, item.label.bytes);
         hash = hash64_mix(hash, static_cast<u64>(item.icon) << 8 | item.flags);
@@ -300,8 +258,7 @@ bool ui_tab_strip_paint(PaintStream* paint, const Theme& theme, const UiTabStrip
     const auto tab = [&](u32 i) noexcept {
         const UiTabItem& item = view.items[i];
         const UiRect body = ui_tab_strip_tab(layout, i);
-        if (!ui_rect_has_area(body))
-            return true;
+        if (!ui_rect_has_area(body)) return true;
         const float fade = layout.fade[i];
         const bool pressed = view.pressed.kind == UiTabHitKind::tab && view.pressed.index == i;
         const Color ink = ui_tab_strip_ink(theme, view, layout, i, window_active);
@@ -324,8 +281,7 @@ bool ui_tab_strip_paint(PaintStream* paint, const Theme& theme, const UiTabStrip
                 return false;
         }
         const UiRect close = ui_tab_strip_close(layout, i);
-        if (!ui_rect_has_area(close))
-            return true;
+        if (!ui_rect_has_area(close)) return true;
         // The pressed close button wins over a merely hovered one.
         const bool close_pressed = view.pressed.kind == UiTabHitKind::close && view.pressed.index == i;
         const bool on_close = close_pressed || (view.pressed.kind == UiTabHitKind::none &&
@@ -341,18 +297,14 @@ bool ui_tab_strip_paint(PaintStream* paint, const Theme& theme, const UiTabStrip
                      close.bottom - kButtonInset},
                     on_close ? lit : quiet);
     };
-    u32 dragging = kUiTabCapacity;
-    for (u32 i = 0; i < kUiTabCapacity; ++i) {
-        if (view.items[i].flags & kUiTabDragging)
-            dragging = i;
-        else if (!tab(i))
-            return false;
+    u32 dragging = view.count;
+    for (u32 i = 0; i < view.count; ++i) {
+        if (view.items[i].flags & kUiTabDragging) dragging = i;
+        else if (!tab(i)) return false;
     }
-    if (dragging < kUiTabCapacity && !tab(dragging))
-        return false;
+    if (dragging < view.count && !tab(dragging)) return false;
     const auto button = [&](const UiRect& box, UiIcon glyph, UiTabHitKind kind, bool enabled) noexcept {
-        if (!ui_rect_has_area(box))
-            return true;
+        if (!ui_rect_has_area(box)) return true;
         const bool lit = enabled && view.hovered.kind == kind;
         const bool pressed = lit && view.pressed.kind == kind;
         const UiRect square{box.left + kButtonInset, box.top + kButtonInset, box.right - kButtonInset,
