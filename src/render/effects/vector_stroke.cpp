@@ -46,12 +46,10 @@ struct Stroker {
     bool closed;
 
     void put(V p) noexcept {
-        if (V* slot = vec_push(s, ring))
-            *slot = p;
+        if (V* slot = vec_push(s, ring)) *slot = p;
     }
     void push_vertex(V p, u32 flags) noexcept {
-        if (Vertex* slot = vec_push(s, vertices))
-            *slot = {p, {}, {}, flags};
+        if (Vertex* slot = vec_push(s, vertices)) *slot = {p, {}, {}, flags};
     }
     // A cubic's interior points (the caller pushes its end), cut where the curve would leave `tolerance` of a chord.
     void flatten(V a, V b, V c, V d) noexcept {
@@ -96,8 +94,7 @@ struct Stroker {
     void arc(V centre, V u, V v, V hint, u32 depth) noexcept {
         const V sum = u + v;
         const double length = root(dot(sum, sum));
-        if (depth >= 20 || h * (1 - length * .5) <= arc_tolerance)
-            return;
+        if (depth >= 20 || h * (1 - length * .5) <= arc_tolerance) return;
         const V mid = length > 1e-9 ? sum * (1 / length) : hint;
         arc(centre, u, mid, hint, depth + 1);
         put(centre + mid * h);
@@ -131,8 +128,7 @@ struct Stroker {
             return;
         }
         put(a);
-        if (join == join_round)
-            arc(p, n0, n1, d0, 0);
+        if (join == join_round) arc(p, n0, n1, d0, 0);
         put(b);
     }
     // Between P + h u and P - h u around the tip direction d, where u is d turned left.
@@ -146,7 +142,6 @@ struct Stroker {
         }
     }
 
-    // The left offset of a polyline, forward.
     void left_path(const Poly& poly) noexcept {
         const Vertex* vx = poly.v;
         const u32 n = poly.n, segments = poly.closed ? n : n - 1;
@@ -186,8 +181,7 @@ struct Stroker {
             length0 = segment[0].length;
             const V t = unit_or(vx[0].out, d0);
             put(offset(vx[0].p, t));
-            if (apart(t, d0))
-                put(offset(vx[0].p, d0));
+            if (apart(t, d0)) put(offset(vx[0].p, d0));
         } else {
             d0 = segment[n - 1].d;
             length0 = segment[n - 1].length;
@@ -213,8 +207,7 @@ struct Stroker {
                     put(offset(p, d1));
                 }
             } else if (turn < -straight || straightness < 0) {
-                if (corner && apart(t0, d0))
-                    put(offset(p, d0));
+                if (corner && apart(t0, d0)) put(offset(p, d0));
                 if ((vx[v].flags & joined) && straightness < 0) {
                     // A zero-length segment between the two directions: Direct2D turns through it by a right angle on
                     // either side (a reversal there ends square, however far the miter limit would let it reach).
@@ -224,42 +217,34 @@ struct Stroker {
                 } else {
                     outer_join(p, t0, t1, !corner);
                 }
-                if (corner && apart(t1, d1))
-                    put(offset(p, d1));
+                if (corner && apart(t1, d1)) put(offset(p, d1));
             } else {
                 put(offset(p, d0));
-                if (apart(d0, d1))
-                    put(offset(p, d1));
+                if (apart(d0, d1)) put(offset(p, d1));
             }
             d0 = d1;
             length0 = length1;
         }
         if (!poly.closed) {
             const V last = vx[n - 1].p, t = unit_or(vx[n - 1].in, d0);
-            if (apart(t, d0))
-                put(offset(last, d0));
+            if (apart(t, d0)) put(offset(last, d0));
             put(offset(last, t));
         }
     }
 
-    // The ring's points as one closed polygon of the outline.
     void emit() noexcept {
         const V* list = ring.data;
         u32 n = 0;
         for (u32 i = 0; i < ring.count; ++i)
-            if (!n || list[i].x != list[n - 1].x || list[i].y != list[n - 1].y)
-                ring.data[n++] = list[i];
-        while (n > 1 && list[0].x == list[n - 1].x && list[0].y == list[n - 1].y)
-            --n;
+            if (!n || list[i].x != list[n - 1].x || list[i].y != list[n - 1].y) ring.data[n++] = list[i];
+        while (n > 1 && list[0].x == list[n - 1].x && list[0].y == list[n - 1].y) --n;
         ring.count = 0;
-        if (n < 3 || !vec_reserve(s, polygon, n))
-            return;
+        if (n < 3 || !vec_reserve(s, polygon, n)) return;
         for (u32 i = 0; i < n; ++i)
             polygon.data[i] = {static_cast<float>(list[i].x), static_cast<float>(list[i].y)};
         if (geometry_begin(out, polygon.data[0], true) && geometry_append(out, polygon.data + 1, n - 1))
             geometry_end(out, true);
-        else
-            s.failed = true;
+        else s.failed = true;
     }
     // `t` as a unit vector, or `fallback` when it is none.
     static V unit_or(V t, V fallback) noexcept {
@@ -270,8 +255,7 @@ struct Stroker {
     void stroke_figure() noexcept {
         clean();
         const u32 n = vertices.count;
-        if (s.failed || n < 2 || !vec_reserve(s, reversed, n))
-            return;
+        if (s.failed || n < 2 || !vec_reserve(s, reversed, n)) return;
         // The reverse of the figure, whose left side is the right side of this one.
         const Vertex* v = vertices.data;
         for (u32 i = 0; i < n; ++i)
@@ -298,8 +282,7 @@ struct Stroker {
 Geometry* geometry_stroke(const Geometry* geometry, const StrokeStyle& style, float tolerance) noexcept {
     Factory* factory = geometry->factory;
     Geometry* out = geometry_create(factory);
-    if (!out || !(style.width > 0) || !is_finite(style.width))
-        return out;
+    if (!out || !(style.width > 0) || !is_finite(style.width)) return out;
     const ArenaMark mark = arena_mark(&factory->scratch);
     Stroker st{};
     st.s = {&factory->scratch, false};
@@ -320,8 +303,7 @@ Geometry* geometry_stroke(const Geometry* geometry, const StrokeStyle& style, fl
     const auto direction = [](V from, V a, V b, V c) noexcept {
         const V candidates[]{a, b, c};
         for (const V& v : candidates)
-            if (absolute_value(v.x - from.x) + absolute_value(v.y - from.y) > 1e-12)
-                return v - from;
+            if (absolute_value(v.x - from.x) + absolute_value(v.y - from.y) > 1e-12) return v - from;
         return V{};
     };
     const Point* points = geometry->points;
@@ -345,32 +327,24 @@ Geometry* geometry_stroke(const Geometry* geometry, const StrokeStyle& style, fl
                 next_arrive = direction(to, c, b, current) * -1;
             }
             Vertex& last = st.vertices.data[st.vertices.count - 1];
-            if (at == figure.first + step)
-                first_leave = leave;
-            else if (aligned(arrive, leave))
-                last.flags = smooth;
+            if (at == figure.first + step) first_leave = leave;
+            else if (aligned(arrive, leave)) last.flags = smooth;
             last.out = leave;
-            if (step == 3)
-                st.flatten(current, b, c, to);
+            if (step == 3) st.flatten(current, b, c, to);
             current = to;
             st.push_vertex(current, 0);
             arrive = next_arrive;
-            if (!st.s.failed)
-                st.vertices.data[st.vertices.count - 1].in = next_arrive;
+            if (!st.s.failed) st.vertices.data[st.vertices.count - 1].in = next_arrive;
         }
-        if (st.s.failed)
-            break;
+        if (st.s.failed) break;
         if (st.closed && figure.end > figure.first + 1) {
-            // A figure that ends away from its start closes with a line back to it.
             Vertex& first = st.vertices.data[0];
             Vertex& last = st.vertices.data[st.vertices.count - 1];
             const V gap = first.p - last.p;
             const bool line = gap.x != 0 || gap.y != 0;
             const V back = line ? gap : first_leave, into = line ? gap : arrive;
-            if (aligned(arrive, back))
-                last.flags = smooth;
-            if (aligned(into, first_leave))
-                first.flags = smooth;
+            if (aligned(arrive, back)) last.flags = smooth;
+            if (aligned(into, first_leave)) first.flags = smooth;
             first.in = into;
             last.out = back;
         }

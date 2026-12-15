@@ -27,7 +27,6 @@ struct MessageHitTestCacheOwner {
     u32 message_revision;
     u32 command_index;
     u32 utf16_units;
-    u32 builds;
     float width;
     float height;
     float em_size;
@@ -81,6 +80,6 @@ MessageEmojiHit message_emoji_hit_test(MessageHitTestCacheOwner* owner, const Me
                                        float y) noexcept;
 
 static_assert(sizeof(MessagePositionHit) == 12);
-static_assert(sizeof(MessageHitTestCacheOwner) == 112);
+static_assert(sizeof(MessageHitTestCacheOwner) == 104);
 
 } // namespace maicord

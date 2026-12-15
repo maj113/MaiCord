@@ -128,12 +128,12 @@ float mask(uint offset,uint indices,uint count,uint fill,float2 p) {
     return saturate(.5+(inside?1:-1)*sqrt(distance2)*pixels_per_em);
 }
 float shape_coverage(uint data,uint2 pixel,float2 p) {
-    // Placement, header and bounds are independent loads of one record.
+    // Placement and header are independent loads of one record. Every figure is closed (colr_outline_close), so past
+    // the edges' bounds the winding is 0, and half a pixel or more past them the coverage is 0: no bounds test is
+    // needed inside the mask's rectangle.
     const uint4 placement=load4(data+16),header=load4(data);
-    const float4 bounds=asfloat(load4(data+32));
     const int2 local=int2(outline_origin)+int2(pixel-allocation_padding)-asint(placement.xy);
-    const float gutter=1/pixels_per_em;
-    if(any(local<0)||any(local>=int2(placement.zw))||any(p<bounds.xy-gutter)||any(p>bounds.zw+gutter))return 0;
+    if(any(local<0)||any(local>=int2(placement.zw)))return 0;
     const uint2 row=load2(header.w+local.y*8);
     return row.y==0?0:mask(header.x,row.x,row.y,header.z,p);
 }
@@ -196,10 +196,7 @@ void colr_paint(uint3 thread : SV_DispatchThreadID) {
         float4 leaf=0;
 #endif
         bool shaped=kind>=8&&kind<=11;float coverage=1;
-        // The node's own fields load with its header, ahead of the mask lookup.
         const uint2 extra=load2(at+16);
-        const float4 m=asfloat(load4(at+48)),a=asfloat(load4(at+24));
-        const float2 translation=asfloat(load2(at+64)),b=asfloat(load2(at+40));
         if(shaped||kind==4)coverage=shape_coverage(shaped?extra.y:data,thread.xy,p);
         if(shaped) {
             if(coverage==0){
@@ -210,6 +207,9 @@ void colr_paint(uint3 thread : SV_DispatchThreadID) {
             }
             kind-=8;
         }
+        // The paint's own fields load only for a pixel that the shape covers.
+        const float4 m=asfloat(load4(at+48)),a=asfloat(load4(at+24));
+        const float2 translation=asfloat(load2(at+64)),b=asfloat(load2(at+40));
         float2 q=float2(p.x*m.x+p.y*m.z,p.x*m.y+p.y*m.w)+translation;
         uint mode=extra.x;
 #if COLR_LAYERS

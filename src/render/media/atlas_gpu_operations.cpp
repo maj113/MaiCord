@@ -1,7 +1,6 @@
 #include "maicord/render/media/atlas_gpu.hpp"
 
 #include "atlas_gpu_internal.hpp"
-// Device command recording, once per image upload: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 namespace maicord {
@@ -12,9 +11,8 @@ MediaAtlasGpuResult media_atlas_gpu_present_video(MediaAtlasGpu* gpu, MediaAtlas
     GpuDevice* device, GpuContext1* context, MediaAssetKey key,
     const GpuVideoFrame& frame, bool preview, u32 maximum_extent) noexcept {
     if (!frame.texture || !gpu_video_frame_visible_valid(frame.width, frame.height) ||
-        !surface_ready(gpu, *atlas, preview)) {
+        !surface_ready(gpu, *atlas, preview))
         return failure(MediaAtlasGpuError::invalid_input);
-    }
     // A poster entry holds only the reduced picture, never the native frame,
     // already turned upright for a rotated container track.
     const u32 step = media_atlas_video_step(*atlas, frame, maximum_extent);
@@ -31,9 +29,8 @@ MediaAtlasGpuResult media_atlas_gpu_present_video(MediaAtlasGpu* gpu, MediaAtlas
 
 MediaAtlasGpuResult media_atlas_gpu_initialize(MediaAtlasGpu* gpu, GpuDevice* device,
                                                const MediaAtlas& atlas) noexcept {
-    if (!dimensions_valid(atlas.allocations.width, atlas.allocations.height)) {
+    if (!dimensions_valid(atlas.allocations.width, atlas.allocations.height))
         return failure(MediaAtlasGpuError::invalid_input);
-    }
     const GpuStatus result = create_media_surface(device, atlas, &gpu->surface, &gpu->texture_view);
     if (FAILED(result)) {
         media_atlas_gpu_release(gpu);
@@ -46,13 +43,10 @@ MediaAtlasGpuResult media_atlas_gpu_initialize(MediaAtlasGpu* gpu, GpuDevice* de
 
 MediaAtlasGpuResult media_atlas_gpu_initialize_preview(MediaAtlasGpu* gpu, GpuDevice* device,
                                                        const MediaAtlas& atlas) noexcept {
-    if (!dimensions_valid(atlas.allocations.width, atlas.allocations.height)) {
+    if (!dimensions_valid(atlas.allocations.width, atlas.allocations.height))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
     const GpuStatus result = create_media_surface(device, atlas, &gpu->preview_surface, &gpu->preview_texture_view);
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
     gpu->preview_width = atlas.allocations.width;
     gpu->preview_height = atlas.allocations.height;
     return MediaAtlasGpuResult{{}, S_OK, MediaAtlasGpuError::none};
@@ -60,13 +54,10 @@ MediaAtlasGpuResult media_atlas_gpu_initialize_preview(MediaAtlasGpu* gpu, GpuDe
 
 bool media_atlas_gpu_sync(MediaAtlasGpu* gpu, GpuContext1* context, const MediaAtlas& atlas, bool preview) noexcept {
     GpuPagedTexture* surface = preview ? gpu->preview_surface : gpu->surface;
-    if (!surface || !context) {
-        return false;
-    }
+    if (!surface || !context) return false;
     bool ok = true;
-    for (u32 page = 0; page < atlas.allocations.page_count; ++page) {
+    for (u32 page = 0; page < atlas.allocations.page_count; ++page)
         ok = gpu_ok(gpu_paged_texture_commit(context, surface, page, atlas.allocations.pages[page].committed)) && ok;
-    }
     return ok;
 }
 
@@ -79,22 +70,17 @@ MediaAtlasGpuResult media_atlas_gpu_upload_straight_rgba8(
     if (!surface_ready(gpu, *atlas, preview) || width == 0 || height == 0 ||
         width > kPngDimensionMaximum || height > kPngDimensionMaximum || row_pitch < minimum_pitch ||
         required > straight_rgba8.count || (!straight_rgba8.data && straight_rgba8.count != 0) ||
-        !image_fits(*atlas, width, height)) {
+        !image_fits(*atlas, width, height))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
 
     const GpuStatus result = upload_png_shader_inputs(gpu, device, context, straight_rgba8,
                                                     static_cast<u32>(required), nullptr, 0);
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, width, height, &local);
-    if (!allocation.ok()) {
-        return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
-    }
+    if (!allocation.ok()) return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
     const PngAtlasConstants constants{row_pitch, width, height, 8, 7, local.x, local.y, 0,
                                        0,         0,     0,      0, {}};
     dispatch_png_shader(gpu, context, constants, gpu->texture_uav, width, height);
@@ -111,21 +97,16 @@ MediaAtlasGpuResult media_atlas_gpu_upload_png(MediaAtlasGpu* gpu, MediaAtlas* a
                                                const PngImage& image, ConstSlice<u8> reconstructed_scanlines,
                                                bool preview) noexcept {
     if (!surface_ready(gpu, *atlas, preview) ||
-        !image_fits(*atlas, image.width, image.height)) {
+        !image_fits(*atlas, image.width, image.height))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
     const GpuStatus result = upload_png_inputs(gpu, device, context, image, reconstructed_scanlines);
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, static_cast<u16>(image.width),
                                    static_cast<u16>(image.height), &local);
-    if (!allocation.ok()) {
-        return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
-    }
+    if (!allocation.ok()) return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
     dispatch_png(gpu, context, image, local.x, local.y, ApngBlend::source);
 
     ++gpu->png_uploads;
@@ -142,9 +123,8 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
                                                 const JpegCoefficientWorkspace& coefficients,
                                                 bool preview) noexcept {
     if (!surface_ready(gpu, *atlas, preview) ||
-        !image_fits(*atlas, jpeg_display_width(image), jpeg_display_height(image))) {
+        !image_fits(*atlas, jpeg_display_width(image), jpeg_display_height(image)))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
 
     JpegIdctConstants idct_constants{};
     idct_constants.coefficient_block_count = image.coefficient_blocks;
@@ -194,12 +174,8 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
         result = ensure_dynamic_raw_buffer(device, quantization_and_curve_bytes, &gpu->vp8_mode_buffer,
                                            &gpu->vp8_mode_view, &gpu->vp8_mode_capacity);
     }
-    if (SUCCEEDED(result)) {
-        result = ensure_vp8_yuv_buffer(gpu, device, sample_bytes);
-    }
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (SUCCEEDED(result)) result = ensure_vp8_yuv_buffer(gpu, device, sample_bytes);
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     result = upload_discard(context, gpu->vp8_coefficient_buffer, coefficient_upload.data, coefficient_bytes);
     if (SUCCEEDED(result)) {
@@ -221,18 +197,14 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
             gpu_unmap(context, gpu->vp8_mode_buffer);
         }
     }
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     const u16 display_width = jpeg_display_width(image);
     const u16 display_height = jpeg_display_height(image);
     MediaAtlasResult local;
     const MediaAtlasResult allocation = allocate_and_clear_surface(gpu, atlas, context, preview, key, display_width,
                                                                    display_height, &local);
-    if (!allocation.ok()) {
-        return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
-    }
+    if (!allocation.ok()) return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
 
     gpu_update_buffer(context, gpu->jpeg_idct_constants, &idct_constants, sizeof(idct_constants));
     bind_compute_2srv(context, gpu->jpeg_idct_shader, gpu->jpeg_idct_constants,
@@ -261,9 +233,8 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
         }
         if (icc_profile->transform_kind == JpegIccTransformKind::matrix_trc) {
             atlas_constants.icc_input_channels = 3;
-            for (u32 channel = 0; channel < 3; ++channel) {
+            for (u32 channel = 0; channel < 3; ++channel)
                 store_jpeg_icc_curve(&atlas_constants, channel, icc_profile->curves[channel], curve_base);
-            }
         } else if (icc_profile->transform_kind == JpegIccTransformKind::gray_trc) {
             atlas_constants.icc_input_channels = 1;
             store_jpeg_icc_curve(&atlas_constants, 0, icc_profile->curves[0], curve_base);
@@ -277,9 +248,8 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
             atlas_constants.icc_grid2 = lut.grid_points[2];
             atlas_constants.icc_grid3 = lut.grid_points[3];
             atlas_constants.icc_precision_bytes = lut.precision_bytes;
-            for (u32 channel = 0; channel < lut.input_channels; ++channel) {
+            for (u32 channel = 0; channel < lut.input_channels; ++channel)
                 store_jpeg_icc_curve(&atlas_constants, channel, lut.input_curves[channel], curve_base);
-            }
             for (u32 channel = 0; channel < 3; ++channel) {
                 store_jpeg_icc_curve(&atlas_constants, kJpegIccInputChannelMaximum + channel,
                                      lut.output_curves[channel], curve_base);

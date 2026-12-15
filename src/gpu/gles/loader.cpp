@@ -3,6 +3,16 @@
 #include "gpu/gles/internal.hpp"
 
 namespace maicord::gles {
+// The libraries by their names on the system: Android's are the NDK's public libEGL.so and libGLESv3.so, which zygote
+// has loaded already.
+#if defined(__ANDROID__)
+#define MAICORD_EGL_LIBRARY "libEGL.so"
+#define MAICORD_GLES_LIBRARY "libGLESv3.so"
+#else
+#define MAICORD_EGL_LIBRARY "libEGL.so.1"
+#define MAICORD_GLES_LIBRARY "libGLESv2.so.2"
+#endif
+
 namespace {
 
 SharedLibrary g_egl_library;
@@ -23,8 +33,7 @@ static_assert(shared_library_name_count(kEglNames) * sizeof(void*) <= sizeof(egl
 void fail(const char* message) noexcept {
     log_write(LogLevel::error, "gpu", message);
     const char* detail = shared_library_error();
-    if (detail)
-        log_write(LogLevel::error, "gpu", detail);
+    if (detail) log_write(LogLevel::error, "gpu", detail);
 }
 
 // Fills the first `bytes` of `api` from `library` and logs "<lacks><name>" for the first function it does not have;
@@ -45,21 +54,21 @@ __declspec(noinline) bool resolve(const SharedLibrary& library, void* api, usize
 } // namespace
 
 GpuStatus load_libraries(GpuDevice* device) noexcept {
-    if (!shared_library_open(&g_egl_library, "libEGL.so.1")) {
-        fail("libEGL.so.1 is not available");
+    if (!shared_library_open(&g_egl_library, MAICORD_EGL_LIBRARY)) {
+        fail(MAICORD_EGL_LIBRARY " is not available");
         return kGpuUnsupported;
     }
-    if (!shared_library_open(&g_gles_library, "libGLESv2.so.2")) {
-        fail("libGLESv2.so.2 is not available");
+    if (!shared_library_open(&g_gles_library, MAICORD_GLES_LIBRARY)) {
+        fail(MAICORD_GLES_LIBRARY " is not available");
         shared_library_close(&g_egl_library);
         return kGpuUnsupported;
     }
     device->egl_library = g_egl_library.handle;
 
     const bool egl_complete = resolve(g_egl_library, &device->egl, shared_library_name_count(kEglNames) * sizeof(void*),
-                                      kEglNames, "libEGL.so.1 lacks ");
+                                      kEglNames, MAICORD_EGL_LIBRARY " lacks ");
     const bool complete = resolve(g_gles_library, &device->gl, shared_library_name_count(kGlesNames) * sizeof(void*),
-                                  kGlesNames, "libGLESv2.so.2 lacks ") &&
+                                  kGlesNames, MAICORD_GLES_LIBRARY " lacks ") &&
                           egl_complete;
     if (!complete) {
         unload_libraries(device);
@@ -75,17 +84,13 @@ void unload_libraries(GpuDevice* device) noexcept {
 }
 
 bool string_has_word(const char* list, const char* word) noexcept {
-    if (!list)
-        return false;
+    if (!list) return false;
     const u32 length = c_string_length(word);
     while (*list) {
-        while (*list == ' ')
-            ++list;
+        while (*list == ' ') ++list;
         const char* end = list;
-        while (*end && *end != ' ')
-            ++end;
-        if (static_cast<u32>(end - list) == length && bytes_equal(list, word, length))
-            return true;
+        while (*end && *end != ' ') ++end;
+        if (static_cast<u32>(end - list) == length && bytes_equal(list, word, length)) return true;
         list = end;
     }
     return false;

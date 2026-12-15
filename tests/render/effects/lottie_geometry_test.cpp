@@ -26,8 +26,6 @@ constexpr u32 kGrid = 64;
 constexpr float kExtent = 512;
 constexpr float kCombineTolerance = .1f, kAreaTolerance = .05f;
 
-// ---- the cases -------------------------------------------------------------------------------------------------
-
 struct Spec {
     struct Figure {
         float sx, sy;
@@ -46,8 +44,7 @@ struct Spec {
     Spec& curve(float x1, float y1, float x2, float y2, float x, float y) noexcept {
         Figure& f = figures[figure_count - 1];
         const float p[6]{x1, y1, x2, y2, x, y};
-        for (u32 i = 0; i < 6; ++i)
-            points[figure_count - 1][f.count][i] = p[i];
+        for (u32 i = 0; i < 6; ++i) points[figure_count - 1][f.count][i] = p[i];
         ++f.count;
         cx = x;
         cy = y;
@@ -112,10 +109,8 @@ void circle(Spec& s, float cx, float cy, float r, bool reversed) noexcept {
 
 void polygon(Spec& s, const float* xy, u32 count, bool closed) noexcept {
     s.begin(xy[0], xy[1]);
-    for (u32 i = 1; i < count; ++i)
-        s.line(xy[i * 2], xy[i * 2 + 1]);
-    if (closed)
-        s.line(xy[0], xy[1]);
+    for (u32 i = 1; i < count; ++i) s.line(xy[i * 2], xy[i * 2 + 1]);
+    if (closed) s.line(xy[0], xy[1]);
     s.end(closed);
 }
 
@@ -291,8 +286,7 @@ void describe(u32 index, Case* c) noexcept {
         c->first = kCombos[at / 4].first;
         c->second = kCombos[at / 4].second;
         c->mode = at % 4;
-        for (u32 i = 0; i < 6; ++i)
-            c->matrix[i] = kMoves[kCombos[at / 4].move][i];
+        for (u32 i = 0; i < 6; ++i) c->matrix[i] = kMoves[kCombos[at / 4].move][i];
         c->name = "combination";
     } else {
         const Stroke& s = kStrokes[index - shape_count - kComboCount * 4];
@@ -304,8 +298,6 @@ void describe(u32 index, Case* c) noexcept {
         c->name = "stroke";
     }
 }
-
-// ---- running the cases on the engine ------------------------------------------------------------------------------
 
 using geometry::Geometry;
 using geometry::Point;
@@ -339,16 +331,14 @@ Geometry* make(geometry::Factory* factory, const Primitive& p) noexcept {
         return geometry::geometry_rounded_rectangle(factory, p.a, p.b, p.c, p.d, p.e, p.f);
     case Primitive::rectangle:
         return geometry::geometry_rounded_rectangle(factory, p.a, p.b, p.c, p.d, 0, 0);
-    default:
-        return path_of(factory, p.spec);
+    default: return path_of(factory, p.spec);
     }
 }
 
 // Measures `geometry` into a record: its area, outline length, size and coverage.
 bool measure(Arena* arena, lottie_raster::Edge* storage, const Geometry* geometry, Record* r) noexcept {
     double area = 0;
-    if (!geometry::geometry_area(geometry, nullptr, kAreaTolerance, &area))
-        return false;
+    if (!geometry::geometry_area(geometry, nullptr, kAreaTolerance, &area)) return false;
     lottie_raster::Edges edges{storage, 0, 1 << 20, 0, 0, 0, 0};
     double length = 0;
     const Point* p = geometry->points;
@@ -359,16 +349,13 @@ bool measure(Arena* arena, lottie_raster::Edge* storage, const Geometry* geometr
         for (u32 at = figure.first + step; at < figure.end; at += step) {
             const double dx = p[at].x - edges.cx, dy = p[at].y - edges.cy;
             length += __builtin_elementwise_sqrt(dx * dx + dy * dy);
-            if (step == 1)
-                edges.line(p[at].x, p[at].y);
-            else
-                edges.cubic(p[at - 2].x, p[at - 2].y, p[at - 1].x, p[at - 1].y, p[at].x, p[at].y, .02f);
+            if (step == 1) edges.line(p[at].x, p[at].y);
+            else edges.cubic(p[at - 2].x, p[at - 2].y, p[at - 1].x, p[at - 1].y, p[at].x, p[at].y, .02f);
         }
         edges.close();
     }
     lottie_raster::Coverage<kGrid> coverage;
-    if (!lottie_raster::rasterize<kGrid>(arena, edges, kExtent, false, &coverage))
-        return false;
+    if (!lottie_raster::rasterize<kGrid>(arena, edges, kExtent, false, &coverage)) return false;
     r->area = static_cast<float>(area);
     r->length = static_cast<float>(length);
     copy_bytes(r->cells, coverage.cells, sizeof(coverage.cells));
@@ -380,10 +367,8 @@ bool run_case(geometry::Factory* factory, Arena* arena, lottie_raster::Edge* sto
     Primitive first, second;
     shape(c.first, &first);
     Geometry* a = make(factory, first);
-    if (!a)
-        return false;
-    if (c.op == Op::shape)
-        return measure(arena, storage, a, record);
+    if (!a) return false;
+    if (c.op == Op::shape) return measure(arena, storage, a, record);
     if (c.op == Op::widen) {
         const geometry::StrokeStyle style{c.width, c.miter, static_cast<geometry::CapStyle>(c.mode / 3),
                                           static_cast<geometry::LineJoin>(c.mode % 3)};
@@ -399,12 +384,6 @@ bool run_case(geometry::Factory* factory, Arena* arena, lottie_raster::Edge* sto
                : nullptr;
     return combined && measure(arena, storage, combined, record);
 }
-
-// ---- comparison ------------------------------------------------------------------------------------------------
-
-struct Totals {
-    u32 failures, compared;
-};
 
 u32 g_report;
 
@@ -479,8 +458,7 @@ bool environment_flag(const char* name) noexcept {
 
 bool run_all(Arena* arena, lottie_raster::Edge* storage, Record* out) noexcept {
     geometry::Factory* factory = nullptr;
-    if (!geometry::factory_create(&factory))
-        return false;
+    if (!geometry::factory_create(&factory)) return false;
     bool ok = true;
     for (u32 i = 0; i < kCaseCount; ++i) {
         Case c;
@@ -504,15 +482,12 @@ void unpack(u32 index, Record* r) noexcept {
     copy_bytes(r->cells, at + 32, kGrid * kGrid);
 }
 
-// ---- cases with exact answers ----------------------------------------------------------------------------------
-
 struct Exact {
     geometry::Factory* factory;
     u32 failures;
 
     void expect(const char* what, double value, double expected, double slack) noexcept {
-        if (value >= expected - slack && value <= expected + slack)
-            return;
+        if (value >= expected - slack && value <= expected + slack) return;
         ++failures;
         test_write_text("exact case failed: ");
         test_write_line(what);
@@ -528,12 +503,10 @@ struct Exact {
     // One figure through the points, each segment a cubic with its handles on its ends.
     Geometry* polygon(const Point* points, u32 count, bool closed) noexcept {
         Geometry* g = geometry::geometry_create(factory);
-        if (!g || !geometry::geometry_begin(g, points[0], false))
-            return nullptr;
+        if (!g || !geometry::geometry_begin(g, points[0], false)) return nullptr;
         for (u32 i = 1; i < count; ++i) {
             const Point segment[]{points[i - 1], points[i], points[i]};
-            if (!geometry::geometry_append(g, segment, 3))
-                return nullptr;
+            if (!geometry::geometry_append(g, segment, 3)) return nullptr;
         }
         geometry::geometry_end(g, closed);
         return g;
@@ -571,8 +544,7 @@ struct Exact {
 
 bool exact_cases() noexcept {
     Exact e{};
-    if (!geometry::factory_create(&e.factory))
-        return false;
+    if (!geometry::factory_create(&e.factory)) return false;
     constexpr double pi = 3.14159265358979;
     e.expect("a circle", Exact::area(e.circle(256, 256, 100)), pi * 10000, 2000 * .05 * pi + 1);
 
@@ -652,8 +624,7 @@ bool exact_cases() noexcept {
         const geometry::Matrix m{c.matrix[0], c.matrix[1], c.matrix[2], c.matrix[3], c.matrix[4], c.matrix[5]};
         const Geometry* b = moved ? geometry::geometry_transform(moved, m) : nullptr;
         double areas[4];
-        for (u32 mode = 0; mode < 4; ++mode)
-            areas[mode] = Exact::area(Exact::combine(a, b, mode));
+        for (u32 mode = 0; mode < 4; ++mode) areas[mode] = Exact::area(Exact::combine(a, b, mode));
         const double sa = Exact::area(a), sb = Exact::area(b);
         const double slack = 2 * kCombineTolerance * (Exact::outline(a) + Exact::outline(b)) + 1;
         e.expect("|A| + |B| = |A or B| + |A and B|", sa + sb - areas[0] - areas[1], 0, slack);
@@ -731,8 +702,7 @@ bool exact_cases() noexcept {
 
 bool run() noexcept {
     Arena arena{};
-    if (!arena_initialize(&arena, usize{64} << 20, 0))
-        return false;
+    if (!arena_initialize(&arena, usize{64} << 20, 0)) return false;
     g_report = environment_flag("MAICORD_LOTTIE_REPORT");
     u32 failures = 0;
     test_check(&failures, exact_cases(), "the cases with exact answers");

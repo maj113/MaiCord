@@ -38,10 +38,24 @@ void accumulate_distance(float2 sample_position, float2 line_start, float2 line_
     minimum_distance_squared = min(minimum_distance_squared, dot(distance_vector, distance_vector));
 }
 
-// Cubic Bezier weights at t = k/12 (k = 1..12), rounded after each binary32
-// operation. FXC folds decimal constant expressions differently, so the bits
-// are spelled out.
-static const float4 cubic_weights[12] = {
+// A filled cubic becomes n equal steps of t, n = ceil(sqrt(0.75 * M / tolerance)) with M the larger second difference
+// of its control points in pixels (Wang's bound, as Skia's wangs_formula): no chord lies farther than the tolerance
+// from the curve. The tolerance is 1/256 pixel and n rounds up to 4, 8 or 12, so n <= 4 is 0.75 * M * 256 <= 16, that
+// is (192 * M)^2 <= 256, and n <= 8 is (192 * M)^2 <= 4096: no square root. The loops run whole unrolled groups of 4
+// (a loop of single segments with a varying count took twice the GPU time of 12 unrolled ones on desktop). Text
+// cubics are short (TrueType's quadratics, elevated) and most take 4 or 8; a curve with M of 0.75 pixels or more
+// keeps 12 (there 12 steps are farther from it than the tolerance).
+#define CURVE_STEPS_LIMIT 12
+uint curve_steps(float2 start, float2 control1, float2 control2, float2 end, float steps_scale) {
+    const float2 first = start - 2.0f * control1 + control2, second = control1 - 2.0f * control2 + end;
+    const float squared = max(dot(first, first), dot(second, second)) * steps_scale;
+    return squared <= 256.0f ? 4u : squared <= 4096.0f ? 8u : uint(CURVE_STEPS_LIMIT);
+}
+
+// Cubic Bezier weights at t = k/12 (k = 1..12), then at t = k/8 (k = 1..8), rounded after each binary32 operation.
+// The last weight of each is exactly the end point. 4 steps take every third twelfth. FXC folds decimal constant
+// expressions differently, so the bits are spelled out.
+static const float4 cubic_weights[20] = {
     asfloat(uint4(0x3f452f69u, 0x3e571c73u, 0x3c9c71c8u, 0x3a17b427u)),
     asfloat(uint4(0x3f1425ecu, 0x3eb1c71cu, 0x3d8e38e4u, 0x3b97b427u)),
     asfloat(uint4(0x3ed80000u, 0x3ed80000u, 0x3e100000u, 0x3c800000u)),
@@ -53,6 +67,14 @@ static const float4 cubic_weights[12] = {
     asfloat(uint4(0x3c800000u, 0x3e100000u, 0x3ed80000u, 0x3ed80000u)),
     asfloat(uint4(0x3b97b429u, 0x3d8e38e5u, 0x3eb1c71eu, 0x3f1425ecu)),
     asfloat(uint4(0x3a17b41fu, 0x3c9c71c2u, 0x3e571c6fu, 0x3f452f69u)),
+    asfloat(uint4(0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u)),
+    asfloat(uint4(0x3f2b8000u, 0x3e930000u, 0x3d280000u, 0x3b000000u)),
+    asfloat(uint4(0x3ed80000u, 0x3ed80000u, 0x3e100000u, 0x3c800000u)),
+    asfloat(uint4(0x3e7a0000u, 0x3ee10000u, 0x3e870000u, 0x3d580000u)),
+    asfloat(uint4(0x3e000000u, 0x3ec00000u, 0x3ec00000u, 0x3e000000u)),
+    asfloat(uint4(0x3d580000u, 0x3e870000u, 0x3ee10000u, 0x3e7a0000u)),
+    asfloat(uint4(0x3c800000u, 0x3e100000u, 0x3ed80000u, 0x3ed80000u)),
+    asfloat(uint4(0x3b000000u, 0x3d280000u, 0x3e930000u, 0x3f2b8000u)),
     asfloat(uint4(0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u))
 };
 
@@ -76,14 +98,14 @@ uint relevance(float2 low, float2 high) {
 // The winding of a filled segment or curve from `start` to `end` that lies right
 // of every sample of the tile: each of its segments that spans a sample's row
 // crosses it right of the sample, so the crossings add up to the two ends' sides
-// of the row (the last cubic weight is exactly the end point).
+// of the row (a curve's last segment ends exactly at the end point).
 void accumulate_right(float2 start, float2 end) {
     winding += int(end.y > sample_position.y) - int(start.y > sample_position.y);
 }
 
-// A relevant curve's 12 segment ends: lane k of the group computes end k once, and every
-// lane reads them all. When each lane computed all 12, a raster took 3 to 4 times the GPU time.
-groupshared float2 curve_points[12];
+// A relevant curve's segment ends: lane k of the group computes end k once, and every lane reads them all. When each
+// lane computed all of them, a raster took 3 to 4 times the GPU time.
+groupshared float2 curve_points[CURVE_STEPS_LIMIT];
 
 [numthreads(8, 8, 1)]
 void glyph_coverage(uint3 dispatch_id : SV_DispatchThreadID, uint3 group_id : SV_GroupID,
@@ -120,6 +142,8 @@ void glyph_coverage(uint3 dispatch_id : SV_DispatchThreadID, uint3 group_id : SV
     tile_low = outline_origin + (float2(first_pixel) + 0.5f) / pixels_per_em;
     tile_high = outline_origin + (float2(first_pixel + 7) + 0.5f) / pixels_per_em;
     reach = (1.0f + stroke_half_width) / pixels_per_em;
+    // (0.75 / (1/256 pixel))^2 per em^2 of squared second difference.
+    const float steps_scale = (192.0f * pixels_per_em) * (192.0f * pixels_per_em);
     float2 current = 0.0f;
     bool contour_filled = false;
 
@@ -143,29 +167,50 @@ void glyph_coverage(uint3 dispatch_id : SV_DispatchThreadID, uint3 group_id : SV
             // every lane takes the same branches and reaches the barriers.
             [branch] if (relevant == 2) {
                 [branch] if (curve) {
+                    // A stroke (icons) keeps 12 steps: icons are few, and its loops stay the loops of 12. Weights of
+                    // 4 steps are every third twelfth (from the third), of 8 the eighths (from index 12).
+                    uint steps = CURVE_STEPS_LIMIT, stride = 1, base = 0;
+                    [branch] if (!stroking) {
+                        steps = curve_steps(current, command.point1, control, end, steps_scale);
+                        stride = steps == 4 ? 3 : 1;
+                        base = steps == 4 ? 2 : steps == 8 ? 12 : 0;
+                    }
                     [branch] if (contour_filled || stroking) {
                         GroupMemoryBarrierWithGroupSync();
-                        [branch] if (lane < 12) {
-                            const float4 weights = cubic_weights[lane];
+                        [branch] if (lane < steps) {
+                            const float4 weights = cubic_weights[lane * stride + base];
                             curve_points[lane] = weights.x * current + weights.y * command.point1 +
                                                  weights.z * control + weights.w * end;
                         }
                         GroupMemoryBarrierWithGroupSync();
                     }
                     // A loop of each (2.7 % faster than one loop that branches per segment),
-                    // so a filled contour computes no stroke distance.
+                    // so a filled contour computes no stroke distance. 12 steps keep one loop of 12
+                    // (a loop of 3 groups of 4 took up to 18 % longer).
                     float2 segment_start = current;
-                    [branch] if (contour_filled) {
+                    [branch] if (contour_filled && steps == CURVE_STEPS_LIMIT) {
                         [loop]
-                        for (uint segment = 0; segment < 12; ++segment) {
+                        for (uint segment = 0; segment < CURVE_STEPS_LIMIT; ++segment) {
                             const float2 segment_end = curve_points[segment];
                             accumulate_distance(sample_position, segment_start, segment_end, minimum_distance_squared);
                             accumulate_crossing(sample_position, segment_start, segment_end, winding);
                             segment_start = segment_end;
                         }
+                    } else if (contour_filled) {
+                        [loop]
+                        for (uint first = 0; first < steps; first += 4) {
+                            [unroll]
+                            for (uint segment = 0; segment < 4; ++segment) {
+                                const float2 segment_end = curve_points[first + segment];
+                                accumulate_distance(sample_position, segment_start, segment_end,
+                                                    minimum_distance_squared);
+                                accumulate_crossing(sample_position, segment_start, segment_end, winding);
+                                segment_start = segment_end;
+                            }
+                        }
                     } else if (stroking) {
                         [loop]
-                        for (uint segment = 0; segment < 12; ++segment) {
+                        for (uint segment = 0; segment < CURVE_STEPS_LIMIT; ++segment) {
                             const float2 segment_end = curve_points[segment];
                             accumulate_distance(sample_position, segment_start, segment_end, stroke_distance_squared);
                             segment_start = segment_end;

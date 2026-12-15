@@ -2,9 +2,16 @@
 // cs_main (STAGE_CS): converts a decoder's luma and chroma planes into RGB at the target (rotation, poster box reduction).
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef EXTERNAL_IMAGE
+#extension GL_OES_EGL_image_external_essl3 : require
+// Android: a picture is one hardware buffer, sampled as an external texture that the driver converts to RGB with the
+// buffer's colour space (nearest filtering: one texel per sample).
+layout(binding = 0) uniform highp samplerExternalOES luma_plane; //! t0
+#else
 // A decoder publishes plain 2D plane textures (dma-buf images, CPU planes), read without a sampler.
 layout(binding = 0) uniform highp sampler2D luma_plane; //! t0
 layout(binding = 1) uniform highp sampler2D chroma_plane; //! t1
+#endif
 layout(rgba8, binding = 0) uniform writeonly highp image2D target; //! u0
 
 layout(std140, binding = 0) uniform VideoConstants {
@@ -24,6 +31,15 @@ layout(std140, binding = 0) uniform VideoConstants {
     uint Lanes;
 };
 
+#ifdef EXTERNAL_IMAGE
+vec3 chroma_terms(uvec2 texel) {
+    return vec3(0.0);
+}
+
+vec3 convert(uvec2 position, vec3 terms) {
+    return texture(luma_plane, (vec2(position) + 0.5) / vec2(textureSize(luma_plane, 0))).rgb;
+}
+#else
 // RGB = clamp(YScale Y + Bias + the chroma terms, 0, 1); the rgba8 image rounds. A chroma texel's share is shared by
 // its luma samples.
 vec3 chroma_terms(uvec2 texel) {
@@ -34,6 +50,7 @@ vec3 chroma_terms(uvec2 texel) {
 vec3 convert(uvec2 position, vec3 terms) {
     return clamp(texelFetch(luma_plane, ivec2(position), 0).x * YScale + terms, 0.0, 1.0);
 }
+#endif
 
 // Written pixel -> unrotated (reduced) source pixel.
 uvec2 source_pixel(uvec2 written) {

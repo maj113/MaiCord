@@ -1,4 +1,4 @@
-// twin: src/render/shaders/ui.hlsl d4bc0a99a1130b71
+// twin: src/render/shaders/ui.hlsl 15daeae5b26c061c
 // Rectangles, borders, gradients, lines and icons of the UI pass: ui_vertex (STAGE_VS) and ui_pixel (STAGE_PS).
 
 // xy: offset from the rectangle centre, z: the backdrop gradient's position (unclamped); parameters: x radius, y kind,
@@ -17,6 +17,7 @@ layout(std140, binding = 0) uniform UiFrameVs {
     vec2 coordinate_translation;
     float group_opacity;
     float backdrop_axis_x, backdrop_axis_y, backdrop_axis_z;
+    float pixels_per_dip;
 } frame;
 
 layout(location = 0) in vec4 rect;
@@ -47,11 +48,13 @@ void main() {
     v_local_backdrop = vec3(local, dot(position, vec2(frame.backdrop_axis_x, frame.backdrop_axis_y)) + frame.backdrop_axis_z);
     v_params = params;
     v_half = half_size;
-    // An ordinary rectangle's pixel reads no params.zw: they take the radius and the radius less the border width,
-    // and v_half the corner circles' centres (half_size less the radius).
+    // An ordinary rectangle's pixel reads no params.zw: they take the coverage at its corner circles' centres (v_half,
+    // half_size less the radius) of the outer edge and of the fill inside the border (the radius less the border
+    // width), so the pixel's coverage is one multiply-add of its distance. Its fill arrives less the border.
     if (kind >= 0.0) {
-        v_params.zw = params.x - vec2(0.0, kind);
+        v_params.zw = 0.5 + (params.x - vec2(0.0, kind)) * frame.pixels_per_dip;
         v_half = half_size - params.x;
+        v_fill -= v_border;
     }
 }
 
@@ -94,6 +97,12 @@ vec3 background_dither(vec3 color, vec2 pixel) {
     return clamp(color + (background_hash(pixel) - 0.5) * (1.0 / 255.0), 0.0, 1.0);
 }
 
+// The same noise on a gradient's premultiplied colour, at most alpha (a transparent pixel stays transparent). The
+// fixed-point target clamps a negative output to 0 before the blend.
+vec4 gradient_dither(vec4 color, vec2 pixel) {
+    return vec4(min(color.rgb + (background_hash(pixel) - 0.5) * (1.0 / 255.0), vec3(color.a)), color.a);
+}
+
 float rounded_distance(vec2 local, vec2 half_size, float radius) {
     vec2 q = abs(local) - (half_size - radius);
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
@@ -116,8 +125,8 @@ vec4 shade() {
         vec2 q = abs(local) - half_size;
         float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
         // x: the outer edge's coverage, y: the fill's (inside the border).
-        vec2 coverage = clamp(0.5 - (dist - v_params.zw) * frame.pixels_per_dip, 0.0, 1.0);
-        return v_fill * coverage.y + v_border * (coverage.x - coverage.y);
+        vec2 coverage = clamp(v_params.zw - dist * frame.pixels_per_dip, 0.0, 1.0);
+        return v_border * coverage.x + v_fill * coverage.y;
     }
     if (kind == -3.0)
         return vec4(background_dither(backdrop_gradient(backdrop), gl_FragCoord.xy) * v_fill.a, v_fill.a);
@@ -167,7 +176,7 @@ vec4 shade() {
         vec2 uv = clamp((local + half_size) / max(half_size * 2.0, 0.0001), 0.0, 1.0);
         vec3 color = mix(vec3(1.0), v_fill.rgb, uv.x) * (1.0 - uv.y);
         float alpha = v_fill.a * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
-        return vec4(color * alpha, alpha);
+        return gradient_dither(vec4(color * alpha, alpha), gl_FragCoord.xy);
     }
     if (kind == -5.0) {
         float u = clamp((local.x + half_size.x) / max(half_size.x * 2.0, 0.0001), 0.0, 1.0);
@@ -183,7 +192,7 @@ vec4 shade() {
         vec3 color = mix(v_fill.rgb, v_border.rgb,
                          clamp((position - v_fill.a) / max(v_border.a - v_fill.a, 0.0001), 0.0, 1.0));
         float alpha = frame.group_opacity * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
-        return vec4(color * alpha, alpha);
+        return gradient_dither(vec4(color * alpha, alpha), gl_FragCoord.xy);
     }
     if (kind == -11.0) {
         // Server profile banner: radial-gradient(105.43% 127.05% at 50.1% 127.05%, border 20.65%, fill 85.16%)
@@ -192,18 +201,25 @@ vec4 shade() {
         vec2 offset = local + half_size - vec2(width * 0.501, height * 1.2705);
         float t = length(offset / max(vec2(width * 1.0543, height * 1.2705), vec2(0.0001)));
         vec4 color = mix(v_border, v_fill, clamp((t - 0.2065) / (0.8516 - 0.2065), 0.0, 1.0));
-        return vec4(color.rgb * color.a, color.a) * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
+        float alpha = color.a * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
+        return gradient_dither(vec4(color.rgb * alpha, alpha), gl_FragCoord.xy);
     }
     if (kind == -12.0) {
         // Drop shadow: v_params.w plates of v_fill.a, v_params.z DIPs apart, composed as their over-blends would.
-        float clear = 1.0, coverage = 0.5 - dist * frame.pixels_per_dip;
-        for (uint i = 0u; i < uint(v_params.w); ++i, coverage -= v_params.z * frame.pixels_per_dip)
-            clear *= 1.0 - v_fill.a * clamp(coverage, 0.0, 1.0);
+        // Plate i covers `coverage - i * plate_step` of the pixel: the first `full` plates cover all of it and each
+        // lets 1 - v_fill.a through; the plates from `full` to `edge` cover a part, and the rest nothing.
+        float coverage = 0.5 - dist * frame.pixels_per_dip, plate_step = v_params.z * frame.pixels_per_dip;
+        float full = clamp(floor((coverage - 1.0) / plate_step) + 1.0, 0.0, v_params.w);
+        float edge = min(ceil(coverage / plate_step), v_params.w);
+        float clear = exp2(full * log2(1.0 - v_fill.a));
+        for (float i = full; i < edge; ++i)
+            clear *= 1.0 - v_fill.a * clamp(coverage - i * plate_step, 0.0, 1.0);
         return vec4(v_fill.rgb, 1.0) * (1.0 - clear);
     }
     // -2: vertical two-colour gradient.
     vec4 gradient = mix(v_fill, v_border, clamp((local.y + half_size.y) / max(half_size.y * 2.0, 0.0001), 0.0, 1.0));
-    return vec4(gradient.rgb * gradient.a, gradient.a) * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
+    float alpha = gradient.a * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
+    return gradient_dither(vec4(gradient.rgb * alpha, alpha), gl_FragCoord.xy);
 }
 
 void main() {

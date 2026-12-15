@@ -5,19 +5,12 @@
 #include "maicord/gpu/api.hpp"
 #include "maicord/render/effects/colr_paint.hpp"
 #include "maicord/text/opentype/bitmap_color.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
+#include "../support/test_readback.hpp"
 
 namespace maicord {
 #include "../generated/cbdt_fixture.inc"
 namespace {
-
-u32 g_failures = 0;
-u32 g_checks = 0;
-
-void check(bool condition, const char* label) noexcept {
-    ++g_checks;
-    test_check(&g_failures, condition, label);
-}
 
 constexpr u16 kAtlas = 64;
 constexpr u16 kPadding = 2;
@@ -34,7 +27,7 @@ GlyphAtlasAllocation allocation(u16 x, u16 y, u32 width, u32 height) noexcept {
 }
 
 bool read_atlas(GpuDevice* device, GpuContext* context, GpuTexture* texture) noexcept {
-    return gpu_ok(gpu_readback(device, context, texture, {0, 0, kAtlas, kAtlas}, g_atlas, kAtlas * 4u));
+    return gpu_ok(test_readback(device, context, texture, {0, 0, kAtlas, kAtlas}, g_atlas, kAtlas * 4u));
 }
 
 // The tile sits at `a`, the gutter around it is transparent, and every pixel outside both is still `outside`.
@@ -46,11 +39,9 @@ bool tile_in_atlas(const GlyphAtlasAllocation& a, const BitmapColorGlyph& tile, 
                                    y < a.y + a.height + kPadding;
             const u32 value = g_atlas[y * kAtlas + x];
             if (in_tile) {
-                if (value != tile.pixels[(y - a.y) * tile.width + (x - a.x)])
-                    return false;
+                if (value != tile.pixels[(y - a.y) * tile.width + (x - a.x)]) return false;
             } else if (in_gutter) {
-                if (value != 0)
-                    return false;
+                if (value != 0) return false;
             } else if (!written[y * kAtlas + x] && value != outside) {
                 return false;
             }
@@ -112,7 +103,6 @@ void run() noexcept {
     check(read_atlas(device, context, gpu_paged_texture_page(gpu.surface, 0).texture) &&
               tile_in_atlas(second, large, written, 0),
           "the second tile is in the atlas");
-    // The first tile is intact.
     bool first_intact = true;
     for (u32 y = 0; y < first.height; ++y)
         for (u32 x = 0; x < first.width; ++x)
@@ -130,6 +120,5 @@ void run() noexcept {
 MAICORD_TEST_ENTRY(maicord_gpu_bitmap_glyph_entry) {
     maicord::log_open();
     maicord::run();
-    maicord::test_write_metric("checks=", maicord::g_checks);
     maicord::test_exit(maicord::g_failures, "maicord_gpu_bitmap_glyph");
 }

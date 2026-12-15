@@ -98,17 +98,14 @@ bool from_embedded(Corpus*, u32 index, const char** name, ConstSlice<u8>* bytes)
 bool read_whole(Arena* arena, const char* path, ConstSlice<u8>* out) noexcept {
     wchar_t wide[520];
     u32 i = 0;
-    for (; path[i] && i < 519; ++i)
-        wide[i] = static_cast<wchar_t>(static_cast<u8>(path[i]));
+    for (; path[i] && i < 519; ++i) wide[i] = static_cast<wchar_t>(static_cast<u8>(path[i]));
     wide[i] = 0;
     const FileHandle file = file_open(wide, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     u64 size = 0;
     u8* data = nullptr;
     bool ok = file_size(file, &size) && size < (usize{1} << 31);
-    if (ok)
-        data = arena_allocate<u8>(arena, static_cast<u32>(size) + 1);
+    if (ok) data = arena_allocate<u8>(arena, static_cast<u32>(size) + 1);
     u32 done = 0;
     while (ok && data && done < size) {
         u32 got = 0;
@@ -116,8 +113,7 @@ bool read_whole(Arena* arena, const char* path, ConstSlice<u8>* out) noexcept {
         done += got;
     }
     file_close(file);
-    if (!ok || !data)
-        return false;
+    if (!ok || !data) return false;
     *out = {data, static_cast<u32>(size)};
     return true;
 }
@@ -127,16 +123,13 @@ bool from_list(Corpus* corpus, u32 index, const char** name, ConstSlice<u8>* byt
     return read_whole(corpus->arena, corpus->paths[index], bytes);
 }
 
-// ---- digesting a compiled program -----------------------------------------------------------------------------
-
 lottie_raster::Edge* g_edges;
 u32 g_edge_capacity;
 
 bool digest_mask(Arena* arena, const ColrPaintProgram& program, u32 job_at, MaskDigest* out) noexcept {
     const auto* job = reinterpret_cast<const ColrMask*>(program.storage.base + job_at);
     const auto* segments = reinterpret_cast<const float*>(program.storage.base + job->segments);
-    if (job->segment_count > g_edge_capacity)
-        return false;
+    if (job->segment_count > g_edge_capacity) return false;
     lottie_raster::Edges edges{g_edges, 0, g_edge_capacity, 0, 0, 0, 0};
     double length = 0;
     for (u32 i = 0; i < job->segment_count; ++i) {
@@ -146,12 +139,10 @@ bool digest_mask(Arena* arena, const ColrPaintProgram& program, u32 job_at, Mask
         length += __builtin_elementwise_sqrt(dx * dx + dy * dy);
     }
     static lottie_raster::Coverage<kRaster> coverage;
-    if (!lottie_raster::rasterize<kRaster>(arena, edges, 1.f, job->fill == 0, &coverage))
-        return false;
+    if (!lottie_raster::rasterize<kRaster>(arena, edges, 1.f, job->fill == 0, &coverage)) return false;
     out->fill = job->fill;
     out->segments = job->segment_count;
-    for (u32 i = 0; i < 4; ++i)
-        out->bounds[i] = job->bounds[i];
+    for (u32 i = 0; i < 4; ++i) out->bounds[i] = job->bounds[i];
     out->area = coverage.total / (kRaster * kRaster);
     out->length = static_cast<float>(length);
     constexpr u32 factor = kRaster / kCells;
@@ -172,21 +163,16 @@ bool digest_program(Arena* arena, const ColrPaintProgram& program, MaskDigest* m
     for (u32 at = program.first; at != ~0u && at < program.storage.offset;) {
         const auto* op = reinterpret_cast<const ColrPaintOp*>(program.storage.base + at);
         u32 job = ~0u;
-        if (op->kind == 4)
-            job = op->data;
-        else if (op->kind >= 8 && op->kind <= 11)
-            job = op->reserved;
+        if (op->kind == 4) job = op->data;
+        else if (op->kind >= 8 && op->kind <= 11) job = op->reserved;
         if (job != ~0u) {
-            if (*count == kMaxMasks || !digest_mask(arena, program, job, &masks[*count]))
-                return false;
+            if (*count == kMaxMasks || !digest_mask(arena, program, job, &masks[*count])) return false;
             ++*count;
         }
         at = op->next;
     }
     return true;
 }
-
-// ---- comparing digests --------------------------------------------------------------------------------------
 
 struct Tally {
     u32 frames, failed_frames, masks;
@@ -201,8 +187,7 @@ struct Buffer {
     usize size, capacity;
 };
 bool append(Buffer* buffer, const void* bytes, usize count) noexcept {
-    if (buffer->size + count > buffer->capacity)
-        return false;
+    if (buffer->size + count > buffer->capacity) return false;
     copy_bytes(buffer->data + buffer->size, bytes, static_cast<u32>(count));
     buffer->size += count;
     return true;
@@ -225,23 +210,19 @@ bool similar(const char* name, const FrameDigest& expected_frame, const MaskDige
         print_frame(name, actual_frame.frame, expected_frame.compiled ? "compiles in the reference only" : "compiles here only");
         return false;
     }
-    if (!actual_frame.compiled)
-        return true;
+    if (!actual_frame.compiled) return true;
     u32 expected_index[kMaxMasks], actual_index[kMaxMasks], expected_count = 0, actual_count = 0;
     for (u32 i = 0; i < expected_frame.masks; ++i)
-        if (expected[i].area >= kMinimumArea)
-            expected_index[expected_count++] = i;
+        if (expected[i].area >= kMinimumArea) expected_index[expected_count++] = i;
     for (u32 i = 0; i < actual_frame.masks; ++i)
-        if (actual[i].area >= kMinimumArea)
-            actual_index[actual_count++] = i;
+        if (actual[i].area >= kMinimumArea) actual_index[actual_count++] = i;
     // A shape a hair above the compiler's area threshold on one side may be a hair below it on the other: a shape that
     // is small and has no partner is skipped; any other without one is a difference.
     constexpr double kBorder = 4e-5;
     const auto close = [](const MaskDigest& a, const MaskDigest& b) noexcept {
         for (u32 c = 0; c < 4; ++c) {
             const float d = a.bounds[c] - b.bounds[c];
-            if (d > .004f || d < -.004f)
-                return false;
+            if (d > .004f || d < -.004f) return false;
         }
         return true;
     };
@@ -300,8 +281,6 @@ bool similar(const char* name, const FrameDigest& expected_frame, const MaskDige
     return ok;
 }
 
-// ---- running ------------------------------------------------------------------------------------------------
-
 ColrPaintProgram g_program;
 MaskDigest g_masks[kMaxMasks];
 
@@ -322,10 +301,8 @@ bool each_frame(Arena* arena, u32 document, ConstSlice<u8> json, Visit&& visit) 
     u32 frames[3]{0, timing.frames / 2, timing.frames ? timing.frames - 1 : 0}, count = 0;
     for (u32 i = 0; i < 3; ++i) {
         bool repeated = false;
-        for (u32 k = 0; k < count; ++k)
-            repeated |= frames[k] == frames[i];
-        if (!repeated)
-            frames[count++] = frames[i];
+        for (u32 k = 0; k < count; ++k) repeated |= frames[k] == frames[i];
+        if (!repeated) frames[count++] = frames[i];
     }
     bool ok = true;
     for (u32 i = 0; i < count; ++i) {
@@ -351,8 +328,7 @@ bool capture_corpus(Arena* arena, Corpus* corpus, Buffer* out) noexcept {
     for (u32 i = 0; i < corpus->count; ++i) {
         const char* name;
         ConstSlice<u8> json{};
-        if (!corpus->get(corpus, i, &name, &json))
-            continue;
+        if (!corpus->get(corpus, i, &name, &json)) continue;
         ok = each_frame(arena, i, json, [&](const FrameDigest& header) noexcept {
                  return append(out, &header, sizeof(header)) &&
                         append(out, g_masks, static_cast<usize>(header.masks) * sizeof(MaskDigest));
@@ -375,8 +351,7 @@ bool compare_corpus(Arena* arena, Corpus* corpus, ConstSlice<u8> reference, Tall
             continue;
         }
         ok = each_frame(arena, i, json, [&](const FrameDigest& actual) noexcept {
-                 if (at + sizeof(FrameDigest) > reference.count)
-                     return false;
+                 if (at + sizeof(FrameDigest) > reference.count) return false;
                  FrameDigest expected;
                  copy_bytes(&expected, reference.data + at, sizeof(expected));
                  const usize bytes = static_cast<usize>(expected.masks) * sizeof(MaskDigest);
@@ -415,23 +390,17 @@ void print_tally(const Tally& t) noexcept {
 // The paths of a list file, one per line.
 bool read_list(Arena* arena, const char* path, Corpus* corpus) noexcept {
     ConstSlice<u8> text{};
-    if (!read_whole(arena, path, &text))
-        return false;
+    if (!read_whole(arena, path, &text)) return false;
     auto* bytes = const_cast<u8*>(text.data);
     const char** paths = arena_allocate<const char*>(arena, 65536);
-    if (!paths)
-        return false;
+    if (!paths) return false;
     u32 count = 0;
     for (u32 i = 0; i < text.count && count < 65536;) {
-        while (i < text.count && (bytes[i] == '\n' || bytes[i] == '\r'))
-            ++i;
-        if (i >= text.count)
-            break;
+        while (i < text.count && (bytes[i] == '\n' || bytes[i] == '\r')) ++i;
+        if (i >= text.count) break;
         paths[count++] = reinterpret_cast<const char*>(bytes + i);
-        while (i < text.count && bytes[i] != '\n' && bytes[i] != '\r')
-            ++i;
-        if (i < text.count)
-            bytes[i++] = 0;
+        while (i < text.count && bytes[i] != '\n' && bytes[i] != '\r') ++i;
+        if (i < text.count) bytes[i++] = 0;
     }
     bytes[text.count] = 0;
     corpus->paths = paths;
@@ -454,15 +423,27 @@ bool work_limit_stops() noexcept {
     return compile(json, 0, &timing) && timing.frames == 60 && !compile(json, 38, &timing);
 }
 
+// A touch client plays every second frame of a document of 60 frames a second, and every frame of one of 30 (the
+// document of crossings above).
+bool touch_frame_steps() noexcept {
+    constexpr char k60[] = R"({"fr":60,"ip":0,"op":90,"w":64,"h":64,"layers":[]})";
+    LottieDocument fast{}, slow{};
+    const bool read = lottie_document_read({reinterpret_cast<const u8*>(k60), sizeof(k60) - 1}, &fast) &&
+                      lottie_document_read({reinterpret_cast<const u8*>(kCrossings), sizeof(kCrossings) - 1}, &slow);
+    const bool ok = read && fast.timing.frames == 90 && lottie_touch_frame_step(fast.timing) == 2 &&
+                    lottie_touch_frame_step(slow.timing) == 1;
+    lottie_document_release(&fast);
+    lottie_document_release(&slow);
+    return ok;
+}
+
 bool run() noexcept {
     Arena arena{};
-    if (!arena_initialize(&arena, usize{3} << 30, 0, usize{1} << 20))
-        return false;
+    if (!arena_initialize(&arena, usize{3} << 30, 0, usize{1} << 20)) return false;
     g_report = environment_flag("MAICORD_LOTTIE_REPORT");
     g_edge_capacity = 1 << 20;
     g_edges = arena_allocate<lottie_raster::Edge>(&arena, g_edge_capacity);
-    if (!g_edges)
-        return false;
+    if (!g_edges) return false;
     u32 failures = 0;
     char path[520], compare_path[520];
     Corpus embedded{&arena, kDocumentCount, from_embedded, nullptr};
@@ -478,8 +459,7 @@ bool run() noexcept {
     char list[520];
     if (capture_io::environment("MAICORD_LOTTIE_CORPUS_LIST", list, sizeof(list))) {
         Corpus local{&arena, 0, from_list, nullptr};
-        if (!read_list(&arena, list, &local))
-            return false;
+        if (!read_list(&arena, list, &local)) return false;
         if (capture_io::environment("MAICORD_LOTTIE_CORPUS_CAPTURE", path, sizeof(path))) {
             out = {static_cast<u8*>(arena_allocate(&arena, usize{1} << 30, 16)), 0, usize{1} << 30};
             const bool ok = out.data && capture_corpus(&arena, &local, &out) &&
@@ -501,8 +481,8 @@ bool run() noexcept {
     if (sizeof(kFixture) > 1)
         test_check(&failures, compare_corpus(&arena, &embedded, fixture, &tally), "the corpus matches Direct2D's");
     test_check(&failures, work_limit_stops(), "the work limit stops a document of crossings");
-    if (g_report || failures)
-        print_tally(tally);
+    test_check(&failures, touch_frame_steps(), "a touch client steps a 60-frame-a-second sticker by two frames");
+    if (g_report || failures) print_tally(tally);
     return failures == 0;
 }
 } // namespace

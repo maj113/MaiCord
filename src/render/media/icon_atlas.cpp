@@ -6,9 +6,7 @@ namespace maicord {
 namespace {
 constexpr u16 kPadding = 1;
 
-i32 round_i32(float value) noexcept {
-    return static_cast<i32>(__builtin_elementwise_floor(value + .5f));
-}
+i32 round_i32(float value) noexcept { return static_cast<i32>(__builtin_elementwise_floor(value + .5f)); }
 float edge_error(float value) noexcept {
     const float distance = value - static_cast<float>(round_i32(value));
     return distance < 0 ? -distance : distance;
@@ -22,8 +20,7 @@ float stem_offset(const IconStem* stems, u32 count, u8 axis, float units_to_pixe
         const float offset = (step & 1 ? 1.f : -1.f) * static_cast<float>((step + 1) / 2) * .125f;
         float cost = 0;
         for (u32 i = 0; i < count; ++i) {
-            if (stems[i].axis != axis)
-                continue;
+            if (stems[i].axis != axis) continue;
             const float center = stems[i].position * units_to_pixels + offset;
             cost += stems[i].length * (edge_error(center - half_width) + edge_error(center + half_width));
         }
@@ -44,11 +41,9 @@ inline u64 cell_key(u32 icon, bool solid, u16 size, float half_width) noexcept {
 inline bool place_bounds(const IconPack& pack, u32 index, UiRect box, float pixel_scale, float weight,
                   IconPlacement* placement) noexcept {
     const float extent = minimum(ui_rect_width(box), ui_rect_height(box));
-    if (index >= pack.icon_count || !(pixel_scale > 0 && pixel_scale <= 8) || !(extent > 0))
-        return false;
+    if (index >= pack.icon_count || !(pixel_scale > 0 && pixel_scale <= 8) || !(extent > 0)) return false;
     const i32 size = round_i32(extent * pixel_scale);
-    if (size < 4 || size > static_cast<i32>(kIconAtlasMaximumPixels))
-        return false;
+    if (size < 4 || size > static_cast<i32>(kIconAtlasMaximumPixels)) return false;
     const float center_x = (box.left + box.right) * .5f * pixel_scale;
     const float center_y = (box.top + box.bottom) * .5f * pixel_scale;
     const float half_width = ui_icon_stroke_pixels(extent, pixel_scale, weight) * .5f;
@@ -67,8 +62,7 @@ inline void align_stems(const IconPack& pack, u32 index, IconPlacement* placemen
 } // namespace
 
 bool icon_atlas_initialize(IconAtlas* atlas, GpuDevice* device) noexcept {
-    if (atlas->ready)
-        return false;
+    if (atlas->ready) return false;
     // An atlas zero-initialized and never set up (no entries pointer yet) holds zero slots and rows already: the first
     // set-up leaves their 17 KiB alone, so only the slots that icons use become resident.
     if (!glyph_atlas_initialize(&atlas->allocator, kIconAtlasExtent, kIconAtlasExtent, kPadding,

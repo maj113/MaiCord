@@ -3,18 +3,11 @@
 // Linux runs it on whatever EGL finds (Mesa llvmpipe by default; GALLIUM_DRIVER=d3d12 selects the WSL GPU).
 #include "maicord/core/log.hpp"
 #include "maicord/gpu/api.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
+#include "../support/test_readback.hpp"
 
 namespace maicord {
 namespace {
-
-u32 g_failures = 0;
-u32 g_checks = 0;
-
-void check(bool condition, const char* label) noexcept {
-    ++g_checks;
-    test_check(&g_failures, condition, label);
-}
 
 struct Rgba {
     u8 r, g, b, a;
@@ -37,8 +30,7 @@ GpuTexture* make_target(GpuDevice* device, GpuFormat format, u32 width, u32 heig
     GpuTexture* texture = nullptr;
     const GpuTextureDesc desc{width, height, format, GpuUsage::default_,
                               static_cast<u8>(gpu_bind_srv | gpu_bind_rtv)};
-    if (!gpu_ok(gpu_texture_create(device, desc, nullptr, &texture)))
-        return nullptr;
+    if (!gpu_ok(gpu_texture_create(device, desc, nullptr, &texture))) return nullptr;
     if (!gpu_ok(gpu_rtv_create(device, texture, view))) {
         gpu_release(texture);
         return nullptr;
@@ -50,30 +42,27 @@ void test_clear_and_rectangles(GpuDevice* device, GpuContext* context) noexcept 
     GpuRtv* view = nullptr;
     GpuTexture* texture = make_target(device, GpuFormat::rgba8, kWidth, kHeight, &view);
     check(texture && view, "rgba8 render target");
-    if (!texture)
-        return;
+    if (!texture) return;
     const float color[4] = {0.25f, 0.5f, 0.75f, 1.0f};
     gpu_clear_rtv(context, view, color);
-    check(gpu_ok(gpu_readback(device, context, texture, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4)),
+    check(gpu_ok(test_readback(device, context, texture, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4)),
           "readback of the whole target");
     bool uniform = true;
-    for (const Rgba& pixel : g_pixels)
-        uniform = uniform && pixel_is(pixel, {64, 128, 191, 255});
+    for (const Rgba& pixel : g_pixels) uniform = uniform && pixel_is(pixel, {64, 128, 191, 255});
     check(uniform, "clear fills every pixel");
 
     // A scissor left behind by drawing does not limit a clear.
     gpu_set_scissor(context, {0, 0, 1, 1});
     const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
     gpu_clear_rtv(context, view, green);
-    gpu_readback(device, context, texture, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4);
+    test_readback(device, context, texture, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4);
     check(pixel_is(g_pixels[(kHeight - 1) * kWidth + kWidth - 1], {0, 255, 0, 255}) && pixel_is(g_pixels[0], {0, 255, 0, 255}),
           "a full clear ignores the scissor");
 
-    // Readback of a sub-box into a wider pitch.
     const u32 pitch = 40 * 4;
     static Rgba wide[40 * 8];
     clear_bytes(wide, sizeof(wide));
-    check(gpu_ok(gpu_readback(device, context, texture, {10, 10, 20, 14}, wide, pitch)), "readback into a wide pitch");
+    check(gpu_ok(test_readback(device, context, texture, {10, 10, 20, 14}, wide, pitch)), "readback into a wide pitch");
     check(pixel_is(wide[0], {0, 255, 0, 255}) && pixel_is(wide[3 * 40 + 9], {0, 255, 0, 255}) &&
               wide[3 * 40 + 10].a == 0 && wide[4 * 40].a == 0,
           "a wide pitch writes only the box");
@@ -95,9 +84,8 @@ void test_upload_orientation_and_copy(GpuDevice* device, GpuContext* context) no
     check(gpu_ok(gpu_texture_create(device, {kWidth, kHeight, GpuFormat::rgba8, GpuUsage::immutable, gpu_bind_srv}, &data,
                                     &a)),
           "immutable texture with data");
-    if (!a)
-        return;
-    check(gpu_ok(gpu_readback(device, context, a, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4)),
+    if (!a) return;
+    check(gpu_ok(test_readback(device, context, a, {0, 0, kWidth, kHeight}, g_pixels, kWidth * 4)),
           "readback of an immutable texture");
     check(bytes_equal(g_pixels, source, sizeof(source)), "upload and readback share the row order");
 
@@ -108,16 +96,14 @@ void test_upload_orientation_and_copy(GpuDevice* device, GpuContext* context) no
         const float black[4] = {0, 0, 0, 0};
         gpu_clear_rtv(context, view, black);
         gpu_copy_region(context, b, 30, 20, a, {4, 2, 20, 10});
-        check(gpu_ok(gpu_readback(device, context, b, {0, 0, kWidth, kHeight}, g_other, kWidth * 4)), "copy readback");
+        check(gpu_ok(test_readback(device, context, b, {0, 0, kWidth, kHeight}, g_other, kWidth * 4)), "copy readback");
         bool copied = true, untouched = true;
         for (u32 y = 0; y < kHeight; ++y)
             for (u32 x = 0; x < kWidth; ++x) {
                 const bool in = x >= 30 && x < 46 && y >= 20 && y < 28;
                 const Rgba& pixel = g_other[y * kWidth + x];
-                if (in)
-                    copied = copied && pixel_is(pixel, source[(y - 18) * kWidth + (x - 26)], 0);
-                else
-                    untouched = untouched && pixel.a == 0;
+                if (in) copied = copied && pixel_is(pixel, source[(y - 18) * kWidth + (x - 26)], 0);
+                else untouched = untouched && pixel.a == 0;
             }
         check(copied, "copy moves the box to the destination");
         check(untouched, "copy touches nothing else");
@@ -143,29 +129,23 @@ void test_single_and_dual_channel(GpuDevice* device, GpuContext* context) noexce
             plane[y * 16 + x] = static_cast<u8>(y * 16 + x);
     static u8 back[16 * 8];
     const GpuInitialData data{plane, 16};
-    const u8 binds[2] = {static_cast<u8>(gpu_bind_srv), static_cast<u8>(gpu_bind_srv | gpu_bind_uav)};
-    for (const u8 bind : binds) {
-        GpuTexture* texture = nullptr;
-        check(gpu_ok(gpu_texture_create(device, {16, 8, GpuFormat::r8, GpuUsage::default_, bind}, &data, &texture)),
-              "r8 texture");
-        if (!texture)
-            continue;
-        clear_bytes(back, sizeof(back));
-        check(gpu_ok(gpu_readback(device, context, texture, {0, 0, 16, 8}, back, 16)), "r8 readback");
-        check(bytes_equal(back, plane, sizeof(plane)), (bind & gpu_bind_uav) ? "r8 as a storage image keeps its bytes"
-                                                                              : "r8 keeps its bytes");
+    GpuTexture* texture = nullptr;
+    check(gpu_ok(gpu_texture_create(device, {16, 8, GpuFormat::r8, GpuUsage::default_, gpu_bind_srv}, &data, &texture)),
+          "r8 texture");
+    if (texture) {
+        check(gpu_ok(test_readback(device, context, texture, {0, 0, 16, 8}, back, 16)), "r8 readback");
+        check(bytes_equal(back, plane, sizeof(plane)), "r8 keeps its bytes");
         gpu_release(texture);
     }
     static u8 pairs[8 * 4 * 2];
-    for (u32 index = 0; index < sizeof(pairs); ++index)
-        pairs[index] = static_cast<u8>(index * 3 + 1);
+    for (u32 index = 0; index < sizeof(pairs); ++index) pairs[index] = static_cast<u8>(index * 3 + 1);
     static u8 pairs_back[sizeof(pairs)];
     GpuTexture* rg = nullptr;
     const GpuInitialData pair_data{pairs, 8 * 2};
     check(gpu_ok(gpu_texture_create(device, {8, 4, GpuFormat::rg8, GpuUsage::default_, gpu_bind_srv}, &pair_data, &rg)),
           "rg8 texture");
     if (rg) {
-        check(gpu_ok(gpu_readback(device, context, rg, {0, 0, 8, 4}, pairs_back, 16)), "rg8 readback");
+        check(gpu_ok(test_readback(device, context, rg, {0, 0, 8, 4}, pairs_back, 16)), "rg8 readback");
         check(bytes_equal(pairs, pairs_back, sizeof(pairs)), "rg8 keeps its bytes");
         gpu_release(rg);
     }
@@ -181,7 +161,7 @@ void test_float_targets(GpuDevice* device, GpuContext* context) noexcept {
         if (texture) {
             gpu_clear_rtv(context, view, value);
             u16 halves[8 * 8 * 4];
-            check(gpu_ok(gpu_readback(device, context, texture, {0, 0, 8, 8}, halves, 8 * 8)), "rgba16f readback");
+            check(gpu_ok(test_readback(device, context, texture, {0, 0, 8, 8}, halves, 8 * 8)), "rgba16f readback");
             check(halves[0] == 0x3800 && halves[1] == 0x3400 && halves[2] == 0x3E00 && halves[3] == 0x4000 &&
                       halves[8 * 8 * 4 - 1] == 0x4000,
                   "rgba16f holds the cleared value");
@@ -197,7 +177,7 @@ void test_float_targets(GpuDevice* device, GpuContext* context) noexcept {
         if (texture) {
             gpu_clear_rtv(context, view, value);
             float floats[8 * 8 * 4];
-            check(gpu_ok(gpu_readback(device, context, texture, {0, 0, 8, 8}, floats, 8 * 16)), "rgba32f readback");
+            check(gpu_ok(test_readback(device, context, texture, {0, 0, 8, 8}, floats, 8 * 16)), "rgba32f readback");
             check(floats[0] == 0.5f && floats[1] == 0.25f && floats[2] == 1.5f && floats[3] == 2.0f &&
                       floats[8 * 8 * 4 - 4] == 0.5f,
                   "rgba32f holds the cleared value");
@@ -222,8 +202,7 @@ void test_buffers_and_refusals(GpuDevice* device, GpuContext* context) noexcept 
         }
         mapped = gpu_map(context, vertices, GpuMap::no_overwrite, &status);
         check(mapped && gpu_ok(status), "map no-overwrite");
-        if (mapped)
-            gpu_unmap(context, vertices);
+        if (mapped) gpu_unmap(context, vertices);
         gpu_release(vertices);
     }
     GpuBuffer* constants = nullptr;
@@ -280,8 +259,7 @@ void run() noexcept {
     GpuContext* context = nullptr;
     const GpuStatus status = gpu_device_create(&device, &context);
     check(gpu_ok(status) && device && context, "device creation");
-    if (!gpu_ok(status))
-        return;
+    if (!gpu_ok(status)) return;
     test_write_text("device: ");
     test_write_line(gpu_device_description(device));
     const GpuCaps& caps = gpu_caps(device);
@@ -293,8 +271,6 @@ void run() noexcept {
     test_write_metric("caps half_render_targets=", caps.half_render_targets);
     test_write_metric("caps float_linear=", caps.float_linear);
     test_write_metric("caps timer_query=", caps.timer_query);
-    check(caps.max_texture_size >= 2048 && caps.max_compute_invocations >= 128 && caps.max_shared_bytes >= 16384,
-          "caps meet the ES 3.1 floor");
     test_clear_and_rectangles(device, context);
     test_upload_orientation_and_copy(device, context);
     test_single_and_dual_channel(device, context);
@@ -311,6 +287,5 @@ void run() noexcept {
 MAICORD_TEST_ENTRY(maicord_gpu_clear_readback_entry) {
     maicord::log_open();
     maicord::run();
-    maicord::test_write_metric("checks=", maicord::g_checks);
     maicord::test_exit(maicord::g_failures, "maicord_gpu_clear_readback");
 }

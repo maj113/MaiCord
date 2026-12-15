@@ -26,8 +26,7 @@ inline bool create_device(ID3D11Device** device, ID3D11DeviceContext** context) 
 
 inline bool write_file(const WCHAR* path, const void* data, DWORD bytes) noexcept {
     HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
     const bool ok = WriteFile(file, data, bytes, &written, nullptr) && written == bytes;
     CloseHandle(file);
@@ -43,8 +42,7 @@ inline u32 capture_prefix(const WCHAR* variable, WCHAR* path, u32 capacity) noex
 // Writes `data` to the prefix plus `suffix` (a short string such as L".atlas").
 inline bool write_capture(WCHAR* path, u32 prefix_length, const WCHAR* suffix, const void* data, u32 bytes) noexcept {
     u32 at = prefix_length;
-    for (; *suffix; ++suffix)
-        path[at++] = *suffix;
+    for (; *suffix; ++suffix) path[at++] = *suffix;
     path[at] = 0;
     return write_file(path, data, bytes);
 }
@@ -67,17 +65,14 @@ inline bool raw_buffer(ID3D11Device* device, const void* data, u32 bytes, ID3D11
     description.BindFlags = D3D11_BIND_SHADER_RESOURCE | (uav ? D3D11_BIND_UNORDERED_ACCESS : 0u);
     description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
     const D3D11_SUBRESOURCE_DATA initial{data, 0, 0};
-    if (FAILED(device->CreateBuffer(&description, data ? &initial : nullptr, buffer)))
-        return false;
+    if (FAILED(device->CreateBuffer(&description, data ? &initial : nullptr, buffer))) return false;
     D3D11_SHADER_RESOURCE_VIEW_DESC descriptor{};
     descriptor.Format = DXGI_FORMAT_R32_TYPELESS;
     descriptor.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
     descriptor.BufferEx.NumElements = bytes / 4;
     descriptor.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
-    if (FAILED(device->CreateShaderResourceView(*buffer, &descriptor, view)))
-        return false;
-    if (!uav)
-        return true;
+    if (FAILED(device->CreateShaderResourceView(*buffer, &descriptor, view))) return false;
+    if (!uav) return true;
     D3D11_UNORDERED_ACCESS_VIEW_DESC access{};
     access.Format = DXGI_FORMAT_R32_TYPELESS;
     access.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
@@ -94,8 +89,7 @@ inline bool typed_buffer(ID3D11Device* device, const u32* data, u32 count, ID3D1
     description.Usage = D3D11_USAGE_DEFAULT;
     description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     const D3D11_SUBRESOURCE_DATA initial{data, 0, 0};
-    if (FAILED(device->CreateBuffer(&description, &initial, buffer)))
-        return false;
+    if (FAILED(device->CreateBuffer(&description, &initial, buffer))) return false;
     D3D11_SHADER_RESOURCE_VIEW_DESC descriptor{};
     descriptor.Format = DXGI_FORMAT_R32_UINT;
     descriptor.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
@@ -113,8 +107,7 @@ inline bool read_back(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11
     description.MiscFlags = 0;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ID3D11Texture2D* staging = nullptr;
-    if (FAILED(device->CreateTexture2D(&description, nullptr, &staging)))
-        return false;
+    if (FAILED(device->CreateTexture2D(&description, nullptr, &staging))) return false;
     context->CopyResource(staging, source);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     const bool ok = SUCCEEDED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));

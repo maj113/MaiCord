@@ -13,8 +13,10 @@ namespace {
 GpuDevice g_device;
 GpuContext g_context;
 void* g_requested_display; // gpu_device_set_native_display: copied into the device by gpu_device_create
+// Resets this process's contexts caused, counted at present. A context made after one checks its buffer accesses: a
+// read past a buffer then gives zeros, as in Direct3D 11, instead of losing the GPU queue again (Mali).
+u32 g_guilty_resets;
 
-constexpr gl::Enum kContextLost = 0x0507;
 constexpr gl::Enum kOutOfMemory = 0x0505;
 
 u32 append(char* destination, u32 capacity, u32 used, const char* text) noexcept {
@@ -23,24 +25,24 @@ u32 append(char* destination, u32 capacity, u32 used, const char* text) noexcept
 
 bool open_display(GpuDevice& device) noexcept {
     egl::Int major = 0, minor = 0;
-    const char* client_extensions = device.egl.eglQueryString(egl::kNoDisplay, egl::kExtensions);
+#if !defined(__ANDROID__)
     // A window system connection first when the caller has one: surfaces can only be made on that display.
     if (device.native_display) {
         device.display = device.egl.eglGetPlatformDisplay(egl::kPlatformWaylandKhr, device.native_display, nullptr);
-        if (device.display && device.egl.eglInitialize(device.display, &major, &minor))
-            return true;
+        if (device.display && device.egl.eglInitialize(device.display, &major, &minor)) return true;
         device.display = nullptr;
         device.native_display = nullptr;
     }
+    const char* client_extensions = device.egl.eglQueryString(egl::kNoDisplay, egl::kExtensions);
     if (string_has_word(client_extensions, "EGL_MESA_platform_surfaceless")) {
         device.display = device.egl.eglGetPlatformDisplay(egl::kPlatformSurfacelessMesa, nullptr, nullptr);
-        if (device.display && device.egl.eglInitialize(device.display, &major, &minor))
-            return true;
+        if (device.display && device.egl.eglInitialize(device.display, &major, &minor)) return true;
         device.display = nullptr;
     }
+#endif
+    // The default display: Android's only one (window surfaces are made on it too), elsewhere the last resort.
     device.display = device.egl.eglGetDisplay(nullptr);
-    if (device.display && device.egl.eglInitialize(device.display, &major, &minor))
-        return true;
+    if (device.display && device.egl.eglInitialize(device.display, &major, &minor)) return true;
     device.display = nullptr;
     return false;
 }
@@ -66,9 +68,8 @@ bool make_current(GpuDevice& device) noexcept {
     if (!device.egl.eglBindAPI(egl::kOpenGlEsApi) ||
         !device.egl.eglChooseConfig(device.display, window ? attributes_window : attributes_surfaceless, candidates,
                                     window ? 32 : 1, &count) ||
-        count < 1) {
+        count < 1)
         return false;
-    }
     config = candidates[0];
     for (egl::Int i = 0; window && i < count; ++i) {
         egl::Int alpha = 1;
@@ -80,13 +81,31 @@ bool make_current(GpuDevice& device) noexcept {
     // A window config that has alpha is made opaque by the surface (EGL_EXT_present_opaque): the compositor ignores it.
     egl::Int config_alpha = 0;
     device.egl.eglGetConfigAttrib(device.display, config, egl::kAlphaSize, &config_alpha);
-    device.present_opaque = window && config_alpha > 0 &&
-                            string_has_word(device.egl.eglQueryString(device.display, egl::kExtensions),
-                                            "EGL_EXT_present_opaque");
-    const egl::Int context_attributes[] = {egl::kContextMajorVersion, 3, egl::kContextMinorVersion, 1, egl::kNone};
-    device.context = device.egl.eglCreateContext(device.display, config, egl::kNoContext, context_attributes);
-    if (!device.context)
-        return false;
+    const char* display_extensions = device.egl.eglQueryString(device.display, egl::kExtensions);
+    device.present_opaque = window && config_alpha > 0 && string_has_word(display_extensions, "EGL_EXT_present_opaque");
+    // A context that loses itself on a GPU reset reports the reset (glGetGraphicsResetStatus, polled at each present):
+    // the device then counts as lost and the renderer recovers on a new one. Without it a reset leaves a context that
+    // draws nothing (Mali: "CET: restart a new queue ... on device lost"). A driver without the robustness of its GL
+    // side refuses the attributes: the context is made without robust access, then without the reset strategy.
+    egl::Int context_attributes[] = {egl::kContextMajorVersion, 3, egl::kContextMinorVersion, 1,
+                                     egl::kContextResetNotificationStrategyExt, egl::kLoseContextOnResetExt,
+                                     egl::kNone, egl::kNone, egl::kNone};
+    device.reset_notification = string_has_word(display_extensions, "EGL_EXT_create_context_robustness");
+    if (device.reset_notification && g_guilty_resets) {
+        context_attributes[6] = egl::kContextOpenGlRobustAccessExt;
+        context_attributes[7] = egl::kTrue;
+        device.context = device.egl.eglCreateContext(device.display, config, egl::kNoContext, context_attributes);
+        LogEvent("robust_access_context").field("made", device.context ? 1u : 0u).write(LogLevel::warning, "gpu");
+        context_attributes[6] = egl::kNone;
+    }
+    if (device.reset_notification && !device.context)
+        device.context = device.egl.eglCreateContext(device.display, config, egl::kNoContext, context_attributes);
+    if (!device.context) {
+        device.reset_notification = false;
+        context_attributes[4] = egl::kNone;
+        device.context = device.egl.eglCreateContext(device.display, config, egl::kNoContext, context_attributes);
+    }
+    if (!device.context) return false;
     if (!device.egl.eglMakeCurrent(device.display, egl::kNoSurface, egl::kNoSurface, device.context)) {
         device.egl.eglDestroyContext(device.display, device.context);
         device.context = nullptr;
@@ -109,8 +128,7 @@ void describe(GpuDevice& device) noexcept {
 // The first of `names` the driver resolves, or null.
 void* first_proc(const GpuDevice& device, ConstSlice<const char*> names) noexcept {
     for (u32 index = 0; index < names.count; ++index)
-        if (void* function = device.egl.eglGetProcAddress(names[index]))
-            return function;
+        if (void* function = device.egl.eglGetProcAddress(names[index])) return function;
     return nullptr;
 }
 
@@ -131,8 +149,7 @@ void probe_caps(GpuDevice& device, bool es32) noexcept {
         u32 limit = 0;
         for (const char* digit = invocations; *digit >= '0' && *digit <= '9'; ++digit)
             limit = limit * 10 + static_cast<u32>(*digit - '0');
-        if (limit != 0 && limit < caps.max_compute_invocations)
-            caps.max_compute_invocations = limit;
+        if (limit != 0 && limit < caps.max_compute_invocations) caps.max_compute_invocations = limit;
     }
     api.glGetIntegerv(gl::kMaxComputeSharedMemorySize, &value);
     caps.max_shared_bytes = static_cast<u32>(value);
@@ -158,17 +175,17 @@ void probe_caps(GpuDevice& device, bool es32) noexcept {
     }
     caps.map_no_overwrite_on_srv = true; // glMapBufferRange with GL_MAP_UNSYNCHRONIZED_BIT
     const char* display_extensions = device.egl.eglQueryString(device.display, egl::kExtensions);
+#if !defined(__ANDROID__)
     caps.dmabuf_import = string_has_word(display_extensions, "EGL_EXT_image_dma_buf_import") &&
                          has_extension(api, "GL_OES_EGL_image");
-    caps.surface_damage = string_has_word(display_extensions, "EGL_KHR_swap_buffers_with_damage") ||
-                          string_has_word(display_extensions, "EGL_EXT_swap_buffers_with_damage");
+#endif
     caps.buffer_age = string_has_word(display_extensions, "EGL_EXT_buffer_age");
     device.egl.eglSwapBuffersWithDamage = nullptr;
-    if (caps.surface_damage) {
+    if (string_has_word(display_extensions, "EGL_KHR_swap_buffers_with_damage") ||
+        string_has_word(display_extensions, "EGL_EXT_swap_buffers_with_damage")) {
         const char* const damage_names[] = {"eglSwapBuffersWithDamageKHR", "eglSwapBuffersWithDamageEXT"};
         device.egl.eglSwapBuffersWithDamage =
             reinterpret_cast<decltype(device.egl.eglSwapBuffersWithDamage)>(first_proc(device, {damage_names, 2}));
-        caps.surface_damage = device.egl.eglSwapBuffersWithDamage != nullptr;
     }
     // Copies between textures (atlas growth, the animation backups, frame caches) need glCopyImageSubData: ES 3.2 has
     // it, 3.1 drivers have it as an extension; device creation refuses a driver with neither.
@@ -178,17 +195,31 @@ void probe_caps(GpuDevice& device, bool es32) noexcept {
         device.gl.glCopyImageSubData =
             reinterpret_cast<decltype(device.gl.glCopyImageSubData)>(first_proc(device, {copy_names, 3}));
     }
+    // A reset is reported only to a context that loses itself on one (make_current).
+    device.gl.glGetGraphicsResetStatus = nullptr;
+    if (device.reset_notification &&
+        (es32 || has_extension(api, "GL_KHR_robustness") || has_extension(api, "GL_EXT_robustness"))) {
+        const char* const reset_names[] = {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusKHR",
+                                           "glGetGraphicsResetStatusEXT"};
+        device.gl.glGetGraphicsResetStatus =
+            reinterpret_cast<decltype(device.gl.glGetGraphicsResetStatus)>(first_proc(device, {reset_names, 3}));
+    }
+#if defined(__ANDROID__)
+    // Only Adreno 6xx gives a storage texture a second allocation when an image store follows its first use
+    // (resources.cpp, store_first). The renderer string is "Adreno (TM) 619" and so on.
+    static constexpr char kAdreno6[] = "Adreno (TM) 6";
+    const char* renderer = reinterpret_cast<const char*>(api.glGetString(gl::kRenderer));
+    u32 matched = 0;
+    while (renderer && matched + 1 < sizeof(kAdreno6) && renderer[matched] == kAdreno6[matched]) ++matched;
+    device.store_first = matched + 1 == sizeof(kAdreno6);
+#endif
 }
 
 } // namespace
 
-GpuDevice& device() noexcept {
-    return g_device;
-}
+GpuDevice& device() noexcept { return g_device; }
 
-GpuContext& context() noexcept {
-    return g_context;
-}
+GpuContext& context() noexcept { return g_context; }
 
 void release_pack_text(GpuDevice& device) noexcept {
     if (device.pack_text) {
@@ -202,10 +233,9 @@ GpuStatus check_error(const char* where) noexcept {
     GpuStatus result = kGpuOk;
     for (u32 guard = 0; guard < 8; ++guard) {
         const gl::Enum error = d.gl.glGetError();
-        if (error == gl::kNoError)
-            break;
+        if (error == gl::kNoError) break;
         LogEvent(where).hex("gl_error", error).write(LogLevel::error, "gpu");
-        if (error == kContextLost) {
+        if (error == gl::kContextLost) {
             d.lost = true;
             result = kGpuDeviceLost;
         } else if (result == kGpuOk) {
@@ -215,12 +245,55 @@ GpuStatus check_error(const char* where) noexcept {
     return result;
 }
 
+GpuStatus check_reset(const char* where) noexcept {
+    GpuDevice& d = g_device;
+    if (d.gl.glGetGraphicsResetStatus && !d.lost) {
+        const gl::Enum reset = d.gl.glGetGraphicsResetStatus();
+        if (reset != gl::kNoError) {
+            LogEvent("context_reset").hex("status", reset).write(LogLevel::error, "gpu");
+            d.lost = true;
+            if (reset == gl::kGuiltyContextReset) ++g_guilty_resets;
+        }
+    }
+    const GpuStatus status = check_error(where);
+    return d.lost ? kGpuDeviceLost : status;
+}
+
 void flush_barriers() noexcept {
     GpuContext& c = g_context;
     if (c.pending_barriers) {
         g_device.gl.glMemoryBarrier(c.pending_barriers);
         c.pending_barriers = 0;
     }
+}
+
+void reserve_zero_uniforms(GpuDevice& device, u32 program) noexcept {
+    gl::Api& gl = device.gl;
+    gl::Int blocks = 0, largest = 0;
+    gl.glGetProgramiv(program, gl::kActiveUniformBlocks, &blocks);
+    for (gl::Int block = 0; block < blocks; ++block) {
+        gl::Int bytes = 0;
+        gl.glGetActiveUniformBlockiv(program, static_cast<gl::Uint>(block), gl::kUniformBlockDataSize, &bytes);
+        largest = bytes > largest ? bytes : largest;
+    }
+    const u32 bytes = static_cast<u32>(largest);
+    if (bytes <= device.zero_uniform_bytes) return;
+    void* zeros = heap_allocate(bytes, true);
+    if (!zeros) return;
+    // A new name: a binding of the old one could keep its old, smaller storage (resources.cpp, gpu_map).
+    if (device.zero_uniform_buffer) {
+        gl.glDeleteBuffers(1, &device.zero_uniform_buffer);
+        for (u32& applied : g_context.applied_uniform_buffer)
+            if (applied == device.zero_uniform_buffer) applied = kUnknown;
+        for (u32& applied : g_context.applied_storage_buffer)
+            if (applied == device.zero_uniform_buffer) applied = kUnknown;
+    }
+    gl.glGenBuffers(1, &device.zero_uniform_buffer);
+    gl.glBindBuffer(gl::kCopyWriteBuffer, device.zero_uniform_buffer);
+    gl.glBufferData(gl::kCopyWriteBuffer, bytes, zeros, gl::kStaticDraw);
+    heap_free(zeros);
+    device.buffer_bytes += bytes - device.zero_uniform_bytes;
+    device.zero_uniform_bytes = bytes;
 }
 
 bool texture_format(const GpuDevice& device, GpuFormat format, u8 bind, FormatInfo* info, bool* wide) noexcept {
@@ -244,27 +317,23 @@ bool texture_format(const GpuDevice& device, GpuFormat format, u8 bind, FormatIn
         *info = {gl::kRg8, gl::kRg, gl::kUnsignedByte, 2};
         return true;
     case GpuFormat::rgba16f:
-        if ((bind & gpu_bind_rtv) && !device.caps.half_render_targets)
-            return false;
+        if ((bind & gpu_bind_rtv) && !device.caps.half_render_targets) return false;
         *info = {gl::kRgba16f, gl::kRgba, gl::kHalfFloat, 8};
         return true;
     case GpuFormat::rgba32f:
-        if ((bind & gpu_bind_rtv) && !device.caps.float_render_targets)
-            return false;
+        if ((bind & gpu_bind_rtv) && !device.caps.float_render_targets) return false;
         *info = {gl::kRgba32f, gl::kRgba, gl::kFloat, 16};
         return true;
     case GpuFormat::r16:
     case GpuFormat::rg16:
         // Planes of an imported 10-bit picture only (gpu_video_plane_import): never made from memory.
-    case GpuFormat::r32_uint:
-        return false;
+    case GpuFormat::r32_uint: return false;
     }
     return false;
 }
 
 u32 texture_framebuffer(GpuTexture* texture) noexcept {
-    if (texture->framebuffer)
-        return texture->framebuffer;
+    if (texture->framebuffer) return texture->framebuffer;
     GpuDevice& d = g_device;
     GpuContext& c = g_context;
     u32 name = 0;
@@ -286,8 +355,11 @@ u32 texture_framebuffer(GpuTexture* texture) noexcept {
 
 } // namespace gles
 
-void gpu_device_set_native_display(void* native_display) {
-    gles::g_requested_display = native_display;
+void gpu_device_set_native_display(void* native_display) { gles::g_requested_display = native_display; }
+
+u32 fill_free_list(u16* list, u32 capacity) noexcept {
+    for (u32 index = 0; index < capacity; ++index) list[index] = static_cast<u16>(capacity - 1 - index);
+    return capacity;
 }
 
 namespace gles {
@@ -308,14 +380,12 @@ bool g_prestarted_device; // the device in use came from the worker
 
 GpuStatus create_device_here() noexcept {
     GpuDevice& d = gles::device();
-    if (d.created)
-        return kGpuFail;
+    if (d.created) return kGpuFail;
     clear_bytes(&d, static_cast<u32>(sizeof(d)));
     clear_bytes(&gles::context(), static_cast<u32>(sizeof(GpuContext)));
     d.native_display = gles::g_requested_display;
     GpuStatus status = load_libraries(&d);
-    if (!gpu_ok(status))
-        return status;
+    if (!gpu_ok(status)) return status;
     if (!open_display(d)) {
         log_write(LogLevel::error, "gpu", "EGL has no usable display");
         unload_libraries(&d);
@@ -342,12 +412,13 @@ GpuStatus create_device_here() noexcept {
         gpu_device_destroy(nullptr, nullptr);
         return kGpuUnsupported;
     }
-    // The background-effect composite blends with a second fragment output: GL_EXT_blend_func_extended.
-    if (!has_extension(d.gl, "GL_EXT_blend_func_extended")) {
-        log_write(LogLevel::error, "gpu", "the driver lacks GL_EXT_blend_func_extended");
-        gpu_device_destroy(nullptr, nullptr);
-        return kGpuUnsupported;
-    }
+    // The background-effect composite has a second fragment output, which most Mali and PowerVR drivers lack: there it
+    // runs as two programs of one output, and the renderer draws an adapted screen or add's cross-fade twice.
+    d.caps.dual_source_blend = has_extension(d.gl, "GL_EXT_blend_func_extended");
+    if (test_hook("MAICORD_GLES_NO_DUAL_SOURCE")) // tests only: the path of a driver without the extension
+        d.caps.dual_source_blend = false;
+    if (!d.caps.dual_source_blend)
+        log_write(LogLevel::info, "gpu", "the driver lacks GL_EXT_blend_func_extended: the effect composite uses two draws");
     d.gl.glDisable(gl::kDither);
     d.gl.glDisable(gl::kCullFace);
     d.gl.glDisable(gl::kDepthTest);
@@ -390,8 +461,7 @@ u32 prestart_worker(void*) noexcept {
     prestart.status = create_device_here();
     const bool made = gpu_ok(prestart.status);
     event_set(prestart.ready);
-    if (made && prestart.continuation)
-        prestart.continuation(&gles::device(), &gles::context());
+    if (made && prestart.continuation) prestart.continuation(&gles::device(), &gles::context());
     if (made) {
         // The context is current on this thread until it is let go; the owner takes it over in claim_context.
         GpuDevice& d = gles::device();
@@ -400,7 +470,6 @@ u32 prestart_worker(void*) noexcept {
     return 0;
 }
 
-// Waits for the worker to return and forgets it.
 void reap_prestart() noexcept {
     if (g_prestart.thread) {
         thread_wait(g_prestart.thread, 0xFFFFFFFFu);
@@ -413,14 +482,12 @@ void reap_prestart() noexcept {
 } // namespace
 
 void claim_context() noexcept {
-    if (!g_prestart.thread)
-        return;
+    if (!g_prestart.thread) return;
     GpuDevice& d = gles::device();
     thread_wait(g_prestart.thread, 0xFFFFFFFFu);
     thread_close(g_prestart.thread);
     g_prestart.thread = nullptr;
-    if (d.created)
-        d.egl.eglMakeCurrent(d.display, egl::kNoSurface, egl::kNoSurface, d.context);
+    if (d.created) d.egl.eglMakeCurrent(d.display, egl::kNoSurface, egl::kNoSurface, d.context);
 }
 
 } // namespace gles
@@ -440,8 +507,7 @@ GpuStatus gpu_device_create(GpuDevice** out_device, GpuContext** out_context) {
         reap_prestart(); // it failed: try again here, driver failures can be transient
     }
     const GpuStatus status = create_device_here();
-    if (!gpu_ok(status))
-        return status;
+    if (!gpu_ok(status)) return status;
     *out_device = &gles::device();
     *out_context = &gles::context();
     return kGpuOk;
@@ -450,8 +516,7 @@ GpuStatus gpu_device_create(GpuDevice** out_device, GpuContext** out_context) {
 void gpu_device_prestart(GpuDevicePrestartContinuation continuation) {
     using namespace gles;
     g_prestart.ready = event_create(true, false);
-    if (!g_prestart.ready)
-        return;
+    if (!g_prestart.ready) return;
     g_prestart.continuation = continuation;
     g_prestart.thread = thread_start(prestart_worker, nullptr, 1024u * 1024u, nullptr);
     if (!g_prestart.thread) {
@@ -460,14 +525,11 @@ void gpu_device_prestart(GpuDevicePrestartContinuation continuation) {
     }
 }
 
-void gpu_device_prestart_wait() {
-    gles::claim_context();
-}
+void gpu_device_prestart_wait() { gles::claim_context(); }
 
 void gpu_device_prestart_finish() {
     using namespace gles;
-    if (!g_prestart.ready)
-        return;
+    if (!g_prestart.ready) return;
     claim_context();
     const bool adopted = g_prestart.adopted;
     waitable_close(g_prestart.ready);
@@ -482,49 +544,35 @@ bool gpu_device_prestarted(const GpuDevice* device) {
 
 void gpu_device_destroy(GpuDevice** out_device, GpuContext** out_context) {
     GpuDevice& d = gles::device();
-    if (!d.display && !d.egl_library)
-        return;
+    if (!d.display && !d.egl_library) return;
     if (d.display) {
         gles::video_planes_shutdown(); // the EGLImages of decoded pictures go before the display
         d.egl.eglMakeCurrent(d.display, egl::kNoSurface, egl::kNoSurface, egl::kNoContext);
         // The GL objects of the context go with it.
-        if (d.context)
-            d.egl.eglDestroyContext(d.display, d.context);
+        if (d.context) d.egl.eglDestroyContext(d.display, d.context);
         d.egl.eglTerminate(d.display);
     }
     gles::release_pack_text(d);
     gles::unload_libraries(&d);
     clear_bytes(&d, static_cast<u32>(sizeof(d)));
     gles::g_prestarted_device = false;
-    if (out_device)
-        *out_device = nullptr;
-    if (out_context)
-        *out_context = nullptr;
+    if (out_device) *out_device = nullptr;
+    if (out_context) *out_context = nullptr;
 }
 
-const GpuCaps& gpu_caps(const GpuDevice* device) {
-    return device->caps;
-}
+const GpuCaps& gpu_caps(const GpuDevice* device) { return device->caps; }
 
-const char* gpu_device_description(const GpuDevice* device) {
-    return device->description;
-}
+const char* gpu_device_description(const GpuDevice* device) { return device->description; }
 
-bool gpu_device_lost(GpuDevice* device) {
-    return device->lost;
-}
+bool gpu_device_lost(GpuDevice* device) { return device->lost; }
 
 u64 gpu_adapter_key(const GpuDevice* device) {
     // The vendor, renderer and version strings name the GPU and its driver stack.
     return hash64_bytes(kHash64Seed, device->description, c_string_length(device->description));
 }
 
-GpuContext1* gpu_context_1(GpuContext* context) {
-    return context;
-}
+GpuContext1* gpu_context_1(GpuContext* context) { return context; }
 
-GpuDevice* gpu_context_device(GpuContext*) {
-    return &gles::device();
-}
+GpuDevice* gpu_context_device(GpuContext*) { return &gles::device(); }
 
 } // namespace maicord

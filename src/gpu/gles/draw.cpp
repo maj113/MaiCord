@@ -21,8 +21,7 @@ inline bool same_16_bytes(const void* left, const void* right) noexcept {
 }
 
 void bind_unit(GpuContext& context, u32 unit, u32 texture, u32 sampler) noexcept {
-    if (unit >= kGlesUnits)
-        return;
+    if (unit >= kGlesUnits) return;
     gl::Api& gl = api();
     if (context.applied_unit_texture[unit] != texture) {
         gl.glActiveTexture(gl::kTexture0 + unit);
@@ -36,8 +35,7 @@ void bind_unit(GpuContext& context, u32 unit, u32 texture, u32 sampler) noexcept
 }
 
 void bind_storage(GpuContext& context, u32 binding, u32 buffer) noexcept {
-    if (binding >= kGlesStorageBindings * 2)
-        return;
+    if (binding >= kGlesStorageBindings * 2) return;
     if (context.applied_storage_buffer[binding] != buffer) {
         api().glBindBufferBase(gl::kShaderStorageBuffer, binding, buffer);
         context.applied_storage_buffer[binding] = buffer;
@@ -52,9 +50,8 @@ void bind_resources(GpuContext& context, const GlesShader& shader, u32 stage) no
         switch (static_cast<GlesBindingKind>(row.kind)) {
         case GlesBindingKind::uniform_buffer: {
             const GpuBuffer* buffer = row.slot < kGlesConstantSlots ? context.constants[stage][row.slot] : nullptr;
-            const u32 name = buffer ? buffer->name : 0;
-            if (row.binding >= kGlesUniformBindings * 2)
-                break;
+            const u32 name = buffer ? buffer->name : gles::device().zero_uniform_buffer;
+            if (row.binding >= kGlesUniformBindings * 2) break;
             if (context.applied_uniform_buffer[row.binding] != name) {
                 gl.glBindBufferBase(gl::kUniformBuffer, row.binding, name);
                 context.applied_uniform_buffer[row.binding] = name;
@@ -76,7 +73,11 @@ void bind_resources(GpuContext& context, const GlesShader& shader, u32 stage) no
         }
         case GlesBindingKind::storage_srv: {
             const GpuSrv* view = row.slot < kGlesResourceSlots ? context.srvs[stage][row.slot] : nullptr;
-            bind_storage(context, row.binding, view && view->kind != GpuViewKind::texture ? view->buffer->name : 0);
+            // An empty slot reads the zero buffer, as an empty constant slot does: Mali's driver skips a dispatch
+            // whose storage block has no buffer, and writes nothing.
+            bind_storage(context, row.binding,
+                         view && view->kind != GpuViewKind::texture ? view->buffer->name
+                                                                    : gles::device().zero_uniform_buffer);
             break;
         }
         case GlesBindingKind::storage_uav: {
@@ -106,11 +107,9 @@ bool apply_graphics(GpuContext& context, u32 first_instance) noexcept {
         return false;
     }
     const u32 program = graphics_program(&context);
-    if (!program)
-        return false;
+    if (!program) return false;
     const u32 framebuffer = texture_framebuffer(context.target->texture);
-    if (!framebuffer)
-        return false;
+    if (!framebuffer) return false;
     flush_barriers();
     if (context.applied_draw_framebuffer != framebuffer) {
         gl.glBindFramebuffer(gl::kFramebuffer, framebuffer);
@@ -132,14 +131,11 @@ bool apply_graphics(GpuContext& context, u32 first_instance) noexcept {
     }
     if (!context.applied_blend_valid || context.applied_blend != context.blend ||
         (context.blend && !same_16_bytes(context.blend_factor, context.applied_blend_factor))) {
-        if (context.blend) {
-            gl::Enum source, destination, source_alpha, destination_alpha;
-            blend_factors(context.blend->desc, &source, &destination, &source_alpha, &destination_alpha);
+        if (const GpuBlend* blend = context.blend) {
             gl.glEnable(gl::kBlend);
-            gl.glBlendEquationSeparate(gl::kFuncAdd, gl::kFuncAdd);
-            gl.glBlendFuncSeparate(source, destination, source_alpha, destination_alpha);
+            gl.glBlendFuncSeparate(blend->source, blend->destination, blend->source_alpha, blend->destination_alpha);
             gl.glBlendColor(context.blend_factor[0], context.blend_factor[1], context.blend_factor[2],
-                            context.blend_factor[3]);
+                            blend->zero_constant_alpha ? 0.0f : context.blend_factor[3]);
             copy_bytes(context.applied_blend_factor, context.blend_factor, sizeof(float) * 4);
         } else {
             gl.glDisable(gl::kBlend);
@@ -193,6 +189,7 @@ u32 graphics_program(GpuContext* context) noexcept {
     gl.glGetProgramiv(program, gl::kLinkStatus, &linked);
     if (linked) {
         entry.name = program;
+        reserve_zero_uniforms(d, program);
     } else {
         char log[512];
         gl::Sizei length = 0;
@@ -219,9 +216,7 @@ u32 graphics_program(GpuContext* context) noexcept {
 
 } // namespace gles
 
-void gpu_set_render_target(GpuContext* context, GpuRtv* target) {
-    context->target = target;
-}
+void gpu_set_render_target(GpuContext* context, GpuRtv* target) { context->target = target; }
 
 void gpu_set_viewport(GpuContext* context, float x, float y, float width, float height) {
     context->viewport[0] = x;
@@ -230,22 +225,17 @@ void gpu_set_viewport(GpuContext* context, float x, float y, float width, float 
     context->viewport[3] = height;
 }
 
-void gpu_set_scissor(GpuContext* context, const GpuRect& rectangle) {
-    context->scissor = rectangle;
-}
+void gpu_set_scissor(GpuContext* context, const GpuRect& rectangle) { context->scissor = rectangle; }
 
 // Solid fill, no culling and the scissor test are the only rasterizer state; the device sets them once.
 void gpu_set_raster(GpuContext*, GpuRaster*) {}
 
 void gpu_set_blend(GpuContext* context, GpuBlend* blend, const float factor[4]) {
     context->blend = blend;
-    for (u32 index = 0; index < 4; ++index)
-        context->blend_factor[index] = factor ? factor[index] : 0.0f;
+    for (u32 index = 0; index < 4; ++index) context->blend_factor[index] = factor ? factor[index] : 0.0f;
 }
 
-void gpu_set_input_layout(GpuContext* context, GpuInputLayout* layout) {
-    context->layout = layout;
-}
+void gpu_set_input_layout(GpuContext* context, GpuInputLayout* layout) { context->layout = layout; }
 
 void gpu_set_vertex_buffer(GpuContext* context, GpuBuffer* buffer, u32 stride, u32 offset) {
     context->vertex_buffer = buffer;
@@ -253,17 +243,11 @@ void gpu_set_vertex_buffer(GpuContext* context, GpuBuffer* buffer, u32 stride, u
     context->vertex_offset = offset;
 }
 
-void gpu_set_shader(GpuContext* context, GpuVertexShader* shader) {
-    context->vertex_shader = shader;
-}
+void gpu_set_shader(GpuContext* context, GpuVertexShader* shader) { context->vertex_shader = shader; }
 
-void gpu_set_shader(GpuContext* context, GpuPixelShader* shader) {
-    context->pixel_shader = shader;
-}
+void gpu_set_shader(GpuContext* context, GpuPixelShader* shader) { context->pixel_shader = shader; }
 
-void gpu_set_shader(GpuContext* context, GpuComputeShader* shader) {
-    context->compute_shader = shader;
-}
+void gpu_set_shader(GpuContext* context, GpuComputeShader* shader) { context->compute_shader = shader; }
 
 void gpu_set_constants(GpuContext* context, GpuStage stage, u32 first, u32 count, GpuBuffer* const* buffers) {
     for (u32 index = 0; index < count; ++index)
@@ -283,28 +267,24 @@ void gpu_set_samplers(GpuContext* context, GpuStage stage, u32 first, u32 count,
 }
 
 void gpu_set_uavs(GpuContext* context, u32 first, u32 count, GpuUav* const* views) {
-    for (u32 index = 0; index < count; ++index)
-        context->uavs[first + index] = views[index];
+    for (u32 index = 0; index < count; ++index) context->uavs[first + index] = views[index];
 }
 
 void gpu_draw(GpuContext* context, u32 vertices, u32 first_vertex) {
-    if (!apply_graphics(*context, 0))
-        return;
+    if (!apply_graphics(*context, 0)) return;
     api().glDrawArrays(gl::kTriangleStrip, static_cast<gl::Int>(first_vertex), static_cast<gl::Sizei>(vertices));
 }
 
 void gpu_draw_instanced(GpuContext* context, u32 vertices, u32 instances, u32 first_vertex, u32 first_instance) {
     // ES 3.1 has no base instance: apply_graphics moves the vertex buffer binding by first_instance records, which
     // leaves SV_InstanceID counting from zero in every API.
-    if (!apply_graphics(*context, first_instance))
-        return;
+    if (!apply_graphics(*context, first_instance)) return;
     api().glDrawArraysInstanced(gl::kTriangleStrip, static_cast<gl::Int>(first_vertex),
                                 static_cast<gl::Sizei>(vertices), static_cast<gl::Sizei>(instances));
 }
 
 void gpu_dispatch(GpuContext* context, u32 x, u32 y, u32 z) {
-    if (!context->compute_shader)
-        return;
+    if (!context->compute_shader) return;
     gl::Api& gl = api();
     flush_barriers();
     const u32 program = context->compute_shader->name;

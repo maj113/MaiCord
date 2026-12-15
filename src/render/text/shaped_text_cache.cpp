@@ -5,7 +5,6 @@
 #include "maicord/core/scratch_pages.hpp"
 #include <stddef.h>
 
-
 namespace maicord {
 namespace {
 
@@ -30,7 +29,6 @@ u64 request_hash(const ShapedTextCacheRequest& request) noexcept {
     static_assert(offsetof(TextSystem, tracking) == offsetof(TextSystem, em_size) + 4 &&
                   offsetof(ShapedTextCacheRequest, maximum_height) ==
                       offsetof(ShapedTextCacheRequest, maximum_width) + 4);
-    // One block of words for every scalar of the key.
     const u64 scalars[] = {
         reinterpret_cast<usize>(system.native_text) ^ system.native_format,
         reinterpret_cast<usize>(system.typography),
@@ -69,11 +67,9 @@ ShapedTextCacheEntry* find_in(ShapedTextGeneration& generation, const ShapedText
                               u64 hash) noexcept {
     for (u32 probe = 0; probe < kShapedTextCacheBuckets; ++probe) {
         const u16 slot = generation.buckets[(hash + probe) & (kShapedTextCacheBuckets - 1)];
-        if (!slot)
-            return nullptr;
+        if (!slot) return nullptr;
         ShapedTextCacheEntry& entry = generation.entries[slot - 1u];
-        if (entry_matches(generation, entry, request, hash))
-            return &entry;
+        if (entry_matches(generation, entry, request, hash)) return &entry;
     }
     return nullptr;
 }
@@ -100,8 +96,7 @@ void clear_generation(ShapedTextGeneration& generation) noexcept {
     ShapedText view; // Reset reads only the ownership fields assigned below.
     for (u32 index = 0; index < generation.entry_count; ++index) {
         ShapedTextCacheEntry& entry = generation.entries[index];
-        if (entry.moved)
-            continue;
+        if (entry.moved) continue;
         // Reset releases only the runs and session; no rendering view is needed.
         view.runs = generation.runs + entry.first_run;
         view.run_count = entry.run_count;
@@ -177,15 +172,13 @@ ShapedTextCache* shaped_text_cache_create() noexcept {
 }
 
 void shaped_text_cache_clear(ShapedTextCache* cache) noexcept {
-    if (!cache)
-        return;
+    if (!cache) return;
     clear_generation(cache->generations[0]);
     clear_generation(cache->generations[1]);
 }
 
 void shaped_text_cache_destroy(ShapedTextCache** cache) noexcept {
-    if (!*cache)
-        return;
+    if (!*cache) return;
     shaped_text_cache_clear(*cache);
     pages_release(*cache);
     *cache = nullptr;
@@ -203,9 +196,7 @@ bool shaped_text_cache_find(ShapedTextCache* cache, const ShapedTextCacheRequest
     }
     ShapedTextGeneration& older = cache->generations[cache->current ^ 1u];
     ShapedTextCacheEntry* entry = find_in(older, request, *hash);
-    if (!entry) {
-        return false;
-    }
+    if (!entry) return false;
     const u32 key_count = entry->text_bytes + entry->style_count * static_cast<u32>(sizeof(TextStyleSpan)) +
                           entry->hit_span_count * static_cast<u32>(sizeof(TextHitSpan));
     // Promotion never retires a generation, so the older copy stays valid when full.
@@ -234,12 +225,10 @@ bool shaped_text_cache_insert(ShapedTextCache* cache, const ShapedTextCacheReque
         cache->current ^= 1u;
         clear_generation(cache->generations[cache->current]);
         if (!fits(cache->generations[cache->current], key_count, shaped->glyph_count, shaped->run_count,
-                  shaped->decoration_count, shaped->hit_region_count)) {
+                  shaped->decoration_count, shaped->hit_region_count))
             return false;
-        }
     }
     ShapedTextGeneration& generation = cache->generations[cache->current];
-    // Assemble the exact key in place, then publish the entry over it.
     u8* key_bytes = generation.key_bytes + generation.key_byte_count;
     copy_bytes(key_bytes, request.text.data, request.text.bytes);
     copy_bytes(key_bytes + request.text.bytes, request.styles.data, style_bytes);

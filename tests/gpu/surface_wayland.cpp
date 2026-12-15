@@ -5,7 +5,7 @@
 //
 // Runs against a compositor (opt-in like the window tests: tools/test_gpu_surface.sh starts headless sway, takes a
 // grim screenshot and checks it against the scene). MAICORD_SURFACE_HOLD_MS (default 2500) is how long it presents.
-// Exit status: 0 pass, 1 fail, 77 skipped (no compositor), as ctest's SKIP_RETURN_CODE expects.
+// Exit status: 0 pass, 1 fail, 77 skipped (no compositor), the case's SKIP status.
 #include "maicord/core/log.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/gpu/api.hpp"
@@ -13,7 +13,7 @@
 #include "maicord/platform/window/wayland.hpp"
 #include "maicord/platform/window/window.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 #include "../support/wayland_backend_state.hpp"
 #include "ui_quads_scene.hpp"
 
@@ -26,27 +26,19 @@ constexpr float kSquare = 20.0f;
 
 Window g_window;
 GpuSurface g_surface;
-u32 g_failures;
 u32 g_frame_callbacks;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 void sink(const WindowEvent&, WindowEventResult*) noexcept {}
 
 void frame_listener(u32) noexcept {
     ++g_frame_callbacks;
-    if (g_surface.impl)
-        gpu_surface_frame_callback(&g_surface);
+    if (g_surface.impl) gpu_surface_frame_callback(&g_surface);
 }
 
 u32 parse_milliseconds(const char* text, u32 fallback) noexcept {
-    if (!text || !text[0])
-        return fallback;
+    if (!text || !text[0]) return fallback;
     u32 value = 0;
-    for (; *text >= '0' && *text <= '9'; ++text)
-        value = value * 10 + static_cast<u32>(*text - '0');
+    for (; *text >= '0' && *text <= '9'; ++text) value = value * 10 + static_cast<u32>(*text - '0');
     return value;
 }
 
@@ -106,8 +98,7 @@ void draw_frame(GpuContext* context, const Scene& scene, u32 width, u32 height, 
     copy_bytes(quads, ui_quads::kQuads, sizeof(ui_quads::kQuads));
     quads[ui_quads::kQuadCount] = {{square_x, 140, square_x + kSquare, 140 + kSquare}, {1, 1, 1, 1}, {0, 0, 0, 0}, {4, 0, 0, 0}};
     void* mapped = gpu_map(context, scene.instances, GpuMap::discard, nullptr);
-    if (!mapped)
-        return;
+    if (!mapped) return;
     copy_bytes(mapped, quads, sizeof(quads));
     gpu_unmap(context, scene.instances);
     const ui_quads::FrameConstants constants = ui_quads::frame_constants(width, height, dpi);
@@ -144,17 +135,14 @@ void run() noexcept {
     info.client_width_dips = kClientWidthDips;
     info.client_height_dips = kClientHeightDips;
     info.visible = true;
-    if (!window_create(info, sink, &g_window)) {
-        skip("the window cannot be created (no usable compositor)");
-    }
+    if (!window_create(info, sink, &g_window)) skip("the window cannot be created (no usable compositor)");
     const WindowPumpHooks hooks{};
     // Until the compositor has configured the window.
     WaylandSurfaceInfo surface_info{};
     for (u32 attempt = 0; attempt < 50; ++attempt) {
         window_wait(nullptr, 0, 100, 0);
         window_pump(256, 2000, hooks);
-        if (window_wayland_info(g_window, &surface_info) && surface_info.width_px > 0)
-            break;
+        if (window_wayland_info(g_window, &surface_info) && surface_info.width_px > 0) break;
     }
     check(window_wayland_info(g_window, &surface_info) && surface_info.display && surface_info.surface &&
               surface_info.width_px > 0 && surface_info.height_px > 0,
@@ -172,7 +160,6 @@ void run() noexcept {
         test_write_text("device: ");
         test_write_line(gpu_device_description(device));
         test_write_metric("caps buffer_age=", gpu_caps(device).buffer_age);
-        test_write_metric("caps surface_damage=", gpu_caps(device).surface_damage);
         check(create_scene(device, &scene), "scene resources");
         const GpuSurfaceDesc description{surface_info.surface, surface_info.width_px, surface_info.height_px, window_metrics(g_window).dpi};
         check(gpu_ok(gpu_surface_create(device, description, &g_surface)), "surface creation");
@@ -196,8 +183,8 @@ void run() noexcept {
                 previous_x = -1.0f;
                 ++resizes;
             }
-            if (!(waited.ready_mask & 1) && presented > 0)
-                continue;
+            // The permit as the client's loop takes it: the waitable, or the flag a frame callback set.
+            if (!(waited.ready_mask & 1) && !gpu_frame_try_acquire(&g_surface) && presented > 0) continue;
             const u32 dpi = window_metrics(g_window).dpi;
             const float x = 8.0f + static_cast<float>((presented * 7) % 380);
             draw_frame(context, scene, width, height, dpi, x);
@@ -214,10 +201,8 @@ void run() noexcept {
             window_frame_callback_request(g_window);
             const GpuStatus status = gpu_surface_present(&g_surface, 0, previous_x >= 0.0f ? damage : nullptr,
                                                          previous_x >= 0.0f ? count : 0);
-            if (gpu_ok(status))
-                ++presented;
-            else
-                ++failed_presents;
+            if (gpu_ok(status)) ++presented;
+            else ++failed_presents;
             previous_x = x;
         }
     }

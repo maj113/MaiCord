@@ -1,8 +1,9 @@
 // The Direct3D 11 side of the ui_quads scene (ui_quads_scene.hpp): the draw pipeline's own shaders, states and
 // buffers draw the quads into an RGBA8 target, and the result must match tests/gpu/golden/ui_quads.png, which the
-// OpenGL ES test (ui_quads.cpp) reproduces on Linux. To renew the golden after a shader or scene change, run with
-// MAICORD_GPU_QUAD_CAPTURE=<file> set: the render is written there as raw RGBA bytes (kWidth * kHeight * 4) and
-// tools/update_gpu_goldens.py turns it into the PNG.
+// OpenGL ES test (ui_quads.cpp) reproduces on Linux; the slow ramp of the scene header, drawn on its own target, must
+// follow its ramp row by row. To renew the golden after a shader or scene change, run with
+// MAICORD_GPU_QUAD_CAPTURE=<file> set: the renders are written there as raw RGBA bytes (<file>, kWidth * kHeight * 4,
+// and <file>.ramp) and tools/update_gpu_goldens.py turns the first into the PNG.
 #include "maicord/render/d3d11/draw_pipeline.hpp"
 #include "d3d_harness.hpp"
 #include "ui_quads_scene.hpp"
@@ -20,23 +21,18 @@ alignas(16) constexpr u8 kGolden[] = {
 
 u8 g_pixels[ui_quads::kWidth * ui_quads::kHeight * 4];
 u8 g_golden[ui_quads::kWidth * ui_quads::kHeight * 4];
+u8 g_ramp[ui_quads::kRampWidth * ui_quads::kRampHeight * 4];
 
 using d3d_harness::fail;
 
-bool run() noexcept {
-    ID3D11Device* device = nullptr;
-    ID3D11DeviceContext* context = nullptr;
-    if (!d3d_harness::create_device(&device, &context))
-        return fail("no Direct3D 11 device");
-
-    D3D11DrawPipelineOwner pipeline{};
-    const D3D11DrawPipelineConfig config{64, 16, 48, 16, 48, 16};
-    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok())
-        return fail("draw pipeline creation");
-
+// Draws `count` quads over a cleared width x height RGBA8 target, with the frame constants of that size at the group
+// `opacity`, and reads the target back into `pixels`.
+bool draw(ID3D11Device* device, ID3D11DeviceContext* context, const D3D11DrawPipelineOwner& pipeline, u32 stride,
+          ID3D11Buffer* background, u32 width, u32 height, float opacity, const ui_quads::Quad* quads, u32 count,
+          u8* pixels) noexcept {
     D3D11_TEXTURE2D_DESC description{};
-    description.Width = ui_quads::kWidth;
-    description.Height = ui_quads::kHeight;
+    description.Width = width;
+    description.Height = height;
     description.MipLevels = description.ArraySize = description.SampleDesc.Count = 1;
     description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     description.Usage = D3D11_USAGE_DEFAULT;
@@ -47,14 +43,12 @@ bool run() noexcept {
         FAILED(device->CreateRenderTargetView(target, nullptr, &view)))
         return fail("render target");
 
-    ID3D11Buffer* background = nullptr;
-    if (!d3d_harness::constant_buffer(device, &ui_quads::kBackground, sizeof(ui_quads::kBackground), &background))
-        return fail("background constants");
-    const ui_quads::FrameConstants frame = ui_quads::frame_constants();
+    ui_quads::FrameConstants frame = ui_quads::frame_constants(width, height);
+    frame.opacity = opacity;
     context->UpdateSubresource(pipeline.ui_frame_buffer, 0, nullptr, &frame, 0, 0);
 
-    const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(ui_quads::kWidth), static_cast<float>(ui_quads::kHeight), 0, 1};
-    const D3D11_RECT scissor{0, 0, static_cast<LONG>(ui_quads::kWidth), static_cast<LONG>(ui_quads::kHeight)};
+    const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    const D3D11_RECT scissor{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
     const float blend_factor[4]{};
     context->OMSetRenderTargets(1, &view, nullptr);
     context->ClearRenderTargetView(view, ui_quads::kClear);
@@ -67,34 +61,59 @@ bool run() noexcept {
     context->PSSetConstantBuffers(0, 2, pixel_constants);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context->Map(pipeline.ui_instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+    if (FAILED(context->Map(pipeline.instance_ring, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         return fail("instance buffer map");
-    copy_bytes(mapped.pData, ui_quads::kQuads, sizeof(ui_quads::kQuads));
-    context->Unmap(pipeline.ui_instance_buffer, 0);
-    const UINT stride = config.ui_instance_stride, offset = 0;
+    copy_bytes(mapped.pData, quads, count * sizeof(ui_quads::Quad));
+    context->Unmap(pipeline.instance_ring, 0);
+    const UINT offset = 0;
     context->IASetInputLayout(pipeline.ui_input_layout);
-    context->IASetVertexBuffers(0, 1, &pipeline.ui_instance_buffer, &stride, &offset);
+    context->IASetVertexBuffers(0, 1, &pipeline.instance_ring, &stride, &offset);
     context->VSSetShader(pipeline.ui_vertex_shader, nullptr, 0);
     context->PSSetShader(pipeline.ui_pixel_shader, nullptr, 0);
-    context->DrawInstanced(4, ui_quads::kQuadCount, 0, 0);
+    context->DrawInstanced(4, count, 0, 0);
 
-    if (!d3d_harness::read_back(device, context, target, ui_quads::kWidth, ui_quads::kHeight, 4, g_pixels))
-        return fail("frame readback");
-
-    com_release(background);
+    const bool read = d3d_harness::read_back(device, context, target, width, height, 4, pixels);
     com_release(view);
     com_release(target);
+    return read || fail("frame readback");
+}
+
+bool run() noexcept {
+    ID3D11Device* device = nullptr;
+    ID3D11DeviceContext* context = nullptr;
+    if (!d3d_harness::create_device(&device, &context)) return fail("no Direct3D 11 device");
+
+    D3D11DrawPipelineOwner pipeline{};
+    const D3D11DrawPipelineConfig config{64, 48, 64, 16 * 64};
+    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok()) return fail("draw pipeline creation");
+
+    ID3D11Buffer* background = nullptr;
+    if (!d3d_harness::constant_buffer(device, &ui_quads::kBackground, sizeof(ui_quads::kBackground), &background))
+        return fail("background constants");
+    if (!draw(device, context, pipeline, config.ui_instance_stride, background, ui_quads::kWidth, ui_quads::kHeight,
+              ui_quads::kOpacity, ui_quads::kQuads, ui_quads::kQuadCount, g_pixels) ||
+        !draw(device, context, pipeline, config.ui_instance_stride, background, ui_quads::kRampWidth,
+              ui_quads::kRampHeight, 1, &ui_quads::kRamp, 1, g_ramp))
+        return false;
+
+    com_release(background);
     d3d11_draw_pipeline_release(&pipeline);
     com_release(context);
     com_release(device);
 
+    // The ramp's row means follow it: the gradient is dithered, not banded.
+    const u32 band = ui_quads::ramp_band_error(g_ramp);
+    test_write_metric("ramp band error (centi-levels)=", band);
+
     WCHAR path[520];
-    if (d3d_harness::capture_prefix(L"MAICORD_GPU_QUAD_CAPTURE", path, 520)) {
-        if (!d3d_harness::write_file(path, g_pixels, sizeof(g_pixels)))
+    if (const u32 prefix = d3d_harness::capture_prefix(L"MAICORD_GPU_QUAD_CAPTURE", path, 520)) {
+        if (!d3d_harness::write_file(path, g_pixels, sizeof(g_pixels)) ||
+            !d3d_harness::write_capture(path, prefix, L".ramp", g_ramp, sizeof(g_ramp)))
             return fail("the capture file cannot be written");
         test_write_line("PASS captured the ui quads scene");
         return true;
     }
+    if (band > ui_quads::kRampBandLimit) return fail("the slow gradient shows bands");
     if (!ui_quads::decode_png({kGolden, sizeof(kGolden)}, g_golden))
         return fail("the golden PNG does not decode");
     const ui_quads::Difference difference = ui_quads::compare(g_pixels, g_golden);
@@ -103,13 +122,11 @@ bool run() noexcept {
     test_write_metric("pixels over tolerance=", difference.over_tolerance);
     if (!ui_quads::within_tolerance(difference))
         return fail("the render differs from tests/gpu/golden/ui_quads.png");
-    test_write_line("PASS ui quads match the golden");
+    test_write_line("PASS ui quads match the golden, the slow gradient is dithered");
     return true;
 }
 
 } // namespace
 } // namespace maicord
 
-extern "C" void maicord_gpu_ui_quads_windows_entry() {
-    maicord::test_process_exit(maicord::run() ? 0 : 1);
-}
+extern "C" void maicord_gpu_ui_quads_windows_entry() { maicord::test_process_exit(maicord::run() ? 0 : 1); }

@@ -10,9 +10,7 @@ struct MediaAtlasHandle {
     u16 generation;
 };
 
-enum MediaAtlasEntryFlags : u8 {
-    media_atlas_entry_decoded_animation = 1u << 0,
-};
+enum MediaAtlasEntryFlags : u8 { media_atlas_entry_decoded_animation = 1u << 0 };
 
 struct MediaAtlasEntry {
     MediaAssetKey key;
@@ -83,14 +81,7 @@ consteval bool media_atlas_profile_pools_fit() {
 }
 static_assert(media_atlas_profile_pools_fit(), "a profile pool slot no longer fits a page with its padding");
 
-enum class MediaAtlasError : u8 {
-    none,
-    invalid_input,
-    not_found,
-    too_large,
-    no_capacity,
-    corrupt_state,
-};
+enum class MediaAtlasError : u8 { none, invalid_input, not_found, too_large, no_capacity, corrupt_state };
 
 struct MediaAtlasResult {
     MediaAtlasHandle handle;
@@ -103,9 +94,7 @@ struct MediaAtlasResult {
     bool cached;
     bool atlas_reset;
 
-    constexpr bool ok() const noexcept {
-        return error == MediaAtlasError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MediaAtlasError::none; }
 };
 
 // Every array is freshly committed zero pages (kSlotIndexEmpty is zero) and is left untouched. The atlas is then

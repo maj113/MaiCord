@@ -19,13 +19,7 @@ struct AnimationFrameCacheKey {
     u64 content_identity;
 };
 
-enum class AnimationFrameCacheKind : u8 {
-    none,
-    apng,
-    gif,
-    animated_webp,
-    lottie,
-};
+enum class AnimationFrameCacheKind : u8 { none, apng, gif, animated_webp, lottie };
 
 union AnimationFrameCacheControl {
     ApngFrame apng;
@@ -93,9 +87,7 @@ struct AnimationFrameCacheResult {
     AnimationFrameCacheError error;
     bool cached;
 
-    constexpr bool ok() const noexcept {
-        return error == AnimationFrameCacheError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AnimationFrameCacheError::none; }
 };
 
 bool animation_frame_cache_initialize(

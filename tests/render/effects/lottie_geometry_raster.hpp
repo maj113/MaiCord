@@ -18,8 +18,7 @@ struct Edges {
     float cx, cy, sx, sy;
 
     bool add(float x0, float y0, float x1, float y1) noexcept {
-        if (count == capacity)
-            return false;
+        if (count == capacity) return false;
         data[count++] = {x0, y0, x1, y1};
         return true;
     }
@@ -65,20 +64,15 @@ bool rasterize(Arena* arena, const Edges& edges, float extent, bool even_odd, Co
     const ArenaMark mark = arena_mark(arena);
     const float cell = extent / Grid;
     u32* start = arena_allocate<u32>(arena, Grid + 2);
-    if (!start)
-        return false;
-    for (u32 r = 0; r < Grid + 2; ++r)
-        start[r] = 0;
+    if (!start) return false;
+    for (u32 r = 0; r < Grid + 2; ++r) start[r] = 0;
     const auto rows = [&](const Edge& e, i32& first, i32& last) noexcept {
         const float low = e.y0 < e.y1 ? e.y0 : e.y1, high = e.y0 < e.y1 ? e.y1 : e.y0;
         first = static_cast<i32>(low / cell);
         last = static_cast<i32>(high / cell);
-        if (low < 0)
-            first = 0;
-        if (first < 0)
-            first = 0;
-        if (last >= static_cast<i32>(Grid))
-            last = Grid - 1;
+        if (low < 0) first = 0;
+        if (first < 0) first = 0;
+        if (last >= static_cast<i32>(Grid)) last = Grid - 1;
         return first <= last && high >= 0 && low < extent;
     };
     for (u32 i = 0; i < edges.count; ++i) {
@@ -87,16 +81,14 @@ bool rasterize(Arena* arena, const Edges& edges, float extent, bool even_odd, Co
             for (i32 r = first; r <= last; ++r)
                 ++start[r + 1];
     }
-    for (u32 r = 0; r < Grid; ++r)
-        start[r + 1] += start[r];
+    for (u32 r = 0; r < Grid; ++r) start[r + 1] += start[r];
     u32* list = arena_allocate<u32>(arena, start[Grid] + 1);
     u32* fill = arena_allocate<u32>(arena, Grid);
     if (!list || !fill) {
         arena_rewind(arena, mark);
         return false;
     }
-    for (u32 r = 0; r < Grid; ++r)
-        fill[r] = start[r];
+    for (u32 r = 0; r < Grid; ++r) fill[r] = start[r];
     for (u32 i = 0; i < edges.count; ++i) {
         i32 first, last;
         if (rows(edges.data[i], first, last))
@@ -107,8 +99,7 @@ bool rasterize(Arena* arena, const Edges& edges, float extent, bool even_odd, Co
     float xs[4096];
     signed char winding[4096];
     for (u32 r = 0; r < Grid; ++r) {
-        for (u32 c = 0; c < Grid; ++c)
-            row[c] = 0;
+        for (u32 c = 0; c < Grid; ++c) row[c] = 0;
         for (u32 s = 0; s < sub_scanlines; ++s) {
             const float y = (static_cast<float>(r) + (static_cast<float>(s) + .5f) / sub_scanlines) * cell;
             u32 n = 0;
@@ -116,8 +107,7 @@ bool rasterize(Arena* arena, const Edges& edges, float extent, bool even_odd, Co
                 const Edge& e = edges.data[list[k]];
                 const bool down = e.y1 > e.y0;
                 const float low = down ? e.y0 : e.y1, high = down ? e.y1 : e.y0;
-                if (!(y >= low && y < high))
-                    continue;
+                if (!(y >= low && y < high)) continue;
                 const float x = e.x0 + (e.x1 - e.x0) * ((y - e.y0) / (e.y1 - e.y0));
                 u32 at = n++;
                 while (at && xs[at - 1] > x) {
@@ -131,18 +121,15 @@ bool rasterize(Arena* arena, const Edges& edges, float extent, bool even_odd, Co
             i32 w = 0;
             for (u32 k = 0; k + 1 < n; ++k) {
                 w += winding[k];
-                if (even_odd ? (w & 1) == 0 : w == 0)
-                    continue;
+                if (even_odd ? (w & 1) == 0 : w == 0) continue;
                 float a = xs[k], b = xs[k + 1];
-                if (b <= 0 || a >= extent)
-                    continue;
+                if (b <= 0 || a >= extent) continue;
                 a = a < 0 ? 0 : a;
                 b = b > extent ? extent : b;
                 const u32 first = static_cast<u32>(a / cell), last = static_cast<u32>(b / cell);
                 for (u32 c = first; c <= last && c < Grid; ++c) {
                     const float lo = a > c * cell ? a : c * cell, hi = b < (c + 1) * cell ? b : (c + 1) * cell;
-                    if (hi > lo)
-                        row[c] += (hi - lo) / cell;
+                    if (hi > lo) row[c] += (hi - lo) / cell;
                 }
             }
         }

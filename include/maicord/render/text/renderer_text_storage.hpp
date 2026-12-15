@@ -27,14 +27,7 @@ struct GlyphDrawBatch {
     u32 quad_count;
 };
 
-enum class RendererTextBuildError : u8 {
-    none,
-    invalid_state,
-    layout,
-    shape,
-    capacity,
-    atlas,
-};
+enum class RendererTextBuildError : u8 { none, invalid_state, layout, shape, capacity, atlas };
 
 struct RendererTextStorage {
     GlyphQuad* quads;

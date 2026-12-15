@@ -19,10 +19,10 @@ layout(std140, binding = 0) uniform Vp8AtlasConstants {
 
 layout(std430, binding = 0) readonly buffer Yuv { uint vp8_yuv[]; }; //! t0
 layout(std430, binding = 1) readonly buffer Alpha { uint vp8_alpha[]; }; //! t1
-// ES 3.1 images of this format are either read-only or write-only: the atlas is bound twice, and the over-blend reads
-// through the second view.
+// ES 3.1 images of this format are either read-only or write-only: the atlas (u0) is bound twice, and the over-blend
+// reads through the second view.
 layout(rgba8, binding = 0) uniform writeonly highp image2D media_atlas; //! u0
-layout(rgba8, binding = 1) uniform readonly highp image2D media_atlas_read; //! u1
+layout(rgba8, binding = 1) uniform readonly highp image2D media_atlas_read; //! u0
 
 // Chroma samples x and x + step (0 or 1) of row y, U in the low and V in the high halfword, so the upsampling filters
 // both planes at once (libwebp's LOAD_UV): no halfword of its sums exceeds 16 bits. The HLSL reads x + 1 always (a raw
@@ -50,8 +50,10 @@ void main() {
     uint luma = vp8_yuv[y * luma_stride + x];
     uint alpha = 255u;
     if (has_alpha != 0u) {
+        // An opaque image leaves t1 on a small zero buffer, and Mali may read here ahead of the branch (Arm erratum
+        // 3779191): the word stays inside whatever t1 holds.
         uint address = y * image_width + x;
-        alpha = (vp8_alpha[address >> 2u] >> ((address & 3u) * 8u)) & 255u;
+        alpha = (vp8_alpha[min(address >> 2u, uint(vp8_alpha.length()) - 1u)] >> ((address & 3u) * 8u)) & 255u;
     }
     // Over-blend onto a premultiplied destination: a transparent source leaves it unchanged (and needs no other read)
     // and an opaque one replaces it, so only alpha 1..254 reads the atlas.

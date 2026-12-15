@@ -4,9 +4,7 @@ namespace maicord {
 namespace {
 
 // A NaN fails every compare, so the bounds alone reject it. The checks combine with `&` (ui_rect_valid does too).
-inline bool unit_value(float value) noexcept {
-    return (value >= 0.0f) & (value <= 1.0f);
-}
+inline bool unit_value(float value) noexcept { return (value >= 0.0f) & (value <= 1.0f); }
 
 inline bool valid_clip(UiRect rectangle) noexcept {
     return ui_coordinate_valid(rectangle.left) && ui_coordinate_valid(rectangle.top) &&
@@ -49,14 +47,10 @@ bool glyph_quad_center_range(GlyphQuad* quads, u32 first, u32 count, UiRect owne
 }
 
 bool glyph_quad_clip_range(GlyphQuad* quads, u32 first, u32* count, UiRect clip) noexcept {
-    if (!valid_clip(clip)) {
-        return false;
-    }
+    if (!valid_clip(clip)) return false;
     const u32 original_count = *count;
     for (u32 index = first; index < original_count; ++index) {
-        if (!valid_quad(quads[index])) {
-            return false;
-        }
+        if (!valid_quad(quads[index])) return false;
     }
 
     u32 write = first;
@@ -66,8 +60,7 @@ bool glyph_quad_clip_range(GlyphQuad* quads, u32 first, u32* count, UiRect clip)
             maximum(source.left, clip.left), maximum(source.top, clip.top),
             minimum(source.right, clip.right),
             minimum(source.bottom, clip.bottom)};
-        if (!ui_rect_has_area(intersection))
-            continue;
+        if (!ui_rect_has_area(intersection)) continue;
         const bool changed = intersection.left != source.left ||
                              intersection.top != source.top ||
                              intersection.right != source.right ||

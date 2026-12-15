@@ -20,7 +20,7 @@ struct GlesPackedShader {
 #define MAICORD_SHADER_ORDER(name) \
     static_assert(kGlesShaderIndex_##name == static_cast<u32>(ShaderId::name), "GLSL shader pack order")
 MAICORD_SHADER_ORDER(ui_vertex); MAICORD_SHADER_ORDER(ui_pixel);
-MAICORD_SHADER_ORDER(glyph_vertex); MAICORD_SHADER_ORDER(glyph_pixel);
+MAICORD_SHADER_ORDER(glyph_vertex); MAICORD_SHADER_ORDER(glyph_pixel); MAICORD_SHADER_ORDER(glyph_plain_pixel);
 MAICORD_SHADER_ORDER(media_vertex); MAICORD_SHADER_ORDER(media_pixel);
 MAICORD_SHADER_ORDER(glyph_compute);
 MAICORD_SHADER_ORDER(colr_compute); MAICORD_SHADER_ORDER(colr_wide_compute);
@@ -31,18 +31,31 @@ MAICORD_SHADER_ORDER(jpeg_idct); MAICORD_SHADER_ORDER(jpeg_atlas);
 MAICORD_SHADER_ORDER(video_frame);
 MAICORD_SHADER_ORDER(fx_vertex); MAICORD_SHADER_ORDER(fx_builtin); MAICORD_SHADER_ORDER(fx_target_vertex);
 MAICORD_SHADER_ORDER(fx_composite_vertex); MAICORD_SHADER_ORDER(fx_composite_pixel);
+MAICORD_SHADER_ORDER(fx_composite_weight);
 #undef MAICORD_SHADER_ORDER
-// The pack ends with the variant only this backend uses (tools/build_gles_shader_pack.py GLES_VARIANTS).
-static_assert(sizeof(kGlesShaders) / sizeof(kGlesShaders[0]) == static_cast<u32>(ShaderId::count) + 1);
+// The pack ends with the variants that replace a shader on a device that cannot run it (tools/build_gles_shader_pack.py
+// GLES_VARIANTS after fx_composite_weight).
+static_assert(sizeof(kGlesShaders) / sizeof(kGlesShaders[0]) == static_cast<u32>(ShaderId::count) + 2);
 static_assert(sizeof(kGlesShaders) / sizeof(kGlesShaders[0]) <= kGlesPackCapacity);
 
 // colr_layers evaluates a pixel's paint plan in 8 slices, a 512-invocation group; a device that cannot run that many
 // invocations in a group gets the 2-slice variant (128, the least OpenGL ES 3.1 guarantees), which paints the same.
+// The Android pack's colr_layers is one slice (64 invocations, tools/build_gles_shader_pack.py ANDROID_DEFINES): every
+// device runs it.
+#if defined(__ANDROID__)
+constexpr u32 kColrFullGroupInvocations = 64;
+#else
 constexpr u32 kColrFullGroupInvocations = 512;
+#endif
 
+// Without dual-source blending (GL_EXT_blend_func_extended) the background-effect composite is its colour output alone,
+// and the renderer draws fx_composite_weight for the weight.
 u32 pack_index(ShaderId id) noexcept {
-    if (id == ShaderId::colr_layers_compute && gles::device().caps.max_compute_invocations < kColrFullGroupInvocations)
+    const GpuDevice& device = gles::device();
+    if (id == ShaderId::colr_layers_compute && device.caps.max_compute_invocations < kColrFullGroupInvocations)
         return kGlesShaderIndex_colr_layers_narrow_compute;
+    if (id == ShaderId::fx_composite_pixel && !device.caps.dual_source_blend)
+        return kGlesShaderIndex_fx_composite_color;
     return static_cast<u32>(id);
 }
 
@@ -64,8 +77,7 @@ static_assert([]() constexpr {
 GpuStatus pack_source(GpuDevice& device, const GlesPackedShader& entry, const char** text) noexcept {
     if (!device.pack_text) {
         auto* block = static_cast<DeflateWorkspace*>(heap_allocate(sizeof(DeflateWorkspace) + kPackCapacity));
-        if (!block)
-            return kGpuOutOfMemory;
+        if (!block) return kGpuOutOfMemory;
         const DeflateInputSpan input{kGlesShaderPacked, sizeof(kGlesShaderPacked)};
         if (!zlib_inflate({&input, 1}, {reinterpret_cast<u8*>(block + 1), kPackCapacity}, kGlesShaderPackBytes, block)
                  .ok()) {
@@ -79,13 +91,11 @@ GpuStatus pack_source(GpuDevice& device, const GlesPackedShader& entry, const ch
     return kGpuOk;
 }
 
-// Takes a shader body from `slab` and fills it with `create`; a failed fill gives the body back.
 template <typename T, u32 Capacity, typename Create>
 __forceinline GpuStatus create_in_slab(GlesSlab<T, Capacity>& slab, T** shader, Create create) noexcept {
     *shader = nullptr;
     T* result = slab.allocate();
-    if (!result)
-        return kGpuOutOfMemory;
+    if (!result) return kGpuOutOfMemory;
     const GpuStatus status = create(result);
     if (!gpu_ok(status)) {
         slab.release(result);
@@ -98,10 +108,8 @@ __forceinline GpuStatus create_in_slab(GlesSlab<T, Capacity>& slab, T** shader, 
 void log_info(const gl::Api& gl, bool program, u32 object, const char* what) noexcept {
     char text[1024];
     gl::Sizei length = 0;
-    if (program)
-        gl.glGetProgramInfoLog(object, sizeof(text) - 1, &length, text);
-    else
-        gl.glGetShaderInfoLog(object, sizeof(text) - 1, &length, text);
+    if (program) gl.glGetProgramInfoLog(object, sizeof(text) - 1, &length, text);
+    else gl.glGetShaderInfoLog(object, sizeof(text) - 1, &length, text);
     text[length < 0 ? 0 : length] = 0;
     LogEvent(what).field("info", text).write(LogLevel::error, "gpu");
 }
@@ -110,18 +118,28 @@ void log_info(const gl::Api& gl, bool program, u32 object, const char* what) noe
 
 namespace gles {
 
-// Compiles `text` as a shader of `type` (a GL shader object in *name). The driver copies the text.
-GpuStatus compile_text(GpuDevice* device, gl::Enum type, const char* text, u32 length, u32 identity, u32* name) noexcept {
+// Compiles `text` as a shader of `type` (a GL shader object in *name), with `after_version` (if any) as lines after its
+// first, the #version line. The driver copies the text.
+GpuStatus compile_text(GpuDevice* device, gl::Enum type, const char* text, u32 length, u32 identity, u32* name,
+                       const char* after_version = nullptr) noexcept {
     gl::Api& gl = device->gl;
     *name = gl.glCreateShader(type);
-    const gl::Int bytes = static_cast<gl::Int>(length);
-    gl.glShaderSource(*name, 1, &text, &bytes);
+    u32 version_end = 0, inserted = 0;
+    if (after_version) {
+        while (version_end < length && text[version_end] != '\n') ++version_end;
+        if (version_end < length)
+            ++version_end; // the newline
+        while (after_version[inserted]) ++inserted;
+    }
+    const char* parts[3] = {text, after_version, text + version_end};
+    const gl::Int bytes[3] = {static_cast<gl::Int>(after_version ? version_end : length),
+                              static_cast<gl::Int>(inserted), static_cast<gl::Int>(length - version_end)};
+    gl.glShaderSource(*name, after_version ? 3 : 1, parts, bytes);
     gl.glCompileShader(*name);
     device->trim_pending = true;
     gl::Int compiled = 0;
     gl.glGetShaderiv(*name, gl::kCompileStatus, &compiled);
-    if (compiled)
-        return kGpuOk;
+    if (compiled) return kGpuOk;
     log_info(gl, false, *name, type == gl::kComputeShader ? "a compute shader did not compile" : "a shader did not compile");
     log_u64(LogLevel::error, "gpu", "shader_id", identity);
     gl.glDeleteShader(*name);
@@ -135,10 +153,8 @@ GpuStatus create_shader(GpuDevice* device, ShaderId id, gl::Enum type, GlesShade
     const GlesPackedShader& entry = kGlesShaders[index];
     const char* text = nullptr;
     GpuStatus status = pack_source(*device, entry, &text);
-    if (gpu_ok(status))
-        status = compile_text(device, type, text, entry.raw_bytes, index, &shader->name);
-    if (!gpu_ok(status))
-        return status;
+    if (gpu_ok(status)) status = compile_text(device, type, text, entry.raw_bytes, index, &shader->name);
+    if (!gpu_ok(status)) return status;
     shader->rows = kGlesBindings + entry.binding_first;
     shader->row_count = entry.binding_count;
     shader->id = id;
@@ -165,25 +181,21 @@ bool allowed_directive(const char* line, u32 length) noexcept {
     };
     for (const char* allowed : kAllowed) {
         u32 index = 0;
-        while (index < length && allowed[index] && allowed[index] == line[index])
-            ++index;
-        if (index == length && !allowed[index])
-            return true;
+        while (index < length && allowed[index] && allowed[index] == line[index]) ++index;
+        if (index == length && !allowed[index]) return true;
     }
     return false;
 }
 
 bool has_word(const char* text, u32 length, const char* word) noexcept {
     u32 size = 0;
-    while (word[size])
-        ++size;
+    while (word[size]) ++size;
     const auto identifier = [](char c) noexcept {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
     };
     for (u32 at = 0; at + size <= length; ++at) {
         u32 k = 0;
-        while (k < size && text[at + k] == word[k])
-            ++k;
+        while (k < size && text[at + k] == word[k]) ++k;
         if (k == size && (at == 0 || !identifier(text[at - 1])) && (at + size == length || !identifier(text[at + size])))
             return true;
     }
@@ -201,11 +213,9 @@ bool glsl_text_acceptable(const char* text, u32 length) noexcept {
     u32 start = 0;
     while (start < length) {
         u32 end = start;
-        while (end < length && text[end] != '\n')
-            ++end;
+        while (end < length && text[end] != '\n') ++end;
         u32 first = start, last = end;
-        while (first < last && (text[first] == ' ' || text[first] == '\t'))
-            ++first;
+        while (first < last && (text[first] == ' ' || text[first] == '\t')) ++first;
         while (last > first && (text[last - 1] == ' ' || text[last - 1] == '\t' || text[last - 1] == '\r'))
             --last;
         if (first < last && text[first] == '#' && !allowed_directive(text + first, last - first))
@@ -215,16 +225,21 @@ bool glsl_text_acceptable(const char* text, u32 length) noexcept {
     static constexpr const char* kForbidden[] = {"buffer",    "imageStore", "imageLoad", "image2D", "atomicAdd",
                                                  "atomicMin", "atomicMax",  "shared",    "coherent"};
     for (const char* word : kForbidden)
-        if (has_word(text, length, word))
-            return false;
+        if (has_word(text, length, word)) return false;
     return true;
 }
+
+// Mali-G715 r38p1 fetches the wrong texel when a texelFetch coordinate is a value plus a constant the compiler folds
+// (Silk Waves' wave_vs: rows 38 + cell + j came back as rows 31 and 32; 8 and 16 did not, nor 38 alone). Adding a zero
+// it cannot fold keeps the sum whole: gl_DepthRange.near is a uniform, 0 as the backend never sets a depth range. The
+// define names the built-in it replaces; its expansion does not expand again.
+constexpr const char* kTexelFetchGuard =
+    "#define texelFetch(s, c, l) texelFetch(s, (c) + int(gl_DepthRange.near), l)\n";
 
 // A package shader: the container (glsl_shader.hpp) checked, its manifest copied, its text checked and compiled.
 GpuStatus create_blob_shader(GpuDevice* device, ConstSlice<u8> payload, u8 stage, GlesShader* shader) noexcept {
     GlslEntry entry;
-    if (!glsl_entry_parse(payload, &entry) || entry.stage != stage)
-        return kGpuInvalidArgument;
+    if (!glsl_entry_parse(payload, &entry) || entry.stage != stage) return kGpuInvalidArgument;
     for (u32 row = 0; row < entry.binding_count; ++row) {
         const u8* bytes = entry.bindings + row * 4;
         const bool texture = bytes[0] == static_cast<u8>(GlesBindingKind::texture);
@@ -237,8 +252,7 @@ GpuStatus create_blob_shader(GpuDevice* device, ConstSlice<u8> payload, u8 stage
     }
     // The text lives in heap scratch after the deflate workspace until the driver has copied it.
     auto* workspace = static_cast<DeflateWorkspace*>(heap_allocate(sizeof(DeflateWorkspace) + entry.raw_bytes));
-    if (!workspace)
-        return kGpuOutOfMemory;
+    if (!workspace) return kGpuOutOfMemory;
     char* text = reinterpret_cast<char*>(workspace + 1);
     const DeflateInputSpan input{entry.packed, entry.packed_bytes};
     GpuStatus status = kGpuFail;
@@ -249,11 +263,10 @@ GpuStatus create_blob_shader(GpuDevice* device, ConstSlice<u8> payload, u8 stage
         status = kGpuInvalidArgument;
     } else {
         status = compile_text(device, stage == kGlslStageVertex ? gl::kVertexShader : gl::kFragmentShader, text,
-                              entry.raw_bytes, 0xFFFFu, &shader->name);
+                              entry.raw_bytes, 0xFFFFu, &shader->name, kTexelFetchGuard);
     }
     heap_free(workspace);
-    if (!gpu_ok(status))
-        return status;
+    if (!gpu_ok(status)) return status;
     shader->rows = shader->owned_rows;
     shader->row_count = entry.binding_count;
     shader->id = ShaderId::count;
@@ -273,8 +286,7 @@ GpuStatus create_compute_program(GpuDevice* device, ShaderId id, GlesShader* sha
         GpuStatus status = pack_source(*device, entry, &text);
         if (gpu_ok(status))
             status = compile_text(device, gl::kComputeShader, text, entry.raw_bytes, static_cast<u32>(id), &object);
-        if (!gpu_ok(status))
-            return status;
+        if (!gpu_ok(status)) return status;
         const u32 program = gl.glCreateProgram();
         gl.glAttachShader(program, object);
         gl.glLinkProgram(program);
@@ -288,6 +300,7 @@ GpuStatus create_compute_program(GpuDevice* device, ShaderId id, GlesShader* sha
             gl.glDeleteProgram(program);
             return kGpuFail;
         }
+        reserve_zero_uniforms(*device, program);
         shared = {program, 1};
     } else {
         ++shared.refs;
@@ -304,13 +317,10 @@ GpuStatus create_compute_program(GpuDevice* device, ShaderId id, GlesShader* sha
 GpuStatus gpu_vertex_shader_create(GpuDevice* device, ShaderId id, ConstSlice<GpuInputElement> elements,
                                    GpuVertexShader** shader, GpuInputLayout** layout, bool* layout_failed) {
     *shader = nullptr;
-    if (layout)
-        *layout = nullptr;
-    if (layout_failed)
-        *layout_failed = false;
+    if (layout) *layout = nullptr;
+    if (layout_failed) *layout_failed = false;
     GpuVertexShader* result = device->vertex_shaders.allocate();
-    if (!result)
-        return kGpuOutOfMemory;
+    if (!result) return kGpuOutOfMemory;
     GpuStatus status = create_shader(device, id, gl::kVertexShader, result);
     if (!gpu_ok(status)) {
         device->vertex_shaders.release(result);
@@ -343,18 +353,15 @@ GpuStatus gpu_vertex_shader_create(GpuDevice* device, ShaderId id, ConstSlice<Gp
             }
         }
         if (!gpu_ok(status)) {
-            if (layout_failed)
-                *layout_failed = true;
+            if (layout_failed) *layout_failed = true;
             GpuVertexShader* failed = result;
             gpu_release(failed);
             return status;
         }
     }
     *shader = result;
-    if (layout)
-        *layout = created;
-    else
-        gpu_release(created);
+    if (layout) *layout = created;
+    else gpu_release(created);
     return kGpuOk;
 }
 
@@ -390,8 +397,7 @@ void drop_programs(GpuDevice& device, const void* shader) noexcept {
     for (u32 index = 0; index < device.program_count; ++index) {
         const GlesProgram& program = device.programs[index];
         if (program.vertex == shader || program.pixel == shader) {
-            if (program.name)
-                device.gl.glDeleteProgram(program.name);
+            if (program.name) device.gl.glDeleteProgram(program.name);
             gles::context().applied_program = kUnknown;
         } else {
             device.programs[kept++] = program;
@@ -412,8 +418,7 @@ bool in_slab(const Slab& slab, const void* pointer) noexcept {
 void gpu_release(GpuVertexShader*& handle) noexcept {
     GpuVertexShader* shader = handle;
     handle = nullptr;
-    if (!shader)
-        return;
+    if (!shader) return;
     // The pass executor keeps a graph's vertex and pixel shaders in one union and releases each through the vertex
     // overload (on Direct3D 11 one Release does for both): a pixel shader arriving here goes to its own slab.
     if (in_slab(gles::device().pixel_shaders, shader)) {
@@ -424,16 +429,14 @@ void gpu_release(GpuVertexShader*& handle) noexcept {
     GpuDevice& d = gles::device();
     drop_programs(d, shader);
     d.gl.glDeleteShader(shader->name);
-    if (gles::context().vertex_shader == shader)
-        gles::context().vertex_shader = nullptr;
+    if (gles::context().vertex_shader == shader) gles::context().vertex_shader = nullptr;
     d.vertex_shaders.release(shader);
 }
 
 void gpu_release(GpuPixelShader*& handle) noexcept {
     GpuPixelShader* shader = handle;
     handle = nullptr;
-    if (!shader)
-        return;
+    if (!shader) return;
     if (in_slab(gles::device().vertex_shaders, shader)) {
         GpuVertexShader* vertex = reinterpret_cast<GpuVertexShader*>(shader);
         gpu_release(vertex);
@@ -442,16 +445,14 @@ void gpu_release(GpuPixelShader*& handle) noexcept {
     GpuDevice& d = gles::device();
     drop_programs(d, shader);
     d.gl.glDeleteShader(shader->name);
-    if (gles::context().pixel_shader == shader)
-        gles::context().pixel_shader = nullptr;
+    if (gles::context().pixel_shader == shader) gles::context().pixel_shader = nullptr;
     d.pixel_shaders.release(shader);
 }
 
 void gpu_release(GpuComputeShader*& handle) noexcept {
     GpuComputeShader* shader = handle;
     handle = nullptr;
-    if (!shader)
-        return;
+    if (!shader) return;
     GpuDevice& d = gles::device();
     GlesComputeProgram& shared = d.compute_programs[pack_index(shader->id)];
     if (shared.refs && shared.name == shader->name && --shared.refs == 0) {
@@ -459,8 +460,7 @@ void gpu_release(GpuComputeShader*& handle) noexcept {
         shared = {};
     }
     GpuContext& c = gles::context();
-    if (c.compute_shader == shader)
-        c.compute_shader = nullptr;
+    if (c.compute_shader == shader) c.compute_shader = nullptr;
     c.applied_program = kUnknown;
     d.compute_shaders.release(shader);
 }

@@ -53,7 +53,6 @@ constexpr u32 effect_resolve_step(u8 shader, u8 global, u8 requested, u32 fallba
     return value > count ? count - 1 : value - 1;
 }
 
-// ---- Constants -----------------------------------------------------------------------------
 inline constexpr u32 kEffectKnobRows = 8;
 
 // McBackground (b0): McFrame (176 bytes), mc_knobs[8], then mc_ambient (interface 2) and mc_pass (interface 3).
@@ -116,8 +115,7 @@ struct EffectGraph {
 };
 // A target's width (`vertical`: height) for an output extent of `output` pixels on that axis.
 constexpr u32 effect_target_extent(const EffectGraphTarget& target, u32 output, bool vertical) noexcept {
-    if (!target.scale)
-        return vertical ? target.height : target.width;
+    if (!target.scale) return vertical ? target.height : target.width;
     const u32 scaled = (output * target.scale + 50) / 100;
     return scaled ? scaled : 1;
 }
@@ -125,8 +123,7 @@ constexpr u32 effect_target_extent(const EffectGraphTarget& target, u32 output, 
 // The composite pass's constants: a canvas rectangle in DIPs, the map from a DIP to a position in the effect
 // target (uv = dip * scale + offset), the used part of the target (inset half a texel, for the bilinear
 // fetch), the user's opacity and, for a tile, its corner radius in DIPs (0: the plain rectangle); then the light
-// adaptation's amount (tests/support/effect_light_composite.hpp models it), the paint layer's opacity and the blend
-// (EffectBlend). VS b2 and PS b0 both see all of it.
+// adaptation's amount, the paint layer's opacity and the blend (EffectBlend). VS b2 and PS b0 both see all of it.
 struct EffectCompositeConstants {
     float canvas[4];
     float uv[4];
@@ -170,8 +167,7 @@ struct EffectSimulatedClock {
 };
 constexpr u32 effect_simulated_minute(const EffectSimulatedClock& clock, u64 now_ms, u64* next_ms) noexcept {
     *next_ms = 0;
-    if (!clock.day_ms)
-        return clock.minute % 1440u;
+    if (!clock.day_ms) return clock.minute % 1440u;
     const u64 passed = now_ms > clock.anchor_ms ? (now_ms - clock.anchor_ms) * 1440u / clock.day_ms : 0;
     // Minute k after the anchor starts at the first millisecond t with t * 1440 / day_ms >= k.
     *next_ms = clock.anchor_ms + ((passed + 1) * clock.day_ms + 1439u) / 1440u;
@@ -199,11 +195,9 @@ struct EffectClock {
     float day, year, month;
 };
 constexpr EffectClock effect_clock(const EffectLocalTime& time) noexcept {
-    if (!effect_local_time_valid(time))
-        return {0, 0, 1};
+    if (!effect_local_time_valid(time)) return {0, 0, 1};
     u32 before = 0;
-    for (u32 month = 1; month < time.month; ++month)
-        before += effect_month_days(time.year, month);
+    for (u32 month = 1; month < time.month; ++month) before += effect_month_days(time.year, month);
     const float day = static_cast<float>(time.hour * 60u + time.minute) * kEffectClockMinute;
     const float days = effect_leap_year(time.year) ? 366.f : 365.f;
     return {day, (static_cast<float>(before + time.day - 1u) + day) / days, static_cast<float>(time.month)};
@@ -230,13 +224,11 @@ constexpr bool effect_ease_running(const EffectEase& ease, u64 now_ms) noexcept 
     return ease.running && (now_ms < ease.start_ms || now_ms - ease.start_ms < kEffectAmbientEaseMs);
 }
 constexpr float effect_ease_value(const EffectEase& ease, u64 now_ms, bool cyclic) noexcept {
-    if (!effect_ease_running(ease, now_ms))
-        return ease.to;
+    if (!effect_ease_running(ease, now_ms)) return ease.to;
     const float t = static_cast<float>(now_ms > ease.start_ms ? now_ms - ease.start_ms : 0) /
                     static_cast<float>(kEffectAmbientEaseMs);
     const float s = t * t * (3 - 2 * t);
-    if (!cyclic)
-        return ease.from + (ease.to - ease.from) * s;
+    if (!cyclic) return ease.from + (ease.to - ease.from) * s;
     const float value = ease.from + effect_cyclic_delta(ease.to - ease.from) * s;
     return value < 0 ? value + 1 : value >= 1 ? value - 1 : value;
 }
@@ -248,8 +240,7 @@ constexpr void effect_ease_toward(EffectEase* ease, float target, u64 now_ms, bo
         ease->from = ease->to;
         ease->running = false;
     }
-    if (target == ease->to && (animate || !ease->running))
-        return;
+    if (target == ease->to && (animate || !ease->running)) return;
     if (!animate) {
         *ease = {target, target, now_ms, false};
         return;
@@ -257,8 +248,7 @@ constexpr void effect_ease_toward(EffectEase* ease, float target, u64 now_ms, bo
     const float change = cyclic ? effect_cyclic_delta(target - ease->to) : target - ease->to;
     if (change <= drift && change >= -drift) {
         ease->to = target;
-        if (!ease->running)
-            ease->from = target;
+        if (!ease->running) ease->from = target;
         return;
     }
     *ease = {effect_ease_value(*ease, now_ms, cyclic), target, now_ms, true};
@@ -286,8 +276,7 @@ constexpr float effect_ambient_sample(EffectAmbient* ambient, u32 uses, const Ef
                                       u64 now_ms, bool animate, bool adapt, float (&values)[4]) noexcept {
     const bool ease = animate && ambient->started;
     ambient->started = true;
-    for (float& value : values)
-        value = 0;
+    for (float& value : values) value = 0;
     if (uses & effect_use_clock) {
         const EffectClock clock = effect_clock(sources.local);
         // A running simulated clock moves many minutes between frames: what it ran since the last sample is its
@@ -337,9 +326,7 @@ inline constexpr float kEffectLuma[3]{.2126f, .7152f, .0722f};
 constexpr float effect_luma(const float* rgb) noexcept {
     return kEffectLuma[0] * rgb[0] + kEffectLuma[1] * rgb[1] + kEffectLuma[2] * rgb[2];
 }
-constexpr float effect_unit(float value) noexcept {
-    return value < 0 ? 0.f : value > 1 ? 1.f : value;
-}
+constexpr float effect_unit(float value) noexcept { return value < 0 ? 0.f : value > 1 ? 1.f : value; }
 
 // A package's own choice (EffectShaderSettings::light: 0 follows the global one, 1 Auto, 2 Off) over the global one.
 constexpr bool effect_light_auto(u8 shader, bool global_auto) noexcept {
@@ -348,16 +335,13 @@ constexpr bool effect_light_auto(u8 shader, bool global_auto) noexcept {
 
 // The palette the effect is given: each role moved `amount` of the way to its flip, kept in 0..1.
 constexpr void effect_light_palette(float (&palette)[kBackgroundFxPaletteRoles][4], float amount) noexcept {
-    if (!(amount > 0))
-        return;
+    if (!(amount > 0)) return;
     for (auto& role : palette) {
         const float shift = amount * (1 - 2 * effect_luma(role));
-        for (u32 c = 0; c < 3; ++c)
-            role[c] = effect_unit(role[c] + shift);
+        for (u32 c = 0; c < 3; ++c) role[c] = effect_unit(role[c] + shift);
     }
 }
 
-// ---- What the renderer is given ---------------------------------------------------------------
 struct EffectTexturePixels {
     // Premultiplication-free RGBA8 (the package's PNG, decoded), or with `rgba32f` RGBA32F texels (an interface-3
     // data texture, borrowed from the package); rows contiguous.
@@ -402,18 +386,22 @@ constexpr bool effect_settings_valid(const EffectSettings& settings) noexcept {
 // ---- GPU budget controller ---------------------------------------------------------------------
 // Every effect frame's GPU time is a sample. Over its budget for a second: one resolution step down.
 // Under a third of it for five: one step back up, never above the user's step. One stall past 8 ms:
-// straight to the lowest step. Over budget at the lowest step for three seconds, or a single frame past
-// 50 ms: the effect is turned off.
+// straight to the lowest step. Over budget at the lowest step for three seconds, or two frames in a row
+// past 50 ms: the effect is turned off.
 inline constexpr float kEffectStallMs = 8, kEffectRunawayMs = 50;
 inline constexpr u64 kEffectWindowMs = 1000, kEffectCalmMs = 5000, kEffectOverloadMs = 3000;
-// Samples ignored after a step change: the first frame at a new size pays for lazily built driver state.
+// Samples ignored after a start, a step change or a pause: the first frames pay for lazily built driver
+// state (shaders, first uploads, a new size) or for waking the GPU.
 inline constexpr u32 kEffectWarmupSamples = 2;
+// No effect frame for this long: drawing paused (the app hidden, the effect's clock stopped), and the
+// controller's clocks start again.
+inline constexpr u64 kEffectPauseMs = 500;
 
 struct EffectBudgetState {
-    u64 window_start_ms, calm_since_ms, overload_since_ms;
+    u64 window_start_ms, calm_since_ms, overload_since_ms, last_ms;
     float window_total_ms;
     u32 window_frames, warmup;
-    u8 step, ceiling;
+    u8 runaways, step, ceiling;
 };
 
 enum class EffectBudgetAction : u8 { none, step_down, step_up, drop_to_floor, disable };
@@ -428,14 +416,25 @@ constexpr void effect_budget_start(EffectBudgetState* state, u32 step, u32 ceili
 
 constexpr EffectBudgetAction effect_budget_sample(EffectBudgetState* state, float gpu_ms, float budget_ms,
                                                   u64 now_ms) noexcept {
-    if (!is_finite(gpu_ms) || gpu_ms < 0 || !(budget_ms > 0))
-        return EffectBudgetAction::none;
-    if (gpu_ms > kEffectRunawayMs)
-        return EffectBudgetAction::disable;
+    if (!is_finite(gpu_ms) || gpu_ms < 0 || !(budget_ms > 0)) return EffectBudgetAction::none;
+    // After a pause what was measured before says nothing about the frames that follow.
+    if (state->last_ms && (now_ms < state->last_ms || now_ms - state->last_ms > kEffectPauseMs)) {
+        state->window_frames = 0;
+        state->window_total_ms = 0;
+        state->calm_since_ms = state->overload_since_ms = 0;
+        state->runaways = 0;
+        state->warmup = kEffectWarmupSamples;
+    }
+    state->last_ms = now_ms;
     if (state->warmup) {
         --state->warmup;
         return EffectBudgetAction::none;
     }
+    // A lone runaway frame is a hitch (a driver compile, another process on the GPU) and counts for
+    // nothing; the effect goes off when the next frame runs away too.
+    if (gpu_ms > kEffectRunawayMs)
+        return ++state->runaways >= 2 ? EffectBudgetAction::disable : EffectBudgetAction::none;
+    state->runaways = 0;
     if (gpu_ms > kEffectStallMs && state->step) {
         state->step = 0;
         state->warmup = kEffectWarmupSamples;
@@ -451,8 +450,7 @@ constexpr EffectBudgetAction effect_budget_sample(EffectBudgetState* state, floa
     }
     state->window_total_ms += gpu_ms;
     ++state->window_frames;
-    if (now_ms - state->window_start_ms < kEffectWindowMs)
-        return EffectBudgetAction::none;
+    if (now_ms - state->window_start_ms < kEffectWindowMs) return EffectBudgetAction::none;
     const float average = state->window_total_ms / static_cast<float>(state->window_frames);
     const u64 window_start = state->window_start_ms;
     state->window_total_ms = 0;
@@ -465,8 +463,7 @@ constexpr EffectBudgetAction effect_budget_sample(EffectBudgetState* state, floa
             state->overload_since_ms = 0;
             return EffectBudgetAction::step_down;
         }
-        if (!state->overload_since_ms)
-            state->overload_since_ms = window_start ? window_start : 1;
+        if (!state->overload_since_ms) state->overload_since_ms = window_start ? window_start : 1;
         return now_ms - state->overload_since_ms >= kEffectOverloadMs ? EffectBudgetAction::disable
                                                                       : EffectBudgetAction::none;
     }
@@ -524,7 +521,6 @@ constexpr u32 effect_probe_start_step(const EffectProbe& probe, u32 width, u32 h
     return step;
 }
 
-// ---- Seconds per frame -----------------------------------------------------------------------------
 constexpr u32 effect_interval_ms(u32 frame_rate_step, bool slow) noexcept {
     const u32 fps = slow && kEffectUnfocusedFramesPerSecond < kEffectFramesPerSecond[frame_rate_step]
                         ? kEffectUnfocusedFramesPerSecond
@@ -539,6 +535,36 @@ enum class EffectVerdict : u8 {
     overloaded,     // the budget controller turned it off
     device_removed, // the GPU reset while this effect's frame was in flight
 };
+
+// ---- The crash marker where the system kills apps (Android) -----------------------------------------
+// The mapping's words at a start: the effect the previous run had in flight when it ended, whether that run
+// had stopped (the activity's onStop), the effect the run before it left in flight while shown, the build that
+// previous run was, whether it had settled (been shown for kEffectMarkerSettleMs since its start or its last
+// stop), and the effect a suspect refused for that build.
+struct EffectMarker {
+    u64 in_flight, stopped, previous, build, settled, refused;
+};
+// A run shown for less than this was likely stopped on purpose (a force-stop right after a start, an update).
+inline constexpr u64 kEffectMarkerSettleMs = 10'000;
+constexpr bool effect_marker_settles(u64 shown_since_ms, u64 now_ms) noexcept {
+    return now_ms - shown_since_ms >= kEffectMarkerSettleMs;
+}
+// Android kills a stopped app routinely and a shown one now and then (the user, low memory, a force-stop), and an
+// update (install -r) kills it shown or not, so a frame left in flight is a suspect only when two settled runs of
+// this `build` in a row ended with the same effect in flight. True for that effect, which the marker then refuses
+// until another build starts (a fix may ship with it); leaves the words ready for the new run.
+constexpr bool effect_marker_suspect(EffectMarker* marker, u64 build) noexcept {
+    const bool same_build = marker->build == build;
+    const u64 left = marker->stopped || !marker->settled || !same_build ? 0 : marker->in_flight;
+    const bool suspect = left && left == marker->previous;
+    const u64 refused = suspect ? left : same_build ? marker->refused : 0;
+    *marker = {0, 0, suspect ? 0 : left, build, 0, refused};
+    return suspect;
+}
+// Whether the marker refuses `identity` in this build.
+constexpr bool effect_marker_refuses(const EffectMarker& marker, u64 identity) noexcept {
+    return identity && marker.refused == identity;
+}
 
 // ---- The user's settings ---------------------------------------------------------------------------------
 // The global rows of Settings > Appearance.

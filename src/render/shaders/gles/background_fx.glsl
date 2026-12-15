@@ -1,8 +1,9 @@
 // twin: src/render/shaders/background_fx.hlsl 06976a6aeb7309a3
 // Background effect pass. FX_VERTEX: fx_vertex (STAGE_VS); FX_TARGET: fx_target_vertex (STAGE_VS);
-// FX_COMPOSITE_VERTEX: fx_composite_vertex (STAGE_VS); FX_COMPOSITE_PIXEL: fx_composite_pixel (STAGE_PS);
+// FX_COMPOSITE_VERTEX: fx_composite_vertex (STAGE_VS); FX_COMPOSITE_PIXEL: fx_composite_pixel (STAGE_PS), with
+// FX_COMPOSITE_COLOR or FX_COMPOSITE_WEIGHT one output of it (the backend's fx_composite_color and fx_composite_weight);
 // none: fx_builtin (STAGE_PS).
-#if defined(FX_COMPOSITE_PIXEL)
+#if defined(FX_COMPOSITE_PIXEL) && !defined(FX_COMPOSITE_COLOR) && !defined(FX_COMPOSITE_WEIGHT)
 #extension GL_EXT_blend_func_extended : require
 #endif
 
@@ -154,8 +155,19 @@ layout(std140, binding = 8) uniform McFxCompositePixel {
 layout(binding = 0) uniform highp sampler2D fx_target; //! t0 s0 (the pipeline's bilinear clamp sampler)
 
 // The colour, and the weight of what is behind it: only the adapted screen and add's blend state reads the weight.
+// A driver without dual-source blending (GL_EXT_blend_func_extended) gets one of them per program: the colour
+// (fx_composite_color, made in place of fx_composite_pixel) or the weight (fx_composite_weight); the renderer then
+// draws the cross-fade twice, the weight first.
+#if defined(FX_COMPOSITE_COLOR)
+layout(location = 0) out vec4 out_color;
+vec4 out_weight;
+#elif defined(FX_COMPOSITE_WEIGHT)
+vec4 out_color;
+layout(location = 0) out vec4 out_weight;
+#else
 layout(location = 0, index = 0) out vec4 out_color;
 layout(location = 0, index = 1) out vec4 out_weight;
+#endif
 
 void main() {
     // The target holds premultiplied colour; the user's opacity scales all four channels, and in normal blend the

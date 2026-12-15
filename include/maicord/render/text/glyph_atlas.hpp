@@ -44,6 +44,12 @@ struct GlyphAtlasRow {
 // (`committed` rows): a whole page on backends that make one texture per page,
 // otherwise whole commit units (a backend's tile band) covering the shelves.
 inline constexpr u32 kGlyphAtlasMaximumPages = 8;
+#if defined(MAICORD_TOUCH_SHELL)
+// Shelves the renderer's glyph atlas empties at once on touch when an allocation must make room: the least recently
+// used ones of its size that hold nothing visible. Each eviction restarts the text build, so a fling's new emoji then
+// restart it once for several frames' worth instead of once a shelf.
+inline constexpr u8 kGlyphAtlasTouchShelvesPerEviction = 4;
+#endif
 struct GlyphAtlasPage {
     u16 used;
     u16 committed;
@@ -54,7 +60,10 @@ struct GlyphAtlasPage {
 // A class of requests of one known size, kept apart from the general region:
 // slots of slot_width x slot_height in pages of its own. Up to `capacity`
 // slots are made; beyond that the least recently used slot that is not
-// visible is replaced, and only a fully visible pool makes more.
+// visible is replaced, and only a fully visible pool makes more. A pool with
+// slot_width 0 is a region of its own for requests of any size: it takes and
+// gives up room as the general region does, in pages of its own (a backend
+// that backs only that region's pages keeps a surface of its own small).
 struct GlyphAtlasPool {
     u16 slot_width;
     u16 slot_height;
@@ -102,9 +111,21 @@ struct GlyphAtlasAllocator {
     // Entries used at or after this clock count as visible (see GlyphAtlasPaging).
     u64 protect_after;
     u64 now_ms;
-    u64 last_activity_ms; // last new allocation
+    u64 last_activity_ms; // last new allocation, or an open expression keyboard (renderer_media_maintain)
     bool trim_pending;
-    u8 reserved[15];
+    // Nothing gives way (a text build's last attempt): an allocation takes only free space, and refuses with
+    // no_capacity once there is none, so the glyphs already placed stay where the build put them.
+    bool keep_resident;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Shelves an allocation that must make room empties at once (0 and 1: one); the renderer's glyph atlas on touch
+    // takes kGlyphAtlasTouchShelvesPerEviction.
+    u8 shelves_per_eviction;
+    // Room comes from shelves the text on screen does not show before any it shows (glyph_atlas_begin_build).
+    bool guard_shown;
+    u64 shown_after;   // ticks at or after it: used by the latest finished text build or the one under way
+#else
+    u8 reserved[14];
+#endif
     GlyphAtlasPage pages[kGlyphAtlasMaximumPages];
 };
 inline constexpr u32 kGlyphAtlasClockTimeShift = 20;
@@ -114,13 +135,7 @@ static_assert(sizeof(GlyphAtlasRow) == 24);
 static_assert(sizeof(GlyphAtlasPage) == 8);
 static_assert(sizeof(GlyphAtlasAllocator) == 192);
 
-enum class GlyphAtlasError : u8 {
-    none,
-    invalid_input,
-    not_found,
-    too_large,
-    no_capacity,
-};
+enum class GlyphAtlasError : u8 { none, invalid_input, not_found, too_large, no_capacity };
 
 struct GlyphAtlasAllocation {
     GlyphAtlasHandle handle;
@@ -133,9 +148,7 @@ struct GlyphAtlasAllocation {
     bool cached;
     bool atlas_reset;
 
-    constexpr bool ok() const noexcept {
-        return error == GlyphAtlasError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GlyphAtlasError::none; }
 };
 
 // A single page of `height` rows, all of it committed, no budget: a fixed
@@ -174,6 +187,14 @@ bool glyph_atlas_release(GlyphAtlasAllocator* atlas, GlyphAtlasHandle handle) no
 
 // The owner's clock (milliseconds) for protection windows and idle trim.
 void glyph_atlas_observe_time(GlyphAtlasAllocator* atlas, u64 now_ms) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A text build begins: the glyphs the previous one used (the text on screen) and the ones this one uses count as
+// shown. `build_started` holds the clock where the previous build began, and takes this one's.
+void glyph_atlas_begin_build(GlyphAtlasAllocator* atlas, u64* build_started) noexcept;
+// A lookup the text did not make because it kept the glyph's quad (the picker's cached cells): the entry in `slot`
+// counts as used now, as a lookup would have made it.
+void glyph_atlas_touch(GlyphAtlasAllocator* atlas, u32 slot) noexcept;
+#endif
 // Zero when no trim is pending; otherwise the earliest time it may run.
 inline u64 glyph_atlas_trim_deadline(const GlyphAtlasAllocator& atlas, u32 idle_ms) noexcept {
     return atlas.trim_pending ? atlas.last_activity_ms + idle_ms : 0;
@@ -204,6 +225,6 @@ GlyphAtlasAllocation glyph_atlas_find_indexed(GlyphAtlasAllocator* atlas, GlyphA
                                               u64 key) noexcept;
 GlyphAtlasAllocation glyph_atlas_allocate_unique_indexed(GlyphAtlasAllocator* atlas,
                                                          GlyphAtlasIndex* index, u64 key, u16 width,
-                                                         u16 height) noexcept;
+                                                         u16 height, u8 pool = 0) noexcept;
 
 } // namespace maicord

@@ -64,8 +64,6 @@ __forceinline constexpr D3D11_BLEND blend_factor(GpuBlendFactor factor) noexcept
 
 } // namespace gpu_d3d11
 
-// ---- Device ----------------------------------------------------------------------------------------------
-
 // Every context has a device: GetDevice never writes null.
 __forceinline GpuDevice* gpu_context_device(GpuContext* context) {
     GpuDevice* device;
@@ -73,8 +71,6 @@ __forceinline GpuDevice* gpu_context_device(GpuContext* context) {
     device->Release();
     return device;
 }
-
-// ---- Resources -------------------------------------------------------------------------------------------
 
 // A texture view covers the whole texture in the texture's own format.
 __forceinline GpuStatus gpu_srv_create(GpuDevice* device, GpuTexture* texture, const GpuViewDesc&, GpuSrv** view) {
@@ -106,8 +102,6 @@ __forceinline GpuSrv* gpu_paged_texture_binding_view(const GpuPagedTexture* text
 __forceinline GpuSrv* gpu_paged_texture_view(const GpuPagedTexture* texture) {
     return texture->view;
 }
-
-// ---- Commands --------------------------------------------------------------------------------------------
 
 // One view with a null entry unbinds the slot, as binding no target does.
 __forceinline void gpu_set_render_target(GpuContext* context, GpuRtv* target) {
@@ -283,24 +277,6 @@ __forceinline void gpu_readback_unmap(GpuContext* context, GpuReadback* readback
     staging->Release();
 }
 
-__forceinline GpuStatus gpu_readback(GpuDevice* device, GpuContext* context, GpuTexture* source, const GpuBox& box,
-                                     void* destination, u32 pitch) {
-    D3D11_TEXTURE2D_DESC description;
-    source->GetDesc(&description);
-    GpuReadback readback;
-    const HRESULT result =
-        gpu_readback_map(device, context, source, gpu_d3d11::gpu_format(description.Format), box, &readback);
-    if (SUCCEEDED(result)) {
-        const u32 height = box.bottom - box.top;
-        const u32 row_bytes = (box.right - box.left) * gpu_texel_bytes(readback.format);
-        for (u32 row = 0; row < height; ++row)
-            copy_bytes(static_cast<u8*>(destination) + static_cast<usize>(row) * pitch,
-                       static_cast<const u8*>(readback.data) + static_cast<usize>(row) * readback.pitch, row_bytes);
-        gpu_readback_unmap(context, &readback);
-    }
-    return result;
-}
-
 __forceinline void gpu_flush(GpuContext* context) {
     context->Flush();
 }
@@ -308,8 +284,6 @@ __forceinline void gpu_flush(GpuContext* context) {
 __forceinline void gpu_clear_state(GpuContext* context) {
     context->ClearState();
 }
-
-// ---- Frame timing and fences -------------------------------------------------------------------------------
 
 __forceinline GpuStatus gpu_timer_create(GpuDevice* device, GpuTimer* timer) {
     const D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
@@ -383,8 +357,6 @@ __forceinline GpuStatus gpu_fence_signal(GpuContext4* signaller, GpuFence* fence
 __forceinline GpuStatus gpu_fence_notify(GpuFence* fence, u64 value, Waitable event) {
     return fence->SetEventOnCompletion(value, event);
 }
-
-// ---- Surface accessors -----------------------------------------------------------------------------------
 
 __forceinline GpuRtv* gpu_surface_target(const GpuSurface* surface) {
     return surface->target;

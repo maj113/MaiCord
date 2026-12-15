@@ -80,9 +80,7 @@ struct GpuTimer {
 
 inline constexpr u32 kGpuPagedTextureMaximumPages = 8;
 // Rows a paged texture backs at a time: one row of 64 KiB tiles (128 x 128 texels of 4 bytes, 256 x 256 of 1 byte).
-constexpr u16 gpu_paged_commit_rows(u32 texel_bytes) noexcept {
-    return texel_bytes == 1 ? 256 : 128;
-}
+constexpr u16 gpu_paged_commit_rows(u32 texel_bytes) noexcept { return texel_bytes == 1 ? 256 : 128; }
 // Every page samples through the one tiled texture: draws never split per page.
 inline constexpr bool kGpuPagedBindings = false;
 
@@ -109,15 +107,16 @@ struct GpuPagedTexture {
 };
 
 // Releases the reference and clears the handle; null is fine.
-template <typename T> inline void gpu_release(T*& handle) noexcept {
-    com_release(handle);
-}
+template <typename T> inline void gpu_release(T*& handle) noexcept { com_release(handle); }
 
 // Takes another reference to a handle that several owners share (a decoded frame's texture and views, the device a
 // decoder keeps); each owner releases its own with gpu_release. Other backends make the handles they share
 // retainable the same way.
-template <typename T> inline void gpu_retain(T* handle) noexcept {
-    handle->AddRef();
-}
+template <typename T> inline void gpu_retain(T* handle) noexcept { handle->AddRef(); }
+
+// After a large release (the window hidden a while): flushes the immediate context, so the runtime destroys what was
+// released, and trims the device (IDXGIDevice3::Trim), so the driver returns its internal buffers. Rendering state
+// stays; the next frames allocate what they need again.
+void gpu_device_trim(GpuContext* context);
 
 } // namespace maicord

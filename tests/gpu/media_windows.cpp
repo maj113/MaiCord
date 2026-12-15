@@ -37,7 +37,6 @@ media_scene::Data g_data;
 struct Compute {
     ID3D11Device* device;
     ID3D11DeviceContext* context;
-    ID3D11UnorderedAccessView* atlas;
 };
 
 // One dispatch: constants in b0, the shader resources from t0, the unordered access views from u0.
@@ -45,8 +44,7 @@ bool dispatch(const Compute& compute, ID3D11ComputeShader* shader, const void* c
               u32 view_count, ID3D11ShaderResourceView* const* views, u32 uav_count,
               ID3D11UnorderedAccessView* const* uavs, u32 groups_x, u32 groups_y) noexcept {
     ID3D11Buffer* buffer = nullptr;
-    if (!d3d_harness::constant_buffer(compute.device, constants, constant_bytes, &buffer))
-        return false;
+    if (!d3d_harness::constant_buffer(compute.device, constants, constant_bytes, &buffer)) return false;
     compute.context->CSSetShader(shader, nullptr, 0);
     compute.context->CSSetConstantBuffers(0, 1, &buffer);
     compute.context->CSSetShaderResources(0, view_count, views);
@@ -60,15 +58,12 @@ bool dispatch(const Compute& compute, ID3D11ComputeShader* shader, const void* c
     return true;
 }
 
-constexpr u32 groups(u32 extent) noexcept {
-    return (extent + 7) / 8;
-}
+constexpr u32 groups(u32 extent) noexcept { return (extent + 7) / 8; }
 
 bool run() noexcept {
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
-    if (!d3d_harness::create_device(&device, &context))
-        return fail("no Direct3D 11 device");
+    if (!d3d_harness::create_device(&device, &context)) return fail("no Direct3D 11 device");
 
     ID3D11ComputeShader *png = nullptr, *vp8 = nullptr, *jpeg_idct = nullptr, *jpeg_atlas = nullptr;
     if (!gpu_ok(gpu_compute_shader_create(device, ShaderId::png_compute, &png)) ||
@@ -77,9 +72,8 @@ bool run() noexcept {
         !gpu_ok(gpu_compute_shader_create(device, ShaderId::jpeg_atlas, &jpeg_atlas)))
         return fail("a decode shader");
     D3D11DrawPipelineOwner pipeline{};
-    const D3D11DrawPipelineConfig config{64, 16, 48, 16, 64, 16};
-    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok())
-        return fail("draw pipeline creation");
+    const D3D11DrawPipelineConfig config{64, 48, 64, 16 * 64};
+    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok()) return fail("draw pipeline creation");
 
     // The atlas: sampled, rendered to (cleared) and written by compute.
     D3D11_TEXTURE2D_DESC description{};
@@ -100,7 +94,7 @@ bool run() noexcept {
         return fail("the atlas");
     const float transparent[4] = {};
     context->ClearRenderTargetView(atlas_target, transparent);
-    const Compute compute{device, context, atlas_uav};
+    const Compute compute{device, context};
 
     media_scene::build(&g_data);
     // PNG: four dispatches onto the atlas, the second over-blending onto the first.
@@ -121,8 +115,7 @@ bool run() noexcept {
                                  groups(constants.image_width), groups(constants.image_height));
         com_release(scanline_view);
         com_release(scanlines);
-        if (!ok)
-            return fail("a PNG dispatch");
+        if (!ok) return fail("a PNG dispatch");
     }
 
     // VP8: samples and alpha, replacing and over-blending.
@@ -212,13 +205,13 @@ bool run() noexcept {
     context->VSSetConstantBuffers(0, 1, &frame);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context->Map(pipeline.media_instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+    if (FAILED(context->Map(pipeline.instance_ring, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         return fail("instance buffer map");
     copy_bytes(mapped.pData, media_scene::kQuads, sizeof(media_scene::kQuads));
-    context->Unmap(pipeline.media_instance_buffer, 0);
+    context->Unmap(pipeline.instance_ring, 0);
     const UINT stride = config.media_instance_stride, offset = 0;
     context->IASetInputLayout(pipeline.media_input_layout);
-    context->IASetVertexBuffers(0, 1, &pipeline.media_instance_buffer, &stride, &offset);
+    context->IASetVertexBuffers(0, 1, &pipeline.instance_ring, &stride, &offset);
     context->VSSetShader(pipeline.media_vertex_shader, nullptr, 0);
     context->PSSetShader(pipeline.media_pixel_shader, nullptr, 0);
     ID3D11ShaderResourceView* views[3] = {atlas_view, side_views[0], side_views[1]};
@@ -235,8 +228,7 @@ bool run() noexcept {
         if (!d3d_harness::write_capture(path, prefix, L".atlas", g_atlas, sizeof(g_atlas)) ||
             !d3d_harness::write_capture(path, prefix, L".draw", g_frame, sizeof(g_frame)))
             result = fail("a capture file cannot be written");
-        else
-            test_write_line("PASS captured the media scene");
+        else test_write_line("PASS captured the media scene");
     } else if (!png_golden::decode({kAtlasGolden, sizeof(kAtlasGolden)}, media_scene::kAtlasWidth,
                                    media_scene::kAtlasHeight, 4, g_atlas_golden) ||
                !png_golden::decode({kDrawGolden, sizeof(kDrawGolden)}, media_scene::kFrameWidth,
@@ -257,8 +249,7 @@ bool run() noexcept {
             result = fail("the atlas differs from tests/gpu/golden/media_atlas.png");
         else if (!png_golden::within(frame_difference, media_scene::kFrameTolerance))
             result = fail("the frame differs from tests/gpu/golden/media_draw.png");
-        else
-            test_write_line("PASS media matches the goldens");
+        else test_write_line("PASS media matches the goldens");
     }
 
     com_release(frame);
@@ -298,6 +289,4 @@ bool run() noexcept {
 } // namespace
 } // namespace maicord
 
-extern "C" void maicord_gpu_media_windows_entry() {
-    maicord::test_process_exit(maicord::run() ? 0 : 1);
-}
+extern "C" void maicord_gpu_media_windows_entry() { maicord::test_process_exit(maicord::run() ? 0 : 1); }

@@ -38,8 +38,7 @@ inline u32 glsl_u32(const u8* bytes) noexcept {
 
 // True when `entry` is exactly one well-formed entry.
 inline bool glsl_entry_parse(ConstSlice<u8> entry, GlslEntry* out) noexcept {
-    if (entry.count < kGlslEntryHeaderBytes || glsl_u32(entry.data) != entry.count)
-        return false;
+    if (entry.count < kGlslEntryHeaderBytes || glsl_u32(entry.data) != entry.count) return false;
     const u8 stage = entry.data[4], binding_count = entry.data[5];
     const u32 raw = glsl_u32(entry.data + 8), packed = glsl_u32(entry.data + 12);
     if ((stage != kGlslStagePixel && stage != kGlslStageVertex) || entry.data[6] || entry.data[7] ||

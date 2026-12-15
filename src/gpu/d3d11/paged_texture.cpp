@@ -18,22 +18,16 @@ u64 pool_bytes(const GpuPagedTexture& paged, u32 bands) noexcept {
 u32 lowest_free_slot(const GpuPagedTexture& paged) noexcept {
     u64 used[2]{};
     for (const u8 slot : paged.band_slot) {
-        if (slot) {
-            used[(slot - 1u) >> 6] |= 1ull << ((slot - 1u) & 63u);
-        }
+        if (slot) used[(slot - 1u) >> 6] |= 1ull << ((slot - 1u) & 63u);
     }
     for (u32 slot = 0;; ++slot) {
-        if (!(used[slot >> 6] & (1ull << (slot & 63u)))) {
-            return slot;
-        }
+        if (!(used[slot >> 6] & (1ull << (slot & 63u)))) return slot;
     }
 }
 
 u32 slots_in_use(const GpuPagedTexture& paged) noexcept {
     u32 top = 0;
-    for (const u8 slot : paged.band_slot) {
-        top = maximum<u32>(top, slot);
-    }
+    for (const u8 slot : paged.band_slot) top = maximum<u32>(top, slot);
     return top;
 }
 
@@ -73,13 +67,10 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
     // partial clears of atlas entries cannot do. Atlases are written by compute and cleared through their UAV.
     if (!device || desc.width == 0 || desc.pages == 0 || desc.pages > kGpuPagedTextureMaximumPages ||
         desc.page_rows == 0 || (desc.pages > 1 && desc.page_rows % band_rows != 0) || height > 16384 ||
-        (texel != 1 && texel != 4) || (desc.bind & gpu_bind_rtv)) {
+        (texel != 1 && texel != 4) || (desc.bind & gpu_bind_rtv))
         return E_INVALIDARG;
-    }
     auto* paged = static_cast<GpuPagedTexture*>(heap_allocate(sizeof(GpuPagedTexture), true));
-    if (!paged) {
-        return E_OUTOFMEMORY;
-    }
+    if (!paged) return E_OUTOFMEMORY;
     paged->page_rows = desc.page_rows;
     paged->pages = desc.pages;
     paged->band_rows = band_rows;
@@ -96,12 +87,10 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
     description.BindFlags = desc.bind;
     description.MiscFlags = D3D11_RESOURCE_MISC_TILED;
     HRESULT result = device->CreateTexture2D(&description, nullptr, &paged->texture);
-    if (SUCCEEDED(result) && (desc.bind & gpu_bind_srv)) {
+    if (SUCCEEDED(result) && (desc.bind & gpu_bind_srv))
         result = device->CreateShaderResourceView(paged->texture, nullptr, &paged->view);
-    }
-    if (SUCCEEDED(result) && (desc.bind & gpu_bind_uav)) {
+    if (SUCCEEDED(result) && (desc.bind & gpu_bind_uav))
         result = device->CreateUnorderedAccessView(paged->texture, nullptr, &paged->uav);
-    }
     if (FAILED(result)) {
         gpu_paged_texture_release(&paged);
         return result;
@@ -112,9 +101,7 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
 
 void gpu_paged_texture_release(GpuPagedTexture** texture) {
     GpuPagedTexture* paged = *texture;
-    if (!paged) {
-        return;
-    }
+    if (!paged) return;
     com_release(paged->unmapped);
     com_release(paged->uav);
     com_release(paged->view);
@@ -125,9 +112,7 @@ void gpu_paged_texture_release(GpuPagedTexture** texture) {
 }
 
 GpuStatus gpu_paged_texture_commit(GpuContext* context, GpuPagedTexture* paged, u32 page, u32 rows) {
-    if (!context || !paged || page >= paged->pages || rows > paged->page_rows) {
-        return E_INVALIDARG;
-    }
+    if (!context || !paged || page >= paged->pages || rows > paged->page_rows) return E_INVALIDARG;
     // Rows round up to whole bands both ways: a page of a part band holds that band.
     const u32 want = (rows + paged->band_rows - 1u) / paged->band_rows;
     const u32 have = (paged->committed[page] + paged->band_rows - 1u) / paged->band_rows;
@@ -168,9 +153,7 @@ GpuStatus gpu_paged_texture_commit(GpuContext* context, GpuPagedTexture* paged, 
             } else {
                 result = tiles->ResizeTilePool(paged->pool, pool_bytes(*paged, slot + 1u));
             }
-            if (FAILED(result)) {
-                break;
-            }
+            if (FAILED(result)) break;
             paged->pool_bands = slot + 1u;
         }
         result = map_bands(tiles, paged, first_band + band, 1, slot);
@@ -190,9 +173,7 @@ GpuStatus gpu_paged_texture_commit(GpuContext* context, GpuPagedTexture* paged, 
     if (want < have && SUCCEEDED(result)) {
         result = map_bands(tiles, paged, first_band + want, have - want, kUnmapped);
         if (SUCCEEDED(result)) {
-            for (u32 band = want; band < have; ++band) {
-                paged->band_slot[first_band + band] = 0;
-            }
+            for (u32 band = want; band < have; ++band) paged->band_slot[first_band + band] = 0;
             if (slots_in_use(*paged) == 0) {
                 // Nothing is backed: the pool goes whole, and a released pool lives until the GPU is done with it.
                 com_release(paged->pool);
@@ -206,9 +187,7 @@ GpuStatus gpu_paged_texture_commit(GpuContext* context, GpuPagedTexture* paged, 
             }
         }
     }
-    if (SUCCEEDED(result)) {
-        paged->committed[page] = static_cast<u16>(rows);
-    }
+    if (SUCCEEDED(result)) paged->committed[page] = static_cast<u16>(rows);
     tiles->Release();
     return result;
 }

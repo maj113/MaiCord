@@ -1,4 +1,4 @@
-// twin: src/render/shaders/colr_paint.hlsl df5d1ca78cd28da1
+// twin: src/render/shaders/colr_paint.hlsl a6f4a6e1848a55a8
 // colr_paint (STAGE_CS): the COLRv1 postfix paint evaluator. Results are premultiplied sRGB and retained in an RGBA
 // atlas; no paint-tree work runs when drawing a cached glyph. Variants: COLR_STACK_SIZE (paint stack depth, 8),
 // COLR_LAYERS (the sliced plan evaluator below) with COLR_SLICES threads per pixel (8).
@@ -151,9 +151,11 @@ float mask(uint offset, uint indices, uint count, uint fill, vec2 p) {
     int winding = 0;
     float distance2 = 1e20;
     // Two edges per step: both indices, then both edges, load together instead of one dependent pair per edge. A
-    // missing second edge is one far from p, which adds neither distance nor winding.
+    // missing second edge is one far from p, which adds neither distance nor winding. The index after an odd row's
+    // last is not the row's: GLES reads past a buffer unchecked (Mali loses its queue on it), so the first index stands
+    // in for it.
     for (uint i = 0u; i < count; i += 2u) {
-        uvec2 pair = load2(indices + i * 4u);
+        uvec2 pair = i + 1u < count ? load2(indices + i * 4u) : uvec2(load1(indices + i * 4u));
         vec4 first = load_edge(offset, pair.x), second = load_edge(offset, pair.y);
         if (i + 1u == count) second = vec4(1e9);
         edge_step(first, p, gutter2, winding, distance2);
@@ -163,15 +165,15 @@ float mask(uint offset, uint indices, uint count, uint fill, vec2 p) {
     return clamp(0.5 + (inside ? 1.0 : -1.0) * sqrt(distance2) * pixels_per_em, 0.0, 1.0);
 }
 float shape_coverage(uint data, uvec2 pixel, vec2 p) {
-    // Placement, header and bounds are independent loads of one record.
+    // Placement and header are independent loads of one record. Every figure is closed (colr_outline_close), so past
+    // the edges' bounds the winding is 0, and half a pixel or more past them the coverage is 0: no bounds test is
+    // needed inside the mask's rectangle.
     uvec4 placement = load4(data + 16u), header = load4(data);
-    vec4 bounds = uintBitsToFloat(load4(data + 32u));
     ivec2 local = ivec2(outline_origin) + ivec2(pixel - allocation_padding) - ivec2(placement.xy);
-    float gutter = 1.0 / pixels_per_em;
-    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, ivec2(placement.zw))) ||
-        any(lessThan(p, bounds.xy - gutter)) || any(greaterThan(p, bounds.zw + gutter)))
-        return 0.0;
-    uvec2 row = load2(header.w + uint(local.y) * 8u);
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, ivec2(placement.zw)))) return 0.0;
+    // The clamp keeps the row inside the mask also where the test above failed: Mali runs a buffer read under an
+    // untaken branch ahead of the branch (Arm erratum 3779191), and an index there past the buffer faults.
+    uvec2 row = load2(header.w + uint(min(max(local.y, 0), max(int(placement.w) - 1, 0))) * 8u);
     return row.y == 0u ? 0.0 : mask(header.x, row.x, row.y, header.z, p);
 }
 
@@ -239,10 +241,10 @@ void main() {
 #endif
         bool shaped = kind >= 8u && kind <= 11u;
         float coverage = 1.0;
-        // The node's own fields load with its header, ahead of the mask lookup.
+        // A solid shaped node (8) ends after its colour and a composite (6) after its header, and GLES reads past a
+        // buffer unchecked.
+        bool full_node = kind != 8u && kind != 6u;
         uvec2 extra = load2(at + 16u);
-        vec4 m = uintBitsToFloat(load4(at + 48u)), a = uintBitsToFloat(load4(at + 24u));
-        vec2 translation = uintBitsToFloat(load2(at + 64u)), b = uintBitsToFloat(load2(at + 40u));
         if (shaped || kind == 4u) coverage = shape_coverage(shaped ? extra.y : data, thread.xy, p);
         if (shaped) {
             if (coverage == 0.0) {
@@ -254,6 +256,11 @@ void main() {
             }
             kind -= 8u;
         }
+        // The paint's own fields load only for a pixel that the shape covers.
+        vec4 a = kind != 6u ? uintBitsToFloat(load4(at + 24u)) : vec4(0.0);
+        vec4 m = full_node ? uintBitsToFloat(load4(at + 48u)) : vec4(0.0);
+        vec2 translation = full_node ? uintBitsToFloat(load2(at + 64u)) : vec2(0.0);
+        vec2 b = full_node ? uintBitsToFloat(load2(at + 40u)) : vec2(0.0);
         vec2 q = vec2(p.x * m.x + p.y * m.z, p.x * m.y + p.y * m.w) + translation;
         uint mode = extra.x;
 #if COLR_LAYERS

@@ -2,7 +2,6 @@
 
 #include "maicord/gpu/api.hpp"
 #include "atlas_gpu_internal.hpp"
-// Resource creation and decode validation, once per image: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 namespace maicord {
@@ -20,16 +19,10 @@ bool dimensions_valid(u16 width, u16 height) noexcept {
 // Upload resources grow geometrically: exact-size growth would allocate a new
 // D3D resource for every image in a sequence of gradually larger ones.
 static u32 retained_upload_capacity(u32 current, u32 required) noexcept {
-    if (required == 0 || required > 0xFFFFFFFCu) {
-        return 0;
-    }
+    if (required == 0 || required > 0xFFFFFFFCu) return 0;
     u32 capacity = current >= 4'096u ? current : 4'096u;
-    while (capacity < required && capacity <= 0x7FFFFFFCu) {
-        capacity *= 2u;
-    }
-    if (capacity < required) {
-        capacity = (required + 3u) & ~3u;
-    }
+    while (capacity < required && capacity <= 0x7FFFFFFCu) capacity *= 2u;
+    if (capacity < required) capacity = (required + 3u) & ~3u;
     return capacity;
 }
 
@@ -37,16 +30,12 @@ static u32 retained_upload_capacity(u32 current, u32 required) noexcept {
 // unless both already exist.
 static GpuStatus ensure_constants_and_shader(GpuDevice* device, u32 constant_bytes, ShaderId shader_id,
                                              GpuBuffer** constants, GpuComputeShader** shader) noexcept {
-    if (*constants && *shader) {
-        return S_OK;
-    }
+    if (*constants && *shader) return S_OK;
     GpuBuffer* replacement_constants = nullptr;
     GpuComputeShader* replacement_shader = nullptr;
     GpuStatus result = gpu_buffer_create(device, {constant_bytes, GpuUsage::default_, gpu_bind_constant, false}, nullptr,
                                          &replacement_constants);
-    if (SUCCEEDED(result)) {
-        result = gpu_compute_shader_create(device, shader_id, &replacement_shader);
-    }
+    if (SUCCEEDED(result)) result = gpu_compute_shader_create(device, shader_id, &replacement_shader);
     if (FAILED(result)) {
         gpu_release(replacement_shader);
         gpu_release(replacement_constants);
@@ -91,16 +80,11 @@ static GpuStatus create_raw_buffer(GpuDevice* device, u32 bytes, GpuBuffer** buf
         {bytes, uav ? GpuUsage::default_ : GpuUsage::dynamic,
          static_cast<u8>(gpu_bind_srv | (uav ? gpu_bind_uav : 0)), true},
         nullptr, buffer);
-    if (SUCCEEDED(result)) {
+    if (SUCCEEDED(result))
         result = gpu_srv_create(device, *buffer, {GpuViewKind::buffer_raw, GpuFormat::r32_uint, bytes / 4u}, view);
-    }
-    if (SUCCEEDED(result) && uav) {
-        result = gpu_uav_create(device, *buffer, bytes / 4u, uav);
-    }
+    if (SUCCEEDED(result) && uav) result = gpu_uav_create(device, *buffer, bytes / 4u, uav);
     if (FAILED(result)) {
-        if (uav) {
-            gpu_release(*uav);
-        }
+        if (uav) gpu_release(*uav);
         gpu_release(*view);
         gpu_release(*buffer);
     }
@@ -114,13 +98,9 @@ inline constexpr u32 kRetainedDynamicUploadBytes = 4u * 1024u * 1024u;
 GpuStatus ensure_dynamic_raw_buffer(GpuDevice* device, u32 required_bytes, GpuBuffer** buffer,
                                     GpuSrv** view, u32* capacity) noexcept {
     const bool shrink = *capacity > kRetainedDynamicUploadBytes && required_bytes <= *capacity / 4u;
-    if (*buffer && *view && *capacity >= required_bytes && !shrink) {
-        return S_OK;
-    }
+    if (*buffer && *view && *capacity >= required_bytes && !shrink) return S_OK;
     const u32 aligned = retained_upload_capacity(shrink ? 0u : *capacity, required_bytes);
-    if (aligned == 0) {
-        return E_INVALIDARG;
-    }
+    if (aligned == 0) return E_INVALIDARG;
     GpuBuffer* replacement_buffer = nullptr;
     GpuSrv* replacement_view = nullptr;
     const GpuStatus result = create_raw_buffer(device, aligned, &replacement_buffer, &replacement_view, nullptr);
@@ -138,21 +118,16 @@ GpuStatus ensure_dynamic_raw_buffer(GpuDevice* device, u32 required_bytes, GpuBu
 
 GpuStatus ensure_vp8_yuv_buffer(MediaAtlasGpu* gpu, GpuDevice* device, u32 required_bytes) noexcept {
     if (gpu->vp8_yuv_buffer && gpu->vp8_yuv_view && gpu->vp8_yuv_uav &&
-        gpu->vp8_yuv_capacity >= required_bytes) {
+        gpu->vp8_yuv_capacity >= required_bytes)
         return S_OK;
-    }
     const u32 aligned = retained_upload_capacity(gpu->vp8_yuv_capacity, required_bytes);
-    if (aligned == 0) {
-        return E_INVALIDARG;
-    }
+    if (aligned == 0) return E_INVALIDARG;
     GpuBuffer* replacement_buffer = nullptr;
     GpuSrv* replacement_view = nullptr;
     GpuUav* replacement_uav = nullptr;
     const GpuStatus result =
         create_raw_buffer(device, aligned, &replacement_buffer, &replacement_view, &replacement_uav);
-    if (FAILED(result)) {
-        return result;
-    }
+    if (FAILED(result)) return result;
     gpu_release(gpu->vp8_yuv_uav);
     gpu_release(gpu->vp8_yuv_view);
     gpu_release(gpu->vp8_yuv_buffer);
@@ -206,16 +181,13 @@ GpuStatus create_media_surface(GpuDevice* device, const MediaAtlas& atlas, GpuPa
 
 bool media_atlas_gpu_select(MediaAtlasGpu* gpu, GpuContext1* context, const MediaAtlas& atlas, bool preview,
                             MediaAtlasResult* allocation) noexcept {
-    if (!media_atlas_gpu_sync(gpu, context, atlas, preview)) {
-        return false;
-    }
+    if (!media_atlas_gpu_sync(gpu, context, atlas, preview)) return false;
     // The entry and its padding gutter (what clears, decodes and copies write) lie in backed rows of one page.
     GpuPagedTexture* surface = preview ? gpu->preview_surface : gpu->surface;
     const u32 padding = atlas.allocations.padding;
     const u32 top = allocation->y > padding ? allocation->y - padding : 0u;
-    if (!gpu_paged_texture_backed(surface, top, allocation->y + allocation->height + padding - top)) {
+    if (!gpu_paged_texture_backed(surface, top, allocation->y + allocation->height + padding - top))
         return false;
-    }
     GpuPagedTexture* backup = preview ? gpu->preview_backup : gpu->backup;
     const GpuPage page = gpu_paged_texture_page(surface, allocation->y);
     gpu->texture = page.texture;

@@ -203,9 +203,11 @@ void main() {
             // Shared reads first: their addresses come from registers only.
             uint x = s >> 2u, bx = s & 3u, luma_mode = info & 15u;
             bool big = luma_mode != 10u;
-            uint above = y == 0u ? end : gs_progress[read + y * 4u - 1u];
-            uint previous = by == 0u ? above : gs_progress[read + y * 4u + by - 1u];
-            uint next = by == 3u ? end + 8u : gs_progress[read + y * 4u + by + 1u];
+            // The unused side of each choice still reads, and Mali keeps shared memory in ordinary memory: the index
+            // stays inside the array (Vello #1816: an index one below row 0 lost the queue on G715).
+            uint above = y == 0u ? end : gs_progress[read + max(y * 4u, 1u) - 1u];
+            uint previous = by == 0u ? above : gs_progress[read + y * 4u + max(by, 1u) - 1u];
+            uint next = by == 3u ? end + 8u : gs_progress[read + y * 4u + min(by + 1u, 3u)];
             uint left_done = gs_progress[read + y * 4u + 3u];
             uint first_done = gs_progress[read + y * 4u], second_done = gs_progress[read + y * 4u + 1u];
             uint left = s == 0u ? 0x81818181u : gs_left[left_base + PreviousSlot(slot)];
@@ -308,7 +310,7 @@ void main() {
         // Chroma: one macroblock per level once the row above is two macroblocks ahead (its top and the corner of the
         // next one stay in the line until then).
         if (cx < columns) {
-            if (y == 0u || gs_chroma_progress[chroma_read + y - 1u] >= min(cx + 2u, columns)) {
+            if (y == 0u || gs_chroma_progress[chroma_read + max(y, 1u) - 1u] >= min(cx + 2u, columns)) {
                 uint chroma_mode = (chroma_info >> 4u) & 7u;
                 uint top0 = y == 0u ? 0x7F7F7F7Fu : gs_chroma_line[chroma_above + cx * 2u];
                 uint top1 = y == 0u ? 0x7F7F7F7Fu : gs_chroma_line[chroma_above + cx * 2u + 1u];

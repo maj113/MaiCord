@@ -88,7 +88,36 @@ inline FrameConstants frame_constants(u32 width = kWidth, u32 height = kHeight, 
             dpi_scale, {}};
 }
 
-// ---- The golden PNG --------------------------------------------------------------------------------------
+// A slow, dark vertical gradient (-2) over its own opaque target at group opacity 1: 8, 16 and 24 levels over 256
+// rows, as a theme's tinted backdrop or a profile gradient spans a screen. Undithered, each row is one level and its
+// mean misses the ramp by up to half a level at every band edge; dithered, the rows mix the two levels around the
+// ramp and their mean follows it.
+inline constexpr u32 kRampWidth = 64;
+inline constexpr u32 kRampHeight = 256;
+inline constexpr Quad kRamp = {{0, 0, kRampWidth, kRampHeight},
+                               {16 / 255.0f, 32 / 255.0f, 48 / 255.0f, 1.0f},
+                               {24 / 255.0f, 48 / 255.0f, 72 / 255.0f, 1.0f},
+                               {0, -2, 0, 0}};
+// The ramp's rows may miss it by this much, in hundredths of a level (row means of the dithered rows stay within
+// a fifth of a level; band edges reach a half).
+inline constexpr u32 kRampBandLimit = 20;
+
+// The largest distance, in hundredths of a level, of one row's mean in one colour channel of the ramp render
+// (kRampWidth x kRampHeight RGBA) from the ramp at the row's centre.
+inline u32 ramp_band_error(const u8* pixels) noexcept {
+    float worst = 0;
+    for (u32 y = 0; y < kRampHeight; ++y) {
+        const float t = (static_cast<float>(y) + 0.5f) / static_cast<float>(kRampHeight);
+        for (u32 channel = 0; channel < 3; ++channel) {
+            u32 sum = 0;
+            for (u32 x = 0; x < kRampWidth; ++x) sum += pixels[(y * kRampWidth + x) * 4 + channel];
+            const float ramp = (kRamp.fill[channel] + (kRamp.border[channel] - kRamp.fill[channel]) * t) * 255.0f;
+            const float error = static_cast<float>(sum) / static_cast<float>(kRampWidth) - ramp;
+            worst = maximum(worst, error < 0 ? -error : error);
+        }
+    }
+    return static_cast<u32>(worst * 100.0f + 0.5f);
+}
 
 // Decodes an 8-bit, non-interlaced RGBA PNG of exactly kWidth x kHeight into `output` (kWidth * kHeight * 4 bytes).
 inline bool decode_png(ConstSlice<u8> png, u8* output) noexcept {

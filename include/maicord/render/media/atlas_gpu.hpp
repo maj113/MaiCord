@@ -103,21 +103,14 @@ struct MediaAtlasGpu {
     u16 vp8_chroma_rows;
 };
 
-enum class MediaAtlasGpuError : u8 {
-    none,
-    invalid_input,
-    device_failure,
-    atlas_failure,
-};
+enum class MediaAtlasGpuError : u8 { none, invalid_input, device_failure, atlas_failure };
 
 struct MediaAtlasGpuResult {
     MediaAtlasResult allocation;
     GpuStatus native_error;
     MediaAtlasGpuError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MediaAtlasGpuError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MediaAtlasGpuError::none; }
 };
 
 // Creates the primary surface for `atlas`'s pages (rows are backed as the atlas allocates them). `gpu` has no

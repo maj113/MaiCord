@@ -1,7 +1,7 @@
 # The renderer on both systems
 
 `src/render` (the `D3D11Renderer` logic, text, layout, media, caption, effects, presentation and damage) builds on Linux over the same
-`gpu_*` calls (`cmake/libraries.cmake`: `maicord_render_core`, `maicord_atlas_gpu`, `maicord_renderer`, `maicord_paint_program`, with
+`gpu_*` calls (`rules/libraries.txt`: `maicord_render_core`, `maicord_atlas_gpu`, `maicord_renderer`, `maicord_paint_program`, with
 the scene library `maicord_ui` and the theme in `maicord_theme`). The GPU backends are `src/gpu/d3d11` and `src/gpu/gles`.
 
 - `renderer_initialize` takes a `GpuSurfaceDesc`: the application passes `renderer_window_surface(window)`; a null window is an offscreen
@@ -9,13 +9,13 @@ the scene library `maicord_ui` and the theme in `maicord_theme`). The GPU backen
   run.
 - Shared renderer code names no HWND, `GetTickCount64` or `GetClientRect`: the clock is `core/time.hpp`, files `core/data_path.hpp` and
   `os/file.hpp`, local dates `os/local_time.hpp`.
-- A new renderer test is written against `gpu_*` and the renderer API (`gpu_surface_target_texture`, `gpu_readback`), not `ID3D11*`, so
-  it runs on both systems. The `tests/integration` probes stay Windows-only (they read the swap chain and own an HWND); a probe's
-  scene moves to `tests/render` as a portable test, not by building the probe.
-- `tests/render/scenes.cpp` is one source for both systems: the bootstrap title at three DPIs through the standalone draw path and the
-  window caption (band, glyphs, hover and pressed fills, update badge, theme colours checked on any font), on llvmpipe, with
-  `GALLIUM_DRIVER=d3d12` on WSL, and on Windows over a hidden window. Text differs between the systems by design (system fonts), so
-  scenes check theme colours, counts and repeat-draw identity.
+- A new renderer test is written against `gpu_*` and the renderer API (`gpu_surface_target_texture`, and `test_readback` of
+  `tests/support`), not `ID3D11*`, so it runs on both systems. The opt-in capture probes of `tests/integration` (website
+  screenshots, effect previews) are Windows-only: they own an HWND and read the swap chain.
+- `tests/render/scenes.cpp` is one source for both systems, with the scenes of renderer bugs that shipped: the sign-in screen's
+  glyphs through the glyph trim, the surface size through a live resize, a DM panel bio's spoiler and the buffers released at
+  shutdown. It runs on llvmpipe, with `GALLIUM_DRIVER=d3d12` on WSL, and on Windows over a hidden window. Text differs between
+  the systems by design (system fonts), so scenes check residency, ink, theme colours and counts, not text pixels.
 - GPU handles are released with `gpu_release`, never `com_release` (a handle is a COM object on Windows only).
 
 ## Atlases
@@ -24,7 +24,10 @@ Every growable GPU surface (the identity and preview media atlases, both animati
 is a paged surface (`gpu_paged_texture_*`, `include/maicord/gpu/api.hpp`) under one shelf allocator (`text/glyph_atlas.cpp`): a
 virtual height of up to eight fixed pages that shelves never cross. Rows are backed as shelves open (Direct3D 11: 128 or 256-row bands
 of 64 KiB tiles of one tiled texture; OpenGL ES: a whole texture per page) and returned at idle trim, so a surface never grows,
-compacts or copies, and nothing visible is evicted or moved to make room. What the allocator keeps beyond the visible set is bounded
+compacts or copies, and nothing visible is evicted or moved to make room. 10 s after the window was hidden (minimized, in the
+notification area, a stopped activity), both animation frame caches are emptied (`renderer_set_shown`), and on Android the preview
+atlas too; the owners request what shows when the window returns. On Windows, 1 s later, the device is trimmed (`gpu_device_trim`).
+What the allocator keeps beyond the visible set is bounded
 (`GlyphAtlasPaging::budget_rows`): past it, the least recently used slot that is not visible takes the request. A glyph atlas that
 runs out of entry records before pixels (`kRendererAtlasEntryCapacity`, small glyphs) empties its least recently used idle shelves
 until an eighth of the records is free, so a burst of new glyphs evicts once, not once a glyph. Fixed-size profile media
@@ -50,8 +53,7 @@ rows are undefined until written: media allocations are cleared with their paddi
 write their gutter.
 Under the Direct3D 11 debug layer every compute write through a surface's UAV reports `NULL_TILE_MAPPING_ACCESS_WARNING`: a
 `Texture2D` UAV spans the whole texture, unbacked bands included, though no shader or copy touches unbacked rows
-(`gpu_paged_texture_backed`). The UI probe's WARP runs (`tests/support/warp_device.hpp`) use the debug layer and allow
-that warning alone.
+(`gpu_paged_texture_backed`).
 
 The glyph atlas runs on the clock its idle trim check is given; until that check first observes it, what the first screens
 allocated counts as allocated then. The trim evicts glyphs nothing used within `kRendererGlyphProtectMs` once
@@ -69,9 +71,7 @@ accents, so a font's ascent and descent box sits high on the glyphs (Segoe UI's 
 "@game" .24 em). `include/maicord/text/layout/pill_extent.hpp` puts a pill's centre .24 em above the baseline and gives it a height in
 ems, so it holds at every size and scale; both follow the baseline the text is really drawn on (`text_whole_pixels`, the same
 rounding `glyph_text.cpp` draws with: text snaps its origin and each baseline to whole device pixels). A chip is 1.6 em tall, a mention 1.4 em. The
-layout's decorations still report the line box (hit regions and the text references digest them); only the drawn quad moves. The
-composer probe (`tests/integration/composer_ui_probe.cpp`, `pills`) reads the drawn frame back at 100% and 150%: the chip's ink sits
-as far from its top edge as from its bottom within half a device pixel, a mention within one (its solid quads have hard edges).
+layout's decorations still report the line box (hit regions use it); only the drawn quad moves.
 
 ## Background effects
 
@@ -82,11 +82,6 @@ Windows ignores and Linux runs through `gpu_*_shader_create_blob`. `tools/maicor
 client's own shaders are hand-written GLSL, `src/render/shaders/gles`, and use none of it;
 `MAICORD_GLSL_TOOLCHAIN=<dir>` names a prebuilt toolchain). MaiCord-plugins' `scripts/build_universal.py` makes the catalog package from the
 Windows build, and `plugin_index.py` (`check_source`, `check_universal`) checks it.
-
-`tests/gpu/effects.cpp` (one source for both systems) renders every `samples/effects` effect and Silk Waves (`tests/gpu/effects/*.mcfx`)
-for 24 frames, including persistent and multi-pass targets, and compares named frames with PNGs captured from Direct3D 11 by PSNR.
-Changing an effect's HLSL, the SDK header or a sample rebuilds `tests/gpu/effects/*.mcfx` (DXBC on Windows, then the GLSL on Linux) and
-renews the PNGs with `tools/update_gpu_goldens.py --scene effects`. `MAICORD_GPU_EFFECT_DUMP=<prefix>` writes the raw pictures.
 
 ## Lottie stickers
 
@@ -108,5 +103,54 @@ edges, self-crossing, tangent and zero-area outlines, huge and tiny coordinates,
 `golden/lottie_program.bin`, what the compiler made on Direct2D). Both write nothing and need no GPU. `MAICORD_LOTTIE_PROGRAM_CAPTURE`
 set to a path writes the current build's digests instead. The sticker files the client shows are not ours to ship; to compare them
 anyway, list their paths in a file (`MAICORD_LOTTIE_CORPUS_LIST`), capture their digests with `MAICORD_LOTTIE_CORPUS_CAPTURE` and compare
-another build or system with `MAICORD_LOTTIE_CORPUS_COMPARE`. Not on Linux: the colour-glyph paint programs' tests that use Direct2D
-geometry.
+another build or system with `MAICORD_LOTTIE_CORPUS_COMPARE`. The COLR paint graph test (`maicord_colr_source`) runs on Windows
+only.
+
+## Touch shell pages
+
+The touch shell (Android, `ui/shell/touch_stack.hpp`) lays its two pages out side by side in one scene: the page on screen at x = 0,
+the page a transition brings in one screen width to its right. While a page slides, `renderer_set_stack_pose` names a shift for each
+page and the split between them, and `d3d11_renderer_draw_stream` draws the shell's batches (every surface below the media picker)
+twice: as the lower page shifted left of the split, then a black scrim quad from its own one-quad buffer over that part, then as the
+upper page shifted right of the split. Overlays draw once over both. Nothing is laid out, shaped or rebuilt while the page slides; at
+rest the pose is zero and the shell draws once, as on the desktop. Shell labels without a scene clip share the root's scissor, which
+covers both pages.
+
+The pages' own scenes follow the same pose. The You page's profile card is drawn with the shell (as the DM profile panel), so it moves
+with its page. The inbox of the Notifications page is a popup surface: while a page slides it takes the upper page's shift (it is never
+the lower page). Settings' list and section are the settings scene's two pages (`UiSettingsScene::stack_width`), laid out side by side
+as the shell's are; over the settings scene the same two passes draw its batches. When the list slides on or off a shell page, the lower
+page is the frozen shell, the settings backdrop that dialogs use, drawn as one picture under the pose's shift (the backdrop is captured
+with the pose at rest and only while that transition runs).
+
+Four more poses move laid-out content without a rebuild. A bottom sheet (`renderer_set_sheet_pose`) draws the popup
+scene's menu, or the gallery layer of the expression picker, that many DIPs below its laid-out place while it slides or
+a finger holds it, over a black scrim (the transition's one-quad draw) that dims everything under it; the menu has a
+layer of its own over the popup layer, so the Notifications page's inbox stays with its page under the sheet. The
+stretch overscroll (`renderer_set_stretch`) and a message swiped to reply (`renderer_set_row_shift`) pose only a list's
+scrolling content (`stretch_pose.hpp`): the batches its clip holds, its paint, glyphs and media alike, so a row takes
+one transform; a shell list's labels whose ink fits their own clip share a wider one, so those centred in the list are
+its content too, cut to it as they upload. Over the message timeline only the batches before those that lie over it
+count (from the edit overlay on, except its link chips' icons; the media after the chips'; the glyphs after its own).
+The paint, text and media uploads map the y of those quads as AOSP's StretchEffect does and move those in the swiped
+row along x. Their batch clips move with them (a reply spine's corner stays on its spine) and are cut to the timeline, so
+a row swiped past the pane's edge never shows over the channel list beside it. Such a batch may touch
+its whole clip, so the run look-back never reorders it. While a stretch or a swipe poses content, a partial present
+widens to the whole viewport: the damage of a GIF's next frame names the laid-out place, not the posed one. The
+bars over the timeline, the typing row, the composer, panels, popups and the scrollbar stay. The same one-quad draw
+puts the reply icon (resolved in the icon atlas) in the gap at a swiped row's right end, fading in up to the threshold.
+A held element's press feedback (`renderer_set_press_scale`, the You Bar at .98 as Discord's) is a pose of the same
+kind: every quad centred in the pressed rectangle, of any batch whose clip meets it, shrinks toward its centre as it
+uploads; layout and hits stay, and nothing is posed at rest.
+While older messages load at the timeline's start, the unread bar's scene shows a spinner on a floating disc below
+the bars (`UiUnreadBannerScene::older_loading`); a pull there loads them rather than stretching.
+
+A text field's selection handles and edit toolbar (`renderer_set_touch_selection`, geometry in
+`ui/text/touch_selection.hpp`) are up to nine paint quads the host gives in DIPs: two teardrops (a disc and the square
+quarter that points at the text), or the caret's disc on a stem, and a pill of icon buttons. They are drawn after the
+shell's pages and the reply icon, under the sheets and the popups, by the same draw from its own small buffer, with
+their icons resolved in the icon atlas; a change damages the whole viewport.
+
+The screen reader's accessibility focus ring (`renderer_set_access_focus`, `src/app/android/accessibility.cpp`) is one
+paint quad, a border with no fill, drawn by the same draw after everything else, the toast included: Android draws no
+accessibility focus on a window whose surface the app takes. A change damages the whole viewport.

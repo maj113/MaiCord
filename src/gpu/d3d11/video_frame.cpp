@@ -13,11 +13,6 @@ GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device,
     GpuUav* destination, u32 x, u32 y, u32 step) noexcept {
     // The plane views are the decoder's one-slice array views of frame.subresource.
     if (!frame.luma || !frame.chroma || frame.rotation > 3) return E_INVALIDARG;
-    // Reduced source extent; the written (rotated) extent swaps it for odd turns.
-    const u32 width = gpu_video_frame_reduced(frame.width, step);
-    const u32 height = gpu_video_frame_reduced(frame.height, step);
-    const u32 output_width = gpu_video_frame_output_width(frame, step);
-    const u32 output_height = gpu_video_frame_output_height(frame, step);
     // The Get* calls fill their whole output (a device child always has a device and a view its resource).
     D3D11_TEXTURE2D_DESC input;
     frame.texture->GetDesc(&input);
@@ -29,23 +24,21 @@ GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device,
     const bool same_device = source_device == device;
     source_device->Release();
     if (!same_device) return E_INVALIDARG;
-    GpuStatus status = video_frame_resources(gpu, device);
+    const GpuStatus status = video_frame_resources(gpu, device);
     if (FAILED(status)) return status;
+    // ID3D11Multithread is the Windows 10 runtime's: every device context has it.
     auto* multithread = static_cast<ID3D11Multithread*>(gpu->context_lock);
     if (!multithread) {
-        status = context->QueryInterface(__uuidof(ID3D11Multithread),
-            reinterpret_cast<void**>(&multithread));
-        if (FAILED(status)) return status;
+        context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&multithread));
         gpu->context_lock = multithread;
     }
     // Keep the short upload/conversion command sequence together instead of
     // repeatedly yielding the protected immediate context to decoder workers.
     // No decode, fence wait or resource creation occurs under this lock.
     multithread->Enter();
-    status = video_frame_convert(gpu, context, frame, destination, x, y, step, width, height, output_width,
-                                 output_height, status);
+    const GpuStatus converted = video_frame_convert(gpu, context, frame, destination, x, y, step);
     multithread->Leave();
-    return status;
+    return converted;
 }
 
 void video_frame_gpu_release(VideoFrameGpu* gpu) noexcept {

@@ -8,18 +8,14 @@ namespace maicord {
 namespace {
 // Only an already accumulated destination followed by one shaped source may
 // use the stack-free kernel. Nested groups, masks and other composite modes
-// keep the general interpreter and its evaluation order.
+// keep the general interpreter and its evaluation order. colr_program_build
+// links every node and mask inside the program.
 bool layered_program(const ColrPaintProgram& p) noexcept {
     u32 at=p.first, depth=0, clipped=0;
     for(u32 i=0;i<p.nodes;++i) {
-        if(at>p.storage.offset || sizeof(ColrPaintOp)>p.storage.offset-at)return false;
         const auto& n=*reinterpret_cast<const ColrPaintOp*>(p.storage.base+at);
-        const usize bytes=n.kind==8?sizeof(ColrSolidPaintNode):
-            n.kind==6?sizeof(ColrPaintOp):sizeof(ColrPaintNode);
-        if(bytes>p.storage.offset-at)return false;
         if(n.kind>=8&&n.kind<=11) {
             if(clipped||depth==2)return false;
-            if(n.reserved>p.storage.offset || sizeof(ColrMask)>p.storage.offset-n.reserved)return false;
             ++depth;
         } else if(n.kind==6) {
             if(clipped||depth!=2||n.mode!=3||n.count!=1)return false;
@@ -96,16 +92,14 @@ GpuComputeShader* ensure_colr(ColrPaintGpu* g,GpuContext* context,u32 bytes,bool
     auto** shader = layers ? &g->layers_shader : general ? &g->wide_shader : &g->shader;
     const bool resize = !g->constants || bytes > g->capacity || !*shader;
     GpuDevice* device = nullptr;
-    if (resize)
-        device = gpu_context_device(context);
+    if (resize) device = gpu_context_device(context);
     bool ok = !resize || device;
     if (ok && !g->constants) {
         g->append_upload = gpu_caps(device).map_no_overwrite_on_srv;
         ok = SUCCEEDED(gpu_buffer_create(
             device, {sizeof(ColrPaintJob) * kColrPaintBatchJobs, GpuUsage::dynamic, gpu_bind_constant, false}, nullptr,
             &g->constants));
-        if (!ok)
-            colr_paint_gpu_release(g);
+        if (!ok) colr_paint_gpu_release(g);
     }
     if (ok && bytes > g->capacity) {
         // Retain upload slack without doubling a large paint's entire buffer.
@@ -138,8 +132,7 @@ GpuComputeShader* ensure_colr(ColrPaintGpu* g,GpuContext* context,u32 bytes,bool
 bool dispatch_jobs(ColrPaintGpu* g, GpuContext* context, GpuComputeShader* shader,
                    const ColrPaintJob* jobs, u32 count, GpuUav* output) noexcept {
     void* mapped = gpu_map(context, g->constants, GpuMap::discard, nullptr);
-    if (!mapped)
-        return false;
+    if (!mapped) return false;
     CopyMemory(mapped, jobs, count * sizeof(ColrPaintJob));
     gpu_unmap(context, g->constants);
     u32 columns = 0, rows = 0;
@@ -156,8 +149,7 @@ bool dispatch_jobs(ColrPaintGpu* g, GpuContext* context, GpuComputeShader* shade
 }
 } // namespace
 bool ColrPaintBatch::flush() noexcept {
-    if (!pending)
-        return true;
+    if (!pending) return true;
     const u32 count = pending;
     pending = 0;
     bound = true;
@@ -201,8 +193,7 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
             flush = job.x < queued.x + queued.width && queued.x < job.x + job.width && job.y < queued.y + queued.height &&
                     queued.y < job.y + job.height;
         }
-        if (flush && !batch->flush())
-            return false;
+        if (flush && !batch->flush()) return false;
     }
     auto* shader=ensure_colr(g,context,bytes,general,layers);
     if(!shader)return false;
@@ -212,12 +203,10 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
         return false;
     // Append disjoint ranges until full. DISCARD renames the entire resource,
     // so doing it for every tiny glyph after a large one wastes driver memory.
-    if (!g->append_upload || bytes > g->capacity - g->upload_cursor)
-        g->upload_cursor = 0;
+    if (!g->append_upload || bytes > g->capacity - g->upload_cursor) g->upload_cursor = 0;
     const u32 program_base = g->upload_cursor;
     void* mapped = gpu_map(context, g->program, program_base ? GpuMap::no_overwrite : GpuMap::discard, nullptr);
-    if (!mapped)
-        return false;
+    if (!mapped) return false;
     auto* upload=static_cast<u8*>(mapped)+program_base;
     CopyMemory(upload,p.storage.base,p.storage.offset);
     if(plan_capacity)
@@ -249,30 +238,37 @@ bool colr_paint_upload_pixels(ColrPaintGpu* g, GpuContext* context, const GlyphA
         a.x + a.width + padding > g->width || a.y + a.height + padding > g->height ||
         (batch && batch->context != context))
         return false;
-    GpuDevice* device = gpu_context_device(context);
     // Queued paint jobs write this texture too.
-    if (batch && batch->pending && !batch->flush())
-        return false;
+    if (batch && batch->pending && !batch->flush()) return false;
     const u32 width = a.width + 2u * padding;
     const u32 height = a.height + 2u * padding;
+    // A glTexSubImage2D straight into the page cost 900 us a 110 x 110 tile on Adreno 619 (the driver copies the page
+    // that draws still sample); into this texture and a copy, 65-79 us, and a texture made per tile 111-120 us.
+    if (width > g->staging_width || height > g->staging_height) {
+        const u32 staging_width = maximum<u32>(width, g->staging_width);
+        const u32 staging_height = maximum<u32>(height, g->staging_height);
+        gpu_release(g->staging);
+        g->staging_width = g->staging_height = 0;
+        if (FAILED(gpu_texture_create(gpu_context_device(context),
+                                      {staging_width, staging_height, GpuFormat::rgba8, GpuUsage::default_,
+                                       gpu_bind_srv},
+                                      nullptr, &g->staging)))
+            return false;
+        g->staging_width = static_cast<u16>(staging_width);
+        g->staging_height = static_cast<u16>(staging_height);
+    }
     const ArenaMark mark = arena_mark(scratch);
     u32* padded = arena_allocate_zero<u32>(scratch, width * height);
-    if (!padded)
-        return false;
+    if (!padded) return false;
     for (u32 y = 0; y < a.height; ++y)
         copy_bytes(padded + (y + padding) * width + padding, pixels + y * a.width, a.width * 4u);
-    GpuTexture* staged = nullptr;
-    const GpuInitialData initial{padded, width * 4u};
-    const bool created =
-        !FAILED(gpu_texture_create(device, {width, height, GpuFormat::rgba8, GpuUsage::immutable, gpu_bind_srv}, &initial,
-                                   &staged));
+    const bool written = gpu_ok(gpu_texture_write(context, g->staging, 0, 0, width, height, {padded, width * 4u}));
     const GpuPage page = gpu_paged_texture_page(g->surface, a.y);
-    if (created && page.texture)
-        gpu_copy_region(context, page.texture, a.x - padding, a.y - padding - page.first_row, staged,
+    if (written && page.texture)
+        gpu_copy_region(context, page.texture, a.x - padding, a.y - padding - page.first_row, g->staging,
                         {0, 0, width, height});
-    gpu_release(staged);
     arena_rewind(scratch, mark);
-    return created;
+    return written;
 }
 #endif
 // Target bakes and release run once per image: compiled for size.
@@ -285,8 +281,7 @@ bool colr_paint_rasterize_target(ColrPaintGpu* g, GpuContext* context, const Col
     return rasterize_colr(g,context,p,bounds,allocation,scale,target_width,target_height,padding,nullptr,target);
 }
 bool colr_paint_attach_surface(ColrPaintGpu* g, GpuDevice* device, const GlyphAtlasAllocator& atlas) noexcept {
-    if (!device)
-        return false;
+    if (!device) return false;
     if (!g->surface) {
         if (FAILED(gpu_paged_texture_create(
                 device, {atlas.width, atlas.page_rows, atlas.page_count, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_uav},
@@ -308,6 +303,9 @@ void colr_paint_gpu_release(ColrPaintGpu* g) noexcept {
     gpu_release(g->program);
     g->view = nullptr; // The surface's own view.
     gpu_paged_texture_release(&g->surface);
+#if !defined(_WIN32)
+    gpu_release(g->staging);
+#endif
     reset_value(g);
 }
 #pragma clang attribute pop

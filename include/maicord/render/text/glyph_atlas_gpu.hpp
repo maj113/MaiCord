@@ -20,30 +20,33 @@ struct GlyphAtlasGpu {
     // Culls every raster's commands by tile (glyph_atlas.hlsl).
     GpuComputeShader* raster_shader;
     u64 dispatched_pixels;
-    u32 raster_count;
-    u32 dispatch_count;
     u16 command_capacity; // Configured maximum.
     u16 command_committed; // Current buffer elements; grows up to command_capacity.
     u16 width;
     u16 height;
+#if defined(__ANDROID__)
+    // ES 3.1 has no 8-bit single-channel storage image, and an RGBA8 atlas holds four bytes for each byte of coverage.
+    // So the atlas texture and its pages are R8 and sampled only (texture_uav and the pages' views of it stay null), and
+    // a dispatch writes `scratch`, an RGBA8 band of the atlas's width and scratch_rows rows: the band is copied from the
+    // page, rastered into and copied back (GlyphRasterBatch::finish). It grows for a raster taller than it.
+    GpuTexture* scratch;
+    GpuUav* scratch_uav;
+    u16 scratch_rows;
+#endif
 };
-static_assert(sizeof(GlyphAtlasGpu)==80);
+#if defined(__ANDROID__)
+static_assert(sizeof(GlyphAtlasGpu)==96);
+#else
+static_assert(sizeof(GlyphAtlasGpu)==72);
+#endif
 
-enum class GlyphAtlasGpuError : u8 {
-    none,
-    invalid_input,
-    command_capacity,
-    create_resource,
-    upload,
-};
+enum class GlyphAtlasGpuError : u8 { none, invalid_input, command_capacity, create_resource, upload };
 
 struct GlyphAtlasGpuResult {
     GpuStatus native_error;
     GlyphAtlasGpuError error;
 
-    constexpr bool ok() const noexcept {
-        return error == GlyphAtlasGpuError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GlyphAtlasGpuError::none; }
 };
 
 // Jobs per dispatch; GLYPH_JOBS in glyph_atlas.hlsl. A raster dispatch is
@@ -58,7 +61,12 @@ static_assert(glyph_raster_header_bytes+128*sizeof(GlyphPathCommand)<=4096);
 struct GlyphRasterBatch {
     GlyphAtlasGpu* owner;GpuContext* context;
     u8* mapped=nullptr;
+#if defined(__ANDROID__)
+    GpuTexture* target=nullptr; // the queued jobs' page (or atlas texture)
+    u32 band[4]={}; // left, top, right, bottom: the queued jobs' rows and columns in it, gutters included
+#else
     GpuUav* target=nullptr; // the queued jobs' page
+#endif
     u32 jobs[glyph_raster_batch_limit][7];
     u32 count=0,cursor=0,groups_x=0,groups_y=0;
     bool failed=false;

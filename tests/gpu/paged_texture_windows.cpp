@@ -5,15 +5,10 @@
 // again. Only backed rows are touched: WARP is Tiled Resources Tier 1, where any access to an unmapped tile is invalid.
 #include "maicord/gpu/api.hpp"
 #include "d3d_harness.hpp"
+#include "../support/test_check.hpp"
 
 namespace maicord {
 namespace {
-
-u32 g_failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 constexpr u32 kWidth = 256, kPageRows = 256, kPages = 2, kHeight = kPageRows * kPages;
 // A band: 128 rows of two 128 x 128 tiles of 64 KiB.
@@ -25,14 +20,12 @@ u32 g_fill[kWidth * kPageRows];
 // Rows [first, first + count) of the last readback all hold `value`.
 bool rows_are(u32 first, u32 count, u32 value) noexcept {
     for (u32 index = first * kWidth; index < (first + count) * kWidth; ++index)
-        if (g_pixels[index] != value)
-            return false;
+        if (g_pixels[index] != value) return false;
     return true;
 }
 
 void fill(ID3D11DeviceContext* context, GpuPagedTexture* paged, u32 first_row, u32 rows, u32 value) noexcept {
-    for (u32 index = 0; index < kWidth * rows; ++index)
-        g_fill[index] = value;
+    for (u32 index = 0; index < kWidth * rows; ++index) g_fill[index] = value;
     const D3D11_BOX box{0, first_row, 0, kWidth, first_row + rows, 1};
     context->UpdateSubresource(paged->texture, 0, &box, g_fill, kWidth * 4, 0);
 }
@@ -46,16 +39,14 @@ bool read(ID3D11Device* device, ID3D11DeviceContext* context, GpuPagedTexture* p
     description.BindFlags = description.MiscFlags = 0;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ID3D11Texture2D* staging = nullptr;
-    if (FAILED(device->CreateTexture2D(&description, nullptr, &staging)))
-        return false;
+    if (FAILED(device->CreateTexture2D(&description, nullptr, &staging))) return false;
     const D3D11_BOX box{0, first, 0, kWidth, first + count, 1};
     context->CopySubresourceRegion(staging, 0, 0, 0, 0, paged->texture, 0, &box);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     const bool ok = SUCCEEDED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));
     for (u32 y = 0; ok && y < count; ++y)
         copy_bytes(g_pixels + (first + y) * kWidth, static_cast<const u8*>(mapped.pData) + y * mapped.RowPitch, kWidth * 4);
-    if (ok)
-        context->Unmap(staging, 0);
+    if (ok) context->Unmap(staging, 0);
     staging->Release();
     return ok;
 }
@@ -66,8 +57,7 @@ void run() noexcept {
     const bool warp = SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
                                                   D3D11_SDK_VERSION, &device, nullptr, &context));
     check(warp, "the WARP device");
-    if (!warp)
-        return;
+    if (!warp) return;
     D3D11_FEATURE_DATA_D3D11_OPTIONS1 options{};
     check(SUCCEEDED(device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS1, &options, sizeof(options))) &&
               options.TiledResourcesTier >= D3D11_TILED_RESOURCES_TIER_1,
@@ -77,8 +67,7 @@ void run() noexcept {
     const bool made = gpu_ok(gpu_paged_texture_create(
         device, {kWidth, kPageRows, kPages, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_uav}, &paged));
     D3D11_TEXTURE2D_DESC description{};
-    if (made)
-        paged->texture->GetDesc(&description);
+    if (made) paged->texture->GetDesc(&description);
     check(made && (description.MiscFlags & D3D11_RESOURCE_MISC_TILED) && description.Width == kWidth &&
               description.Height == kHeight && gpu_paged_texture_view(paged) && gpu_paged_texture_bytes(paged) == 0,
           "a tiled texture of both pages holds no memory before a commit");

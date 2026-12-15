@@ -84,7 +84,8 @@ struct GpuTextureDesc {
     u8 bind; // GpuBind bits
 };
 
-// Initial texel rows of an immutable or default texture; pitch is the byte distance between rows.
+// Initial texel rows of an immutable or default texture; pitch is the byte distance between rows, whole texels. An r8
+// texture with gpu_bind_uav takes none on OpenGL ES (it is stored as RGBA8).
 struct GpuInitialData {
     const void* data;
     u32 pitch;
@@ -126,8 +127,6 @@ struct GpuInputElement {
     u32 offset;
 };
 
-// ---- Device ----------------------------------------------------------------------------------------------
-
 // Creates the process's device and immediate context (one per process). The GPU is picked by the driver stack. When
 // gpu_device_prestart ran, this adopts that device once the worker has made it (and creates one itself when the
 // worker failed).
@@ -143,9 +142,6 @@ const char* gpu_device_description(const GpuDevice* device);
 u64 gpu_adapter_key(const GpuDevice* device);
 // True after the driver reported a lost or reset device; every later call may fail.
 bool gpu_device_lost(GpuDevice* device);
-// Call before gpu_device_create: the window system connection surfaces will be created on (wl_display* on Wayland,
-// ignored on Windows). EGL makes the display from it, so a context made without it cannot present to a window.
-void gpu_device_set_native_display(void* native_display);
 
 // Startup overlap: a worker thread makes the device so driver initialisation runs beside the rest of startup, then
 // runs `continuation` on that thread with the device and its context. The worker owns the context until
@@ -166,8 +162,6 @@ bool gpu_device_prestarted(const GpuDevice* device);
 GpuContext1* gpu_context_1(GpuContext* context);
 // The device a context belongs to, not counted.
 MAICORD_GPU_INLINE GpuDevice* gpu_context_device(GpuContext* context);
-
-// ---- Resources -------------------------------------------------------------------------------------------
 
 GpuStatus gpu_buffer_create(GpuDevice* device, const GpuBufferDesc& desc, const void* initial, GpuBuffer** buffer);
 GpuStatus gpu_texture_create(GpuDevice* device, const GpuTextureDesc& desc, const GpuInitialData* initial,
@@ -226,6 +220,17 @@ MAICORD_GPU_INLINE GpuSrv* gpu_paged_texture_view(const GpuPagedTexture* texture
 MAICORD_GPU_INLINE GpuSrv* gpu_paged_texture_binding_view(const GpuPagedTexture* texture, u32 binding);
 // Bytes of memory the texture holds now.
 u64 gpu_paged_texture_bytes(const GpuPagedTexture* texture);
+#if !defined(_WIN32)
+// What the GLES backend's live textures and buffers hold, for the memory log. A decoded video picture's planes and the
+// window's own buffers are not among them.
+struct GpuMemoryTotals {
+    u64 texture_bytes, buffer_bytes;
+    u32 textures, buffers;
+};
+GpuMemoryTotals gpu_memory_totals(const GpuDevice* device);
+// Bytes of memory one texture's storage holds (null: none).
+u64 gpu_texture_bytes(const GpuTexture* texture);
+#endif
 
 // The built-in shaders by ShaderId. A vertex shader creates its input layout from `elements` (empty: none, for
 // programs that read only the vertex id; the layout output may then be null); *layout_failed (optional) tells which
@@ -237,8 +242,6 @@ GpuStatus gpu_compute_shader_create(GpuDevice* device, ShaderId id, GpuComputeSh
 // Shaders of a package (an effect), as bytes in this backend's shader language: DXBC on Direct3D 11.
 GpuStatus gpu_vertex_shader_create_blob(GpuDevice* device, ConstSlice<u8> payload, GpuVertexShader** shader);
 GpuStatus gpu_pixel_shader_create_blob(GpuDevice* device, ConstSlice<u8> payload, GpuPixelShader** shader);
-
-// ---- Commands (each is one immediate call on a context) -----------------------------------------------------
 
 // A null target unbinds.
 MAICORD_GPU_INLINE void gpu_set_render_target(GpuContext* context, GpuRtv* target);
@@ -280,11 +283,9 @@ MAICORD_GPU_INLINE void gpu_unmap(GpuContext* context, GpuBuffer* buffer);
 // Copies `box` of `source` to (x, y) of `destination`; both have the same format.
 MAICORD_GPU_INLINE void gpu_copy_region(GpuContext* context, GpuTexture* destination, u32 x, u32 y, GpuTexture* source,
                                         const GpuBox& box);
-// Waits for the GPU and writes the rows of `box` as the texture's format, tightly packed by `pitch` bytes per row.
-MAICORD_GPU_INLINE GpuStatus gpu_readback(GpuDevice* device, GpuContext* context, GpuTexture* source,
-                                          const GpuBox& box, void* destination, u32 pitch);
-// The same, in place: a read-only view of the rows of `box` (as the texture's format, `pitch` bytes apart), valid until
-// gpu_readback_unmap. `format` is the source's own. Nothing stays mapped when it fails. `backend` is the backend's.
+// Waits for the GPU and gives a read-only view of the rows of `box` (as the texture's format, `pitch` bytes apart),
+// valid until gpu_readback_unmap. `format` is the source's own (Direct3D 11 makes its staging texture of it; OpenGL ES
+// reads the source's). Nothing stays mapped when it fails. `backend` is the backend's.
 struct GpuReadback {
     const void* data;
     u32 pitch;
@@ -297,8 +298,6 @@ MAICORD_GPU_INLINE void gpu_readback_unmap(GpuContext* context, GpuReadback* rea
 MAICORD_GPU_INLINE void gpu_flush(GpuContext* context);
 // Unbinds every slot and target (the recovery path after a device loss).
 MAICORD_GPU_INLINE void gpu_clear_state(GpuContext* context);
-
-// ---- Frame timing and fences -------------------------------------------------------------------------------
 
 // A GPU timer measures one frame between gpu_timer_begin and gpu_timer_end (the backend header defines the struct,
 // which the caller holds by value, zeroed). A device without timers (caps.timer_query false) fails the create.
@@ -323,25 +322,18 @@ MAICORD_GPU_INLINE GpuStatus gpu_fence_create(GpuDevice* device, GpuContext4** s
 MAICORD_GPU_INLINE GpuStatus gpu_fence_signal(GpuContext4* signaller, GpuFence* fence, u64 value);
 MAICORD_GPU_INLINE GpuStatus gpu_fence_notify(GpuFence* fence, u64 value, Waitable event);
 
-// Bytes one texel of `format` takes in the bytes gpu_readback and GpuInitialData carry (0 for r32_uint).
+// Bytes one texel of `format` takes in a readback's rows and in GpuInitialData (0 for r32_uint).
 constexpr u32 gpu_texel_bytes(GpuFormat format) noexcept {
     switch (format) {
     case GpuFormat::rgba8:
-    case GpuFormat::bgra8:
-        return 4;
-    case GpuFormat::r8:
-        return 1;
+    case GpuFormat::bgra8: return 4;
+    case GpuFormat::r8: return 1;
     case GpuFormat::rg8:
-    case GpuFormat::r16:
-        return 2;
-    case GpuFormat::rg16:
-        return 4;
-    case GpuFormat::rgba16f:
-        return 8;
-    case GpuFormat::rgba32f:
-        return 16;
-    case GpuFormat::r32_uint:
-        return 0;
+    case GpuFormat::r16: return 2;
+    case GpuFormat::rg16: return 4;
+    case GpuFormat::rgba16f: return 8;
+    case GpuFormat::rgba32f: return 16;
+    case GpuFormat::r32_uint: return 0;
     }
     return 0;
 }

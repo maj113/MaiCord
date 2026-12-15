@@ -61,16 +61,14 @@ bool dispatch_batch(ID3D11Device* device, ID3D11DeviceContext* context, const Gl
 bool run() noexcept {
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
-    if (!d3d_harness::create_device(&device, &context))
-        return fail("no Direct3D 11 device");
+    if (!d3d_harness::create_device(&device, &context)) return fail("no Direct3D 11 device");
 
     GlyphAtlasGpu atlas{};
     if (!glyph_atlas_gpu_initialize(&atlas, device, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight, 128).ok())
         return fail("glyph atlas creation");
     D3D11DrawPipelineOwner pipeline{};
-    const D3D11DrawPipelineConfig config{64, 16, 48, 16, 48, 16};
-    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok())
-        return fail("draw pipeline creation");
+    const D3D11DrawPipelineConfig config{64, 48, 64, 16 * 64};
+    if (!d3d11_draw_pipeline_create(&pipeline, device, config).ok()) return fail("draw pipeline creation");
 
     if (!dispatch_batch(device, context, atlas, atlas.raster_shader,
                         {glyph_scene::kPlainJobs, MAICORD_GLYPH_COUNT(glyph_scene::kPlainJobs)}) ||
@@ -127,13 +125,13 @@ bool run() noexcept {
     context->PSSetConstantBuffers(0, 2, constants);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context->Map(pipeline.glyph_instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+    if (FAILED(context->Map(pipeline.instance_ring, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         return fail("instance buffer map");
     copy_bytes(mapped.pData, glyph_scene::kQuads, sizeof(glyph_scene::kQuads));
-    context->Unmap(pipeline.glyph_instance_buffer, 0);
+    context->Unmap(pipeline.instance_ring, 0);
     const UINT stride = config.glyph_instance_stride, offset = 0;
     context->IASetInputLayout(pipeline.glyph_input_layout);
-    context->IASetVertexBuffers(0, 1, &pipeline.glyph_instance_buffer, &stride, &offset);
+    context->IASetVertexBuffers(0, 1, &pipeline.instance_ring, &stride, &offset);
     context->VSSetShader(pipeline.glyph_vertex_shader, nullptr, 0);
     context->PSSetShader(pipeline.glyph_pixel_shader, nullptr, 0);
     ID3D11ShaderResourceView* views[2] = {atlas.texture_view, blank_view};
@@ -190,6 +188,4 @@ bool run() noexcept {
 } // namespace
 } // namespace maicord
 
-extern "C" void maicord_gpu_glyphs_windows_entry() {
-    maicord::test_process_exit(maicord::run() ? 0 : 1);
-}
+extern "C" void maicord_gpu_glyphs_windows_entry() { maicord::test_process_exit(maicord::run() ? 0 : 1); }

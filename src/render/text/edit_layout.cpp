@@ -73,7 +73,7 @@ bool prepare_native(TextEditLayoutOwner* owner,const TextEditLayoutInput& input,
     // Drawing's same-length substitute when the native items reject the text.
     TextNativeFallback fallback;Utf8View source=shaping.text;u32 fallback_stage=0;
     u32 style_capacity=native_text_candidate_style_capacity(shaping.text,input.styles);
-    if(!owner->storage.arena.base&&!stable_storage_initialize(&owner->storage,edit_storage_words,0,8,8))return false;
+    if(!owner->storage.arena.base&&!stable_storage_initialize(&owner->storage,edit_storage_words,0,8))return false;
     for(u32 attempt=0;attempt<3+TextNativeFallback::stages;++attempt){
     const u32 base_bytes=native_storage_bytes(n,input.text.bytes,style_capacity);
     if(!stable_storage_reserve(&owner->storage,storage_words(base_bytes)))return false;
@@ -224,8 +224,7 @@ bool text_edit_layout_measure(TextEditLayoutOwner* owner,
         return false;
     }
     const u64 styles = style_signature(input.styles);
-    if (cache_matches(*owner, input, format, styles, text_system.em_size))
-        return true;
+    if (cache_matches(*owner, input, format, styles, text_system.em_size)) return true;
 
     const float retained_scroll = owner->scroll_y;
     const float retained_scroll_x = owner->scroll_x;
@@ -240,8 +239,7 @@ bool text_edit_layout_measure(TextEditLayoutOwner* owner,
     text_edit_layout_invalidate(owner);
     owner->geometry = retain_layout;
     if (input.text.bytes == 0) {
-        if (input.anchor_utf16 != 0 || input.caret_utf16 != 0)
-            return false;
+        if (input.anchor_utf16 != 0 || input.caret_utf16 != 0) return false;
         const float caret_height = minimum(text_system.em_size * 1.25f, input.height);
         const float origin_y = (input.options & text_edit_layout_center_vertically) != 0
                                    ? input.viewport_top + (input.height - caret_height) * 0.5f
@@ -258,8 +256,7 @@ bool text_edit_layout_measure(TextEditLayoutOwner* owner,
     }
 
     if (!retain_layout) {
-        if (!prepare_native(owner, input, text_system))
-            return false;
+        if (!prepare_native(owner, input, text_system)) return false;
         units = native_geometry(*owner)->hits.source_units;
     }
     if (units == 0 || input.anchor_utf16 > units || input.caret_utf16 > units) {
@@ -399,7 +396,7 @@ bool text_composer_layout_measure(TextEditLayoutOwner* owner, const MessageCompo
         return false;
     }
     constexpr float kComposerLayoutHeight = 262'144.0f;
-    const TextEditLayoutInput input{
+    TextEditLayoutInput input{
         text,
         scene->display_signature,
         anchor_utf16,
@@ -413,6 +410,17 @@ bool text_composer_layout_measure(TextEditLayoutOwner* owner, const MessageCompo
             text_edit_layout_scroll_to_caret,
         {scene->display_styles, scene->display_style_count},
     };
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch Follow card's row holds its notice in the small size, on two lines where one is too narrow.
+    TextStyleSpan notice{};
+    if (scene->follow == MessageComposerFollow::card) {
+        input.text = message_composer_scene_placeholder(*scene);
+        notice = {0, input.text.bytes, kTextStyleSizeCodeSm};
+        input.text_signature = hash64_words(kHash64Seed, input.text.data, input.text.bytes);
+        input.anchor_utf16 = input.caret_utf16 = 0;
+        input.styles = {&notice, 1};
+    }
+#endif
     return text_edit_layout_measure(owner, input, text_system);
 }
 
@@ -439,9 +447,7 @@ bool text_edit_layout_hit_test(const TextEditLayoutOwner& owner, float x, float 
 
 bool text_edit_layout_move_vertical(const TextEditLayoutOwner& owner, bool down,
                                     u32* utf16_position) noexcept {
-    if (!owner.active) {
-        return false;
-    }
+    if (!owner.active) return false;
     if (owner.text_bytes == 0) {
         *utf16_position = 0;
         return true;
@@ -465,8 +471,7 @@ bool text_edit_layout_range_geometry(const TextEditLayoutOwner& owner, u32 first
 bool text_edit_layout_pill_geometry(const TextEditLayoutOwner& owner, u32 first, u32 last, float scale, float height_in_ems,
                                     Slice<TextEditMetric> output, u32* count) noexcept {
     const auto* native = native_geometry(owner);
-    if (!text_edit_layout_range_geometry(owner, first, last, output, count) || !native)
-        return false;
+    if (!text_edit_layout_range_geometry(owner, first, last, output, count) || !native) return false;
     const auto& hits = native->hits;
     for (u32 i = 0; i < minimum(*count, output.count); ++i) {
         TextEditMetric& piece = output[i];
@@ -512,9 +517,7 @@ bool text_edit_layout_scroll(TextEditLayoutOwner* owner, float delta) noexcept {
 }
 
 void text_edit_layout_invalidate(TextEditLayoutOwner* owner) noexcept {
-    if (!owner) {
-        return;
-    }
+    if (!owner) return;
     owner->format = 0;
     owner->text_signature = 0;
     owner->style_signature = 0;

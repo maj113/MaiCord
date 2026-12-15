@@ -21,12 +21,8 @@ using i8 = signed char;
 struct Node {
     i32 x, y;
 };
-constexpr bool same(Node a, Node b) noexcept {
-    return a.x == b.x && a.y == b.y;
-}
-constexpr bool before(i32 ax, i32 ay, i32 bx, i32 by) noexcept {
-    return ax < bx || (ax == bx && ay < by);
-}
+constexpr bool same(Node a, Node b) noexcept { return a.x == b.x && a.y == b.y; }
+constexpr bool before(i32 ax, i32 ay, i32 bx, i32 by) noexcept { return ax < bx || (ax == bx && ay < by); }
 // A point as a key whose unsigned order is the order of points (x, then y).
 constexpr u64 key_of(i32 x, i32 y) noexcept {
     return static_cast<u64>(static_cast<u32>(x) ^ 0x80000000u) << 32 | (static_cast<u32>(y) ^ 0x80000000u);
@@ -41,8 +37,7 @@ void sort_keys(u64* keys, u32* values, u64* spare_keys, u32* spare_values, u32* 
         runs[run_count++] = i;
         j = i + 1;
         if (j < count && keys[j] < keys[i]) {
-            while (j + 1 < count && keys[j + 1] < keys[j])
-                ++j;
+            while (j + 1 < count && keys[j + 1] < keys[j]) ++j;
             for (u32 a = i, b = j++; a < b; ++a, --b) {
                 const u64 key = keys[a];
                 keys[a] = keys[b];
@@ -52,8 +47,7 @@ void sort_keys(u64* keys, u32* values, u64* spare_keys, u32* spare_values, u32* 
                 values[b] = value;
             }
         } else {
-            while (j < count && keys[j] >= keys[j - 1])
-                ++j;
+            while (j < count && keys[j] >= keys[j - 1]) ++j;
         }
     }
     runs[run_count] = count;
@@ -128,9 +122,7 @@ double to_double(i128 value) noexcept {
 i64 cross(i32 ax, i32 ay, i32 bx, i32 by, i32 cx, i32 cy) noexcept {
     return static_cast<i64>(bx - ax) * (cy - ay) - static_cast<i64>(by - ay) * (cx - ax);
 }
-i32 nearest(double v) noexcept {
-    return static_cast<i32>(v < 0 ? v - .5 : v + .5);
-}
+i32 nearest(double v) noexcept { return static_cast<i32>(v < 0 ? v - .5 : v + .5); }
 
 struct Overlay {
     Scratch s;
@@ -150,9 +142,7 @@ struct Overlay {
     i32 left;
     // The factory's steps (see work_limit). A quadratic loop counts its steps in a register and stops past the limit.
     u64* work;
-    u64 work_left() const noexcept {
-        return *work < work_limit ? work_limit - *work : 0;
-    }
+    u64 work_left() const noexcept { return *work < work_limit ? work_limit - *work : 0; }
     bool spend(u64 steps, u64 left) noexcept {
         if (steps > left) {
             *work = work_limit;
@@ -163,22 +153,17 @@ struct Overlay {
         return true;
     }
 
-    Node snap(double x, double y) const noexcept {
-        return {nearest(x * scale), nearest(y * scale)};
-    }
+    Node snap(double x, double y) const noexcept { return {nearest(x * scale), nearest(y * scale)}; }
     void edge(Node a, Node b, u32 curve, float ta, float tb, u32 source) noexcept {
-        if (same(a, b))
-            return;
+        if (same(a, b)) return;
         Seg* e = vec_push(s, segs);
-        if (!e)
-            return;
+        if (!e) return;
         const i32 w = before(a.x, a.y, b.x, b.y) ? 1 : -1;
         *e = w > 0 ? Seg{a.x, a.y, b.x, b.y, 0, 0, curve, ta, tb, 0} : Seg{b.x, b.y, a.x, a.y, 0, 0, curve, tb, ta, 0};
         (source ? e->wb : e->wa) = w;
     }
     void line(Node a, Node b, u32 source) noexcept {
-        if (!same(a, b))
-            edge(a, b, straight | lines++, 0, 1, source);
+        if (!same(a, b)) edge(a, b, straight | lines++, 0, 1, source);
     }
     bool add_figures(const Geometry& g, const Matrix* m, u32 source) noexcept {
         for (u32 f = 0; f < g.figure_count; ++f) {
@@ -199,13 +184,11 @@ struct Overlay {
                 }
                 const Point c1 = transform_point(m, q[-2]), c2 = transform_point(m, q[-1]), c3 = transform_point(m, q[0]);
                 Curve* curve = vec_push(s, curves);
-                if (!curve)
-                    return false;
+                if (!curve) return false;
                 const double c[8]{current.x, current.y, c1.x, c1.y, c2.x, c2.y, c3.x, c3.y};
                 copy_bytes(curve->p, c, sizeof(c));
                 flat.count = 0;
-                if (!flatten_cubic(s, c, tolerance, -2, flat))
-                    return false;
+                if (!flatten_cubic(s, c, tolerance, -2, flat)) return false;
                 float t_previous = 0;
                 for (u32 k = 0; k < flat.count; ++k) {
                     const Node next = snap(flat.data[k].x, flat.data[k].y);
@@ -238,10 +221,8 @@ struct Overlay {
                 e.wa = 0;
             }
             e.flags = reused << source;
-            if (e.x1 >= left && e.x0 <= right)
-                segs.data[segs.count++] = e;
-            else if (keep)
-                outside.data[outside.count++] = e;
+            if (e.x1 >= left && e.x0 <= right) segs.data[segs.count++] = e;
+            else if (keep) outside.data[outside.count++] = e;
         }
         lines += r.lines;
         return true;
@@ -251,44 +232,36 @@ struct Overlay {
         return vec_reserve(s, keys, n) && vec_reserve(s, spare_keys, n) && vec_reserve(s, order, n) &&
                vec_reserve(s, spare_order, n) && vec_reserve(s, runs, n + 1) && vec_reserve(s, other, n);
     }
-    // Sorts `order` (0..n) by `keys`.
     void sort(u32 n) noexcept {
-        for (u32 i = 0; i < n; ++i)
-            order.data[i] = i;
+        for (u32 i = 0; i < n; ++i) order.data[i] = i;
         sort_keys(keys.data, order.data, spare_keys.data, spare_order.data, runs.data, n);
     }
     // Sorted by first point, then last; equal edges merged, edges that cancel dropped.
     bool normalize() noexcept {
         const u32 n = segs.count;
-        if (!reserve(n))
-            return false;
-        for (u32 i = 0; i < n; ++i)
-            keys.data[i] = key_of(segs.data[i].x0, segs.data[i].y0);
+        if (!reserve(n)) return false;
+        for (u32 i = 0; i < n; ++i) keys.data[i] = key_of(segs.data[i].x0, segs.data[i].y0);
         sort(n);
         Seg* out = other.data;
         u32 count = 0;
         for (u32 i = 0, first = 0; i < n; ++i) {
-            if (!i || keys.data[i] != keys.data[i - 1])
-                first = count;
+            if (!i || keys.data[i] != keys.data[i - 1]) first = count;
             const Seg& e = segs.data[order.data[i]];
             u32 at = count;
-            while (at > first && before(e.x1, e.y1, out[at - 1].x1, out[at - 1].y1))
-                --at;
+            while (at > first && before(e.x1, e.y1, out[at - 1].x1, out[at - 1].y1)) --at;
             if (at > first && out[at - 1].x1 == e.x1 && out[at - 1].y1 == e.y1) {
                 out[at - 1].wa += e.wa;
                 out[at - 1].wb += e.wb;
                 out[at - 1].flags = ((out[at - 1].flags | e.flags) & fresh) | (out[at - 1].flags & e.flags & ~fresh);
                 continue;
             }
-            for (u32 k = count; k > at; --k)
-                out[k] = out[k - 1];
+            for (u32 k = count; k > at; --k) out[k] = out[k - 1];
             out[at] = e;
             ++count;
         }
         u32 keep = 0;
         for (u32 i = 0; i < count; ++i)
-            if (out[i].wa || out[i].wb)
-                out[keep++] = out[i];
+            if (out[i].wa || out[i].wb) out[keep++] = out[i];
         other.count = keep;
         const Vec<Seg> swap = segs;
         segs = other;
@@ -299,8 +272,7 @@ struct Overlay {
     // A point on an edge becomes a split of it only strictly between its ends, in their order.
     void add_split(u32 seg, i32 x, i32 y) noexcept {
         const Seg& e = segs.data[seg];
-        if (!before(e.x0, e.y0, x, y) || !before(x, y, e.x1, e.y1))
-            return;
+        if (!before(e.x0, e.y0, x, y) || !before(x, y, e.x1, e.y1)) return;
         if (Split* split = vec_push(s, splits)) {
             *split = {x, y, heads.data[seg]};
             heads.data[seg] = splits.count - 1;
@@ -317,16 +289,11 @@ struct Overlay {
             return;
         const i64 d3 = cross(b.x0, b.y0, b.x1, b.y1, a.x0, a.y0), d4 = cross(b.x0, b.y0, b.x1, b.y1, a.x1, a.y1);
         // An end of one on the other (add_split keeps only the points strictly between the ends).
-        if (!d1)
-            add_split(i, b.x0, b.y0);
-        if (!d2)
-            add_split(i, b.x1, b.y1);
-        if (!d3)
-            add_split(j, a.x0, a.y0);
-        if (!d4)
-            add_split(j, a.x1, a.y1);
-        if (!d1 || !d2 || !d3 || !d4 || (d3 > 0) == (d4 > 0))
-            return;
+        if (!d1) add_split(i, b.x0, b.y0);
+        if (!d2) add_split(i, b.x1, b.y1);
+        if (!d3) add_split(j, a.x0, a.y0);
+        if (!d4) add_split(j, a.x1, a.y1);
+        if (!d1 || !d2 || !d3 || !d4 || (d3 > 0) == (d4 > 0)) return;
         // The crossing is where a meets b's line (a's ends are d3 and d4 from it), rounded within both y ranges.
         const double t = static_cast<double>(d3) / static_cast<double>(d3 - d4);
         i32 x = nearest(a.x0 + (a.x1 - a.x0) * t), y = nearest(a.y0 + (a.y1 - a.y0) * t);
@@ -352,8 +319,7 @@ struct Overlay {
         const u32 n = segs.count;
         splits.count = 0;
         active.count = 0;
-        if (!vec_reserve(s, heads, n))
-            return false;
+        if (!vec_reserve(s, heads, n)) return false;
         memset(heads.data, 0xff, n * sizeof(u32));
         // The sweep's edges are kept in lists per band of y, an edge in each band its y range meets: an edge is tested
         // against those of its bands, a pair in the band where the overlap of their y ranges begins.
@@ -363,10 +329,8 @@ struct Overlay {
             bottom = maximum(bottom, maximum(segs.data[i].y0, segs.data[i].y1));
         }
         u32 bands = 1, shift = 0;
-        while (bands < 64 && bands * bands * 4 < n)
-            bands *= 2;
-        while ((static_cast<u32>(bottom) - static_cast<u32>(top)) >> shift >= bands)
-            ++shift;
+        while (bands < 64 && bands * bands * 4 < n) bands *= 2;
+        while ((static_cast<u32>(bottom) - static_cast<u32>(top)) >> shift >= bands) ++shift;
         const auto band = [shift, top](i32 y) noexcept { return static_cast<u32>(y - top) >> shift; };
         // After the first round an edge that is not fresh needs only the fresh ones: they have lists of their own.
         u32 lists[2][64];
@@ -392,8 +356,7 @@ struct Overlay {
                         meet(i, a.id);
                 }
             }
-            if (steps > left)
-                return spend(steps, left);
+            if (steps > left) return spend(steps, left);
             for (u32 into = 0; into < (!all && (e.flags & fresh) ? 2u : 1u); ++into)
                 for (u32 b = first; b <= last; ++b)
                     if (Active* slot = vec_push(s, active)) {
@@ -404,8 +367,7 @@ struct Overlay {
         return spend(steps, left) && !s.failed;
     }
     bool apply_splits() noexcept {
-        if (!vec_reserve(s, other, segs.count + splits.count))
-            return false;
+        if (!vec_reserve(s, other, segs.count + splits.count)) return false;
         Seg* out = other.data;
         u32 count = 0;
         const u64 left = work_left();
@@ -420,8 +382,7 @@ struct Overlay {
             points.count = 0;
             for (u32 at = heads.data[i]; at != ~0u; at = splits.data[at].next) {
                 Node* slot = vec_push(s, points);
-                if (!slot)
-                    return false;
+                if (!slot) return false;
                 const Node p{splits.data[at].x, splits.data[at].y};
                 u32 k = points.count - 1;
                 for (; k && before(p.x, p.y, points.data[k - 1].x, points.data[k - 1].y); --k)
@@ -429,8 +390,7 @@ struct Overlay {
                 points.data[k] = p;
                 steps += points.count - k;
             }
-            if (steps > left)
-                return spend(steps, left);
+            if (steps > left) return spend(steps, left);
             const double dx = static_cast<double>(e.x1) - e.x0, dy = static_cast<double>(e.y1) - e.y0;
             Node previous{e.x0, e.y0};
             float t_previous = e.t0;
@@ -458,16 +418,11 @@ struct Overlay {
     }
     bool node_segments() noexcept {
         for (u32 pass = 0;; ++pass) {
-            if (!normalize())
-                return false;
-            if (pass == passes)
-                return true;
-            if (!find_splits(pass == 0))
-                return false;
-            if (!splits.count)
-                return true;
-            if (!apply_splits())
-                return false;
+            if (!normalize()) return false;
+            if (pass == passes) return true;
+            if (!find_splits(pass == 0)) return false;
+            if (!splits.count) return true;
+            if (!apply_splits()) return false;
         }
     }
 };
@@ -480,9 +435,7 @@ constexpr bool filled(CombineMode mode, bool a, bool b) noexcept {
 // a vertical edge leans forward. The shear has a positive determinant, so the side of a line a point is on there is the
 // sign of the plain cross product.
 // Positive when (x, y) lies above the line of the edge.
-inline i64 above(const Seg& e, i32 x, i32 y) noexcept {
-    return cross(e.x0, e.y0, e.x1, e.y1, x, y);
-}
+inline i64 above(const Seg& e, i32 x, i32 y) noexcept { return cross(e.x0, e.y0, e.x1, e.y1, x, y); }
 // Whether edge a leaves its first point below edge b (both start at the same point).
 inline bool lower_slope(const Seg& a, const Seg& b) noexcept {
     return static_cast<i64>(a.y1 - a.y0) * (b.x1 - b.x0) < static_cast<i64>(b.y1 - b.y0) * (a.x1 - a.x0);
@@ -516,12 +469,10 @@ bool classify(Overlay& o, CombineMode mode, Vec<i8>& direction) noexcept {
         steps += status.count;
         u32 kept = 0;
         for (u32 k = 0; k < status.count; ++k)
-            if (status.data[k].end > node_key)
-                status.data[kept++] = status.data[k];
+            if (status.data[k].end > node_key) status.data[kept++] = status.data[k];
         status.count = kept;
         const u32 first = next_start;
-        while (next_start < n && e[next_start].x0 == node.x && e[next_start].y0 == node.y)
-            ++next_start;
+        while (next_start < n && e[next_start].x0 == node.x && e[next_start].y0 == node.y) ++next_start;
         const u32 added = next_start - first;
         // The edges leaving the node, lowest first.
         group.count = added;
@@ -534,18 +485,14 @@ bool classify(Overlay& o, CombineMode mode, Vec<i8>& direction) noexcept {
             group.data[position] = at;
             steps += k - position;
         }
-        if (steps > left)
-            return o.spend(steps, left);
+        if (steps > left) return o.spend(steps, left);
         u32 low = 0, high = status.count;
         while (low < high) {
             const u32 mid = low + (high - low) / 2;
-            if (above(e[status.data[mid].id], node.x, node.y) > 0)
-                low = mid + 1;
-            else
-                high = mid;
+            if (above(e[status.data[mid].id], node.x, node.y) > 0) low = mid + 1;
+            else high = mid;
         }
-        for (u32 k = status.count; k > low; --k)
-            status.data[k - 1 + added] = status.data[k - 1];
+        for (u32 k = status.count; k > low; --k) status.data[k - 1 + added] = status.data[k - 1];
         status.count += added;
         i32 below_a = low ? above_a.data[status.data[low - 1].id] : 0,
             below_b = low ? above_b.data[status.data[low - 1].id] : 0;
@@ -579,8 +526,7 @@ bool hull(const Geometry* g, const Matrix* m, double (&box)[4]) noexcept {
     box[2] = box[3] = -1e300;
     for (u32 i = 0; g && i < g->point_count; ++i) {
         const Point p = transform_point(m, g->points[i]);
-        if (!is_finite(p.x) || !is_finite(p.y))
-            return false;
+        if (!is_finite(p.x) || !is_finite(p.y)) return false;
         box[0] = minimum<double>(box[0], p.x);
         box[1] = minimum<double>(box[1], p.y);
         box[2] = maximum<double>(box[2], p.x);
@@ -602,10 +548,8 @@ bool prepare(Overlay& o, const Geometry* a, const Matrix* m, const double (&box_
     double scale = grid_limit;
     if (largest > 1e-30) {
         scale = 1;
-        while (largest * scale * 2 <= grid_limit && scale < 1e30)
-            scale *= 2;
-        while (largest * scale > grid_limit && scale > 1e-30)
-            scale *= .5;
+        while (largest * scale * 2 <= grid_limit && scale < 1e30) scale *= 2;
+        while (largest * scale > grid_limit && scale > 1e-30) scale *= .5;
     }
     o.scale = scale;
     o.tolerance = tolerance > 1e-9f ? tolerance : 1e-9;
@@ -614,13 +558,11 @@ bool prepare(Overlay& o, const Geometry* a, const Matrix* m, const double (&box_
     const double* boxes[]{box_a, box_b};
     for (u32 k = 0; k < 2; ++k) {
         const Geometry* g = operands[k];
-        if (!g)
-            continue;
+        if (!g) continue;
         Reuse* found = nullptr;
         for (u32 slot = 0; factory && slot < 2; ++slot) {
             Reuse& r = factory->reuse[slot];
-            if (r.geometry == g && r.scale == scale && r.tolerance == o.tolerance)
-                found = &r;
+            if (r.geometry == g && r.scale == scale && r.tolerance == o.tolerance) found = &r;
         }
         if (found) {
             found->stamp = ++factory->clock;
@@ -642,8 +584,7 @@ bool prepare(Overlay& o, const Geometry* a, const Matrix* m, const double (&box_
 // The edges of a reused boundary left outside the other operand's span join the boundary as they were.
 bool keep_outside(Overlay& o, Vec<i8>& direction) noexcept {
     const u32 n = o.segs.count + o.outside.count;
-    if (!vec_reserve(o.s, o.segs, n) || !vec_reserve(o.s, direction, n))
-        return false;
+    if (!vec_reserve(o.s, o.segs, n) || !vec_reserve(o.s, direction, n)) return false;
     for (u32 i = 0; i < o.outside.count; ++i) {
         const Seg& e = o.outside.data[i];
         o.segs.data[o.segs.count] = e;
@@ -696,15 +637,13 @@ bool emit_ring(Overlay& o, Geometry* out, const i8* direction, const u32* ring, 
         u32 j = i;
         for (; j + 1 < count; ++j) {
             float next_start, next_end;
-            if (piece(j + 1, next_start, next_end) != curve || next_start != last_t)
-                break;
+            if (piece(j + 1, next_start, next_end) != curve || next_start != last_t) break;
             last_t = next_end;
         }
         const Node from = ends_of(o.segs.data[ring[i]], direction[ring[i]]).start,
                    to = ends_of(o.segs.data[ring[j]], direction[ring[j]]).finish;
         i = j + 1;
-        if (((curve & straight) && same(from, to)) || !vec_reserve(o.s, p, p.count + 3))
-            continue;
+        if (((curve & straight) && same(from, to)) || !vec_reserve(o.s, p, p.count + 3)) continue;
         const Point a = at(from), d = at(to);
         Point b = a, e = d;
         if (!(curve & straight)) {
@@ -733,8 +672,7 @@ bool emit_ring(Overlay& o, Geometry* out, const i8* direction, const u32* ring, 
         p.data[p.count++] = e;
         p.data[p.count++] = d;
     }
-    if (!p.count)
-        return !o.s.failed;
+    if (!p.count) return !o.s.failed;
     if (!geometry_begin(out, p.data[p.count - 1], false) || !geometry_append(out, p.data, p.count))
         return false;
     geometry_end(out, true);
@@ -747,24 +685,19 @@ bool emit_rings(Overlay& o, const i8* d, Geometry* out) noexcept {
     const Seg* e = o.segs.data;
     // The boundary edges, in lists by the point they leave from, the lists in an open-addressed table.
     u32 count = 0, bits = 4;
-    for (u32 i = 0; i < n; ++i)
-        count += d[i] != 0;
-    while ((1u << bits) < count * 2)
-        ++bits;
+    for (u32 i = 0; i < n; ++i) count += d[i] != 0;
+    while ((1u << bits) < count * 2) ++bits;
     const u32 mask = (1u << bits) - 1;
     Vec<u32> ring{}, table{};
-    if (!o.reserve(n) || !vec_reserve(s, ring, n) || !vec_reserve(s, table, mask + 1))
-        return false;
+    if (!o.reserve(n) || !vec_reserve(s, ring, n) || !vec_reserve(s, table, mask + 1)) return false;
     u8* used = arena_allocate_zero<u8>(s.arena, count ? count : 1);
-    if (!used)
-        return false;
+    if (!used) return false;
     u64* keys = o.keys.data;
     u32 *edge = o.order.data, *next = o.spare_order.data, *slots = table.data;
     memset(slots, 0xff, (mask + 1) * sizeof(u32));
     const auto slot_of = [&](u64 key) noexcept {
         u32 h = static_cast<u32>(key * 0x9E3779B97F4A7C15ull >> (64 - bits));
-        while (slots[h] != ~0u && keys[slots[h]] != key)
-            h = (h + 1) & mask;
+        while (slots[h] != ~0u && keys[slots[h]] != key) h = (h + 1) & mask;
         return h;
     };
     for (u32 i = 0, at = 0; i < n; ++i)
@@ -777,25 +710,20 @@ bool emit_rings(Overlay& o, const i8* d, Geometry* out) noexcept {
             slots[h] = at++;
         }
     for (u32 first = 0; first < count; ++first) {
-        if (used[first])
-            continue;
+        if (used[first]) continue;
         ring.count = 0;
         for (u32 at = first;;) {
             used[at] = 1;
             ring.data[ring.count++] = edge[at];
             const Node finish = ends_of(e[edge[at]], d[edge[at]]).finish;
             const u64 key = key_of(finish.x, finish.y);
-            if (key == keys[first])
-                break;
+            if (key == keys[first]) break;
             // An unused edge leaving `finish`.
             at = slots[slot_of(key)];
-            while (at != ~0u && used[at])
-                at = next[at];
-            if (at == ~0u)
-                break;
+            while (at != ~0u && used[at]) at = next[at];
+            if (at == ~0u) break;
         }
-        if (ring.count >= 3 && !emit_ring(o, out, d, ring.data, ring.count))
-            return false;
+        if (ring.count >= 3 && !emit_ring(o, out, d, ring.data, ring.count)) return false;
     }
     return !s.failed;
 }
@@ -808,35 +736,29 @@ void remember(Factory* factory, const Overlay& o, const i8* direction, const Geo
     Arena* arena = &factory->reused[slot];
     r.geometry = nullptr;
     arena_reset(arena);
-    // The curves the boundary follows, numbered anew.
     const u32 n = o.curves.count;
     u32* remap = arena_allocate<u32>(&factory->scratch, n ? n : 1);
-    if (!remap)
-        return;
+    if (!remap) return;
     memset(remap, 0xff, n * sizeof(u32));
     u32 count = 0, kept = 0;
     for (u32 i = 0; i < o.segs.count; ++i)
         if (direction[i]) {
             ++count;
             const u32 curve = o.segs.data[i].curve;
-            if (!(curve & straight) && remap[curve] == ~0u)
-                remap[curve] = kept++;
+            if (!(curve & straight) && remap[curve] == ~0u) remap[curve] = kept++;
         }
     Seg* edges = arena_allocate<Seg>(arena, count ? count : 1);
     Curve* curves = arena_allocate<Curve>(arena, kept ? kept : 1);
-    if (!edges || !curves)
-        return;
+    if (!edges || !curves) return;
     for (u32 i = 0; i < n; ++i)
-        if (remap[i] != ~0u)
-            curves[remap[i]] = o.curves.data[i];
+        if (remap[i] != ~0u) curves[remap[i]] = o.curves.data[i];
     for (u32 i = 0, at = 0; i < o.segs.count; ++i)
         if (direction[i]) {
             Seg& e = edges[at++] = o.segs.data[i];
             e.wa = direction[i];
             e.wb = 0;
             e.flags = 0;
-            if (!(e.curve & straight))
-                e.curve = remap[e.curve];
+            if (!(e.curve & straight)) e.curve = remap[e.curve];
         }
     r = {result, edges, curves, count, kept, o.lines, ++factory->clock, o.scale, o.tolerance};
 }
@@ -846,14 +768,11 @@ Geometry* geometry_combine(const Geometry* a, const Geometry* b, CombineMode mod
     Factory* factory = a->factory;
     double box_a[4], box_b[4];
     Geometry* result = geometry_create(factory);
-    if (!result || !hull(a, nullptr, box_a) || !hull(b, nullptr, box_b))
-        return nullptr;
+    if (!result || !hull(a, nullptr, box_a) || !hull(b, nullptr, box_b)) return nullptr;
     // Operands whose outlines lie apart: an intersection is empty, and a difference is the first alone.
     if (box_a[2] < box_b[0] || box_b[2] < box_a[0] || box_a[3] < box_b[1] || box_b[3] < box_a[1]) {
-        if (mode == combine_intersect)
-            return result;
-        if (mode == combine_exclude)
-            b = nullptr;
+        if (mode == combine_intersect) return result;
+        if (mode == combine_exclude) b = nullptr;
     }
     Overlay o{};
     o.s = {&factory->scratch, false};
@@ -863,8 +782,7 @@ Geometry* geometry_combine(const Geometry* a, const Geometry* b, CombineMode mod
     if (prepare(o, a, nullptr, box_a, b, box_b, tolerance, mode, factory) && classify(o, mode, direction) &&
         keep_outside(o, direction) && emit_rings(o, direction.data, result))
         remember(factory, o, direction.data, result);
-    else
-        result = nullptr;
+    else result = nullptr;
     arena_rewind(&factory->scratch, mark);
     return result;
 }
@@ -872,8 +790,7 @@ Geometry* geometry_combine(const Geometry* a, const Geometry* b, CombineMode mod
 bool geometry_area(const Geometry* geometry, const Matrix* transform, float tolerance, double* area) noexcept {
     *area = 0;
     double box[4];
-    if (!hull(geometry, transform, box))
-        return false;
+    if (!hull(geometry, transform, box)) return false;
     Factory* factory = geometry->factory;
     Overlay o{};
     o.s = {&factory->scratch, false};
@@ -885,8 +802,7 @@ bool geometry_area(const Geometry* geometry, const Matrix* transform, float tole
     if (ok) {
         i128 twice = 0;
         for (u32 i = 0; i < o.segs.count; ++i) {
-            if (!direction.data[i])
-                continue;
+            if (!direction.data[i]) continue;
             const Ends ends = ends_of(o.segs.data[i], direction.data[i]);
             twice += static_cast<i128>(ends.start.x) * ends.finish.y - static_cast<i128>(ends.finish.x) * ends.start.y;
         }

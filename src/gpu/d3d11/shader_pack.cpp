@@ -14,7 +14,7 @@ struct PackedShader { u16 offset, packed_bytes, raw_bytes; };
 #define MAICORD_SHADER_ORDER(name) \
     static_assert(kShaderIndex_##name == static_cast<u32>(ShaderId::name), "shader pack order")
 MAICORD_SHADER_ORDER(ui_vertex); MAICORD_SHADER_ORDER(ui_pixel);
-MAICORD_SHADER_ORDER(glyph_vertex); MAICORD_SHADER_ORDER(glyph_pixel);
+MAICORD_SHADER_ORDER(glyph_vertex); MAICORD_SHADER_ORDER(glyph_pixel); MAICORD_SHADER_ORDER(glyph_plain_pixel);
 MAICORD_SHADER_ORDER(media_vertex); MAICORD_SHADER_ORDER(media_pixel);
 MAICORD_SHADER_ORDER(glyph_compute);
 MAICORD_SHADER_ORDER(colr_compute); MAICORD_SHADER_ORDER(colr_wide_compute);
@@ -48,8 +48,7 @@ static_assert([]() constexpr {
 inline bool inflate(const PackedShader& entry, DeflateWorkspace* workspace, u8* output) noexcept {
     const u32 raw = raw_size(entry);
     const DeflateInputSpan input{kShaderPacked + entry.offset, entry.packed_bytes};
-    if (!zlib_inflate({&input, 1}, {output, raw}, raw, workspace).ok())
-        return false;
+    if (!zlib_inflate({&input, 1}, {output, raw}, raw, workspace).ok()) return false;
     if (entry.raw_bytes & kShaderPatchFlag)
         for (u32 i = 0; i < kShaderPatchCount; ++i)
             output[kShaderPatchOffsets[i]] = kShaderPatchValues[i];
@@ -101,8 +100,7 @@ GpuStatus gpu_pixel_shader_create(GpuDevice* device, ShaderId id, GpuPixelShader
 GpuStatus gpu_vertex_shader_create(GpuDevice* device, ShaderId id, ConstSlice<GpuInputElement> elements,
                                    GpuVertexShader** shader, GpuInputLayout** layout, bool* layout_failed) {
     bool failed = false;
-    if (!layout_failed)
-        layout_failed = &failed;
+    if (!layout_failed) layout_failed = &failed;
     *layout_failed = false;
     // Every attribute is four floats per instance from vertex buffer slot 0. Only the first elements.count entries
     // reach CreateInputLayout.
@@ -113,8 +111,7 @@ GpuStatus gpu_vertex_shader_create(GpuDevice* device, ShaderId id, ConstSlice<Gp
                            1};
     return create_from_bytes(id, [&](const u8* bytes, u32 count) noexcept {
         const HRESULT result = device->CreateVertexShader(bytes, count, nullptr, shader);
-        if (FAILED(result) || !layout)
-            return result;
+        if (FAILED(result) || !layout) return result;
         *layout_failed = true;
         const HRESULT created = device->CreateInputLayout(descriptions, elements.count, bytes, count, layout);
         *layout_failed = FAILED(created);

@@ -8,9 +8,13 @@
 #include "maicord/gpu/api.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 #include "capture_io.hpp"
 #include "glyph_scene.hpp"
+#include "../support/test_readback.hpp"
+#if defined(__ANDROID__)
+#include "maicord/render/text/glyph_atlas_gpu.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -36,45 +40,88 @@ u8 g_frame_golden[kFrameBytes];
 u8 g_batch[(glyph_scene::kJobRecords + 64) * glyph_scene::kRecordBytes];
 glyph_scene::TextEffects g_effects;
 
-u32 g_failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
-
-// One dispatch of a batch: its raw bytes through a dynamic raw buffer (the production path), the atlas as the
-// storage image.
-bool dispatch_batch(GpuDevice* device, GpuContext* context, GpuUav* atlas, GpuComputeShader* shader,
+// One dispatch of a batch: its raw bytes through the dynamic raw buffer every batch maps again with discard (the
+// production path, GlyphRasterBatch), the atlas as the storage image.
+bool dispatch_batch(GpuContext* context, GpuBuffer* buffer, GpuSrv* view, GpuUav* atlas, GpuComputeShader* shader,
                     const glyph_scene::Batch& batch) noexcept {
     const u32 bytes = glyph_scene::encode(batch, g_batch);
-    GpuBuffer* buffer = nullptr;
-    GpuSrv* view = nullptr;
-    bool ok = gpu_ok(gpu_buffer_create(device, {bytes, GpuUsage::dynamic, gpu_bind_srv, true}, nullptr, &buffer)) &&
-              gpu_ok(gpu_srv_create(device, buffer, {GpuViewKind::buffer_raw, GpuFormat::r32_uint, bytes / 4}, &view));
-    if (ok) {
-        void* mapped = gpu_map(context, buffer, GpuMap::discard, nullptr);
-        ok = mapped != nullptr;
-        if (mapped) {
-            copy_bytes(mapped, g_batch, bytes);
-            gpu_unmap(context, buffer);
-        }
-    }
-    if (ok) {
-        GpuSrv* views[1] = {view};
-        GpuUav* uavs[1] = {atlas};
-        gpu_set_shader(context, shader);
-        gpu_set_srvs(context, GpuStage::compute, 0, 1, views);
-        gpu_set_uavs(context, 0, 1, uavs);
-        gpu_dispatch(context, glyph_scene::groups_x(batch), glyph_scene::groups_y(batch), batch.count);
-        GpuSrv* no_view[1] = {nullptr};
-        GpuUav* no_uav[1] = {nullptr};
-        gpu_set_srvs(context, GpuStage::compute, 0, 1, no_view);
-        gpu_set_uavs(context, 0, 1, no_uav);
-    }
-    gpu_release(view);
-    gpu_release(buffer);
-    return ok;
+    void* mapped = gpu_map(context, buffer, GpuMap::discard, nullptr);
+    if (!mapped) return false;
+    copy_bytes(mapped, g_batch, bytes);
+    gpu_unmap(context, buffer);
+    GpuSrv* views[1] = {view};
+    GpuUav* uavs[1] = {atlas};
+    gpu_set_shader(context, shader);
+    gpu_set_srvs(context, GpuStage::compute, 0, 1, views);
+    gpu_set_uavs(context, 0, 1, uavs);
+    gpu_dispatch(context, glyph_scene::groups_x(batch), glyph_scene::groups_y(batch), batch.count);
+    GpuSrv* no_view[1] = {nullptr};
+    GpuUav* no_uav[1] = {nullptr};
+    gpu_set_srvs(context, GpuStage::compute, 0, 1, no_view);
+    gpu_set_uavs(context, 0, 1, no_uav);
+    return true;
 }
+
+#if defined(__ANDROID__)
+GlyphPathCommand g_commands[64];
+u8 g_band_frame[kAtlasBytes * 4];
+
+// One scene job through GlyphRasterBatch (the renderer's path), at the job's place in the atlas.
+bool add_job(GlyphRasterBatch* batch, const glyph_scene::Job& job) noexcept {
+    copy_bytes(g_commands, job.commands, job.count * sizeof(GlyphPathCommand));
+    GlyphOutline outline{g_commands, 64, job.count, 0, 0, 0, 1, 1,
+                         job.winding ? GlyphFillRule::winding : GlyphFillRule::alternate, true};
+    const u16 width = static_cast<u16>(job.width - 2 * job.padding), height = static_cast<u16>(job.height - 2 * job.padding);
+    // The outline's origin is the raster's corner, as the scene encodes it.
+    const GlyphRasterBounds bounds{0, 0, width, height, width, height};
+    GlyphAtlasAllocation allocation{};
+    allocation.x = static_cast<u16>(job.x + job.padding);
+    allocation.y = static_cast<u16>(job.y + job.padding);
+    allocation.width = width;
+    allocation.height = height;
+    return batch->add(outline, bounds, allocation, job.pixels_per_em, static_cast<u16>(job.padding),
+                      job.stroke_half_width)
+        .ok();
+}
+
+// Android's atlas is R8 and sampled only (GlyphAtlasGpu::scratch): the scene's rasters go through the RGBA8 band, in
+// three batches, and the page must hold what the storage image held. The later batches' bands span rasters that earlier
+// batches wrote at other rows of the band, so each band must take the page's rows before its dispatch.
+void check_band_rasters(GpuDevice* device, GpuContext* context) noexcept {
+    GlyphAtlasGpu gpu{};
+    GpuTexture* frame = nullptr;
+    bool ok = glyph_atlas_gpu_initialize_paged(&gpu, device, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight, 1, 64)
+                  .ok() &&
+              gpu_ok(gpu_paged_texture_commit(context, gpu.surface, 0, glyph_scene::kAtlasHeight)) &&
+              gpu_ok(gpu_texture_create(device,
+                                        {glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight, GpuFormat::rgba8,
+                                         GpuUsage::default_, gpu_bind_srv | gpu_bind_rtv},
+                                        nullptr, &frame));
+    check(ok, "the R8 atlas and its band");
+    check(ok && gpu.scratch_rows == glyph_scene::kAtlasHeight &&
+              gpu_texture_bytes(gpu_paged_texture_page(gpu.surface, 0).texture) == kAtlasBytes,
+          "the page holds a byte a texel");
+    if (ok) {
+        GlyphRasterBatch batch(&gpu, context);
+        const glyph_scene::Job* const plain = glyph_scene::kPlainJobs;
+        ok = add_job(&batch, plain[2]) && batch.finish() && add_job(&batch, plain[0]) && add_job(&batch, plain[3]) &&
+             batch.finish() && add_job(&batch, plain[1]) && add_job(&batch, glyph_scene::kCulledJobs[0]) &&
+             batch.finish();
+        check(ok, "three band batches");
+        GpuTexture* page = gpu_paged_texture_page(gpu.surface, 0).texture;
+        gpu_blit_region(context, frame, 0, 0, page, {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight});
+        ok = ok && gpu_ok(test_readback(device, context, frame,
+                                        {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight}, g_band_frame,
+                                        glyph_scene::kAtlasWidth * 4));
+        u32 different = 0;
+        for (u32 i = 0; ok && i < kAtlasBytes; ++i) different += g_band_frame[i * 4] != g_atlas[i];
+        test_write_metric("band raster texels differing=", different);
+        check(ok && different == 0, "the band rasters match the storage image's");
+    }
+    gpu_release(frame);
+    glyph_atlas_gpu_release(&gpu);
+}
+#endif
 
 void run() noexcept {
     GpuDevice* device = nullptr;
@@ -106,6 +153,14 @@ void run() noexcept {
     check(atlas && atlas_uav && atlas_view && copy_page.texture, "the atlas pages");
     GpuComputeShader* coverage = nullptr;
     check(gpu_ok(gpu_compute_shader_create(device, ShaderId::glyph_compute, &coverage)), "glyph_compute");
+    GpuBuffer* commands = nullptr;
+    GpuSrv* commands_view = nullptr;
+    check(gpu_ok(gpu_buffer_create(device, {sizeof(g_batch), GpuUsage::dynamic, gpu_bind_srv, true}, nullptr,
+                                   &commands)) &&
+              gpu_ok(gpu_srv_create(device, commands, {GpuViewKind::buffer_raw, GpuFormat::r32_uint,
+                                                       sizeof(g_batch) / 4},
+                                    &commands_view)),
+          "the command buffer");
 
     GpuTexture* target = nullptr;
     GpuRtv* view = nullptr;
@@ -162,33 +217,32 @@ void run() noexcept {
     check(gpu_ok(gpu_raster_create(device, &raster)), "rasterizer");
 
     if (g_failures == 0) {
-        check(dispatch_batch(device, context, atlas_uav, coverage,
+        check(dispatch_batch(context, commands, commands_view, atlas_uav, coverage,
                              {glyph_scene::kPlainJobs, MAICORD_GLYPH_COUNT(glyph_scene::kPlainJobs)}),
               "the plain glyph dispatch");
-        check(dispatch_batch(device, context, atlas_uav, coverage,
+        check(dispatch_batch(context, commands, commands_view, atlas_uav, coverage,
                              {glyph_scene::kCulledJobs, MAICORD_GLYPH_COUNT(glyph_scene::kCulledJobs)}),
               "the tile-culling glyph dispatch");
-        check(gpu_ok(gpu_readback(device, context, atlas, {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight},
-                                  g_atlas, glyph_scene::kAtlasWidth)),
+        check(gpu_ok(test_readback(device, context, atlas, {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight},
+                                   g_atlas, glyph_scene::kAtlasWidth)),
               "atlas readback");
 
         gpu_copy_region(context, copy_page.texture, 0, 0, atlas,
                         {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight});
-        check(gpu_ok(gpu_readback(device, context, copy_page.texture,
-                                  {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight}, g_copy,
-                                  glyph_scene::kAtlasWidth)) &&
+        check(gpu_ok(test_readback(device, context, copy_page.texture,
+                                   {0, 0, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight}, g_copy,
+                                   glyph_scene::kAtlasWidth)) &&
                   bytes_equal(g_copy, g_atlas, kAtlasBytes),
               "the copy page holds the scene page");
+#if defined(__ANDROID__)
+        check_band_rasters(device, context);
+#endif
 
         // The draw reads the atlas the compute just wrote: the backend orders them. The quads keep the scene's uv:
         // v is in the rows of the page a draw binds, and the quads alternate between the scene page and the copy
-        // page, so the draw splits per quad as the renderer does where consecutive glyphs change page.
-        void* mapped = gpu_map(context, instances, GpuMap::discard, nullptr);
-        check(mapped != nullptr, "instance map");
-        if (mapped) {
-            copy_bytes(mapped, glyph_scene::kQuads, sizeof(glyph_scene::kQuads));
-            gpu_unmap(context, instances);
-        }
+        // page, so the draw splits per quad as the renderer does where consecutive glyphs change page. The quads go
+        // up in two batches through one instance buffer mapped with discard for each, as the renderer's rings do:
+        // the first quad alone, then the rest from the buffer's start, so both batches begin at the same offset.
         gpu_clear_rtv(context, view, glyph_scene::kClear);
         gpu_set_render_target(context, view);
         gpu_set_viewport(context, 0, 0, static_cast<float>(glyph_scene::kFrameWidth),
@@ -207,13 +261,22 @@ void run() noexcept {
         gpu_set_vertex_buffer(context, instances, sizeof(glyph_scene::Quad), 0);
         gpu_set_shader(context, vertex_shader);
         gpu_set_shader(context, pixel_shader);
-        for (u32 i = 0; i < glyph_scene::kQuadCount; ++i) {
+        for (u32 i = 0, batch_first = 0; i < glyph_scene::kQuadCount; ++i) {
+            if (i < 2) {
+                batch_first = i;
+                const u32 count = i == 0 ? 1 : glyph_scene::kQuadCount - 1;
+                void* mapped = gpu_map(context, instances, GpuMap::discard, nullptr);
+                check(mapped != nullptr, "instance map");
+                if (!mapped) break;
+                copy_bytes(mapped, glyph_scene::kQuads + i, count * sizeof(glyph_scene::Quad));
+                gpu_unmap(context, instances);
+            }
             GpuSrv* views[2] = {gpu_paged_texture_binding_view(paged, i & 1 ? kCopyPage : kScenePage), blank_view};
             gpu_set_srvs(context, GpuStage::pixel, 0, 2, views);
-            gpu_draw_instanced(context, 4, 1, 0, i);
+            gpu_draw_instanced(context, 4, 1, 0, i - batch_first);
         }
-        check(gpu_ok(gpu_readback(device, context, target, {0, 0, glyph_scene::kFrameWidth, glyph_scene::kFrameHeight},
-                                  g_frame, glyph_scene::kFrameWidth * 4)),
+        check(gpu_ok(test_readback(device, context, target, {0, 0, glyph_scene::kFrameWidth, glyph_scene::kFrameHeight},
+                                   g_frame, glyph_scene::kFrameWidth * 4)),
               "frame readback");
 
         const char* dump_prefix = environment_get("MAICORD_GPU_GLYPH_DUMP");
@@ -262,6 +325,8 @@ void run() noexcept {
     gpu_release(blank);
     gpu_release(view);
     gpu_release(target);
+    gpu_release(commands_view);
+    gpu_release(commands);
     gpu_release(coverage);
     gpu_paged_texture_release(&paged);
     gpu_device_destroy(&device, &context);

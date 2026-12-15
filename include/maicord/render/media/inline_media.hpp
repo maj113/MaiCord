@@ -5,23 +5,19 @@
 #include "maicord/ui/shell/popup_scene.hpp"
 #include "maicord/ui/media/picker.hpp"
 #include "maicord/ui/settings/scene.hpp"
-#include "maicord/ui/settings/theme_editor.hpp"
 #include "maicord/ui/guild/member_list_scene.hpp"
 #include "maicord/ui/shell/navigation_scene.hpp"
 #include "maicord/ui/account/friends_scene.hpp"
 #include "maicord/ui/guild/rail_scene.hpp"
-#include "maicord/ui/core/scene.hpp"
 #include "maicord/ui/account/profile_scene.hpp"
 #include "maicord/render/text/forum_post_surface.hpp"
-#include "maicord/render/text/form_surface.hpp"
 #include "maicord/ui/chat/threads/forum_post_scene.hpp"
 
 namespace maicord {
 // Match a live surface before dereferencing a borrowed manager; the search scene (costly currency) last.
 inline bool renderer_inline_media_owner(const D3D11Renderer& renderer, UiWidgetReference owner,
                                         RendererInlineMediaLayer* layer) noexcept {
-    if (!owner.manager || !layer || renderer.login_visible)
-        return false;
+    if (!owner.manager || !layer || renderer.login_visible) return false;
     const auto* popup = renderer.popup_scene;
     if (popup && popup->active && owner.manager == &popup->widgets)
         *layer = popup->kind == PopupKind::settings_choice ? RendererInlineMediaLayer::settings_choice
@@ -65,8 +61,7 @@ inline bool renderer_inline_media_owner(const D3D11Renderer& renderer, UiWidgetR
               (ui_search_scene_message_scene(*renderer.search_scene) &&
                owner.manager == &ui_search_scene_message_scene(*renderer.search_scene)->widgets)))
         *layer = RendererInlineMediaLayer::search;
-    else
-        return false;
+    else return false;
     return ui_widget_manager_resolve(*owner.manager, owner.handle) != nullptr;
 }
 inline bool renderer_inline_flag_current(const D3D11Renderer& renderer,

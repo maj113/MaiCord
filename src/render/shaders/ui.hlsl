@@ -76,11 +76,14 @@ VertexOutput ui_vertex(VertexInput input, uint vertex_id : SV_VertexID) {
     output.local_and_backdrop = float3(local, dot(position, backdrop_gradient_axis.xy) + backdrop_gradient_axis.z);
     output.parameters = input.parameters;
     output.half_size = half_size;
-    // An ordinary rectangle's pixel reads no parameters.zw: they take the distances it subtracts, the radius and the
-    // radius less the border width, and half_size the corner circles' centres (half_size less the radius).
+    // An ordinary rectangle's pixel reads no parameters.zw: they take the coverage at its corner circles' centres
+    // (half_size less the radius) of the outer edge and of the fill inside the border (the radius less the border
+    // width), so the pixel's coverage is one multiply-add of its distance. Its fill arrives less the border: the pixel
+    // adds the two over the fill's coverage and the border alone over the outer edge's.
     if (kind >= 0.0f) {
-        output.parameters.zw = input.parameters.x - float2(0.0f, kind);
+        output.parameters.zw = 0.5f + (input.parameters.x - float2(0.0f, kind)) * pixels_per_dip;
         output.half_size = half_size - input.parameters.x;
+        output.fill -= output.border;
     }
     return output;
 }
@@ -104,6 +107,14 @@ float3 background_dither(float3 color, float2 pixel_position) {
     // Fixed screen-space noise, no phase term or extra texture. At most half
     // an output byte before composition, never animated sparkling.
     return saturate(color + (background_hash(pixel_position) - 0.5f) / 255.0f);
+}
+
+// The same noise on a gradient's premultiplied colour, kept at most alpha (a
+// transparent pixel stays transparent): the 8-bit target shows the slope
+// between two levels as a mix of both, not as a band edge. A UNORM target
+// clamps a negative output to 0 before the blend, so no max is needed.
+float4 gradient_dither(float4 color, float2 pixel_position) {
+    return float4(min(color.rgb + (background_hash(pixel_position) - 0.5f) / 255.0f, color.a), color.a);
 }
 
 float rounded_distance(float2 local, float2 half_size, float radius) {
@@ -131,8 +142,8 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float distance =
             length(max(corner_distance, 0.0f)) + min(max(corner_distance.x, corner_distance.y), 0.0f);
         // x: the outer edge's coverage, y: the fill's (inside the border).
-        const float2 coverage = saturate(0.5f - (distance - input.parameters.zw) * pixels_per_dip);
-        return input.fill * coverage.y + input.border * (coverage.x - coverage.y);
+        const float2 coverage = saturate(input.parameters.zw - distance * pixels_per_dip);
+        return input.border * coverage.x + input.fill * coverage.y;
     }
     // Every paint producer emits only the kinds tested below (PaintStream and
     // the surface, icon and gradient helpers); the last one, -2, needs no test.
@@ -199,7 +210,7 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float2 uv = saturate((local + half_size) / max(half_size * 2.0f, 0.0001f));
         const float3 color = lerp(float3(1, 1, 1), input.fill.rgb, uv.x) * (1.0f - uv.y);
         const float alpha = input.fill.a * saturate(0.5f - signed_distance * pixels_per_dip);
-        return float4(color * alpha, alpha);
+        return gradient_dither(float4(color * alpha, alpha), input.position.xy);
     }
     if (input.parameters.y == -5.0f) {
         const float u = saturate((local.x + half_size.x) / max(half_size.x * 2.0f, 0.0001f));
@@ -218,7 +229,7 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
             lerp(input.fill.rgb, input.border.rgb,
                  saturate((position - input.fill.a) / max(input.border.a - input.fill.a, 0.0001f)));
         const float alpha = group_opacity * saturate(0.5f - signed_distance * pixels_per_dip);
-        return float4(color * alpha, alpha);
+        return gradient_dither(float4(color * alpha, alpha), input.position.xy);
     }
     if (input.parameters.y == -11.0f) {
         // Server profile banner: radial-gradient(105.43% 127.05% at 50.1% 127.05%, border 20.65%, fill 85.16%)
@@ -227,17 +238,24 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float2 offset = local + half_size - float2(width * 0.501f, height * 1.2705f);
         const float t = length(offset / max(float2(width * 1.0543f, height * 1.2705f), 0.0001f));
         const float4 color = lerp(input.border, input.fill, saturate((t - 0.2065f) / (0.8516f - 0.2065f)));
-        return float4(color.rgb * color.a, color.a) * saturate(0.5f - signed_distance * pixels_per_dip);
+        const float alpha = color.a * saturate(0.5f - signed_distance * pixels_per_dip);
+        return gradient_dither(float4(color.rgb * alpha, alpha), input.position.xy);
     }
     if (input.parameters.y == -12.0f) {
         // Drop shadow: parameters.w plates of fill.a, parameters.z DIPs apart, composed as their over-blends would.
-        float clear = 1.0f, coverage = 0.5f - signed_distance * pixels_per_dip;
-        [loop] for (uint i = 0; i < (uint)input.parameters.w; ++i, coverage -= input.parameters.z * pixels_per_dip)
-            clear *= 1.0f - input.fill.a * saturate(coverage);
+        // Plate i covers `coverage - i * step` of the pixel: the first `full` plates cover all of it and each lets
+        // 1 - fill.a through; the plates from `full` to `edge` cover a part, and the rest nothing.
+        const float coverage = 0.5f - signed_distance * pixels_per_dip, step = input.parameters.z * pixels_per_dip;
+        const float full = clamp(floor((coverage - 1.0f) / step) + 1.0f, 0.0f, input.parameters.w);
+        const float edge = min(ceil(coverage / step), input.parameters.w);
+        float clear = exp2(full * log2(1.0f - input.fill.a));
+        [loop] for (float i = full; i < edge; ++i)
+            clear *= 1.0f - input.fill.a * saturate(coverage - i * step);
         return float4(input.fill.rgb, 1.0f) * (1.0f - clear);
     }
     // -2: vertical two-colour gradient.
     const float4 gradient =
         lerp(input.fill, input.border, saturate((local.y + half_size.y) / max(half_size.y * 2.0f, 0.0001f)));
-    return float4(gradient.rgb * gradient.a, gradient.a) * saturate(0.5f - signed_distance * pixels_per_dip);
+    const float alpha = gradient.a * saturate(0.5f - signed_distance * pixels_per_dip);
+    return gradient_dither(float4(gradient.rgb * alpha, alpha), input.position.xy);
 }

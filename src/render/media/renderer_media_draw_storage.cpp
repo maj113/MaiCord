@@ -15,15 +15,15 @@ inline u32 grown_capacity(u32 current, u32 required, u32 maximum_capacity) noexc
 bool renderer_media_draw_storage_initialize(RendererMediaDrawStorage* storage) noexcept {
     reset_value<RendererMediaDrawStorage>(storage);
     if (!stable_storage_initialize(&storage->quads, kRendererMediaQuadCapacity, kRendererMediaInitialQuadCapacity,
-                                   sizeof(MediaQuad), alignof(MediaQuad)) ||
+                                   sizeof(MediaQuad)) ||
         !stable_storage_initialize(&storage->handles, kRendererMediaQuadCapacity, kRendererMediaInitialQuadCapacity,
-                                   sizeof(MediaAtlasHandle), alignof(MediaAtlasHandle)) ||
+                                   sizeof(MediaAtlasHandle)) ||
         !stable_storage_initialize(&storage->domains, kRendererMediaQuadCapacity, kRendererMediaInitialQuadCapacity,
-                                   sizeof(u8), alignof(u8)) ||
+                                   sizeof(u8)) ||
         !stable_storage_initialize(&storage->bindings, kRendererMediaQuadCapacity, kRendererMediaInitialQuadCapacity,
-                                   sizeof(u8), alignof(u8)) ||
+                                   sizeof(u8)) ||
         !stable_storage_initialize(&storage->batches, kRendererMediaBatchCapacity, kRendererMediaInitialBatchCapacity,
-                                   sizeof(MediaDrawBatch), alignof(MediaDrawBatch))) {
+                                   sizeof(MediaDrawBatch))) {
         renderer_media_draw_storage_release(storage);
         return false;
     }
@@ -38,9 +38,7 @@ bool renderer_media_draw_storage_initialize(RendererMediaDrawStorage* storage) n
 }
 
 bool renderer_media_draw_storage_reserve_quads(RendererMediaDrawStorage* storage, u32 required_capacity) noexcept {
-    if (required_capacity <= storage->quad_capacity) {
-        return true;
-    }
+    if (required_capacity <= storage->quad_capacity) return true;
     const u32 capacity = grown_capacity(storage->quad_capacity, required_capacity, kRendererMediaQuadCapacity);
     const u32 previous = storage->quad_capacity;
     const ArenaMark quad_mark = arena_mark(&storage->quads.arena);
@@ -66,13 +64,9 @@ bool renderer_media_draw_storage_reserve_quads(RendererMediaDrawStorage* storage
 }
 
 bool renderer_media_draw_storage_reserve_batches(RendererMediaDrawStorage* storage, u32 required_capacity) noexcept {
-    if (required_capacity <= storage->batch_capacity) {
-        return true;
-    }
+    if (required_capacity <= storage->batch_capacity) return true;
     const u32 capacity = grown_capacity(storage->batch_capacity, required_capacity, kRendererMediaBatchCapacity);
-    if (!stable_storage_reserve(&storage->batches, capacity)) {
-        return false;
-    }
+    if (!stable_storage_reserve(&storage->batches, capacity)) return false;
     storage->batch_capacity = capacity;
     return true;
 }

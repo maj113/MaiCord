@@ -13,6 +13,10 @@ namespace maicord {
 // One surface per device. On OpenGL ES the device must have been made with gpu_device_set_native_display. The caller
 // owns the storage: `surface` is a zeroed GpuSurface that this fills and gpu_surface_release releases and zeroes.
 GpuStatus gpu_surface_create(GpuDevice* device, const GpuSurfaceDesc& desc, GpuSurface* surface);
+// Optional, before gpu_device_create on the same zeroed storage: makes what of the surface needs no device
+// (Direct3D: the composition device, the window's target and its visual), so it runs while a prestarted device is
+// made. gpu_surface_create makes what this did not; gpu_surface_release releases a surface prepared and not created.
+void gpu_surface_prepare(const GpuSurfaceDesc& desc, GpuSurface* surface);
 // A new buffer size in pixels (the window resized or its scale changed). The frame target is recreated, so the
 // next frame must draw everything.
 GpuStatus gpu_surface_resize(GpuSurface* surface, u32 width, u32 height);
@@ -48,9 +52,6 @@ MAICORD_GPU_INLINE Waitable gpu_frame_clock_waitable(const GpuSurface* surface);
 bool gpu_frame_try_acquire(GpuSurface* surface);
 // Waits up to timeout_ms for the permit and takes it.
 bool gpu_frame_wait(GpuSurface* surface, u32 timeout_ms);
-// The window service forwards the compositor's frame callback here (window_set_frame_listener): any thread. A
-// no-op on Direct3D, whose swap chain signals its own waitable.
-void gpu_surface_frame_callback(GpuSurface* surface);
 
 } // namespace maicord
 

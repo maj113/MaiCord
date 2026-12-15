@@ -2,26 +2,22 @@
 // continuation runs on the worker, the main thread adopts the device and takes the context over), views that keep
 // their texture alive after its handle is released, shared references (gpu_retain), GPU timers
 // (GL_EXT_disjoint_timer_query, where the driver has it; else the create must fail the way a device without timers
-// does) and fences (GL sync objects waking an event). MAICORD_TEST_PRESTART=0 skips the prestart half so the second ctest
-// run covers the plain creation of the same checks.
+// does) and fences (GL sync objects waking an event). MAICORD_TEST_PRESTART=0 skips the prestart half so the second
+// case covers the plain creation of the same checks.
 #include "maicord/core/log.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/os/wait.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
+#include "../support/test_readback.hpp"
 
 namespace maicord {
 namespace {
 
-u32 g_failures = 0;
 GpuTexture* g_worker_texture;
 GpuRtv* g_worker_view;
 u32 g_worker_ran;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 // Runs on the prestart worker: the context is current there. Whatever it makes the main thread reads later.
 void worker_continuation(GpuDevice* device, GpuContext* context) noexcept {
@@ -44,8 +40,7 @@ void test_views_keep_textures(GpuDevice* device, GpuContext* context) noexcept {
               gpu_ok(gpu_rtv_create(device, texture, &view)) &&
               gpu_ok(gpu_srv_create(device, texture, {GpuViewKind::texture, GpuFormat::rgba8}, &sampled)),
           "a texture with its views");
-    if (!texture || !view || !sampled)
-        return;
+    if (!texture || !view || !sampled) return;
     // The pass executors release a texture right after making its views; the views keep it, and a retain is one more
     // owner. The last release of any owner destroys it.
     GpuTexture* kept = texture;
@@ -54,8 +49,8 @@ void test_views_keep_textures(GpuDevice* device, GpuContext* context) noexcept {
     const float red[4]{1.0f, 0.0f, 0.0f, 1.0f};
     gpu_clear_rtv(context, view, red);
     u8 pixels[4 * 4 * 4]{};
-    check(gpu_ok(gpu_readback(device, context, kept, {0, 0, 4, 4}, pixels, 16)) && pixels[0] == 255 && pixels[1] == 0 &&
-              pixels[2] == 0 && pixels[3] == 255,
+    check(gpu_ok(test_readback(device, context, kept, {0, 0, 4, 4}, pixels, 16)) && pixels[0] == 255 &&
+              pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255,
           "the texture lives on through its views and a retain");
     gpu_release(view);
     gpu_release(sampled);
@@ -63,7 +58,7 @@ void test_views_keep_textures(GpuDevice* device, GpuContext* context) noexcept {
     GpuRtv* again = nullptr;
     check(gpu_ok(gpu_rtv_create(device, kept, &again)), "a view of the retained texture");
     gpu_clear_rtv(context, again, blue);
-    check(gpu_ok(gpu_readback(device, context, kept, {0, 0, 4, 4}, pixels, 16)) && pixels[2] == 255,
+    check(gpu_ok(test_readback(device, context, kept, {0, 0, 4, 4}, pixels, 16)) && pixels[2] == 255,
           "the retained texture is still drawn into");
     gpu_release(again);
     gpu_release(kept); // the last owner
@@ -101,8 +96,7 @@ void test_timer(GpuDevice* device, GpuContext* context) noexcept {
     GpuPoll polled = GpuPoll::pending;
     for (u32 attempt = 0; attempt < 200 && polled == GpuPoll::pending; ++attempt) {
         polled = gpu_timer_poll(context, &timer, true, &milliseconds);
-        if (polled == GpuPoll::pending)
-            thread_sleep(5);
+        if (polled == GpuPoll::pending) thread_sleep(5);
     }
     // A disjoint GPU (a clock that jumped) is a legal answer; a timer that never answers is not.
     check(polled == GpuPoll::ready || polled == GpuPoll::invalid, "the timer answers");
@@ -117,8 +111,7 @@ void test_fence(GpuDevice* device, GpuContext* context) noexcept {
     GpuContext4* signaller = nullptr;
     GpuFence* fence = nullptr;
     check(gpu_ok(gpu_fence_create(device, &signaller, &fence)) && signaller && fence, "a fence is created");
-    if (!fence)
-        return;
+    if (!fence) return;
     Waitable first = event_create(false, false);
     Waitable second = event_create(false, false);
     check(first && second, "events");
@@ -131,10 +124,8 @@ void test_fence(GpuDevice* device, GpuContext* context) noexcept {
         woke = wait_one(first, 5) == WAIT_OBJECT_0;
     }
     check(woke, "the event wakes when the GPU passes the value");
-    // A value already passed wakes at once.
     check(gpu_ok(gpu_fence_notify(fence, 1, second)) && wait_one(second, 1000) == WAIT_OBJECT_0,
           "a passed value wakes its event at once");
-    // Values in order.
     check(gpu_ok(gpu_fence_signal(signaller, fence, 2)) && gpu_ok(gpu_fence_signal(signaller, fence, 3)) &&
               gpu_ok(gpu_fence_notify(fence, 3, second)),
           "more values are signalled and waited for");
@@ -166,15 +157,13 @@ void test_prestart_cancel() noexcept {
     GpuContext* context = nullptr;
     check(gpu_ok(gpu_device_create(&device, &context)) && !gpu_device_prestarted(device),
           "a device is made again after a prestart nobody adopted");
-    if (device)
-        gpu_device_destroy(&device, &context);
+    if (device) gpu_device_destroy(&device, &context);
 }
 
 void run() noexcept {
     const char* prestart_setting = environment_get("MAICORD_TEST_PRESTART");
     const bool prestart = !(prestart_setting && prestart_setting[0] == '0');
-    if (prestart)
-        gpu_device_prestart(worker_continuation);
+    if (prestart) gpu_device_prestart(worker_continuation);
     GpuDevice* device = nullptr;
     GpuContext* context = nullptr;
     if (!gpu_ok(gpu_device_create(&device, &context))) {
@@ -189,7 +178,7 @@ void run() noexcept {
         check(g_worker_ran == 1, "the continuation ran on the worker");
         // The worker drew into a texture; the main thread owns the context now and reads it.
         u8 pixels[8 * 8 * 4]{};
-        check(g_worker_texture && gpu_ok(gpu_readback(device, context, g_worker_texture, {0, 0, 8, 8}, pixels, 32)) &&
+        check(g_worker_texture && gpu_ok(test_readback(device, context, g_worker_texture, {0, 0, 8, 8}, pixels, 32)) &&
                   pixels[0] == 0 && pixels[1] == 255 && pixels[2] == 0 && pixels[3] == 255,
               "what the worker drew is read on the main thread");
         gpu_release(g_worker_view);
@@ -201,8 +190,7 @@ void run() noexcept {
     test_timer(device, context);
     test_fence(device, context);
     gpu_device_destroy(&device, &context);
-    if (prestart)
-        test_prestart_cancel();
+    if (prestart) test_prestart_cancel();
 }
 
 } // namespace

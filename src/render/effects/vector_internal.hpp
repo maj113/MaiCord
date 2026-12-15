@@ -27,23 +27,17 @@ struct Factory {
     u64 work; // steps taken, see work_limit
 };
 
-inline double root(double value) noexcept {
-    return __builtin_elementwise_sqrt(value);
-}
+inline double root(double value) noexcept { return __builtin_elementwise_sqrt(value); }
 inline Point transform_point(const Matrix* m, Point p) noexcept {
-    if (!m)
-        return p;
+    if (!m) return p;
     return {p.x * m->_11 + p.y * m->_21 + m->_31, p.x * m->_12 + p.y * m->_22 + m->_32};
 }
 // A cubic as x0, y0, x1, y1, x2, y2, x3, y3 splits at t into the part before and the part after.
 inline void split_cubic(const double (&in)[8], double t, double (&left)[8], double (&right)[8]) noexcept {
     double mid[6], more[4], last[2];
-    for (u32 k = 0; k < 6; ++k)
-        mid[k] = in[k] + (in[k + 2] - in[k]) * t;
-    for (u32 k = 0; k < 4; ++k)
-        more[k] = mid[k] + (mid[k + 2] - mid[k]) * t;
-    for (u32 k = 0; k < 2; ++k)
-        last[k] = more[k] + (more[k + 2] - more[k]) * t;
+    for (u32 k = 0; k < 6; ++k) mid[k] = in[k] + (in[k + 2] - in[k]) * t;
+    for (u32 k = 0; k < 4; ++k) more[k] = mid[k] + (mid[k + 2] - mid[k]) * t;
+    for (u32 k = 0; k < 2; ++k) last[k] = more[k] + (more[k + 2] - more[k]) * t;
     for (u32 k = 0; k < 2; ++k) {
         left[k] = in[k];
         left[2 + k] = mid[k];
@@ -71,8 +65,7 @@ template <typename T> bool vec_reserve(Scratch& s, Vec<T>& v, u32 needed) noexce
     return needed <= v.capacity || vec_grow(s, reinterpret_cast<void**>(&v.data), &v.capacity, v.count, needed, sizeof(T));
 }
 template <typename T> T* vec_push(Scratch& s, Vec<T>& v) noexcept {
-    if (v.count == v.capacity && !vec_reserve(s, v, v.count + 1))
-        return nullptr;
+    if (v.count == v.capacity && !vec_reserve(s, v, v.count + 1)) return nullptr;
     return &v.data[v.count++];
 }
 

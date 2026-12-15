@@ -25,8 +25,7 @@ bool forum_post_surface_update(ForumPostSurface* surface, const TextSystem& text
     return true;
 }
 void forum_post_surface_release(ForumPostSurface* surface) noexcept {
-    for (auto& layout : surface->layouts)
-        text_edit_layout_release(&layout);
+    for (auto& layout : surface->layouts) text_edit_layout_release(&layout);
     reset_value(surface);
 }
 } // namespace maicord

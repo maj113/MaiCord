@@ -33,8 +33,7 @@ constexpr u32 background_fx_pack(BackgroundFxConstants* output, const Theme& the
                                  float window_height) noexcept {
     const auto& background = theme.background;
     const u32 mask = background_fx_builtin_mask(background.effect);
-    if (!mask || !background_effects_active(background))
-        return 0;
+    if (!mask || !background_effects_active(background)) return 0;
     output->time = phase;
     output->speed = background.speed / 100.f;
     output->density = background.density / 100.f;

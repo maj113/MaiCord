@@ -67,8 +67,7 @@ inline bool decode(ConstSlice<u8> png, u32 width, u32 height, u32 channels, u8* 
                       corner = (up && x >= channels) ? up[x - channels] : 0;
             u32 predictor = 0;
             switch (filter) {
-            case 0:
-                break;
+            case 0: break;
             case 1:
                 predictor = left;
                 break;
@@ -95,10 +94,8 @@ inline bool decode(ConstSlice<u8> png, u32 width, u32 height, u32 channels, u8* 
             out[x] = static_cast<u8>(in[x] + predictor);
         }
     }
-    if (compressed)
-        heap_free(compressed);
-    if (raw)
-        heap_free(raw);
+    if (compressed) heap_free(compressed);
+    if (raw) heap_free(raw);
     deflate_workspace_free(workspace);
     return ok;
 }
@@ -129,8 +126,7 @@ inline Difference compare(const u8* actual, const u8* golden, u32 width, u32 hei
             worst = magnitude > worst ? magnitude : worst;
             squared += u64{magnitude} * magnitude;
         }
-        if (worst > result.maximum)
-            result.maximum = worst;
+        if (worst > result.maximum) result.maximum = worst;
         if (worst > channel_tolerance) {
             if (result.over_tolerance == 0) {
                 result.first_x = pixel % width;

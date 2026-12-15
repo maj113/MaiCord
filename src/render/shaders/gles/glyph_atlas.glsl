@@ -1,4 +1,4 @@
-// twin: src/render/shaders/glyph_atlas.hlsl e4d61db2b7a133d3
+// twin: src/render/shaders/glyph_atlas.hlsl 9b4cdb37294f52cc
 // glyph_coverage (STAGE_CS): rasterizes glyph and icon outlines into the coverage atlas. Every raster is culled by
 // tile: a work group skips each command that cannot reach any sample of its 8 x 8 tile, and takes only the winding of
 // one that lies right of it. Measured on the UI's own rasters, that pays at every size.
@@ -37,21 +37,21 @@ void accumulate_distance(vec2 sample_position, vec2 line_start, vec2 line_end, i
     minimum_distance_squared = min(minimum_distance_squared, dot(distance_vector, distance_vector));
 }
 
-// Cubic Bezier weights at t = k/12 (k = 1..12), rounded after each binary32 operation. Each literal is the shortest
-// decimal that reads back as the same binary32.
-const vec4 cubic_weights[12] = vec4[12](
-    vec4(0.7702547, 0.21006946, 0.019097224, 0.00057870377),
-    vec4(0.57870364, 0.3472222, 0.06944445, 0.00462963),
-    vec4(0.421875, 0.421875, 0.140625, 0.015625),
-    vec4(0.29629624, 0.4444444, 0.22222221, 0.03703704),
-    vec4(0.1984954, 0.42534727, 0.30381945, 0.072337955),
-    vec4(0.125, 0.375, 0.375, 0.125),
-    vec4(0.07233798, 0.30381945, 0.42534718, 0.19849536),
-    vec4(0.03703703, 0.2222222, 0.44444442, 0.29629633),
-    vec4(0.015625, 0.140625, 0.421875, 0.421875),
-    vec4(0.004629631, 0.069444455, 0.34722227, 0.57870364),
-    vec4(0.0005787033, 0.019097213, 0.2100694, 0.7702547),
-    vec4(0.0, 0.0, 0.0, 1.0));
+// A filled cubic becomes n equal steps of t, n = ceil(sqrt(0.75 * M / tolerance)) with M the larger second difference
+// of its control points in pixels (Wang's bound, as Skia's wangs_formula): no chord lies farther than the tolerance
+// from the curve. The tolerance is 1/256 pixel and n rounds up to 4, 8 or 12, so n <= 4 is 0.75 * M * 256 <= 16, that
+// is (192 * M)^2 <= 256, and n <= 8 is (192 * M)^2 <= 4096: no square root. The filled loop runs whole groups of 4.
+// Text cubics are short (TrueType's quadratics, elevated) and most take 4 or 8; a curve with M of 0.75 pixels or more
+// keeps 12 (there 12 steps are farther from it than the tolerance).
+// Unlike the HLSL twin, each lane evaluates its point (no table) and 12 steps take the groups of 4 too: on Adreno 619
+// a constant table indexed per lane cost more than the evaluation, and these took 20 % less GPU time than the twin's
+// shape for text at 12 to 24 pixels per em (12 % for stroked icons, 3 % at 36 and 48).
+#define CURVE_STEPS_LIMIT 12u
+uint curve_steps(vec2 start, vec2 control1, vec2 control2, vec2 end, float steps_scale) {
+    vec2 first = start - 2.0 * control1 + control2, second = control1 - 2.0 * control2 + end;
+    float squared = max(dot(first, first), dot(second, second)) * steps_scale;
+    return squared <= 256.0 ? 4u : squared <= 4096.0 ? 8u : CURVE_STEPS_LIMIT;
+}
 
 GlyphPathCommand load_command(uint index) {
     uint at = 7u * index;
@@ -80,14 +80,14 @@ uint relevance(vec2 low, vec2 high) {
 
 // The winding of a filled segment or curve from `start` to `end` that lies right of every sample of the tile: each of
 // its segments that spans a sample's row crosses it right of the sample, so the crossings add up to the two ends'
-// sides of the row (the last cubic weight is exactly the end point).
+// sides of the row (a curve's last segment ends exactly at the end point).
 void accumulate_right(vec2 start, vec2 end) {
     winding += int(end.y > sample_position.y) - int(start.y > sample_position.y);
 }
 
-// A relevant curve's 12 segment ends: lane k of the group computes end k once, and every lane reads them all. When
-// each lane computed all 12, a raster took 3 to 4 times the GPU time.
-shared vec2 curve_points[12];
+// A relevant curve's segment ends: lane k of the group computes end k once, and every lane reads them all. When each
+// lane computed all of them, a raster took 3 to 4 times the GPU time.
+shared vec2 curve_points[CURVE_STEPS_LIMIT];
 
 void main() {
     uvec3 id = gl_GlobalInvocationID;
@@ -122,6 +122,8 @@ void main() {
     tile_low = outline_origin + (vec2(first_pixel) + 0.5) / pixels_per_em;
     tile_high = outline_origin + (vec2(first_pixel + 7) + 0.5) / pixels_per_em;
     reach = (1.0 + stroke_half_width) / pixels_per_em;
+    // (0.75 / (1/256 pixel))^2 per em^2 of squared second difference.
+    float steps_scale = (192.0 * pixels_per_em) * (192.0 * pixels_per_em);
     vec2 current = vec2(0.0);
     bool contour_filled = false;
 
@@ -139,14 +141,20 @@ void main() {
             // branches and reaches the barriers.
             if (relevant == 2u) {
                 if (curve) {
+                    // A stroke (icons) keeps 12 steps: icons are few.
+                    uint steps = CURVE_STEPS_LIMIT;
+                    if (!stroking) steps = curve_steps(current, command.point1, control, end, steps_scale);
                     if (contour_filled || stroking) {
                         memoryBarrierShared();
                         barrier();
                         uint lane = gl_LocalInvocationIndex;
-                        if (lane < 12u) {
-                            vec4 weights = cubic_weights[lane];
-                            curve_points[lane] = weights.x * current + weights.y * command.point1 +
-                                                 weights.z * control + weights.w * end;
+                        if (lane < steps) {
+                            // The last end is the curve's own end exactly (the next command starts there).
+                            float t = float(lane + 1u) / float(steps), s = 1.0 - t;
+                            curve_points[lane] = lane + 1u == steps
+                                                     ? end
+                                                     : s * s * s * current + 3.0 * s * s * t * command.point1 +
+                                                           3.0 * s * t * t * control + t * t * t * end;
                         }
                         memoryBarrierShared();
                         barrier();
@@ -155,14 +163,17 @@ void main() {
                     // computes no stroke distance.
                     vec2 segment_start = current;
                     if (contour_filled) {
-                        for (uint segment = 0u; segment < 12u; ++segment) {
-                            vec2 segment_end = curve_points[segment];
-                            accumulate_distance(sample_position, segment_start, segment_end, minimum_distance_squared);
-                            accumulate_crossing(sample_position, segment_start, segment_end, winding);
-                            segment_start = segment_end;
+                        for (uint first = 0u; first < steps; first += 4u) {
+                            for (uint segment = 0u; segment < 4u; ++segment) {
+                                vec2 segment_end = curve_points[first + segment];
+                                accumulate_distance(sample_position, segment_start, segment_end,
+                                                    minimum_distance_squared);
+                                accumulate_crossing(sample_position, segment_start, segment_end, winding);
+                                segment_start = segment_end;
+                            }
                         }
                     } else if (stroking) {
-                        for (uint segment = 0u; segment < 12u; ++segment) {
+                        for (uint segment = 0u; segment < CURVE_STEPS_LIMIT; ++segment) {
                             vec2 segment_end = curve_points[segment];
                             accumulate_distance(sample_position, segment_start, segment_end, stroke_distance_squared);
                             segment_start = segment_end;

@@ -11,9 +11,8 @@ using namespace media_atlas_gpu_detail;
 MediaAtlasGpuResult media_atlas_gpu_reconstruct_vp8_keyframe(
     MediaAtlasGpu* gpu, GpuDevice* device, GpuContext1* context, const Vp8Keyframe& frame,
     const Vp8ModeWorkspace& modes, const Vp8CoefficientWorkspace& coefficients) noexcept {
-    if (!gpu->surface || !vp8_reconstruction_valid(frame, modes, coefficients)) {
+    if (!gpu->surface || !vp8_reconstruction_valid(frame, modes, coefficients))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
 
     const u32 columns = modes.columns;
     const u32 rows = modes.rows;
@@ -39,21 +38,15 @@ MediaAtlasGpuResult media_atlas_gpu_reconstruct_vp8_keyframe(
         result = ensure_dynamic_raw_buffer(device, coefficient_bytes, &gpu->vp8_coefficient_buffer,
                                            &gpu->vp8_coefficient_view, &gpu->vp8_coefficient_capacity);
     }
-    if (SUCCEEDED(result)) {
-        result = ensure_vp8_yuv_buffer(gpu, device, yuv_bytes);
-    }
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (SUCCEEDED(result)) result = ensure_vp8_yuv_buffer(gpu, device, yuv_bytes);
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     result = upload_discard(context, gpu->vp8_mode_buffer, modes.macroblocks, mode_bytes);
     if (SUCCEEDED(result)) {
         result = upload_discard(context, gpu->vp8_coefficient_buffer, coefficients.macroblocks,
                                 coefficient_bytes);
     }
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     bind_compute_2srv(context, gpu->vp8_idct_shader, gpu->vp8_constants,
                       gpu->vp8_mode_view, gpu->vp8_coefficient_view, gpu->vp8_yuv_uav);
@@ -115,9 +108,7 @@ MediaAtlasGpuResult media_atlas_gpu_filter_vp8_keyframe(
     }
 
     const GpuStatus result = create_vp8_filter_resources(gpu, device);
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
     const u32 luma_samples = static_cast<u32>(gpu->vp8_luma_stride) * gpu->vp8_luma_rows;
     const u32 chroma_samples = static_cast<u32>(gpu->vp8_chroma_stride) * gpu->vp8_chroma_rows;
     const Vp8FilterConstants constants{
@@ -158,21 +149,16 @@ MediaAtlasGpuResult media_atlas_gpu_upload_vp8_keyframe(
     GpuContext1* context, MediaAssetKey key, const Vp8Keyframe& frame,
     ConstSlice<u8> alpha, bool preview) noexcept {
     if (!surface_ready(gpu, *atlas, preview) || !vp8_atlas_frame_ready(gpu, frame, alpha) ||
-        !image_fits(*atlas, frame.width, frame.height)) {
+        !image_fits(*atlas, frame.width, frame.height))
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
 
     const GpuStatus result = upload_vp8_alpha(gpu, device, context, alpha);
-    if (FAILED(result)) {
-        return failure(MediaAtlasGpuError::device_failure, result);
-    }
+    if (FAILED(result)) return failure(MediaAtlasGpuError::device_failure, result);
 
     MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, frame.width, frame.height, &local);
-    if (!allocation.ok()) {
-        return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
-    }
+    if (!allocation.ok()) return failure(MediaAtlasGpuError::atlas_failure, S_OK, allocation);
     dispatch_vp8_atlas(gpu, context, frame, alpha, local.x, local.y, false, gpu->texture_uav);
     return MediaAtlasGpuResult{allocation, S_OK, MediaAtlasGpuError::none};
 }
@@ -190,9 +176,7 @@ MediaAtlasGpuResult media_atlas_gpu_begin_animated_webp_vp8(
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG);
     }
     const GpuStatus uploaded = upload_vp8_alpha(gpu, device, context, alpha);
-    if (FAILED(uploaded)) {
-        return failure(MediaAtlasGpuError::device_failure, uploaded);
-    }
+    if (FAILED(uploaded)) return failure(MediaAtlasGpuError::device_failure, uploaded);
     MediaAtlasResult local;
     const MediaAtlasGpuResult canvas =
         begin_canvas(gpu, atlas, device, context, key, canvas_width, canvas_height, {}, &local);
@@ -221,12 +205,9 @@ MediaAtlasGpuResult media_atlas_gpu_advance_animated_webp_vp8(
     }
     MediaAtlasResult local = allocation;
     GpuStatus uploaded = upload_vp8_alpha(gpu, device, context, alpha);
-    if (SUCCEEDED(uploaded) && !media_atlas_gpu_select(gpu, context, *atlas, false, &local)) {
+    if (SUCCEEDED(uploaded) && !media_atlas_gpu_select(gpu, context, *atlas, false, &local))
         uploaded = E_OUTOFMEMORY;
-    }
-    if (FAILED(uploaded)) {
-        return failure(MediaAtlasGpuError::device_failure, uploaded, allocation);
-    }
+    if (FAILED(uploaded)) return failure(MediaAtlasGpuError::device_failure, uploaded, allocation);
     unbind_apng_atlas(context);
     if (previous_frame.dispose == AnimatedWebpDispose::background)
         clear_animated_webp_region(gpu, context, local, previous_frame, background_rgba);

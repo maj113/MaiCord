@@ -2,7 +2,7 @@
 
 The Linux client draws and computes with the GLSL here. Each file is the **twin** of one HLSL file of `src/render/shaders`
 (`ui.glsl` of `ui.hlsl`), which stays the source of the Windows build and of every number a test compares against.
-`tools/build_gles_shader_pack.py` prunes the files for each packed shader (`cmake/generated_sources.cmake`, in `ShaderId`
+`tools/build_gles_shader_pack.py` prunes the files for each packed shader (`rules/generated.txt`, in `ShaderId`
 order), strips comments and whitespace, renames the variables, functions, structures and blocks it defines to short names
 (one set of names for all the shaders; `--dump` shows what the driver compiles), and packs the texts into one deflate
 stream (`src/gpu/gles/shader_pack.cpp` inflates it). No shader compiler runs in a client build. The plugin effects keep HLSL, DXC and SPIRV-Cross
@@ -19,15 +19,19 @@ the twin. To change a shader:
 2. `python tools/build_gles_shader_pack.py --validate --dump DIR /tmp/pack.inc` builds every packed shader and runs
    `glslangValidator` on the source and the minified text; `DIR/<name>.<stage>.glsl` is what the driver compiles.
 3. `python tools/check_shader_twins.py --stamp <x>` records the new HLSL hash, once the pair has been read side by side.
-4. `MAICORD_UPDATE_DEFLATE_CACHE=1 python tools/build_gles_shader_pack.py <inc>` searches the new pack's deflate stream;
-   commit `tools/deflate_cache.txt` (CI is strict).
+4. `MAICORD_UPDATE_DEFLATE_CACHE=1 python tools/build_gles_shader_pack.py <inc>`, and again with `--android`, searches the
+   new packs' deflate streams; commit `tools/deflate_cache.txt` (CI is strict).
 5. `tools/check_cbuffer_layout.py` (part of every build) compares every uniform block with the HLSL cbuffer of the same name.
 
 ## What a file is
 
 One file serves every pack entry its HLSL file has. The builder defines `STAGE_VS`, `STAGE_PS` or `STAGE_CS`,
 `ENTRY_<hlsl entry>`, the defines of the `maicord_shader(...)` call (`COLR_LAYERS`, `FX_VERTEX`, ...)
-and the backend variants (`GLES_VARIANTS` in the builder: `COLR_SLICES=2`), evaluates `#if`, `#ifdef`, `#elif`, `#else`,
+and the backend variants (`GLES_VARIANTS` in the builder: `COLR_SLICES=2`; `FX_COMPOSITE_COLOR` and `FX_COMPOSITE_WEIGHT`, the
+composite's outputs one at a time for a driver without dual-source blending), on Android also the defines of
+`ANDROID_DEFINES` (`video_frame`'s `EXTERNAL_IMAGE`: the decoders' pictures are external textures; `colr_layers`'
+`COLR_SLICES=1`: a phone's GPU paints a glyph in a third of the time with one thread a pixel), evaluates `#if`,
+`#ifdef`, `#elif`, `#else`,
 `#define NAME [value]` and `#undef` itself, and expands the macros: the text the driver gets has no conditionals. Nothing else
 may be a directive except `#extension` (hoisted below `#version 310 es`). Fragment shaders get
 `precision highp float; precision highp int;`; samplers and images say `highp` where they are declared.

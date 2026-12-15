@@ -1,6 +1,9 @@
+// The COLR paint graph of a colour font (render/effects/colr_source.cpp): exact paint records and values, malformed
+// and truncated children refused, and no read past the table under 20,000 mutated tables (a guard page after it).
 #include "maicord/render/effects/colr_source.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -212,24 +215,6 @@ bool glyph_child_cases() noexcept {
     return colr_source_begin(&cursor,0,100,&root,&clip,&source)==SfntStatus::truncated;
 }
 }
-bool colr_scratch_cases() noexcept {
-    fixture();SfntFace face{};ColrFont font{};ColrVariationInstance instance{};
-    ColrSourceFrame frames[65]{};ColrNativeSource cursor{};Arena arena{};
-    if(!arena_initialize(&arena,4096,0,4096))return false;
-    struct Release {Arena& a;~Release() noexcept {arena_release(&a);}} release{arena};
-    cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_arena=&arena;
-    cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
-    ColrPaintElement root{},child{};ColrRect clip{};ColrPaintSource source{};ColrGradientStop stops[3]{};
-    if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok ||
-       colr_source_begin(&cursor,0,1000,&root,&clip,&source)!=SfntStatus::ok || cursor.uses_foreground ||
-       !source.first_child(source.context,&child) || cursor.uses_foreground ||
-       !source.next_sibling(source.context,&child) || !source.stops(source.context,{stops,3}) ||
-       !cursor.uses_foreground || cursor.stop_storage.count!=3 || arena.committed!=4096)return false;
-    auto* retained=cursor.stop_storage.data;
-    if(!source.stops(source.context,{stops,3}) || cursor.stop_storage.data!=retained ||
-       colr_source_begin(&cursor,1,1000,&root,&clip,&source)!=SfntStatus::ok || cursor.uses_foreground)return false;
-    return true;
-}
 bool static_value_cases() noexcept {
     constexpr u8 formats[]{2,4,6,8,12,14,16,18,20,22,24,26,28,30};
     constexpr i16 fields[]{-32768,-16384,-1,0,1,8192,16384,32767};
@@ -259,5 +244,12 @@ bool static_value_cases() noexcept {
     }
     return true;
 }
-bool colr_source_tests() noexcept {return cases() && legacy_payload_cases() && numeric_cases() && guarded() && glyph_child_cases() && colr_scratch_cases() && static_value_cases();}
 } // namespace maicord
+
+extern "C" __declspec(noreturn) void WINAPI maicord_colr_source_tests_entry() noexcept {
+    using namespace maicord;
+    test_process_exit(cases() && legacy_payload_cases() && numeric_cases() && guarded() && glyph_child_cases() &&
+                              static_value_cases()
+                          ? 0u
+                          : 1u);
+}

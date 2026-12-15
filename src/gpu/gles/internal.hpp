@@ -27,7 +27,7 @@ enum class GlesBindingKind : u8 {
 inline constexpr u8 kGlesNoSampler = 0xff;
 
 struct GlesBinding {
-    u8 kind; // GlesBindingKind
+    u8 kind;
     u8 slot;
     u8 binding;
     u8 sampler;
@@ -39,8 +39,6 @@ struct GpuBuffer {
     u32 name;
     u32 bytes;
     GpuUsage usage;
-    u8 bind;
-    bool raw;
     bool mapped;
 };
 
@@ -52,6 +50,7 @@ struct GpuTexture {
     gl::Enum internal; // the GL storage format
     GpuFormat format;  // the logical format callers see
     u8 bind;
+    u32 bytes; // its storage, counted in GpuDevice::texture_bytes while it lives
 };
 
 struct GpuSrv {
@@ -84,8 +83,10 @@ struct GpuSampler {
     u32 name;
     u32 nearest_name; // a linear sampler's point twin: float32 textures are not filtered without float_linear
 };
+// The GL factors of a GpuBlendDesc, made at creation. `zero_constant_alpha`: the blend colour's alpha is set to 0.
 struct GpuBlend {
-    GpuBlendDesc desc;
+    gl::Enum source, destination, source_alpha, destination_alpha;
+    bool zero_constant_alpha;
 };
 struct GpuRaster {
     u8 reserved;
@@ -106,6 +107,9 @@ struct GpuInputLayout {
     u32 vertex_array;
 };
 
+// Fills a slab's free list so that allocate() hands out items 0, 1, 2... in order; returns the item count (device.cpp).
+u32 fill_free_list(u16* list, u32 capacity) noexcept;
+
 template <typename T, u32 Capacity>
 struct GlesSlab {
     T items[Capacity];
@@ -113,21 +117,14 @@ struct GlesSlab {
     u32 free_count;
 
     // The device is cleared before its slabs are set up, and allocate() clears each item it hands out.
-    void reset() noexcept {
-        for (u32 index = 0; index < Capacity; ++index)
-            free_list[index] = static_cast<u16>(Capacity - 1 - index);
-        free_count = Capacity;
-    }
+    void reset() noexcept { free_count = fill_free_list(free_list, Capacity); }
     T* allocate() noexcept {
-        if (free_count == 0)
-            return nullptr;
+        if (free_count == 0) return nullptr;
         T* item = &items[free_list[--free_count]];
         clear_bytes(item, static_cast<u32>(sizeof(T)));
         return item;
     }
-    void release(T* item) noexcept {
-        free_list[free_count++] = static_cast<u16>(item - items);
-    }
+    void release(T* item) noexcept { free_list[free_count++] = static_cast<u16>(item - items); }
 };
 
 inline constexpr u32 kGlesConstantSlots = 8; // HLSL b0..b7 of a stage
@@ -218,13 +215,27 @@ struct GpuDevice {
     egl::Context context;
     egl::Config config;   // the config of the context; window surfaces use the same one
     bool present_opaque;  // the window config has alpha and the surfaces ask the compositor to ignore it
+    bool reset_notification; // the context loses itself on a GPU reset (EGL_EXT_create_context_robustness)
     void* native_display; // the window system connection (wl_display*) this display was made from, or null
     GpuCaps caps;
     char description[160];
     u32 empty_vertex_array;
+    // Bound where a shader's uniform block or shader-resource buffer has no buffer (D3D11 reads zeros from an empty
+    // slot; GL leaves the block undefined, and Mali's driver loses its queue on the draw or skips the dispatch): zeros
+    // as large as the largest uniform block of a program made so far (reserve_zero_uniforms).
+    u32 zero_uniform_buffer;
+    u32 zero_uniform_bytes;
+#if defined(__ANDROID__)
+    // The program of a storage texture's first use, an image store of one texel (resources.cpp, store_first): made
+    // with the first such texture.
+    u32 store_first_program;
+    // An Adreno 6xx driver: storage textures start with that store (device.cpp, probe_caps).
+    bool store_first;
+    // Texture bytes released since gpu_surface_trim last let the driver return its kept memory (surface.cpp).
+    u64 released_texture_bytes;
+#endif
     bool lost;
     bool created;
-    u32 refs; // gpu_retain: owners beyond the first
 
     GlesSlab<GpuBuffer, 256> buffers;
     GlesSlab<GpuTexture, 128> textures;
@@ -249,6 +260,9 @@ struct GpuDevice {
     // it, and the present or the device's destruction frees it (release_pack_text). It lives here, not in the shaders
     // library, so the backend frees it without linking that library.
     void* pack_text;
+    // What the live textures and buffers made through this device hold (gpu_memory_totals).
+    u64 texture_bytes, buffer_bytes;
+    u32 texture_count, buffer_count;
 };
 
 // What one present changed: the whole frame, or the bounding box of its dirty rectangles.
@@ -256,15 +270,35 @@ struct GlesDamage {
     bool full;
     GpuRect box;
 };
-inline constexpr u32 kGlesDamageHistory = 3; // buffer ages up to history + 1 blit only the damage they missed
+// Buffer ages up to history + 1 blit only the damage they missed; on Android the window buffers' damage reaches back
+// to the frame on screen, which the compositor confirms a few frames late.
+inline constexpr u32 kGlesDamageHistory = 6;
+
+#if defined(__ANDROID__)
+// A window buffer of the surface's own presentation (surface.cpp): a hardware buffer, its EGLImage, and the texture and
+// render target over it.
+struct GlesWindowBuffer {
+    void* buffer; // AHardwareBuffer*
+    void* image;
+    GpuTexture* texture;
+    GpuRtv* target;
+    u64 drawn;           // the frame last drawn into it (GlesSurface::frames), 0 never
+    volatile LONG held;  // 1 from its present until the compositor hands it back
+    volatile LONG fence; // the sync file descriptor + 1 the hand-back came with, 0 none
+    LONG serial;         // the buffer's own number (nonzero), what a hand-back names
+};
+inline constexpr u32 kGlesWindowBuffers = 4; // two alternate; more while none came back in time, until unused
+#endif
 
 // The window surface (behind the caller's GpuSurface::impl): an EGL surface on the window's wl_egl_window and the
-// offscreen frame the renderer draws into.
+// offscreen frame the renderer draws into. On Android, where the device can, the window buffers instead: the renderer
+// draws into the buffer that a surface control under the activity's window then shows, with no EGL window surface and
+// no frame.
 struct GlesSurface {
-    void* window;       // wl_egl_window*
+    void* window;       // wl_egl_window* (ANativeWindow* on Android)
     egl::Surface surface;
     GpuTexture* frame;
-    GpuRtv* own_target; // the frame's render target, what a present blits
+    GpuRtv* own_target; // the frame's render target, what a present blits (the window buffer drawn into)
     GpuRtv* target;     // what gpu_surface_target answers: own_target unless gpu_surface_set_target moved it
     u32 width, height;
     i32 offset_x, offset_y;
@@ -272,10 +306,42 @@ struct GlesSurface {
     u32 history_count;
     Waitable clock;      // the frame permit
     bool clock_set;      // set since the permit was last taken: false means taking it would find nothing (UI thread)
+    bool clock_signaled; // the eventfd was set (first frame, offscreen present) and not read since (desktop only)
     i32 swap_interval;   // applied, -1 unknown
     bool needs_full;     // the next present blits the whole frame
     bool resized;        // the window surface must be revalidated at its new size before the next blit
     bool created;
+#if defined(__ANDROID__)
+    bool direct;  // the window buffers present (else the EGL window surface and the frame)
+    bool repaint; // the next frame draws everything (gpu_surface_begin_frame)
+    void* control;     // ASurfaceControl* under the window; null without a window
+    GlesWindowBuffer buffers[kGlesWindowBuffers];
+    u32 back;  // the buffer the frame draws into; kGlesWindowBuffers until one is chosen
+    u32 shown; // the buffer last applied to the surface control; kGlesWindowBuffers none
+    u64 frames; // frames drawn, presented or dropped
+    LONG shown_frame; // `frames` (low 32 bits) of the buffer last applied
+    // One transaction at a time is between its apply and SurfaceFlinger's latch: a frame presented meanwhile waits as
+    // `pending` (an ASurfaceTransaction*, holding the buffer `pending_buffer` of frame `pending_frame`), which the
+    // latch's commit callback applies; a newer frame replaces it. `committing` (since `committing_ms`) is the one in
+    // flight. Under the buffer lock.
+    void* pending;
+    u32 pending_buffer;
+    LONG pending_frame;
+    bool committing;
+    u64 committing_ms;
+    // The latest presented frame the display shows: a later present handed its buffer back with a release fence (none:
+    // the compositor dropped it unshown). Set on a compositor thread.
+    volatile LONG on_screen;
+    u64 trim_frames;   // `frames` when gpu_surface_trim last saw it change
+    u64 trim_since_ms; // ...and the time it saw that
+    u64 busy_frames;   // `frames` when the window of frames that gpu_surface_trim checks began
+    u64 busy_since_ms; // ...and the time it began
+    bool trimmed;      // a trim released a buffer since one was last made
+    GpuTexture* idle_texture; // 1 x 1: what frames without a window draw into
+    GpuRtv* idle_target;
+    Waitable released; // set when the compositor hands a buffer back
+    bool pool_trimmed; // the context cycle of this spell without frames is done (gpu_surface_trim)
+#endif
 };
 
 namespace gles {
@@ -285,13 +351,16 @@ inline constexpr u32 kUnknown = 0xFFFFFFFFu;
 
 GpuDevice& device() noexcept;
 GpuContext& context() noexcept;
-inline gl::Api& api() noexcept {
-    return device().gl;
-}
+inline gl::Api& api() noexcept { return device().gl; }
 
 // The OpenGL ES entry points and EGL: opens libEGL.so.1 and libGLESv2.so.2 and resolves the tables.
 GpuStatus load_libraries(GpuDevice* device) noexcept;
 void unload_libraries(GpuDevice* device) noexcept;
+#if defined(__ANDROID__)
+// A texture over an EGLImage (a window buffer, surface.cpp), RGBA8 and a render target, counted with the device's
+// textures while it lives; null on failure.
+GpuTexture* image_texture(GpuDevice& device, void* image, u32 width, u32 height) noexcept;
+#endif
 
 // True when the driver lists the extension (GL_ or EGL_ prefixed, as the driver spells it).
 bool has_extension(const gl::Api& api, const char* name) noexcept;
@@ -299,11 +368,14 @@ bool string_has_word(const char* list, const char* word) noexcept;
 
 // Logs an unexpected GL error from `where` and returns the status for it; kGpuOk when there was none.
 GpuStatus check_error(const char* where) noexcept;
+// check_error after asking whether the GPU reset the context (the device is then lost): at each present, and after a
+// readback, which a reset can leave unwritten with no GL error (Mali; Chromium's GPU driver bug list, entry 503).
+GpuStatus check_reset(const char* where) noexcept;
 
-// Applies the barriers a dispatch left pending.
+void reserve_zero_uniforms(GpuDevice& device, u32 program) noexcept;
+
 void flush_barriers() noexcept;
 
-// Formats.
 struct FormatInfo {
     gl::Enum internal;
     gl::Enum format;
@@ -314,10 +386,6 @@ bool texture_format(const GpuDevice& device, GpuFormat format, u8 bind, FormatIn
 
 // The framebuffer object of a texture, created on first use; 0 when it cannot be complete.
 u32 texture_framebuffer(GpuTexture* texture) noexcept;
-
-// The GL enums of a blend description, for the draw path.
-void blend_factors(const GpuBlendDesc& desc, gl::Enum* source, gl::Enum* destination, gl::Enum* source_alpha,
-                   gl::Enum* destination_alpha) noexcept;
 
 // Shader pack (shader_pack.cpp).
 GpuStatus create_shader(GpuDevice* device, ShaderId id, gl::Enum stage, GlesShader* shader) noexcept;

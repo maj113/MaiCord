@@ -19,14 +19,12 @@ bool cubic_flat(const double (&c)[8], double tolerance) noexcept {
     for (u32 k = 1; k <= 2; ++k) {
         const double px = c[k * 2] - c[0], py = c[k * 2 + 1] - c[1];
         if (!(square > 1e-18)) {
-            if (px * px + py * py > reach * reach)
-                return false;
+            if (px * px + py * py > reach * reach) return false;
             continue;
         }
         const double along = px * vx + py * vy, across = px * vy - py * vx,
                      excess = along < 0 ? along : along > square ? along - square : 0;
-        if (across * across + excess * excess > reach * reach * square)
-            return false;
+        if (across * across + excess * excess > reach * reach * square) return false;
     }
     return true;
 }
@@ -34,8 +32,7 @@ bool cubic_flat(const double (&c)[8], double tolerance) noexcept {
 // Whether a cubic's tangent turns by no more than the angle whose cosine is `min_cosine` between its two ends (a value
 // of -1 or less allows any turn).
 bool cubic_turn_ok(const double (&c)[8], double min_cosine) noexcept {
-    if (min_cosine <= -1)
-        return true;
+    if (min_cosine <= -1) return true;
     // The start tangent is the first handle that is not on its end point, the end tangent likewise from the other side.
     double sx = 0, sy = 0, ex = 0, ey = 0;
     for (u32 k = 1; k <= 3; ++k)
@@ -57,13 +54,10 @@ bool cubic_turn_ok(const double (&c)[8], double min_cosine) noexcept {
 // Makes room for `needed` elements of `size` bytes in an array of an arena, in place when it is the arena's last block.
 // Arrays are aligned for elements of two doubles in a register.
 bool grow(Arena* arena, void** data, u32* capacity, u32 count, u32 needed, u32 size) noexcept {
-    if (needed <= *capacity)
-        return true;
+    if (needed <= *capacity) return true;
     u32 next = *capacity * 2;
-    if (next < needed)
-        next = needed;
-    if (next < 8)
-        next = 8;
+    if (next < needed) next = needed;
+    if (next < 8) next = 8;
     u8* const at = static_cast<u8*>(*data);
     u8* const end = at + usize{*capacity} * size;
     if (at && arena->base + arena->offset == end) {
@@ -73,14 +67,11 @@ bool grow(Arena* arena, void** data, u32* capacity, u32 count, u32 needed, u32 s
             *capacity = next;
             return true;
         }
-        if (more)
-            arena_rewind(arena, mark);
+        if (more) arena_rewind(arena, mark);
     }
     void* fresh = arena_allocate(arena, usize{next} * size, 16);
-    if (!fresh)
-        return false;
-    if (count)
-        copy_bytes(fresh, at, count * size);
+    if (!fresh) return false;
+    if (count) copy_bytes(fresh, at, count * size);
     *data = fresh;
     *capacity = next;
     return true;
@@ -95,8 +86,7 @@ bool reserve(Geometry* g, u32 points, u32 figures) noexcept {
 } // namespace
 
 bool vec_grow(Scratch& s, void** data, u32* capacity, u32 count, u32 needed, u32 size) noexcept {
-    if (grow(s.arena, data, capacity, count, needed, size))
-        return true;
+    if (grow(s.arena, data, capacity, count, needed, size)) return true;
     s.failed = true;
     return false;
 }
@@ -119,8 +109,7 @@ bool flatten_cubic(Scratch& s, const double (&curve)[8], double tolerance, doubl
         Piece& piece = stack[top - 1];
         if (piece.depth >= 16 || (cubic_flat(piece.c, tolerance) && cubic_turn_ok(piece.c, min_cosine))) {
             Flat* end = vec_push(s, out);
-            if (!end)
-                return false;
+            if (!end) return false;
             *end = {piece.c[6], piece.c[7], static_cast<float>(piece.t1)};
             --top;
             continue;
@@ -158,8 +147,7 @@ bool factory_create(Factory** out) noexcept {
         return true;
     }
     Arena permanent{};
-    if (!arena_initialize(&permanent, permanent_reserve, 0, 64 * 1024, ArenaTag::render))
-        return false;
+    if (!arena_initialize(&permanent, permanent_reserve, 0, 64 * 1024, ArenaTag::render)) return false;
     auto* factory = arena_allocate_zero<Factory>(&permanent);
     if (!factory) {
         arena_release(&permanent);
@@ -193,22 +181,19 @@ void factory_release(Factory* factory) noexcept {
 
 Geometry* geometry_create(Factory* factory) noexcept {
     auto* geometry = arena_allocate_zero<Geometry>(&factory->permanent);
-    if (geometry)
-        geometry->factory = factory;
+    if (geometry) geometry->factory = factory;
     return geometry;
 }
 
 bool geometry_begin(Geometry* g, Point start, bool polyline) noexcept {
-    if (!reserve(g, g->point_count + 1, g->figure_count + 1))
-        return false;
+    if (!reserve(g, g->point_count + 1, g->figure_count + 1)) return false;
     g->figures[g->figure_count++] = {g->point_count, g->point_count + 1, false, polyline};
     g->points[g->point_count++] = start;
     return true;
 }
 
 bool geometry_append(Geometry* g, const Point* points, u32 count) noexcept {
-    if (!g->figure_count || !reserve(g, g->point_count + count, g->figure_count))
-        return false;
+    if (!g->figure_count || !reserve(g, g->point_count + count, g->figure_count)) return false;
     copy_bytes(g->points + g->point_count, points, count * static_cast<u32>(sizeof(Point)));
     g->point_count += count;
     g->figures[g->figure_count - 1].end = g->point_count;
@@ -216,8 +201,7 @@ bool geometry_append(Geometry* g, const Point* points, u32 count) noexcept {
 }
 
 void geometry_end(Geometry* g, bool closed) noexcept {
-    if (g->figure_count)
-        g->figures[g->figure_count - 1].closed = closed;
+    if (g->figure_count) g->figures[g->figure_count - 1].closed = closed;
 }
 
 Geometry* geometry_rounded_rectangle(Factory* factory, float l, float t, float r, float b, float rx, float ry) noexcept {
@@ -258,10 +242,8 @@ Geometry* geometry_rounded_rectangle(Factory* factory, float l, float t, float r
 
 Geometry* geometry_transform(const Geometry* source, const Matrix& m) noexcept {
     Geometry* g = geometry_create(source->factory);
-    if (!g || !reserve(g, source->point_count, source->figure_count))
-        return nullptr;
-    for (u32 i = 0; i < source->point_count; ++i)
-        g->points[i] = transform_point(&m, source->points[i]);
+    if (!g || !reserve(g, source->point_count, source->figure_count)) return nullptr;
+    for (u32 i = 0; i < source->point_count; ++i) g->points[i] = transform_point(&m, source->points[i]);
     copy_bytes(g->figures, source->figures, source->figure_count * static_cast<u32>(sizeof(Figure)));
     g->point_count = source->point_count;
     g->figure_count = source->figure_count;

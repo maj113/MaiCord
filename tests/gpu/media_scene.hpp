@@ -19,8 +19,6 @@ namespace maicord::media_scene {
 inline constexpr u32 kAtlasWidth = 96;
 inline constexpr u32 kAtlasHeight = 64;
 
-// ---- PNG (png_atlas.hlsl) ----------------------------------------------------------------------------------
-
 struct PngConstants {
     u32 row_stride, image_width, image_height, bit_depth, color_type, destination_x, destination_y, palette_count;
     u32 transparent_gray, transparent_red, transparent_green, transparent_blue, blend_over, reserved[3];
@@ -28,8 +26,6 @@ struct PngConstants {
 static_assert(sizeof(PngConstants) == 64);
 
 inline constexpr u32 kPngRaw = 7; // raw RGBA8 rows without a filter byte
-
-// ---- VP8 (vp8_atlas.hlsl) ----------------------------------------------------------------------------------
 
 struct Vp8Constants {
     u32 image_width, image_height, luma_stride, chroma_stride, u_plane_offset, v_plane_offset, destination_x,
@@ -41,8 +37,6 @@ inline constexpr u32 kVp8Width = 24, kVp8Height = 16;
 inline constexpr u32 kVp8LumaSamples = kVp8Width * kVp8Height;
 inline constexpr u32 kVp8ChromaSamples = (kVp8Width / 2) * (kVp8Height / 2);
 inline constexpr u32 kVp8Samples = kVp8LumaSamples + 2 * kVp8ChromaSamples; // one u32 per sample
-
-// ---- JPEG (jpeg.hlsl) --------------------------------------------------------------------------------------
 
 struct JpegIdctConstants {
     u32 coefficient_block_count, component_count;
@@ -67,8 +61,6 @@ inline constexpr u32 kJpegBlocks = 6; // 4 luma blocks (2 x 2) and one block of 
 inline constexpr u32 kJpegLumaSamples = kJpegSize * kJpegSize;
 inline constexpr u32 kJpegSamples = kJpegLumaSamples + 2 * 8 * 8;
 
-// ---- The data ----------------------------------------------------------------------------------------------
-
 struct Data {
     u8 png_gradient[128 * 32 + 8];        // 32 x 32 raw RGBA
     u8 png_over[128 * 32 + 8];            // 32 x 32 raw RGBA, translucent
@@ -84,8 +76,7 @@ struct Data {
 };
 
 inline void build(Data* data) noexcept {
-    for (u32 i = 0; i < sizeof(Data); ++i)
-        reinterpret_cast<u8*>(data)[i] = 0;
+    for (u32 i = 0; i < sizeof(Data); ++i) reinterpret_cast<u8*>(data)[i] = 0;
     for (u32 y = 0; y < 32; ++y) {
         for (u32 x = 0; x < 32; ++x) {
             u8* gradient = data->png_gradient + (y * 32 + x) * 4;
@@ -138,14 +129,11 @@ inline void build(Data* data) noexcept {
 // The PNG dispatches in order: gradient, translucent over it, palette, 16-bit gray with alpha.
 inline PngConstants png_job(u32 index) noexcept {
     switch (index) {
-    case 0:
-        return {128, 32, 32, 8, kPngRaw, 0, 0, 0, 0, 0, 0, 0, 0, {}};
+    case 0: return {128, 32, 32, 8, kPngRaw, 0, 0, 0, 0, 0, 0, 0, 0, {}};
     case 1:
         return {128, 32, 32, 8, kPngRaw, 0, 0, 0, 0, 0, 0, 0, 1, {}}; // over-blend onto the gradient
-    case 2:
-        return {13, 24, 24, 4, 3, 40, 0, 16, 0, 0, 0, 0, 0, {}};
-    default:
-        return {65, 16, 16, 16, 4, 72, 0, 0, 0, 0, 0, 0, 0, {}};
+    case 2: return {13, 24, 24, 4, 3, 40, 0, 16, 0, 0, 0, 0, 0, {}};
+    default: return {65, 16, 16, 16, 4, 72, 0, 0, 0, 0, 0, 0, 0, {}};
     }
 }
 inline constexpr u32 kPngJobs = 4;
@@ -202,8 +190,6 @@ struct JpegJob {
     u32 destination_x, destination_y, orientation;
 };
 inline constexpr JpegJob kJpegJobs[] = {{32, 40, 1}, {56, 40, 6}};
-
-// ---- The draw: quads sampling the atlas -------------------------------------------------------------------
 
 inline constexpr u32 kFrameWidth = 160;
 inline constexpr u32 kFrameHeight = 112;

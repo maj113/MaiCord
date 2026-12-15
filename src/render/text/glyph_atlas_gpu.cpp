@@ -44,12 +44,40 @@ GpuStatus reserve_commands(GlyphAtlasGpu* gpu,GpuDevice* device,u32 required) no
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 namespace {
 
-// The command buffer and raster shader, shared by both kinds of atlas.
+#if defined(__ANDROID__)
+// The raster band's first height: two shelves of a phone's body text; a taller raster (a large icon) grows it.
+constexpr u32 kScratchRows = 128;
+
+// The raster band (GlyphAtlasGpu::scratch) at least `rows` rows high, in steps of 64 rows.
+GpuStatus reserve_scratch(GlyphAtlasGpu* gpu, GpuDevice* device, u32 rows) noexcept {
+    if (rows <= gpu->scratch_rows) return kGpuOk;
+    rows = minimum<u32>((rows + 63u) & ~63u, gpu->height);
+    GpuTexture* texture = nullptr;
+    GpuUav* uav = nullptr;
+    GpuStatus result = gpu_texture_create(device, {gpu->width, rows, GpuFormat::rgba8, GpuUsage::default_, gpu_bind_uav},
+                                          nullptr, &texture);
+    if (SUCCEEDED(result)) result = gpu_uav_create(device, texture, &uav);
+    if (FAILED(result)) {
+        gpu_release(uav);
+        gpu_release(texture);
+        return result;
+    }
+    gpu_release(gpu->scratch_uav);
+    gpu_release(gpu->scratch);
+    gpu->scratch = texture;
+    gpu->scratch_uav = uav;
+    gpu->scratch_rows = static_cast<u16>(rows);
+    return kGpuOk;
+}
+#endif
+
 GlyphAtlasGpuResult create_raster_resources(GlyphAtlasGpu* gpu, GpuDevice* device) noexcept {
     GpuStatus result = reserve_commands(gpu, device, minimum<u32>(128, gpu->command_capacity));
-    if (SUCCEEDED(result)) {
+    if (SUCCEEDED(result))
         result = gpu_compute_shader_create(device, ShaderId::glyph_compute, &gpu->raster_shader);
-    }
+#if defined(__ANDROID__)
+    if (SUCCEEDED(result)) result = reserve_scratch(gpu, device, kScratchRows);
+#endif
     if (FAILED(result)) {
         glyph_atlas_gpu_release(gpu);
         return gpu_error(GlyphAtlasGpuError::create_resource, result);
@@ -59,9 +87,8 @@ GlyphAtlasGpuResult create_raster_resources(GlyphAtlasGpu* gpu, GpuDevice* devic
 
 GlyphAtlasGpuResult start(GlyphAtlasGpu* gpu, GpuDevice* device, u16 width, u16 height,
                           u32 command_capacity) noexcept {
-    if (!gpu || !device || width == 0 || height == 0 || command_capacity == 0 || command_capacity > 65'535) {
+    if (!gpu || !device || width == 0 || height == 0 || command_capacity == 0 || command_capacity > 65'535)
         return gpu_error(GlyphAtlasGpuError::invalid_input, E_INVALIDARG);
-    }
     reset_value<GlyphAtlasGpu>(gpu);
     gpu->width = width;
     gpu->height = height;
@@ -69,24 +96,28 @@ GlyphAtlasGpuResult start(GlyphAtlasGpu* gpu, GpuDevice* device, u16 width, u16 
     return gpu_error(GlyphAtlasGpuError::none);
 }
 
+#if defined(__ANDROID__)
+// Sampled only, so R8: rasters write the band (GlyphAtlasGpu::scratch).
+constexpr u8 kAtlasBind = gpu_bind_srv;
+#else
+constexpr u8 kAtlasBind = gpu_bind_srv | gpu_bind_uav;
+#endif
+
 } // namespace
 
 GlyphAtlasGpuResult glyph_atlas_gpu_initialize(GlyphAtlasGpu* gpu, GpuDevice* device,
                                                u16 width, u16 height,
                                                u32 command_capacity) noexcept {
     const GlyphAtlasGpuResult started = start(gpu, device, width, height, command_capacity);
-    if (!started.ok()) {
-        return started;
-    }
+    if (!started.ok()) return started;
     GpuStatus result =
-        gpu_texture_create(device, {width, height, GpuFormat::r8, GpuUsage::default_, gpu_bind_srv | gpu_bind_uav},
+        gpu_texture_create(device, {width, height, GpuFormat::r8, GpuUsage::default_, kAtlasBind},
                            nullptr, &gpu->texture);
-    if (SUCCEEDED(result)) {
+    if (SUCCEEDED(result))
         result = gpu_srv_create(device, gpu->texture, {GpuViewKind::texture, GpuFormat::r8}, &gpu->texture_view);
-    }
-    if (SUCCEEDED(result)) {
-        result = gpu_uav_create(device, gpu->texture, &gpu->texture_uav);
-    }
+#if !defined(__ANDROID__)
+    if (SUCCEEDED(result)) result = gpu_uav_create(device, gpu->texture, &gpu->texture_uav);
+#endif
     if (FAILED(result)) {
         glyph_atlas_gpu_release(gpu);
         return gpu_error(GlyphAtlasGpuError::create_resource, result);
@@ -98,11 +129,9 @@ GlyphAtlasGpuResult glyph_atlas_gpu_initialize_paged(GlyphAtlasGpu* gpu, GpuDevi
                                                      u8 pages, u32 command_capacity) noexcept {
     const GlyphAtlasGpuResult started =
         start(gpu, device, width, static_cast<u16>(page_rows * pages), command_capacity);
-    if (!started.ok()) {
-        return started;
-    }
+    if (!started.ok()) return started;
     const GpuStatus result = gpu_paged_texture_create(
-        device, {width, page_rows, pages, GpuFormat::r8, gpu_bind_srv | gpu_bind_uav}, &gpu->surface);
+        device, {width, page_rows, pages, GpuFormat::r8, kAtlasBind}, &gpu->surface);
     if (FAILED(result)) {
         glyph_atlas_gpu_release(gpu);
         return gpu_error(GlyphAtlasGpuError::create_resource, result);
@@ -117,9 +146,17 @@ GlyphAtlasGpuResult GlyphRasterBatch::add(const GlyphOutline& outline,const Glyp
     float pen_offset) noexcept {
     auto* gpu=owner;
     if(failed)return gpu_error(GlyphAtlasGpuError::upload,E_FAIL);
+#if defined(__ANDROID__)
+    // The page (or atlas texture) the band is copied back into.
+    const GpuPage page=gpu&&gpu->surface?gpu_paged_texture_page(gpu->surface,allocation.y)
+                                         :GpuPage{gpu?gpu->texture:nullptr,nullptr,nullptr,0};
+    GpuTexture* const page_target=page.texture;
+#else
     const GpuPage page=gpu&&gpu->surface?gpu_paged_texture_page(gpu->surface,allocation.y)
                                          :GpuPage{nullptr,gpu?gpu->texture_uav:nullptr,nullptr,0};
-    if (!gpu || !context || !page.uav || !gpu->raster_shader || !outline.commands ||
+    GpuUav* const page_target=page.uav;
+#endif
+    if (!gpu || !context || !page_target || !gpu->raster_shader || !outline.commands ||
         outline.count == 0 || !outline.has_bounds || !allocation.ok() ||
         allocation.width != bounds.width || allocation.height != bounds.height ||
         allocation.x < allocation_padding || allocation.y < allocation_padding ||
@@ -132,20 +169,29 @@ GlyphAtlasGpuResult GlyphRasterBatch::add(const GlyphOutline& outline,const Glyp
                                                    allocation.height + 2u * allocation_padding))) {
         return gpu_error(GlyphAtlasGpuError::invalid_input, E_INVALIDARG);
     }
-    if (outline.count > gpu->command_capacity)
-        return gpu_error(GlyphAtlasGpuError::command_capacity);
+    if (outline.count > gpu->command_capacity) return gpu_error(GlyphAtlasGpuError::command_capacity);
 
     const bool short_of_commands=count&&outline.count>gpu->command_committed-cursor;
-    bool close=count&&(count==glyph_raster_batch_limit||short_of_commands||page.uav!=target);
-    // The job in its page's rows.
+    bool close=count&&(count==glyph_raster_batch_limit||short_of_commands||page_target!=target);
     const u32 x=allocation.x-allocation_padding,y=allocation.y-allocation_padding-page.first_row;
     const u32 width=allocation.width+2*allocation_padding,height=allocation.height+2*allocation_padding;
+#if defined(__ANDROID__)
+    // The queued jobs and this one must fit the band together.
+    close=close||(count&&maximum(band[3],y+height)-minimum(band[1],y)>gpu->scratch_rows);
+#endif
     for(u32 i=0;i<count&&!close;++i){const auto* j=jobs[i];
         const u32 jx=j[0]&65535,jy=j[0]>>16,jw=j[1]&65535,jh=j[1]>>16;
         close=x<jx+jw&&jx<x+width&&y<jy+jh&&jy<y+height;
     }
     if(close&&!finish())return gpu_error(GlyphAtlasGpuError::upload,E_FAIL);
-    target=page.uav;
+    target=page_target;
+#if defined(__ANDROID__)
+    // Only a batch's first job can be taller than the band: a taller one closes the batch before it.
+    if(height>gpu->scratch_rows){
+        const GpuStatus grown=reserve_scratch(gpu,gpu_context_device(context),height);
+        if(FAILED(grown))return gpu_error(GlyphAtlasGpuError::create_resource,grown);
+    }
+#endif
     // A buffer that held less than a batch doubles (the dispatch just issued
     // keeps the old one alive) so later batches carry more jobs; an outline
     // larger than the buffer always grows it.
@@ -185,6 +231,11 @@ GlyphAtlasGpuResult GlyphRasterBatch::add(const GlyphOutline& outline,const Glyp
         cursor|(static_cast<u32>(allocation_padding)<<16),pixels_per_em,(bounds.left-pen_offset)/pixels_per_em,
         bounds.top/pixels_per_em};
     copy_bytes(jobs[count++],&constants,sizeof(constants));cursor+=commands;
+#if defined(__ANDROID__)
+    if(count==1){band[0]=x;band[1]=y;band[2]=x+width;band[3]=y+height;}
+    else{band[0]=minimum(band[0],x);band[1]=minimum(band[1],y);band[2]=maximum(band[2],x+width);
+        band[3]=maximum(band[3],y+height);}
+#endif
     groups_x=maximum(groups_x,(width+7)/8);groups_y=maximum(groups_y,(height+7)/8);
     return gpu_error(GlyphAtlasGpuError::none);
 }
@@ -195,22 +246,37 @@ void GlyphRasterBatch::cancel() noexcept {
 bool GlyphRasterBatch::finish() noexcept {
     if(failed){cancel();return false;}
     if(!count)return true;
-    auto* gpu=owner;copy_bytes(mapped,jobs,count*sizeof(GlyphRasterJob));
+    auto* gpu=owner;
+#if defined(__ANDROID__)
+    // The jobs write the band, whose row 0 is the band's first row of the page.
+    for(u32 i=0;i<count;++i)jobs[i][0]-=band[1]<<16;
+#endif
+    copy_bytes(mapped,jobs,count*sizeof(GlyphRasterJob));
     gpu_unmap(context,gpu->command_buffer);mapped=nullptr;
+#if defined(__ANDROID__)
+    // The band takes the page's rows first, so the copy back leaves whatever lies between and around the jobs as it was.
+    const u32 rows=band[3]-band[1];
+    gpu_blit_region(context,gpu->scratch,band[0],0,target,{band[0],band[1],band[2],band[3]});
+#endif
     gpu_set_shader(context,gpu->raster_shader);
     gpu_set_srvs(context,GpuStage::compute,0,1,&gpu->command_view);
+#if defined(__ANDROID__)
+    gpu_set_uavs(context,0,1,&gpu->scratch_uav);
+#else
     gpu_set_uavs(context,0,1,&target);
+#endif
     gpu_dispatch(context,groups_x,groups_y,count);
     GpuUav* uav=nullptr;GpuSrv* view=nullptr;
     gpu_set_uavs(context,0,1,&uav);
     gpu_set_srvs(context,GpuStage::compute,0,1,&view);
     gpu_set_shader(context,static_cast<GpuComputeShader*>(nullptr));
-    ++gpu->dispatch_count;gpu->raster_count+=count;
+#if defined(__ANDROID__)
+    gpu_blit_region(context,target,band[0],band[1],gpu->scratch,{band[0],0,band[2],rows});
+#endif
     for(u32 i=0;i<count;++i)gpu->dispatched_pixels+=static_cast<u64>(jobs[i][1]&65535)*(jobs[i][1]>>16);
     count=cursor=groups_x=groups_y=0;return true;
 }
 
-// Release at exit: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 void glyph_atlas_gpu_release(GlyphAtlasGpu* gpu) noexcept {
@@ -218,6 +284,11 @@ void glyph_atlas_gpu_release(GlyphAtlasGpu* gpu) noexcept {
     gpu_release(gpu->command_view);
     gpu_release(gpu->command_buffer);
     gpu_release(gpu->texture_uav);
+#if defined(__ANDROID__)
+    gpu_release(gpu->scratch_uav);
+    gpu_release(gpu->scratch);
+    gpu->scratch_rows = 0;
+#endif
     if (gpu->surface) {
         gpu->texture_view = nullptr; // The surface's own view.
         gpu_paged_texture_release(&gpu->surface);

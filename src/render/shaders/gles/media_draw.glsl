@@ -1,4 +1,4 @@
-// twin: src/render/shaders/media_draw.hlsl ab388088b9798283
+// twin: src/render/shaders/media_draw.hlsl 97f5c6b1a0fbd1c5
 // Media quads: media_vertex (STAGE_VS) and media_pixel (STAGE_PS). The atlases are paged surfaces: here each draw
 // binds the one page its quads sample, and their v is in that page's rows (the renderer splits draws per page).
 
@@ -74,7 +74,8 @@ vec4 sample_level(uint source, vec2 c) {
 
 // Disk of 32 taps (radius two deviations) rotated per pixel by interleaved gradient noise, so undersampling reads as
 // an even frosted grain instead of ghosted copies or structured streaks. Tap radii are the quantiles of a 2D Gaussian
-// truncated at two deviations, so the taps carry equal weight; the direction turns by the golden angle per tap.
+// truncated at two deviations, so the taps carry equal weight; the direction turns by the golden angle per tap, on the
+// disk's two axes in the atlas.
 const float radii[32] = float[32](
     0.16494, 0.28766, 0.37401, 0.44575, 0.50921, 0.56726, 0.62152, 0.67301,
     0.72242, 0.77026, 0.81692, 0.86271, 0.90788, 0.95266, 0.99725, 1.04182,
@@ -82,12 +83,13 @@ const float radii[32] = float[32](
     1.47291, 1.52844, 1.58679, 1.64861, 1.71469, 1.78612, 1.86442, 1.95184);
 
 // The atlas is uniform per quad: the selection runs once, outside the taps.
-vec4 blur_taps(highp sampler2D atlas, vec2 center, vec2 dx, vec2 dy, float deviation, vec4 bounds, vec2 direction) {
+vec4 blur_taps(highp sampler2D atlas, vec2 center, vec2 along, vec2 across, vec4 bounds) {
     const vec2 turn = vec2(-0.737368818, 0.675490360);
+    vec2 direction = vec2(1.0, 0.0);
     vec4 sum = vec4(0.0);
     for (uint i = 0u; i < 32u; ++i) {
-        vec2 offset = deviation * radii[i] * direction;
-        vec2 c = clamp(center + offset.x * dx + offset.y * dy, bounds.xy, bounds.zw);
+        vec2 offset = radii[i] * direction;
+        vec2 c = clamp(center + offset.x * along + offset.y * across, bounds.xy, bounds.zw);
         // Atlas texels are premultiplied, so transparency never darkens the mean.
         sum += textureLod(atlas, c, 0.0);
         direction = vec2(direction.x * turn.x - direction.y * turn.y, direction.x * turn.y + direction.y * turn.x);
@@ -98,9 +100,12 @@ vec4 blur_taps(highp sampler2D atlas, vec2 center, vec2 dx, vec2 dy, float devia
 vec4 blurred_sample(uint source, vec2 center, vec2 dx, vec2 dy, float deviation, vec4 bounds, vec2 pixel) {
     float angle = 6.2831853 * fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
     vec2 direction = vec2(cos(angle), sin(angle));
-    if (source == 1u) return blur_taps(animation_frame_atlas, center, dx, dy, deviation, bounds, direction);
-    if (source == 2u) return blur_taps(preview_media_atlas, center, dx, dy, deviation, bounds, direction);
-    return blur_taps(media_atlas, center, dx, dy, deviation, bounds, direction);
+    // The disk's axes: the noise's direction and its perpendicular, one deviation long, in atlas units.
+    vec2 along = deviation * (direction.x * dx + direction.y * dy);
+    vec2 across = deviation * (direction.x * dy - direction.y * dx);
+    if (source == 1u) return blur_taps(animation_frame_atlas, center, along, across, bounds);
+    if (source == 2u) return blur_taps(preview_media_atlas, center, along, across, bounds);
+    return blur_taps(media_atlas, center, along, across, bounds);
 }
 
 void main() {

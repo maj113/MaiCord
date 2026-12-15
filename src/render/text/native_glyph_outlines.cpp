@@ -72,8 +72,7 @@ bool prepare_owner(NativeGlyphOutlines** pointer,u16 face_id,NativeFontSession* 
         if(!arena_initialize(&o->scratch,4*1024*1024,0,4096,ArenaTag::text)){pages_release(o);return false;}
         if(!native_font_session_retain(fonts)){arena_release(&o->scratch);pages_release(o);return false;}
         o->fonts=fonts;*pointer=o;}
-    auto& o=**pointer;if(fonts!=o.fonts)return false;const u32 index=face_id-1;if(!o.bindings[index].slot&&!bind(o,index,run))return false;
-    return true;
+    auto& o=**pointer;if(fonts!=o.fonts)return false;const u32 index=face_id-1;return o.bindings[index].slot||bind(o,index,run);
 }
 // Callers pass an initialized outline (colr_program_build gives commands and a nonzero capacity).
 bool outline_impl(NativeGlyphOutlines** pointer,u16 face_id,u16 glyph,GlyphOutline* output,SfntOutlineMode mode,NativeFontSession* fonts,NativeFontRunHandle run) noexcept {
@@ -173,7 +172,6 @@ bool native_color_glyph_build(NativeGlyphOutlines** pointer,u16 face_id,u16 glyp
     if(!colr_program_build(program,callbacks,root,clip,pixels_per_em))return failed(o,27,static_cast<u32>(source.colr.status));
     ++c.builds;*uses_foreground=source.colr.uses_foreground;return true;
 }
-// Once per font session or effect text build: compiled for size.
 __attribute__((minsize)) void native_glyph_outlines_release(NativeGlyphOutlines** pointer) noexcept {
     if(!pointer||!*pointer)return;auto* o=*pointer;
     LogEvent line("native_outlines_released");line.field("native_outline_decodes",o->decodes).field("native_outline_failures",o->failures);

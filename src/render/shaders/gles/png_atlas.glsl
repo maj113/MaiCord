@@ -20,10 +20,10 @@ layout(std140, binding = 0) uniform PngAtlasConstants {
 
 layout(std430, binding = 0) readonly buffer Scanlines { uint scanlines[]; }; //! t0
 layout(std430, binding = 1) readonly buffer Palette { uint palette_rgba[]; }; //! t1
-// ES 3.1 images of this format are either read-only or write-only: the atlas is bound twice, and the over-blend reads
-// through the second view.
+// ES 3.1 images of this format are either read-only or write-only: the atlas (u0) is bound twice, and the over-blend
+// reads through the second view.
 layout(rgba8, binding = 0) uniform writeonly highp image2D media_atlas; //! u0
-layout(rgba8, binding = 1) uniform readonly highp image2D media_atlas_read; //! u1
+layout(rgba8, binding = 1) uniform readonly highp image2D media_atlas_read; //! u0
 
 uint load_byte(uint offset) {
     return (scanlines[offset >> 2u] >> ((offset & 3u) * 8u)) & 255u;
@@ -100,7 +100,9 @@ void main() {
             index = packed_sample(row, x);
         else
             index = load_byte(row + x);
-        rgba = unpack_rgba(index < palette_count ? palette_rgba[index] : 0u);
+        // The word stays inside t1 also for an index past the palette: Mali may read ahead of the choice (Arm
+        // erratum 3779191).
+        rgba = unpack_rgba(index < palette_count ? palette_rgba[min(index, uint(palette_rgba.length()) - 1u)] : 0u);
     } else if (color_type == 4u) {
         if (bit_depth == 16u) {
             uint offset = row + x * 4u;

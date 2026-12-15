@@ -8,7 +8,13 @@ namespace maicord {
 
 struct PaintQuad;
 
+#if defined(MAICORD_TOUCH_SHELL)
+// A phone draws its icons at up to 4 px/dp (Android's xxxhdpi), twice a desktop's 200%: a page's and a sheet's icons
+// need twice the extent, or the last ones drawn find no room.
+inline constexpr u16 kIconAtlasExtent = 1024;
+#else
 inline constexpr u16 kIconAtlasExtent = 512;
+#endif
 inline constexpr u32 kIconAtlasEntries = 512;
 inline constexpr u32 kIconAtlasRows = 64;
 inline constexpr u32 kIconAtlasMaximumPixels = 255;

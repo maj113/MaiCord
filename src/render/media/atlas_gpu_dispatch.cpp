@@ -1,5 +1,4 @@
 #include "atlas_gpu_internal.hpp"
-// Device command recording, once per image upload: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 namespace maicord::media_atlas_gpu_detail {
@@ -23,9 +22,7 @@ GpuStatus upload_png_shader_inputs(MediaAtlasGpu* gpu, GpuDevice* device,
         result = ensure_dynamic_raw_buffer(device, source_bytes, &gpu->png_scanline_buffer,
                                            &gpu->png_scanline_view, &gpu->png_scanline_capacity);
     }
-    if (FAILED(result)) {
-        return result;
-    }
+    if (FAILED(result)) return result;
     result = upload_discard(context, gpu->png_scanline_buffer, source.data, source_bytes);
     return SUCCEEDED(result) && palette_count != 0
                ? upload_discard(context, gpu->png_palette_buffer, palette, palette_count * sizeof(u32))
@@ -141,9 +138,7 @@ GpuStatus ensure_apng_backup(MediaAtlasGpu* gpu, GpuDevice* device, GpuContext1*
     if (!gpu->backup) {
         const GpuStatus created = gpu_paged_texture_create(
             device, {pages.width, pages.page_rows, pages.page_count, GpuFormat::rgba8, gpu_bind_srv}, &gpu->backup);
-        if (FAILED(created)) {
-            return created;
-        }
+        if (FAILED(created)) return created;
     }
     // The backup backs what the atlas backs of the pages whose animations
     // dispose to the previous frame, and only until the backup goes idle.
@@ -237,11 +232,10 @@ GpuStatus upload_vp8_alpha(MediaAtlasGpu* gpu, GpuDevice* device, GpuContext1* c
                            ConstSlice<u8> alpha) noexcept {
     GpuStatus result = create_vp8_atlas_resources(gpu, device);
     if (SUCCEEDED(result) && alpha.count != 0) {
-        result = ensure_dynamic_raw_buffer(device, static_cast<u32>(alpha.count), &gpu->png_scanline_buffer,
-                                           &gpu->png_scanline_view, &gpu->png_scanline_capacity);
-        if (SUCCEEDED(result)) {
-            result = upload_discard(context, gpu->png_scanline_buffer, alpha.data, static_cast<u32>(alpha.count));
-        }
+        result = ensure_dynamic_raw_buffer(device, alpha.count, &gpu->png_scanline_buffer, &gpu->png_scanline_view,
+                                           &gpu->png_scanline_capacity);
+        if (SUCCEEDED(result))
+            result = upload_discard(context, gpu->png_scanline_buffer, alpha.data, alpha.count);
     }
     return result;
 }
@@ -275,8 +269,7 @@ void dispatch_vp8_atlas(MediaAtlasGpu* gpu, GpuContext1* context, const Vp8Keyfr
 
     gpu->vp8_last_atlas_reconstruction = gpu->vp8_reconstructions;
     ++gpu->vp8_atlas_uploads;
-    if (alpha.count != 0)
-        saturating_accumulate(gpu->vp8_alpha_uploaded_bytes, alpha.count);
+    if (alpha.count != 0) saturating_accumulate(gpu->vp8_alpha_uploaded_bytes, alpha.count);
 }
 
 } // namespace maicord::media_atlas_gpu_detail

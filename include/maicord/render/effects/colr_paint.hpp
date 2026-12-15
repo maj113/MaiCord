@@ -20,6 +20,12 @@ struct ColrPaintGpu {
     u32 capacity, upload_cursor;
     u16 width, height, padding; // The atlas surface and the allocator's gutter.
     bool append_upload;
+#if !defined(_WIN32)
+    // Uploads of decoded bitmap glyphs pass through it (colr_paint_upload_pixels): one texture, made at the first
+    // upload and grown to the largest padded tile, instead of a texture made and deleted for every glyph.
+    GpuTexture* staging;
+    u16 staging_width, staging_height;
+#endif
 };
 
 // One compute job: where its glyph goes in the atlas, its outline origin and

@@ -18,16 +18,28 @@ struct PickerGlyphCache {
         NativeTextContext* native_text;
         u8 bytes, count;
         bool fixed_weight;
+#if defined(MAICORD_TOUCH_SHELL)
+        u8 slot_count; // of slots
+#endif
         u32 native_format, dpi, flags, evictions, resets;
         float width, height, em_size, tracking;
         Color color;
         float shaped_height;
         char text[64];
+#if defined(MAICORD_TOUCH_SHELL)
+        // The atlas entries the quads draw. The cache holds while nothing is evicted, so a hit touches them: the atlas
+        // counts the cell's glyphs as used by the build, as the lookups of a cell shaped again would have made them.
+        u16 slots[4];
+#endif
         Quad quads[4]; // Centered in the cell, before clipping, relative to its origin.
     } entries[256];
     u16 cursor,lookup_start;
 };
+#if defined(MAICORD_TOUCH_SHELL)
+static_assert(sizeof(PickerGlyphCache::Entry) == 272);
+#else
 static_assert(sizeof(PickerGlyphCache::Entry) == 264);
+#endif
 // The cursors take 4 bytes, padded to the entries' alignment.
 static_assert(sizeof(PickerGlyphCache) == sizeof(PickerGlyphCache::Entry) * 256 + 8);
 inline bool picker_glyph_cache_matches(const PickerGlyphCache::Entry& e,

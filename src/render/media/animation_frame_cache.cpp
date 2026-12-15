@@ -21,8 +21,7 @@ bool key_equal(const AnimationFrameCacheKey& left,
 }
 
 u64 key_hash(const AnimationFrameCacheKey& key) noexcept {
-    if (key.content_identity != 0)
-        return hash64_pair(key.content_identity, key.frame_index);
+    if (key.content_identity != 0) return hash64_pair(key.content_identity, key.frame_index);
     return hash64_pair(media_asset_hash(key.asset),
                        static_cast<u64>(key.frame_index) | (static_cast<u64>(key.source_generation) << 32));
 }
@@ -33,20 +32,10 @@ AnimationFrameCacheResult failure(AnimationFrameCacheError error) noexcept {
     return result;
 }
 
-AnimationFrameCacheError translate_error(GlyphAtlasError error) noexcept {
-    switch (error) {
-    case GlyphAtlasError::none:
-        return AnimationFrameCacheError::none;
-    case GlyphAtlasError::invalid_input:
-        return AnimationFrameCacheError::invalid_input;
-    case GlyphAtlasError::too_large:
-        return AnimationFrameCacheError::too_large;
-    case GlyphAtlasError::no_capacity:
-        return AnimationFrameCacheError::no_capacity;
-    default:
-        return AnimationFrameCacheError::corrupt_state;
-    }
-}
+// Glyph allocator errors are the leading frame cache errors (glyph_atlas_allocate_unique gives no not_found).
+static_assert(u8(GlyphAtlasError::invalid_input) == u8(AnimationFrameCacheError::invalid_input) &&
+              u8(GlyphAtlasError::too_large) == u8(AnimationFrameCacheError::too_large) &&
+              u8(GlyphAtlasError::no_capacity) == u8(AnimationFrameCacheError::no_capacity));
 
 // Erased buckets are back-shifted (erase_bucket): the index holds no tombstones. A bucket holds a slot below
 // entry_capacity: find_free_slot took it, or grow_storage kept it, and the capacity only grows.
@@ -68,14 +57,11 @@ void erase_bucket(AnimationFrameCache* cache, u32 bucket) noexcept {
     u32 hole = bucket;
     u32 current = bucket;
     for (u32 visited = 1; visited < cache->bucket_capacity; ++visited) {
-        if (++current == cache->bucket_capacity)
-            current = 0;
+        if (++current == cache->bucket_capacity) current = 0;
         const u32 value = cache->buckets[current];
-        if (value == kSlotIndexEmpty)
-            break;
+        if (value == kSlotIndexEmpty) break;
         const u32 slot = value - 1;
-        if (slot >= cache->entry_capacity || !cache->entries[slot].occupied)
-            continue;
+        if (slot >= cache->entry_capacity || !cache->entries[slot].occupied) continue;
         const u32 home = cache->entries[slot].home_bucket;
         const u32 hole_distance = hole >= home ? hole - home : cache->bucket_capacity - home + hole;
         const u32 current_distance = current >= home ? current - home : cache->bucket_capacity - home + current;
@@ -101,13 +87,10 @@ void clear_stale(AnimationFrameCache* cache) noexcept {
     for (u32 slot = 0; slot < cache->entry_capacity; ++slot) {
         const AnimationFrameCacheEntry& entry = cache->entries[slot];
         if (!entry.occupied ||
-            glyph_atlas_validate(cache->allocations, entry.allocation)) {
+            glyph_atlas_validate(cache->allocations, entry.allocation))
             continue;
-        }
         const u32 bucket = find_bucket(cache, entry.key);
-        if (bucket != 0xFFFFFFFFu) {
-            erase_entry(cache, slot, bucket);
-        }
+        if (bucket != 0xFFFFFFFFu) erase_entry(cache, slot, bucket);
     }
 }
 
@@ -133,8 +116,6 @@ AnimationFrameCacheResult result_from(
 
 } // namespace
 
-// Storage setup, growth and reset run per animation size or atlas reset:
-// compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 bool animation_frame_cache_initialize(
     AnimationFrameCache* cache, u16 width, u16 height, u16 padding,
@@ -144,24 +125,19 @@ bool animation_frame_cache_initialize(
     if (!entries.data || entries.count == 0 ||
         entries.count > (~0u / 2u) || !buckets.data ||
         buckets.count < entries.count * 2u ||
-        allocations.count != entries.count) {
+        allocations.count != entries.count)
         return false;
-    }
     reset_value<AnimationFrameCache>(cache);
     if (!glyph_atlas_initialize(&cache->allocations, width, height, padding,
-                                allocations, rows)) {
+                                allocations, rows))
         return false;
-    }
     cache->entries = entries.data;
     cache->buckets = buckets.data;
     cache->entry_capacity = entries.count;
     cache->bucket_capacity = buckets.count;
-    for (u32 index = 0; index < entries.count; ++index) {
+    for (u32 index = 0; index < entries.count; ++index)
         reset_value<AnimationFrameCacheEntry>(&entries[index]);
-    }
-    for (u32 index = 0; index < buckets.count; ++index) {
-        buckets[index] = kSlotIndexEmpty;
-    }
+    for (u32 index = 0; index < buckets.count; ++index) buckets[index] = kSlotIndexEmpty;
     return true;
 }
 
@@ -181,24 +157,18 @@ bool animation_frame_cache_grow_storage(
     u32 occupied = 0;
     for (u32 index = 0; index < cache->entry_capacity; ++index) {
         if (cache->entries[index].occupied) {
-            if (!key_valid(cache->entries[index].key)) {
-                return false;
-            }
+            if (!key_valid(cache->entries[index].key)) return false;
             ++occupied;
         }
     }
-    if (occupied != cache->entry_count) {
-        return false;
-    }
+    if (occupied != cache->entry_count) return false;
 
     const u32 previous_capacity = cache->entry_capacity;
     for (u32 index = previous_capacity; index < entries.count; ++index) {
         reset_value<AnimationFrameCacheEntry>(&entries[index]);
         reset_value<GlyphAtlasEntry>(&allocations[index]);
     }
-    for (u32 index = 0; index < buckets.count; ++index) {
-        buckets[index] = kSlotIndexEmpty;
-    }
+    for (u32 index = 0; index < buckets.count; ++index) buckets[index] = kSlotIndexEmpty;
 
     cache->entry_capacity = entries.count;
     cache->bucket_capacity = buckets.count;
@@ -216,16 +186,11 @@ bool animation_frame_cache_grow_storage(
 }
 
 void animation_frame_cache_reset(AnimationFrameCache* cache) noexcept {
-    if (!cache->entries) {
-        return;
-    }
+    if (!cache->entries) return;
     glyph_atlas_reset(&cache->allocations);
-    for (u32 index = 0; index < cache->entry_capacity; ++index) {
+    for (u32 index = 0; index < cache->entry_capacity; ++index)
         reset_value<AnimationFrameCacheEntry>(&cache->entries[index]);
-    }
-    for (u32 index = 0; index < cache->bucket_capacity; ++index) {
-        cache->buckets[index] = kSlotIndexEmpty;
-    }
+    for (u32 index = 0; index < cache->bucket_capacity; ++index) cache->buckets[index] = kSlotIndexEmpty;
     cache->entry_count = 0;
     cache->free_cursor = 0;
     cache->next_allocation_key = 0;
@@ -233,9 +198,7 @@ void animation_frame_cache_reset(AnimationFrameCache* cache) noexcept {
 
 u32 animation_frame_cache_trim(AnimationFrameCache* cache) noexcept {
     const u32 evicted = glyph_atlas_trim(&cache->allocations);
-    if (evicted != 0) {
-        clear_stale(cache);
-    }
+    if (evicted != 0) clear_stale(cache);
     return evicted;
 }
 #pragma clang attribute pop
@@ -247,13 +210,9 @@ void animation_frame_cache_begin_visibility(
 
 AnimationFrameCacheResult animation_frame_cache_find(
     AnimationFrameCache* cache, const AnimationFrameCacheKey& key) noexcept {
-    if (!cache->entries || !key_valid(key)) {
-        return failure(AnimationFrameCacheError::invalid_input);
-    }
+    if (!cache->entries || !key_valid(key)) return failure(AnimationFrameCacheError::invalid_input);
     const u32 bucket = find_bucket(cache, key);
-    if (bucket == 0xFFFFFFFFu) {
-        return failure(AnimationFrameCacheError::not_found);
-    }
+    if (bucket == 0xFFFFFFFFu) return failure(AnimationFrameCacheError::not_found);
     const u32 slot = cache->buckets[bucket] - 1;
     AnimationFrameCacheEntry& entry = cache->entries[slot];
     GlyphAtlasAllocation allocation;
@@ -272,44 +231,34 @@ AnimationFrameCacheResult animation_frame_cache_allocate(
     if (!cache->entries ||
         !key_valid(descriptor.key) || descriptor.width == 0 ||
         descriptor.height == 0 || descriptor.duration_us == 0 ||
-        descriptor.kind == AnimationFrameCacheKind::none) {
+        descriptor.kind == AnimationFrameCacheKind::none)
         return failure(AnimationFrameCacheError::invalid_input);
-    }
     AnimationFrameCacheResult cached =
         animation_frame_cache_find(cache, descriptor.key);
     if (cached.ok()) {
         if (cached.allocation.width != descriptor.width ||
             cached.allocation.height != descriptor.height ||
             cached.duration_us != descriptor.duration_us ||
-            cached.kind != descriptor.kind) {
+            cached.kind != descriptor.kind)
             return failure(AnimationFrameCacheError::invalid_input);
-        }
         return cached;
     }
-    if (cached.error != AnimationFrameCacheError::not_found) {
-        return cached;
-    }
+    if (cached.error != AnimationFrameCacheError::not_found) return cached;
 
-    if (cache->next_allocation_key == ~0ull) {
-        animation_frame_cache_reset(cache);
-    }
+    if (cache->next_allocation_key == ~0ull) animation_frame_cache_reset(cache);
     const u64 allocation_key = ++cache->next_allocation_key;
     const GlyphAtlasAllocation allocation = glyph_atlas_allocate_unique(
         &cache->allocations, allocation_key, descriptor.width,
         descriptor.height);
-    if (!allocation.ok()) {
-        return failure(translate_error(allocation.error));
-    }
+    if (!allocation.ok()) return failure(static_cast<AnimationFrameCacheError>(allocation.error));
     if (allocation.evicted_entries != 0 || allocation.atlas_reset ||
-        cache->entry_count >= cache->entry_capacity) {
+        cache->entry_count >= cache->entry_capacity)
         clear_stale(cache);
-    }
     const u32 slot = find_free_slot(cache);
     u32 home_bucket = 0;
     if (slot == 0xFFFFFFFFu ||
-        !insert_bucket(cache, descriptor.key, slot, &home_bucket)) {
+        !insert_bucket(cache, descriptor.key, slot, &home_bucket))
         return failure(AnimationFrameCacheError::no_capacity);
-    }
 
     // A free entry is all zero: initialize, grow_storage, reset, erase_entry and a failed pin clear it.
     AnimationFrameCacheEntry& entry = cache->entries[slot];
@@ -323,9 +272,7 @@ AnimationFrameCacheResult animation_frame_cache_allocate(
     entry.occupied = true;
     if (!glyph_atlas_pin(&cache->allocations, entry.allocation)) {
         const u32 bucket = find_bucket(cache, descriptor.key);
-        if (bucket != 0xFFFFFFFFu) {
-            erase_bucket(cache, bucket);
-        }
+        if (bucket != 0xFFFFFFFFu) erase_bucket(cache, bucket);
         reset_value<AnimationFrameCacheEntry>(&entry);
         return failure(AnimationFrameCacheError::corrupt_state);
     }

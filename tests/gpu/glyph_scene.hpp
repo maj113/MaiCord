@@ -113,15 +113,13 @@ struct Batch {
 // least bytes_of() bytes.
 constexpr u32 bytes_of(const Batch& batch) noexcept {
     u32 commands = 0;
-    for (u32 i = 0; i < batch.count; ++i)
-        commands += batch.jobs[i].count;
+    for (u32 i = 0; i < batch.count; ++i) commands += batch.jobs[i].count;
     return (kJobRecords + commands) * kRecordBytes;
 }
 
 inline u32 encode(const Batch& batch, u8* out) noexcept {
     const u32 bytes = bytes_of(batch);
-    for (u32 i = 0; i < bytes; ++i)
-        out[i] = 0;
+    for (u32 i = 0; i < bytes; ++i) out[i] = 0;
     u32 cursor = 0;
     for (u32 i = 0; i < batch.count; ++i) {
         const Job& job = batch.jobs[i];
@@ -170,8 +168,6 @@ constexpr u32 groups_y(const Batch& batch) noexcept {
     return (tallest + 7) / 8;
 }
 
-// ---- The draw: glyph quads sampling the atlas -------------------------------------------------------------
-
 inline constexpr u32 kFrameWidth = 160;
 inline constexpr u32 kFrameHeight = 112;
 inline constexpr float kClear[4] = {0.10f, 0.11f, 0.14f, 1.0f};
@@ -198,8 +194,7 @@ static_assert(sizeof(EffectMaterial) == 160 && sizeof(TextEffects) == 20496);
 
 // Material 0: a flat colour (kind 1). Material 1: the neon outline and glow (kind 3).
 inline void fill_effects(TextEffects* out) noexcept {
-    for (u32 i = 0; i < sizeof(TextEffects); ++i)
-        reinterpret_cast<u8*>(out)[i] = 0;
+    for (u32 i = 0; i < sizeof(TextEffects); ++i) reinterpret_cast<u8*>(out)[i] = 0;
     out->scale = 1.0f;
     EffectMaterial& flat = out->effects[0];
     flat.kind = 1;
