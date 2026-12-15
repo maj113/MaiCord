@@ -64,19 +64,15 @@ constexpr bool message_reply_leading_small(MessageReplyLeading leading) noexcept
 // A quoted poll result leads with its chart only when the poll's name is
 // known; any quote that is not loaded leads with the avatar slot.
 inline MessageReplyLeading message_rich_reply_leading(const MessageRichReference& reference) noexcept {
-    if (reference.state != GatewayMessageReferenceState::available)
-        return MessageReplyLeading::avatar;
+    if (reference.state != GatewayMessageReferenceState::available) return MessageReplyLeading::avatar;
     const MessageReplyLeading leading = message_rich_reply_leading(reference.message_type);
     return leading == MessageReplyLeading::poll && reference.content.bytes == 0 ? MessageReplyLeading::avatar : leading;
 }
 constexpr MessageReplyIcon message_rich_reply_icon(u8 content_flags, u8 message_type, bool text_empty,
                                                    bool poll) noexcept {
-    if (content_flags & gateway_reference_stickers)
-        return MessageReplyIcon::sticker;
-    if (content_flags & gateway_reference_interaction)
-        return MessageReplyIcon::command;
-    if (content_flags & gateway_reference_voice_message)
-        return MessageReplyIcon::voice;
+    if (content_flags & gateway_reference_stickers) return MessageReplyIcon::sticker;
+    if (content_flags & gateway_reference_interaction) return MessageReplyIcon::command;
+    if (content_flags & gateway_reference_voice_message) return MessageReplyIcon::voice;
     if ((content_flags & (gateway_reference_attachments | gateway_reference_embeds)) &&
         message_type != kMessageTypePollResult)
         return MessageReplyIcon::image;
@@ -163,11 +159,7 @@ struct MessageRichEmbedMedia {
     u8 reserved[3];
 };
 
-enum class MessageRichEmbedMediaSlot : u8 {
-    image,
-    thumbnail,
-    video
-};
+enum class MessageRichEmbedMediaSlot : u8 { image, thumbnail, video };
 
 struct MessageRichEmbed {
     MessageRichString title;
@@ -291,15 +283,13 @@ inline bool message_rich_has_interaction(const MessageRichRecord& rich) noexcept
 
 inline bool message_rich_has_header(const MessageRichRecord& rich) noexcept {
     // System rows use their references as actions (pins, threads, polls).
-    if (rich.forwarded_snapshot_child || message_type_is_system(rich.system.message_type))
-        return false;
+    if (rich.forwarded_snapshot_child || message_type_is_system(rich.system.message_type)) return false;
     return (rich.reference.type != 1 && rich.reference.state != GatewayMessageReferenceState::none) ||
            message_rich_has_interaction(rich);
 }
 
 inline u64 message_rich_header_user(const MessageRichRecord& rich) noexcept {
-    if (rich.forwarded_snapshot_child || message_type_is_system(rich.system.message_type))
-        return 0;
+    if (rich.forwarded_snapshot_child || message_type_is_system(rich.system.message_type)) return 0;
     return rich.reference.type != 1 && rich.reference.state != GatewayMessageReferenceState::none
                ? rich.reference.author_id
                : rich.interaction.user_id;
@@ -340,30 +330,17 @@ struct MessageRichStore {
     u32 snapshot_count;
 };
 
-enum class MessageRichStoreError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    record_capacity,
-    corrupt_state,
-};
+enum class MessageRichStoreError : u8 { none, invalid_input, invalid_utf8, record_capacity, corrupt_state };
 
 struct MessageRichStoreResult {
     const MessageRichRecord* record;
     MessageRichStoreError error;
     bool storage_truncated;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageRichStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageRichStoreError::none; }
 };
 
-enum class MessageRichReactionMutationKind : u8 {
-    add,
-    remove,
-    remove_all,
-    remove_emoji,
-};
+enum class MessageRichReactionMutationKind : u8 { add, remove, remove_all, remove_emoji };
 
 struct MessageRichReactionMutation {
     u64 emoji_id;

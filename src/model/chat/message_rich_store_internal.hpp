@@ -71,9 +71,7 @@ bool walk_head_strings(MessageRichRecord* record, u32 fields, StringVisitor visi
 bool walk_strings(MessageRichRecord* record, u32 fields, StringVisitor visitor, void* context) noexcept;
 void* fit_block(MessageRichSide* side, u32 kind, void* current, u32 count, bool* fresh) noexcept;
 void reset_slot(MessageRichStore* store, MessageRichRecord* record) noexcept;
-inline u32 bank_capacity(const MessageRichStore& store) noexcept {
-    return store.text_capacity / 2;
-}
+inline u32 bank_capacity(const MessageRichStore& store) noexcept { return store.text_capacity / 2; }
 u32 bank_base(const MessageRichStore& store) noexcept;
 // The id's position in the order, searched between low and high (its lower bound lies in that bracket).
 SearchResult find_record(const MessageRichStore& store, u64 message_id, u32 low, u32 high) noexcept;

@@ -1,37 +1,30 @@
 #include "maicord/model/chat/game_store.hpp"
 #include "maicord/core/decimal.hpp"
-#include "maicord/core/memory.hpp"
+#include "maicord/core/record_writer.hpp"
 
 namespace maicord {
 namespace {
 
-bool view_equal(Utf8View a, const char* b, u32 bytes) noexcept {
-    return a.bytes == bytes && bytes_equal(a.data, b, bytes);
-}
-
 GameRecord* find(GameStore* store, u64 id) noexcept {
     for (u32 i = 0; i < store->count; ++i)
-        if (store->records[i].game.id == id)
-            return &store->records[i];
+        if (store->records[i].game.id == id) return &store->records[i];
     return nullptr;
 }
 
 // A free record, else the least recently used one no batch waits for.
 GameRecord* slot(GameStore* store) noexcept {
-    if (store->count < store->records.count)
-        return &store->records[store->count++];
+    if (store->count < store->records.count) return &store->records[store->count++];
     GameRecord* oldest = nullptr;
     for (u32 i = 0; i < store->count; ++i) {
         GameRecord& record = store->records[i];
-        if (record.state != GameState::pending && (!oldest || record.used < oldest->used))
-            oldest = &record;
+        if (record.state != GameState::pending && (!oldest || record.used < oldest->used)) oldest = &record;
     }
     return oldest;
 }
 
 GameSearchEntry* search_find(GameStore* store, Utf8View query) noexcept {
     for (u32 i = 0; i < store->search_count; ++i)
-        if (view_equal(query, store->searches[i].query, store->searches[i].query_bytes))
+        if (utf8_equal(query, {store->searches[i].query, store->searches[i].query_bytes}))
             return &store->searches[i];
     return nullptr;
 }
@@ -96,8 +89,7 @@ Utf8View game_store_name(const GameStore& store, u64 id) noexcept {
 }
 
 bool game_store_want(GameStore* store, u64 id, u64 now_ms) noexcept {
-    if (!id)
-        return false;
+    if (!id) return false;
     GameRecord* record = find(store, id);
     if (record) {
         record->used = ++store->clock;
@@ -106,12 +98,10 @@ bool game_store_want(GameStore* store, u64 id, u64 now_ms) noexcept {
             record->upgrade = 1;
             return true;
         }
-        if (record->state != GameState::failed || now_ms < record->retry_at)
-            return false;
+        if (record->state != GameState::failed || now_ms < record->retry_at) return false;
     } else {
         record = slot(store);
-        if (!record)
-            return false;
+        if (!record) return false;
         reset_value(record);
         record->game.id = id;
         record->used = ++store->clock;
@@ -122,8 +112,7 @@ bool game_store_want(GameStore* store, u64 id, u64 now_ms) noexcept {
 
 bool game_store_batch_due(const GameStore& store) noexcept {
     for (u32 i = 0; i < store.count; ++i)
-        if (store.records[i].state == GameState::wanted || store.records[i].upgrade == 1)
-            return true;
+        if (store.records[i].state == GameState::wanted || store.records[i].upgrade == 1) return true;
     return false;
 }
 
@@ -131,27 +120,21 @@ u32 game_store_take_batch(GameStore* store, Slice<u64> ids) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < store->count && count < ids.count; ++i) {
         GameRecord& record = store->records[i];
-        if (record.state == GameState::wanted)
-            record.state = GameState::pending;
-        else if (record.upgrade == 1)
-            record.upgrade = 2;
-        else
-            continue;
+        if (record.state == GameState::wanted) record.state = GameState::pending;
+        else if (record.upgrade == 1) record.upgrade = 2;
+        else continue;
         ids[count++] = record.game.id;
     }
     return count;
 }
 
 void game_store_put(GameStore* store, const GuildAdminGame& game, bool full) noexcept {
-    if (!game.id)
-        return;
+    if (!game.id) return;
     GameRecord* record = find(store, game.id);
-    if (record && record->full && !full)
-        return;
+    if (record && record->full && !full) return;
     if (!record) {
         record = slot(store);
-        if (!record)
-            return;
+        if (!record) return;
         reset_value(record);
     }
     record->game = game;
@@ -164,10 +147,8 @@ void game_store_put(GameStore* store, const GuildAdminGame& game, bool full) noe
 void game_store_settle(GameStore* store, ConstSlice<u64> asked, bool ok, u64 now_ms) noexcept {
     for (u32 i = 0; i < asked.count; ++i) {
         GameRecord* record = find(store, asked[i]);
-        if (record && record->upgrade == 2)
-            record->upgrade = 3;
-        if (!record || record->state != GameState::pending)
-            continue;
+        if (record && record->upgrade == 2) record->upgrade = 3;
+        if (!record || record->state != GameState::pending) continue;
         record->state = ok ? GameState::unknown : GameState::failed;
         record->retry_at = now_ms + kGameLookupFailureRetryMs;
         ++store->revision;
@@ -177,10 +158,8 @@ void game_store_settle(GameStore* store, ConstSlice<u64> asked, bool ok, u64 now
 void game_store_return(GameStore* store, ConstSlice<u64> asked) noexcept {
     for (u32 i = 0; i < asked.count; ++i) {
         GameRecord* record = find(store, asked[i]);
-        if (record && record->upgrade == 2)
-            record->upgrade = 1;
-        if (record && record->state == GameState::pending)
-            record->state = GameState::wanted;
+        if (record && record->upgrade == 2) record->upgrade = 1;
+        if (record && record->state == GameState::pending) record->state = GameState::wanted;
     }
 }
 
@@ -199,18 +178,15 @@ bool game_store_search_suppressed(const GameStore& store, Utf8View query, u64 no
 }
 
 bool game_store_search_begin(GameStore* store, Utf8View query, u64 now_ms) noexcept {
-    if (!query.bytes || query.bytes > kGameSearchQueryBytes)
-        return false;
+    if (!query.bytes || query.bytes > kGameSearchQueryBytes) return false;
     GameSearchEntry* entry = search_find(store, query);
-    if (entry && search_fresh(*entry, now_ms))
-        return false;
+    if (entry && search_fresh(*entry, now_ms)) return false;
     if (!entry && store->search_count < store->searches.count)
         entry = &store->searches[store->search_count++];
     for (u32 i = 0; !entry && i < store->search_count; ++i)
         if (!store->searches[i].pending && (!entry || store->searches[i].used < entry->used))
             entry = &store->searches[i];
-    if (!entry)
-        return false;
+    if (!entry) return false;
     reset_value(entry);
     copy_bytes(entry->query, query.data, query.bytes);
     entry->query_bytes = static_cast<u8>(query.bytes);
@@ -222,16 +198,14 @@ bool game_store_search_begin(GameStore* store, Utf8View query, u64 now_ms) noexc
 void game_store_search_finish(GameStore* store, Utf8View query, ConstSlice<u64> ids, bool failed,
                               u64 now_ms) noexcept {
     GameSearchEntry* entry = search_find(store, query);
-    if (!entry)
-        return;
+    if (!entry) return;
     entry->pending = false;
     entry->failed = failed;
     entry->stored_at = now_ms;
     entry->used = ++store->clock;
     entry->count = 0;
     for (u32 i = 0; !failed && i < ids.count && entry->count < kGameSearchResultMaximum; ++i)
-        if (ids[i] && !game_store_search_excluded(ids[i]))
-            entry->ids[entry->count++] = ids[i];
+        if (ids[i] && !game_store_search_excluded(ids[i])) entry->ids[entry->count++] = ids[i];
     ++store->revision;
 }
 
@@ -239,10 +213,8 @@ bool game_store_search_excluded(u64 id) noexcept {
     u32 low = 0, high = sizeof(kExcluded) / sizeof(kExcluded[0]);
     while (low < high) {
         const u32 middle = (low + high) / 2;
-        if (kExcluded[middle] < id)
-            low = middle + 1;
-        else
-            high = middle;
+        if (kExcluded[middle] < id) low = middle + 1;
+        else high = middle;
     }
     return low < sizeof(kExcluded) / sizeof(kExcluded[0]) && kExcluded[low] == id;
 }
@@ -250,8 +222,7 @@ bool game_store_search_excluded(u64 id) noexcept {
 u32 game_mention_write(u64 id, Slice<char> output) noexcept {
     char digits[20];
     const u32 count = id ? decimal_write(digits, id) : 0;
-    if (!count || output.count < count + 4)
-        return 0;
+    if (!count || output.count < count + 4) return 0;
     copy_bytes(output.data, "<@$", 3);
     copy_bytes(output.data + 3, digits, count);
     output[count + 3] = '>';
@@ -265,12 +236,10 @@ bool starts(Utf8View text, u32 at, const char* literal, u32 bytes) noexcept {
 } // namespace
 
 bool game_token_at(Utf8View text, u32 offset, GameToken* token) noexcept {
-    if (!starts(text, offset, kGameTokenHead, kGameTokenHeadBytes))
-        return false;
+    if (!starts(text, offset, kGameTokenHead, kGameTokenHeadBytes)) return false;
     const u32 query = offset + kGameTokenHeadBytes;
     for (u32 at = query; at < text.bytes && text.data[at] != '\n'; ++at) {
-        if (starts(text, at, kGameTokenHead, 3))
-            return false;
+        if (starts(text, at, kGameTokenHead, 3)) return false;
         if (starts(text, at, kGameTokenEnd, kGameTokenEndBytes)) {
             *token = {offset, query, at, at + kGameTokenEndBytes};
             return true;
@@ -294,24 +263,18 @@ bool game_token_around(Utf8View text, u32 caret, GameToken* token) noexcept {
 }
 
 bool game_tokens_rewrite(Utf8View text, bool flatten, Slice<char> output, u32* bytes, u32* offset) noexcept {
-    u32 used = 0, mapped = ~0u;
+    auto w = text_writer(output);
+    u32 mapped = ~0u;
     bool changed = false;
-    const auto put = [&](const char* data, u32 count) noexcept {
-        if (count > output.count - used)
-            return false;
-        copy_bytes(output.data + used, data, count);
-        used += count;
-        return true;
-    };
     for (u32 at = 0; at < text.bytes;) {
-        if (offset && mapped == ~0u && *offset <= at)
-            mapped = used;
+        if (offset && mapped == ~0u && *offset <= at) mapped = w.used;
         GameToken token{};
         if (game_token_at(text, at, &token)) {
             if (offset && mapped == ~0u && *offset < token.last)
-                mapped = used + (flatten ? 0 : *offset - at);
-            if (!(flatten ? put("@", 1) && put(text.data + token.query_first, token.query_last - token.query_first)
-                          : put(text.data + at, token.last - at)))
+                mapped = w.used + (flatten ? 0 : *offset - at);
+            const u32 query = token.query_last - token.query_first;
+            if (!(flatten ? w.put("@", 1) && w.put(text.data + token.query_first, query)
+                          : w.put(text.data + at, token.last - at)))
                 return false;
             changed = changed || flatten;
             at = token.last;
@@ -320,16 +283,13 @@ bool game_tokens_rewrite(Utf8View text, bool flatten, Slice<char> output, u32* b
             changed = true;
             at += starts(text, at, kGameTokenHead, kGameTokenHeadBytes) ? kGameTokenHeadBytes : 3;
         } else {
-            if (!put(text.data + at, 1))
-                return false;
+            if (!w.put(text.data + at, 1)) return false;
             ++at;
         }
     }
-    if (!changed)
-        return false;
-    *bytes = used;
-    if (offset)
-        *offset = mapped == ~0u ? used : mapped;
+    if (!changed) return false;
+    *bytes = w.used;
+    if (offset) *offset = mapped == ~0u ? w.used : mapped;
     return true;
 }
 

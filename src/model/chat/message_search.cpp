@@ -18,9 +18,7 @@ void fail(MessageSearchController* controller) noexcept {
 
 bool message_search_begin(MessageSearchController* controller, u64 account_id,
                           const MessageSearchQuery& query) noexcept {
-    if (!account_id || !message_search_query_valid(query)) {
-        return false;
-    }
+    if (!account_id || !message_search_query_valid(query)) return false;
     const u64 generation = controller->token.generation + 1;
     reset_value(controller);
     copy_value(&controller->query, query);
@@ -54,9 +52,7 @@ bool message_search_accepts(const MessageSearchController* controller,
 
 bool message_search_submission_failed(MessageSearchController* controller, const MessageSearchToken& token,
                                       bool busy) noexcept {
-    if (!message_search_accepts(controller, token)) {
-        return false;
-    }
+    if (!message_search_accepts(controller, token)) return false;
     if (busy) {
         controller->state = MessageSearchState::ready_to_submit;
         controller->retry_at_ms = 0;
@@ -69,9 +65,7 @@ bool message_search_submission_failed(MessageSearchController* controller, const
 bool message_search_complete(MessageSearchController* controller, const MessageSearchToken& token,
                              u16 http_status, bool transport_ok, bool decoded,
                              const MessageSearchPage* page, u64 now_ms, u64 retry_after_ms) noexcept {
-    if (!message_search_accepts(controller, token)) {
-        return false;
-    }
+    if (!message_search_accepts(controller, token)) return false;
     // A missing or rejected tabs route retries once through the legacy GET.
     if (transport_ok && (http_status == 400 || http_status == 404 || http_status == 405) &&
         message_search_fallback(controller, token))
@@ -103,9 +97,8 @@ bool message_search_complete(MessageSearchController* controller, const MessageS
 
 bool message_search_page(MessageSearchController* controller, u32 offset) noexcept {
     if (controller->state != MessageSearchState::ready ||
-        offset > kMessageSearchMaximumOffset || (offset && offset >= controller->total_results)) {
+        offset > kMessageSearchMaximumOffset || (offset && offset >= controller->total_results))
         return false;
-    }
     ++controller->token.generation;
     controller->token.request_id = 0;
     controller->query.offset = offset;
@@ -113,6 +106,16 @@ bool message_search_page(MessageSearchController* controller, u32 offset) noexce
     controller->indexing_retries = 0;
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool message_search_retry(MessageSearchController* controller) noexcept {
+    if (controller->state != MessageSearchState::failed || !controller->token.account_id) return false;
+    ++controller->token.generation;
+    controller->token.request_id = 0;
+    controller->state = MessageSearchState::ready_to_submit;
+    controller->indexing_retries = 0;
+    return true;
+}
+#endif
 
 bool message_search_fallback(MessageSearchController* controller,
                              const MessageSearchToken& token) noexcept {

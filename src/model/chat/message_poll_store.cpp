@@ -5,7 +5,6 @@
 #include "maicord/model/chat/sorted_search.hpp"
 #include "message_poll_owned_storage.hpp"
 
-
 namespace maicord {
 namespace {
 constexpr u32 kKnownFields = gateway_message_poll_field_question | gateway_message_poll_field_answers |
@@ -22,15 +21,13 @@ MessagePollAnswer* answer(MessagePollRecord& poll, u32 id) noexcept {
     return const_cast<MessagePollAnswer*>(message_poll_record_answer(poll, id));
 }
 void advance(u32& revision) noexcept {
-    if (!++revision)
-        ++revision;
+    if (!++revision) ++revision;
 }
 MessagePollStoreResult failure(MessagePollStoreError error) noexcept {
     return {nullptr, error, false, false};
 }
 bool valid_text(Utf8View value, u32 maximum_bytes, u32 maximum_scalars) noexcept {
-    if (value.bytes > maximum_bytes)
-        return false;
+    if (value.bytes > maximum_bytes) return false;
     const auto valid = utf8_validate(value);
     return valid.valid && valid.codepoints <= maximum_scalars;
 }
@@ -45,19 +42,15 @@ u32 string_bytes(const MessagePollRecord& poll) noexcept {
     return bytes;
 }
 void clear_observations(MessagePollStore& store, u64 id) noexcept {
-    if (!store.owned)
-        return;
+    if (!store.owned) return;
     for (auto& item : store.owned->observations)
-        if (item.message_id == id)
-            reset_value(&item);
+        if (item.message_id == id) reset_value(&item);
 }
 bool ensure_storage(MessagePollStore& store, u32 required) noexcept {
     if (!store.owned) {
         auto* storage = static_cast<MessagePollOwnedStorage*>(commit_pages(sizeof(MessagePollOwnedStorage)));
-        if (!storage)
-            return false;
-        if (!stable_storage_initialize(&storage->records, store.capacity, 0, sizeof(MessagePollRecord),
-                                       alignof(MessagePollRecord)) ||
+        if (!storage) return false;
+        if (!stable_storage_initialize(&storage->records, store.capacity, 0, sizeof(MessagePollRecord)) ||
             !arena_initialize(storage->text_banks, store.text_capacity, 0, 4096, ArenaTag::model)) {
             stable_storage_release(&storage->records);
             arena_release(storage->text_banks);
@@ -71,8 +64,7 @@ bool ensure_storage(MessagePollStore& store, u32 required) noexcept {
     return stable_storage_reserve(&store.owned->records, required);
 }
 MessagePollString write_string(MessagePollStore& store, Utf8View text) noexcept {
-    if (!text.bytes)
-        return {};
+    if (!text.bytes) return {};
     const MessagePollString result{store.text_used, static_cast<u16>(text.bytes), 0};
     copy_bytes(store.text + store.text_used, text.data, text.bytes);
     store.text_used += text.bytes;
@@ -85,16 +77,12 @@ bool prepare_text(MessagePollStore& store, u32 required, u64 replaced_id) noexce
         return !required || arena_allocate(&active, required, 1) != nullptr;
     u32 live = 0;
     for (u32 i = 0; i < store.count; ++i)
-        if (store.records[i].message_id != replaced_id)
-            live += string_bytes(store.records[i]);
-    if (live > store.text_capacity || required > store.text_capacity - live)
-        return false;
+        if (store.records[i].message_id != replaced_id) live += string_bytes(store.records[i]);
+    if (live > store.text_capacity || required > store.text_capacity - live) return false;
     auto& next = storage.text_banks[storage.active_bank ^ 1];
-    if (!next.base && !arena_initialize(&next, store.text_capacity, 0, 4096, ArenaTag::model))
-        return false;
+    if (!next.base && !arena_initialize(&next, store.text_capacity, 0, 4096, ArenaTag::model)) return false;
     arena_reset(&next);
-    if (live + required && !arena_allocate(&next, live + required, 1))
-        return false;
+    if (live + required && !arena_allocate(&next, live + required, 1)) return false;
     const auto copy_string = [&](MessagePollString& value, u32& used) noexcept {
         if (!value.bytes) {
             reset_value(&value);
@@ -107,8 +95,7 @@ bool prepare_text(MessagePollStore& store, u32 required, u64 replaced_id) noexce
     u32 used = 0;
     for (u32 i = 0; i < store.count; ++i) {
         auto& poll = store.records[i];
-        if (poll.message_id == replaced_id)
-            continue;
+        if (poll.message_id == replaced_id) continue;
         copy_string(poll.question, used);
         for (u32 a = 0; a < poll.answer_count; ++a) {
             copy_string(poll.answers[a].text, used);
@@ -118,14 +105,12 @@ bool prepare_text(MessagePollStore& store, u32 required, u64 replaced_id) noexce
     storage.active_bank ^= 1;
     store.text = next.base;
     store.text_used = used;
-    store.text_wasted = 0;
     saturating_increment(store.compactions);
     return true;
 }
 VoteObservation* observation(MessagePollStore& store, u64 message, u64 user, u32 answer_id) noexcept {
     for (auto& item : store.owned->observations)
-        if (item.message_id == message && item.user_id == user && item.answer_id == answer_id)
-            return &item;
+        if (item.message_id == message && item.user_id == user && item.answer_id == answer_id) return &item;
     return nullptr;
 }
 VoteObservation* admit_observation(MessagePollStore& store) noexcept {
@@ -160,8 +145,7 @@ bool message_poll_store_initialize_owned(MessagePollStore* store, u32 capacity, 
 void message_poll_store_release(MessagePollStore* store) noexcept {
     if (store->owned) {
         stable_storage_release(&store->owned->records);
-        for (auto& bank : store->owned->text_banks)
-            arena_release(&bank);
+        for (auto& bank : store->owned->text_banks) arena_release(&bank);
         pages_release(store->owned, sizeof(MessagePollOwnedStorage));
     }
     reset_value(store);
@@ -172,8 +156,7 @@ const MessagePollRecord* message_poll_store_find(const MessagePollStore& store, 
     return at < store.count && store.records[at].message_id == id ? store.records + at : nullptr;
 }
 Utf8View message_poll_store_string(const MessagePollStore& store, MessagePollString value) noexcept {
-    if (!value.bytes)
-        return {};
+    if (!value.bytes) return {};
     if (!store.text || value.reserved || value.offset > store.text_used ||
         value.bytes > store.text_used - value.offset)
         return {};
@@ -181,8 +164,7 @@ Utf8View message_poll_store_string(const MessagePollStore& store, MessagePollStr
 }
 const MessagePollAnswer* message_poll_record_answer(const MessagePollRecord& poll, u32 id) noexcept {
     for (u32 i = 0; i < poll.answer_count; ++i)
-        if (poll.answers[i].id == id)
-            return poll.answers + i;
+        if (poll.answers[i].id == id) return poll.answers + i;
     return nullptr;
 }
 MessagePollResultTicket message_poll_store_result_ticket(const MessagePollStore& store, u64 id,
@@ -227,28 +209,22 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
         return failure(MessagePollStoreError::invalid_input);
 
     MessagePollRecord next;
-    if (old)
-        copy_value(&next, *old);
-    else
-        reset_value(&next);
+    if (old) copy_value(&next, *old);
+    else reset_value(&next);
     // An omitted layout_type is the default layout (1), the only one in use.
-    if (!old)
-        next.layout_type = 1;
+    if (!old) next.layout_type = 1;
     next.message_id = id;
     next.channel_id = channel;
     Utf8View question = old ? message_poll_store_string(*store, old->question) : Utf8View{};
     Utf8View texts[kGatewayMessagePollMaximumAnswers]{}, emojis[kGatewayMessagePollMaximumAnswers]{};
-    if (input.fields & gateway_message_poll_field_question)
-        question = input.question;
+    if (input.fields & gateway_message_poll_field_question) question = input.question;
     bool content_changed = !old;
-    if (old && !same_string(*store, old->question, question))
-        content_changed = true;
+    if (old && !same_string(*store, old->question, question)) content_changed = true;
     if (input.fields & gateway_message_poll_field_answers) {
         next.answer_count = static_cast<u8>(input.answers.count);
         for (u32 i = 0; i < input.answers.count; ++i) {
             const auto& source = input.answers[i];
-            if (!source.answer_id)
-                return failure(MessagePollStoreError::invalid_input);
+            if (!source.answer_id) return failure(MessagePollStoreError::invalid_input);
             if (!valid_text(source.text, kGatewayMessagePollAnswerMaximumBytes,
                             kGatewayMessagePollAnswerMaximumScalars) ||
                 !valid_text(source.emoji_name, kGatewayMessagePollEmojiMaximumBytes,
@@ -271,8 +247,7 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
                 !same_string(*store, old->answers[i].emoji_name, source.emoji_name))
                 content_changed = true;
         }
-        if (old && old->answer_count != next.answer_count)
-            content_changed = true;
+        if (old && old->answer_count != next.answer_count) content_changed = true;
         for (u32 i = next.answer_count; i < kGatewayMessagePollMaximumAnswers; ++i)
             reset_value(&next.answers[i]);
     } else {
@@ -282,10 +257,8 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
         }
     }
     const auto apply_scalar = [&](u32 field, auto& target, const auto& value) noexcept {
-        if (!(input.fields & field))
-            return;
-        if (!(next.fields & field) || target != value)
-            content_changed = true;
+        if (!(input.fields & field)) return;
+        if (!(next.fields & field) || target != value) content_changed = true;
         target = value;
     };
     apply_scalar(gateway_message_poll_field_expiry, next.expiry_ms, input.expiry_ms);
@@ -324,10 +297,8 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
     // Omitted results leave new answers unknown and retain previously observed
     // counts and own votes. Only an explicit results object establishes zeroes.
     for (u32 i = 0; i < next.answer_count; ++i)
-        if (!next.answers[i].count_known)
-            next.results_known = false;
-    if (serial)
-        next.last_gateway_serial = serial;
+        if (!next.answers[i].count_known) next.results_known = false;
+    if (serial) next.last_gateway_serial = serial;
     bool results_changed =
         !old || old->results_known != next.results_known || old->is_finalized != next.is_finalized;
     if (old)
@@ -339,30 +310,21 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
                 results_changed = true;
         }
     if (old && !content_changed && !results_changed) {
-        if (serial)
-            const_cast<MessagePollRecord*>(old)->last_gateway_serial = serial;
+        if (serial) const_cast<MessagePollRecord*>(old)->last_gateway_serial = serial;
         if ((input.fields & gateway_message_poll_field_results) && !ignore_results)
             clear_observations(*store, id);
         return {old, MessagePollStoreError::none, false,
                 ignore_results && (input.fields & gateway_message_poll_field_results)};
     }
-    if (!old && store->count == store->capacity)
-        return failure(MessagePollStoreError::capacity);
+    if (!old && store->count == store->capacity) return failure(MessagePollStoreError::capacity);
     u32 bytes = question.bytes;
-    for (u32 i = 0; i < next.answer_count; ++i)
-        bytes += texts[i].bytes + emojis[i].bytes;
-    if (content_changed && bytes > store->text_capacity)
-        return failure(MessagePollStoreError::capacity);
-    const u32 old_bytes = old ? string_bytes(*old) : 0;
+    for (u32 i = 0; i < next.answer_count; ++i) bytes += texts[i].bytes + emojis[i].bytes;
+    if (content_changed && bytes > store->text_capacity) return failure(MessagePollStoreError::capacity);
     const u32 at = old ? static_cast<u32>(old - store->records) : position(*store, id);
     if (!ensure_storage(*store, store->count + (old ? 0 : 1)))
         return failure(MessagePollStoreError::capacity);
-    const u32 before_compactions = store->compactions;
     if (content_changed) {
-        if (!prepare_text(*store, bytes, id))
-            return failure(MessagePollStoreError::capacity);
-        if (store->compactions == before_compactions)
-            store->text_wasted += old_bytes;
+        if (!prepare_text(*store, bytes, id)) return failure(MessagePollStoreError::capacity);
         next.question = write_string(*store, question);
         for (u32 i = 0; i < next.answer_count; ++i) {
             next.answers[i].text = write_string(*store, texts[i]);
@@ -371,8 +333,7 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
         advance(store->content_revision);
         next.content_revision = store->content_revision;
     }
-    if (results_changed)
-        advance(next.result_revision);
+    if (results_changed) advance(next.result_revision);
     if (!old) {
         copy_bytes(&store->records[at + 1], &store->records[at],
                    (store->count - at) * static_cast<u32>(sizeof(next)));
@@ -383,10 +344,8 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
         clear_observations(*store, id);
     else if (content_changed)
         for (auto& item : store->owned->observations)
-            if (item.message_id == id && !answer(next, item.answer_id))
-                reset_value(&item);
-    if (content_changed || results_changed)
-        advance(store->revision);
+            if (item.message_id == id && !answer(next, item.answer_id)) reset_value(&item);
+    if (content_changed || results_changed) advance(store->revision);
     return {store->records + at, MessagePollStoreError::none, content_changed || results_changed,
             ignore_results && (input.fields & gateway_message_poll_field_results)};
 }
@@ -398,13 +357,11 @@ MessagePollStoreResult message_poll_store_vote(MessagePollStore* store,
         !serial)
         return failure(MessagePollStoreError::invalid_input);
     auto* poll = find(*store, event.message_id);
-    if (!poll)
-        return {nullptr, MessagePollStoreError::incomplete, false, false};
+    if (!poll) return {nullptr, MessagePollStoreError::incomplete, false, false};
     if (poll->channel_id != event.channel_id || serial <= poll->last_gateway_serial)
         return {poll, MessagePollStoreError::stale, false, false};
     auto* value = answer(*poll, event.answer_id);
-    if (!value)
-        return failure(MessagePollStoreError::invalid_input);
+    if (!value) return failure(MessagePollStoreError::invalid_input);
     poll->last_gateway_serial = serial;
     if ((poll->fields & gateway_message_poll_field_results) && poll->is_finalized)
         return {poll, MessagePollStoreError::none, false, false};
@@ -413,18 +370,15 @@ MessagePollStoreResult message_poll_store_vote(MessagePollStore* store,
     const bool duplicate =
         observed ? observed->voted == event.add : self && value->me_known && value->me_voted == event.add;
     const u32 before_eviction = store->revision;
-    if (!observed)
-        observed = admit_observation(*store);
+    if (!observed) observed = admit_observation(*store);
     *observed = {event.message_id, event.user_id, event.answer_id, event.add};
     bool changed = false;
     if (!duplicate && value->count_known) {
         if ((event.add && value->count == ~u32{0}) || (!event.add && !value->count)) {
             value->count_known = false;
             poll->results_known = false;
-        } else if (event.add)
-            ++value->count;
-        else
-            --value->count;
+        } else if (event.add) ++value->count;
+        else --value->count;
         changed = true;
     }
     if (self && (!value->me_known || value->me_voted != event.add)) {
@@ -440,11 +394,9 @@ MessagePollStoreResult message_poll_store_vote(MessagePollStore* store,
 }
 MessagePollStoreResult message_poll_store_own_vote(MessagePollStore* store, u64 message_id, u64 channel_id,
                                                    u64 actor, u16 mask) noexcept {
-    if (!message_id || !channel_id || !actor)
-        return failure(MessagePollStoreError::invalid_input);
+    if (!message_id || !channel_id || !actor) return failure(MessagePollStoreError::invalid_input);
     auto* poll = find(*store, message_id);
-    if (!poll)
-        return {nullptr, MessagePollStoreError::incomplete, false, false};
+    if (!poll) return {nullptr, MessagePollStoreError::incomplete, false, false};
     if (poll->channel_id != channel_id || (mask >> poll->answer_count))
         return failure(MessagePollStoreError::invalid_input);
     if ((poll->fields & gateway_message_poll_field_results) && poll->is_finalized)
@@ -453,13 +405,10 @@ MessagePollStoreResult message_poll_store_own_vote(MessagePollStore* store, u64 
     for (u32 i = 0; i < poll->answer_count; ++i) {
         auto& value = poll->answers[i];
         const bool want = ((mask >> i) & 1u) != 0;
-        if (value.me_known && value.me_voted == want)
-            continue;
+        if (value.me_known && value.me_voted == want) continue;
         if (value.me_known && value.count_known) {
-            if (want && value.count != ~u32{0})
-                ++value.count;
-            else if (!want && value.count)
-                --value.count;
+            if (want && value.count != ~u32{0}) ++value.count;
+            else if (!want && value.count) --value.count;
             else {
                 value.count_known = false;
                 poll->results_known = false;
@@ -484,10 +433,8 @@ MessagePollStoreResult message_poll_store_own_vote(MessagePollStore* store, u64 
 }
 bool message_poll_store_delete(MessagePollStore* store, u64 id) noexcept {
     const auto* poll = store ? message_poll_store_find(*store, id) : nullptr;
-    if (!poll)
-        return false;
+    if (!poll) return false;
     const u32 at = static_cast<u32>(poll - store->records);
-    store->text_wasted += string_bytes(store->records[at]);
     clear_observations(*store, id);
     copy_bytes(&store->records[at], &store->records[at + 1],
                (store->count - at - 1) * static_cast<u32>(sizeof(store->records[0])));
@@ -498,18 +445,14 @@ bool message_poll_store_delete(MessagePollStore* store, u64 id) noexcept {
 }
 MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
                                                     ConstSlice<MessagePollPageInput> inputs) noexcept {
-    if (inputs.count > kMessagePollPageMaximum)
-        return {MessagePollStoreError::invalid_input};
-    if (!inputs.count)
-        return {};
+    if (inputs.count > kMessagePollPageMaximum) return {MessagePollStoreError::invalid_input};
+    if (!inputs.count) return {};
     MessagePollStore candidate{};
     if (!message_poll_store_initialize_owned(&candidate, store->capacity, store->text_capacity))
         return {MessagePollStoreError::invalid_input};
     struct Release {
         MessagePollStore& store;
-        ~Release() noexcept {
-            message_poll_store_release(&store);
-        }
+        ~Release() noexcept { message_poll_store_release(&store); }
     } release{candidate};
     bool cloned = false;
     bool publish = false;
@@ -529,13 +472,10 @@ MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
             candidate.content_revision = store->content_revision;
             candidate.compactions = store->compactions;
             if (store->count) {
-                if (!ensure_storage(candidate, store->count))
-                    return {MessagePollStoreError::capacity};
+                if (!ensure_storage(candidate, store->count)) return {MessagePollStoreError::capacity};
                 u32 live_bytes = 0;
-                for (u32 p = 0; p < store->count; ++p)
-                    live_bytes += string_bytes(store->records[p]);
-                if (!prepare_text(candidate, live_bytes, 0))
-                    return {MessagePollStoreError::capacity};
+                for (u32 p = 0; p < store->count; ++p) live_bytes += string_bytes(store->records[p]);
+                if (!prepare_text(candidate, live_bytes, 0)) return {MessagePollStoreError::capacity};
                 for (u32 p = 0; p < store->count; ++p) {
                     auto& copy = candidate.records[p];
                     copy_value(&copy, store->records[p]);
@@ -557,15 +497,12 @@ MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
         }
         const auto applied = message_poll_store_apply(&candidate, input.message_id, input.channel_id,
                                                       *input.poll, input.gateway_serial, input.ticket);
-        if (applied.error == MessagePollStoreError::stale)
-            continue;
-        if (!applied.ok())
-            return {applied.error};
+        if (applied.error == MessagePollStoreError::stale) continue;
+        if (!applied.ok()) return {applied.error};
         publish |= applied.changed || input.gateway_serial != 0 ||
                    ((input.poll->fields & gateway_message_poll_field_results) && !applied.results_ignored);
     }
-    if (!publish)
-        return {};
+    if (!publish) return {};
     // Every consumer that borrows model text must see this epoch even when the
     // accepted page changes only result data and preserves per-poll versions.
     advance(candidate.revision);

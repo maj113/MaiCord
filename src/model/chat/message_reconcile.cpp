@@ -80,30 +80,23 @@ MessageReconcileResult find_resident(const MessageStore& store, u64 message_id, 
                                found.error);
     }
     *record = message_store_resolve(store, found.handle);
-    if ((*record)->channel_id != channel_id) {
+    if ((*record)->channel_id != channel_id)
         return reconcile_error(MessageReconcileError::channel_mismatch);
-    }
     return MessageReconcileResult{found.handle, found.order_index, MessageStoreError::none,
                                   MessageReconcileError::none, false};
 }
 
-// Merges an update over the resident record; the result carries its handle.
 MessageReconcileResult merge_update(
     const MessageStore* store, const GatewayMessageEvent& event,
     MessageContentAvailability content_availability,
     MessageInput* merged) noexcept {
-    if (!store) {
-        return reconcile_error(MessageReconcileError::invalid_input);
-    }
+    if (!store) return reconcile_error(MessageReconcileError::invalid_input);
     if ((event.fields & update_required_fields) != update_required_fields ||
-        (event.fields & ~known_fields) != 0) {
+        (event.fields & ~known_fields) != 0)
         return reconcile_error(MessageReconcileError::invalid_event);
-    }
     const MessageRecord* existing = nullptr;
     const MessageReconcileResult found = find_resident(*store, event.id, event.channel_id, &existing);
-    if (!found.ok()) {
-        return found;
-    }
+    if (!found.ok()) return found;
     const Utf8View existing_content = message_store_content(*store, found.handle);
     *merged = MessageInput{
         event.id,
@@ -129,17 +122,13 @@ MessageReconcileResult merge_update(
     return found;
 }
 
-// Admits a create event and builds its record input.
 MessageReconcileError prepare_create(const MessageStore* store, const GatewayMessageEvent& event,
                                      MessageContentAvailability content_availability,
                                      MessageInput* input, MessageStoreSlot* at) noexcept {
-    if (!store) {
-        return MessageReconcileError::invalid_input;
-    }
+    if (!store) return MessageReconcileError::invalid_input;
     if ((event.fields & create_required_fields) != create_required_fields ||
-        (event.fields & ~known_fields) != 0) {
+        (event.fields & ~known_fields) != 0)
         return MessageReconcileError::invalid_event;
-    }
     *at = message_store_locate(*store, event.id);
     const auto* previous = at->found ? &store->records[store->order[at->order_index]] : nullptr;
     *input = MessageInput{event.id, event.channel_id, event.author_id,
@@ -160,9 +149,7 @@ MessageReconcileResult message_reconcile_create(
     MessageInput input{};
     MessageStoreSlot at{};
     const MessageReconcileError error = prepare_create(store, event, content_availability, &input, &at);
-    if (error != MessageReconcileError::none) {
-        return reconcile_error(error);
-    }
+    if (error != MessageReconcileError::none) return reconcile_error(error);
     return store_result(message_store_upsert_located(store, input, at));
 }
 
@@ -172,9 +159,7 @@ MessageReconcileResult message_reconcile_validate_create(
     MessageInput input{};
     MessageStoreSlot at{};
     const MessageReconcileError error = prepare_create(store, event, content_availability, &input, &at);
-    if (error != MessageReconcileError::none) {
-        return reconcile_error(error);
-    }
+    if (error != MessageReconcileError::none) return reconcile_error(error);
     const MessageStoreError validation = message_store_validate_input(store, input);
     return validation == MessageStoreError::none
                ? MessageReconcileResult{MessageHandle{~0u, 0}, ~0u,
@@ -189,8 +174,7 @@ MessageReconcileResult message_reconcile_update(
     MessageContentAvailability content_availability) noexcept {
     MessageInput merged{};
     const MessageReconcileResult prepared = merge_update(store, event, content_availability, &merged);
-    if (!prepared.ok())
-        return prepared;
+    if (!prepared.ok()) return prepared;
     return store_result(message_store_upsert_located(store, merged, {prepared.order_index, true}));
 }
 
@@ -199,8 +183,7 @@ MessageReconcileResult message_reconcile_validate_update(
     MessageContentAvailability content_availability) noexcept {
     MessageInput merged{};
     const MessageReconcileResult prepared = merge_update(store, event, content_availability, &merged);
-    if (!prepared.ok())
-        return prepared;
+    if (!prepared.ok()) return prepared;
     const MessageStoreError validation = message_store_validate_input(store, merged);
     return validation == MessageStoreError::none
                ? prepared
@@ -209,14 +192,11 @@ MessageReconcileResult message_reconcile_validate_update(
 
 MessageReconcileResult message_reconcile_delete(
     MessageStore* store, const GatewayMessageDeleteEvent& event) noexcept {
-    if (event.id == 0 || event.channel_id == 0) {
+    if (event.id == 0 || event.channel_id == 0)
         return reconcile_error(MessageReconcileError::invalid_input);
-    }
     const MessageRecord* record = nullptr;
     const MessageReconcileResult found = find_resident(*store, event.id, event.channel_id, &record);
-    if (!found.ok()) {
-        return found;
-    }
+    if (!found.ok()) return found;
     message_store_delete_at(store, found.order_index);
     return found;
 }

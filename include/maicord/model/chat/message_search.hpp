@@ -43,6 +43,10 @@ bool message_search_complete(MessageSearchController*, const MessageSearchToken&
                              bool transport_ok, bool decoded, const MessageSearchPage*, u64 now_ms,
                              u64 retry_after_ms) noexcept;
 bool message_search_page(MessageSearchController*, u32 offset) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Asks again for the page of a failed request (the touch list's next page) with a new generation.
+bool message_search_retry(MessageSearchController*) noexcept;
+#endif
 // Moves an in-flight tabs request to the legacy GET; all-DM search has no GET form.
 bool message_search_fallback(MessageSearchController*, const MessageSearchToken&) noexcept;
 void message_search_cancel(MessageSearchController*) noexcept;

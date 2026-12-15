@@ -75,9 +75,7 @@ struct MessageDraftStoreResult {
     MessageDraftStoreError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageDraftStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageDraftStoreError::none; }
 };
 
 bool message_draft_store_initialize(MessageDraftStore* store,

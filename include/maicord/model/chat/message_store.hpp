@@ -7,11 +7,7 @@ namespace maicord {
 
 inline constexpr u32 kMaximumMessageContentBytes = 16 * 1024;
 
-enum class MessageContentAvailability : u8 {
-    unknown,
-    available,
-    restricted,
-};
+enum class MessageContentAvailability : u8 { unknown, available, restricted };
 
 enum class MessageDeliveryState : u8 {
     authoritative,
@@ -110,9 +106,7 @@ struct MessageStoreResult {
     MessageStoreError error;
     bool inserted;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageStoreError::none; }
 };
 
 bool message_store_initialize(MessageStore* store, Slice<MessageRecord> records,
@@ -141,7 +135,6 @@ struct MessageStoreSlot {
 MessageStoreSlot message_store_locate(const MessageStore& store, u64 id) noexcept;
 MessageStoreResult message_store_upsert_located(MessageStore* store, const MessageInput& input,
                                                 MessageStoreSlot at) noexcept;
-// Deletes the record at a found order position.
 void message_store_delete_at(MessageStore* store, u32 order_index) noexcept;
 bool message_store_set_delivery(MessageStore* store, u64 id,
                                 MessageDeliveryState delivery) noexcept;
@@ -162,9 +155,7 @@ void message_store_compact_in_place(MessageStore* store) noexcept;
 u64 snowflake_timestamp_ms(u64 snowflake) noexcept;
 // Whether `content` points into the store's text bank (an input that borrows it must not be moved by a write).
 inline bool message_store_content_overlaps(const MessageStore& store, Utf8View content) noexcept {
-    if (!content.data || content.bytes == 0) {
-        return false;
-    }
+    if (!content.data || content.bytes == 0) return false;
     const u64 content_begin = reinterpret_cast<u64>(content.data);
     const u64 text_begin = reinterpret_cast<u64>(store.text);
     return content_begin < text_begin ? text_begin - content_begin < content.bytes

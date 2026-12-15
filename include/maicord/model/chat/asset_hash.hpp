@@ -12,11 +12,9 @@ __declspec(noinline) constexpr bool asset_hash_animated(const Utf8View& hash) no
 // 32 hex digits, after an a_ prefix when animated.
 inline bool asset_hash_hex_valid(const Utf8View& hash) noexcept {
     const u32 begin = asset_hash_animated(hash) ? 2u : 0u;
-    if (!hash.data || hash.bytes - begin != 32)
-        return false;
+    if (!hash.data || hash.bytes - begin != 32) return false;
     for (u32 index = begin; index < hash.bytes; ++index)
-        if (!ascii_is_hex_digit(hash.data[index]))
-            return false;
+        if (!ascii_is_hex_digit(hash.data[index])) return false;
     return true;
 }
 

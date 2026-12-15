@@ -56,28 +56,18 @@ struct MessagePollStore {
     u32 count;
     u32 text_capacity;
     u32 text_used;
-    u32 text_wasted;
     u32 revision;
     u32 content_revision;
     u32 compactions;
     MessagePollOwnedStorage* owned;
 };
-enum class MessagePollStoreError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    incomplete,
-    capacity,
-    stale,
-};
+enum class MessagePollStoreError : u8 { none, invalid_input, invalid_utf8, incomplete, capacity, stale };
 struct MessagePollStoreResult {
     const MessagePollRecord* record;
     MessagePollStoreError error;
     bool changed;
     bool results_ignored;
-    constexpr bool ok() const noexcept {
-        return error == MessagePollStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessagePollStoreError::none; }
 };
 inline constexpr u32 kMessagePollPageMaximum = 125;
 struct MessagePollPageInput {
@@ -89,9 +79,7 @@ struct MessagePollPageInput {
 };
 struct MessagePollPageResult {
     MessagePollStoreError error;
-    constexpr bool ok() const noexcept {
-        return error == MessagePollStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessagePollStoreError::none; }
 };
 
 // Configures a demand-backed store. No reservation/commit occurs until the first

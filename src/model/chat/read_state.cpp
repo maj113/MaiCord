@@ -59,14 +59,13 @@ bool read_state_bind(ChatStateStore* state, ReadStateStore* reads) noexcept {
 bool read_state_reserve_pending(ReadStateStore* reads, u32 required_count) noexcept {
     if (!reads || !reads->pending.data) return false;
     if (required_count > reads->pending.count ||
-        (required_count > reads->backed_count && (!reads->bank || !stable_storage_reserve(reads->bank, required_count)))) {
-        reads->incomplete = true; return false;
-    }
+        (required_count > reads->backed_count && (!reads->bank || !stable_storage_reserve(reads->bank, required_count))))
+        return false;
     reads->backed_count = maximum(reads->backed_count, required_count);
     return true;
 }
 void read_state_clear(ReadStateStore* reads) noexcept {
-    reads->count = 0; reads->version = 0; reads->incomplete = false;
+    reads->count = 0; reads->version = 0;
     reads->preparing_ready = reads->retaining_ready = false;
     saturating_increment(reads->revision); next_generation(reads);
 }

@@ -14,7 +14,6 @@ constexpr u32 ring_entries = kGatewayClientDispatchPayloadCapacity / 32;
 u32 structurals[structural_count], object_scratch[2048];
 char storage[128 * 1024];
 u8 source[640 * 1024];
-// Stands in for the Gateway worker's large record.
 char large_storage[kGatewayClientGuildRecordCapacity];
 u32 large_acquires, large_bytes;
 bool acquire_large(void*, u32 bytes, Slice<char>* output) noexcept {
@@ -142,7 +141,7 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
     using namespace read_wire_probe;
     cursor_cases(check);
     GatewayClientEvent event{}; ConstSlice<u8> payload{};
-    GatewayClientReadStateMutation first{}, second{}, third{};
+    ReadStateEntry first{}, second{}, third{};
     constexpr auto full = utf8_literal("{\"version\":7,\"partial\":false,\"entries\":[{\"id\":\"99\",\"last_message_id\":\"80\",\"mention_count\":4,\"flags\":4294967295,\"last_viewed\":4000},{\"read_state_type\":1,\"id\":\"7\",\"last_acked_id\":\"70\",\"badge_count\":2},{\"read_state_type\":null,\"id\":\"50\",\"last_message_id\":null,\"mention_count\":null},{\"id\":\"60\",\"last_message_id\":0}]}");
     const bool full_routed = snapshot(full, &event, &payload).ok() && payload.count == 96;
     if (full_routed) {
@@ -154,7 +153,7 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         !event.read_state.partial && event.read_state.version_known && event.read_state.version == 7,
         "read snapshot atomically retains channel entries and skips nonchannel resources");
     check(first.channel_id == 50 && first.message_id == 0 && first.mention_count == 0 &&
-        first.fields == (gateway_read_state_cursor | gateway_read_state_mentions) &&
+        first.fields == (read_state_cursor | read_state_mentions) &&
         second.channel_id == 60 && second.message_id == 0 && third.channel_id == 99 &&
         third.message_id == 80 && third.mention_count == 4 && third.flags == 0xffffffffu && third.last_viewed == 4000,
         "read entries sort unknown channel IDs and preserve null cursor count and full metadata width");
@@ -163,7 +162,7 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         "empty partial snapshot fits zero output and preserves unknown version");
     check(snapshot(utf8_literal("{\"entries\":[{\"id\":\"9\",\"flags\":null,\"last_viewed\":null}]}"), &event, &payload).ok() &&
         !event.read_state.partial && payload.count == 32 &&
-        gateway_client_read_state_record(payload, 0).fields == (gateway_read_state_cursor | gateway_read_state_mentions),
+        gateway_client_read_state_record(payload, 0).fields == (read_state_cursor | read_state_mentions),
         "missing snapshot metadata defaults full and unknown optional channel metadata stays unknown");
     check(publication(full, sizeof(storage), true), "whole read snapshot publishes exactly one validated descriptor");
     check(publication(full, 31, false), "tiny snapshot output never publishes a prefix");
@@ -221,15 +220,15 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         &event, &payload).ok() && event.dispatch_kind == GatewayClientDispatchKind::message_ack &&
         event.sequence == 11 && event.has_sequence && event.read_state.entry.channel_id == 999999 &&
         event.read_state.entry.message_id == 88 && event.read_state.entry.mention_count == 3 &&
-        event.read_state.entry.fields == (gateway_read_state_cursor | gateway_read_state_mentions | gateway_read_state_manual) &&
+        event.read_state.entry.fields == (read_state_cursor | read_state_mentions | read_state_manual) &&
         event.read_state.version_known && event.read_state.version == 0 && !payload.count,
         "manual ACK retains unknown channel identity backward boundary mention count and zero version");
     check(ack(utf8_literal("{\"channel_id\":\"7\",\"message_id\":null,\"manual\":false,\"mention_count\":null}"),
         &event, &payload).ok() && event.read_state.entry.message_id == 0 &&
-        event.read_state.entry.fields == gateway_read_state_cursor && !event.read_state.version_known,
+        event.read_state.entry.fields == read_state_cursor && !event.read_state.version_known,
         "normal ACK accepts known zero cursor and keeps null count unknown");
     check(ack(utf8_literal("{\"channel_id\":\"7\",\"message_id\":\"0\"}"), &event, &payload).ok() &&
-        event.read_state.entry.fields == gateway_read_state_cursor,
+        event.read_state.entry.fields == read_state_cursor,
         "minimal ACK accepts string zero cursor and absent optional fields");
     const Utf8View bad_acks[]{
         utf8_literal("{\"channel_id\":\"7\"}"),
@@ -251,7 +250,7 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         gateway_client_route_dispatch(envelope, {structurals, structural_count}, 64, {storage, sizeof(storage)}, {},
             &event, &payload).ok() && event.dispatch_kind == GatewayClientDispatchKind::message_ack &&
         event.sequence == 42 && event.has_sequence && event.read_state.entry.mention_count == 0 &&
-        (event.read_state.entry.fields & gateway_read_state_mentions),
+        (event.read_state.entry.fields & read_state_mentions),
         "shipping MESSAGE_ACK dispatch route preserves fresh envelope sequence");
 
     GatewayReady decoded{};

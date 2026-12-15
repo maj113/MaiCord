@@ -16,33 +16,21 @@ MessageStoreResult store_error(MessageStoreError error) noexcept {
 }
 
 bool content_equal(const MessageStore& store, const MessageRecord& record, Utf8View content) noexcept {
-    if (record.content_bytes != content.bytes) {
-        return false;
-    }
-    if (content.bytes == 0) {
-        return true;
-    }
+    if (record.content_bytes != content.bytes) return false;
+    if (content.bytes == 0) return true;
     const u8* resident = store.text + record.content_offset;
     const auto* incoming = reinterpret_cast<const u8*>(content.data);
-    if (resident == incoming) {
-        return true;
-    }
-    if (resident[0] != incoming[0]) {
-        return false;
-    }
+    if (resident == incoming) return true;
+    if (resident[0] != incoming[0]) return false;
     u32 offset = 0;
     while (content.bytes - offset >= 16) {
         const __m128i left = _mm_loadu_si128(reinterpret_cast<const __m128i*>(resident + offset));
         const __m128i right = _mm_loadu_si128(reinterpret_cast<const __m128i*>(incoming + offset));
-        if (_mm_movemask_epi8(_mm_cmpeq_epi8(left, right)) != 0xFFFF) {
-            return false;
-        }
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(left, right)) != 0xFFFF) return false;
         offset += 16;
     }
     for (; offset < content.bytes; ++offset) {
-        if (resident[offset] != incoming[offset]) {
-            return false;
-        }
+        if (resident[offset] != incoming[offset]) return false;
     }
     return true;
 }
@@ -64,11 +52,9 @@ u32 find_empty_slot(const MessageStore& store) noexcept {
     // The common append-only path keeps slots [0, count) occupied. Avoid an
     // otherwise quadratic scan while seeding or catching up a large store;
     // deletions still fall back to the hole search below.
-    if (!store.records[store.count].occupied)
-        return store.count;
+    if (!store.records[store.count].occupied) return store.count;
     u32 index = 0;
-    while (store.records[index].occupied)
-        ++index;
+    while (store.records[index].occupied) ++index;
     return index;
 }
 
@@ -88,19 +74,16 @@ enum class AppendRoom : u8 { ready, full, failed };
 // frees enough committed text; a growing bank commits more only otherwise.
 // `full` leaves the store unchanged; `failed` may follow a compaction.
 AppendRoom append_room(MessageStore* store, u32 bytes, Utf8View source) noexcept {
-    if (bytes <= store->text_committed - store->text_used)
-        return AppendRoom::ready;
+    if (bytes <= store->text_committed - store->text_used) return AppendRoom::ready;
     const u32 live = store->text_used - store->text_wasted;
     if (bytes > store->text_capacity - live || message_store_content_overlaps(*store, source))
         return AppendRoom::full;
     if (bytes <= store->text_committed - live || store->text_used + bytes > store->text_capacity) {
         message_store_compact_in_place(store);
-        if (bytes <= store->text_committed - store->text_used)
-            return AppendRoom::ready;
+        if (bytes <= store->text_committed - store->text_used) return AppendRoom::ready;
     }
     Arena* arena = store->text_arena;
-    if (!arena)
-        return AppendRoom::failed;
+    if (!arena) return AppendRoom::failed;
     const u32 target = minimum(store->text_capacity, (store->text_used + bytes + kMessageStoreTextCommitStep - 1) &
                                                          ~(kMessageStoreTextCommitStep - 1));
     if (target > arena->offset && !arena_allocate(arena, target - arena->offset, 1))
@@ -165,25 +148,22 @@ static MessageStoreError validate_fields(const MessageStore* store, const Messag
         input.channel_id == 0 || input.author_id == 0 ||
         (!input.content.data && input.content.bytes != 0) ||
         input.content.bytes > kMaximumMessageContentBytes ||
-        !valid_delivery_state(input.delivery)) {
+        !valid_delivery_state(input.delivery))
         return MessageStoreError::invalid_input;
-    }
     return MessageStoreError::none;
 }
 
 MessageStoreError message_store_validate_input(const MessageStore* store,
                                                const MessageInput& input) noexcept {
     const MessageStoreError fields = validate_fields(store, input);
-    if (fields != MessageStoreError::none)
-        return fields;
+    if (fields != MessageStoreError::none) return fields;
     return utf8_validate(input.content).valid ? MessageStoreError::none : MessageStoreError::invalid_utf8;
 }
 
 MessageStoreResult message_store_upsert_located(MessageStore* store, const MessageInput& input,
                                                 MessageStoreSlot at) noexcept {
     const MessageStoreError validation = validate_fields(store, input);
-    if (validation != MessageStoreError::none)
-        return store_error(validation);
+    if (validation != MessageStoreError::none) return store_error(validation);
     const u32 order_index = at.order_index;
     const bool found = at.found;
     const bool unchanged =
@@ -220,9 +200,7 @@ MessageStoreResult message_store_upsert_located(MessageStore* store, const Messa
                                            ? MessageStoreError::invalid_input
                                            : MessageStoreError::text_capacity);
                 }
-                if (room == AppendRoom::failed) {
-                    return store_error(MessageStoreError::text_capacity);
-                }
+                if (room == AppendRoom::failed) return store_error(MessageStoreError::text_capacity);
                 record.content_offset = store->text_used;
                 record.content_bytes = input.content.bytes;
                 copy_bytes(store->text + store->text_used, reinterpret_cast<const u8*>(input.content.data),
@@ -235,8 +213,7 @@ MessageStoreResult message_store_upsert_located(MessageStore* store, const Messa
         ++store->updated;
         return result_from_slot(*store, slot, order_index, false);
     }
-    if (store->count >= store->capacity)
-        return store_error(MessageStoreError::record_capacity);
+    if (store->count >= store->capacity) return store_error(MessageStoreError::record_capacity);
     if (append_room(store, input.content.bytes, input.content) != AppendRoom::ready)
         return store_error(MessageStoreError::text_capacity);
     const u32 slot = find_empty_slot(*store);
@@ -265,8 +242,7 @@ MessageStoreResult message_store_upsert(MessageStore* store, const MessageInput&
 
 MessageStoreSlot message_store_locate(const MessageStore& store, u64 id) noexcept {
     MessageStoreSlot at{};
-    if (store.records && store.order && id != 0)
-        at.order_index = find_order_index(store, id, &at.found);
+    if (store.records && store.order && id != 0) at.order_index = find_order_index(store, id, &at.found);
     return at;
 }
 
@@ -278,9 +254,7 @@ const MessageRecord* message_store_find_record(const MessageStore& store, u64 id
 }
 
 MessageStoreResult message_store_find(const MessageStore& store, u64 id) noexcept {
-    if (!store.records || !store.order || id == 0) {
-        return store_error(MessageStoreError::invalid_input);
-    }
+    if (!store.records || !store.order || id == 0) return store_error(MessageStoreError::invalid_input);
     bool found = false;
     const u32 order_index = find_order_index(store, id, &found);
     return found ? result_from_slot(store, store.order[order_index], order_index, false)
@@ -298,26 +272,19 @@ void message_store_delete_at(MessageStore* store, u32 order_index) noexcept {
 }
 
 bool message_store_delete(MessageStore* store, u64 id) noexcept {
-    if (id == 0)
-        return false;
+    if (id == 0) return false;
     bool found = false;
     const u32 order_index = find_order_index(*store, id, &found);
-    if (found)
-        message_store_delete_at(store, order_index);
+    if (found) message_store_delete_at(store, order_index);
     return found;
 }
 
 bool message_store_set_delivery(MessageStore* store, u64 id, MessageDeliveryState delivery) noexcept {
-    if (id == 0)
-        return false;
+    if (id == 0) return false;
     const MessageStoreResult found = message_store_find(*store, id);
-    if (!found.ok()) {
-        return false;
-    }
+    if (!found.ok()) return false;
     MessageRecord& record = store->records[found.handle.slot];
-    if (record.delivery == delivery) {
-        return true;
-    }
+    if (record.delivery == delivery) return true;
     record.delivery = delivery;
     saturating_increment(record.revision);
     ++store->updated;
@@ -325,9 +292,7 @@ bool message_store_set_delivery(MessageStore* store, u64 id, MessageDeliveryStat
 }
 
 bool message_store_set_presentation_flags(MessageStore* store, MessageHandle handle, u32 flags) noexcept {
-    if (!message_store_resolve(*store, handle)) {
-        return false;
-    }
+    if (!message_store_resolve(*store, handle)) return false;
     MessageRecord& record = store->records[handle.slot];
     if (record.presentation_flags != flags) {
         record.presentation_flags = static_cast<u8>(flags);
@@ -342,15 +307,13 @@ bool message_store_set_presentation_flags(MessageStore* store, u64 id, u32 flags
 
 const MessageRecord* message_store_resolve(const MessageStore& store, MessageHandle handle) noexcept {
     // An uninitialized store has no capacity.
-    if (handle.generation == 0 || handle.slot >= store.capacity)
-        return nullptr;
+    if (handle.generation == 0 || handle.slot >= store.capacity) return nullptr;
     const MessageRecord& record = store.records[handle.slot];
     return record.occupied && record.generation == handle.generation ? &record : nullptr;
 }
 
 MessageHandle message_store_ordered_handle(const MessageStore& store, u32 order_index) noexcept {
-    if (order_index >= store.count)
-        return MessageHandle{~0u, 0};
+    if (order_index >= store.count) return MessageHandle{~0u, 0};
     const u32 slot = store.order[order_index];
     return MessageHandle{slot, store.records[slot].generation};
 }
@@ -376,8 +339,7 @@ void message_store_compact_in_place(MessageStore* store) noexcept {
     for (u32 index = 0; ordered && index < store->count; ++index) {
         const MessageRecord& record = store->records[store->order[index]];
         ordered = !record.content_bytes || record.content_offset >= previous_end;
-        if (record.content_bytes)
-            previous_end = record.content_offset + record.content_bytes;
+        if (record.content_bytes) previous_end = record.content_offset + record.content_bytes;
     }
     u32 write_offset = 0;
     if (ordered) {
@@ -397,8 +359,7 @@ void message_store_compact_in_place(MessageStore* store) noexcept {
                     (!next || record.content_offset < next->content_offset))
                     next = &record;
             }
-            if (!next)
-                break;
+            if (!next) break;
             source = next->content_offset + next->content_bytes;
             copy_bytes(store->text + write_offset, store->text + next->content_offset, next->content_bytes);
             next->content_offset = write_offset;
@@ -406,8 +367,7 @@ void message_store_compact_in_place(MessageStore* store) noexcept {
         }
         for (u32 index = 0; index < store->count; ++index) {
             MessageRecord& record = store->records[store->order[index]];
-            if (!record.content_bytes)
-                record.content_offset = write_offset;
+            if (!record.content_bytes) record.content_offset = write_offset;
         }
     }
     store->text_used = write_offset;

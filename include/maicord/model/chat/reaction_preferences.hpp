@@ -15,18 +15,11 @@ inline constexpr u32 kReactionPreferenceCollapsedGuildCapacity = 256;
 inline constexpr u32 kReactionPreferencePendingUseCapacity = 128;
 inline constexpr u32 kReactionPreferenceFavoriteEditCapacity = kReactionPreferenceFavoriteCapacity;
 
-enum class ReactionPreferenceError : u8 {
-    none,
-    invalid_input,
-    capacity,
-};
+enum class ReactionPreferenceError : u8 { none, invalid_input, capacity };
 
 // Reaction-picker and composer frecency live in separate settings
 // groups (emoji_reaction_frecency and emoji_frecency) with different scoring.
-enum class ReactionPreferenceKind : u8 {
-    reaction,
-    message,
-};
+enum class ReactionPreferenceKind : u8 { reaction, message };
 inline constexpr u32 kReactionPreferenceKindCount = 2;
 
 // Exactly one identity: a custom emoji snowflake or a Unicode catalog index.
@@ -34,9 +27,7 @@ struct ReactionEmojiRef {
     u64 custom_id;
     u16 catalog_index;
 
-    constexpr bool custom() const noexcept {
-        return custom_id != 0;
-    }
+    constexpr bool custom() const noexcept { return custom_id != 0; }
     constexpr bool valid() const noexcept {
         return (custom_id != 0) != (catalog_index != kReactionPreferenceInvalidCatalogIndex);
     }
@@ -45,9 +36,7 @@ struct ReactionEmojiRef {
     }
 };
 
-constexpr ReactionEmojiRef reaction_emoji_unicode(u16 catalog_index) noexcept {
-    return {0, catalog_index};
-}
+constexpr ReactionEmojiRef reaction_emoji_unicode(u16 catalog_index) noexcept { return {0, catalog_index}; }
 constexpr ReactionEmojiRef reaction_emoji_custom(u64 id) noexcept {
     return {id, kReactionPreferenceInvalidCatalogIndex};
 }
@@ -114,9 +103,7 @@ struct ReactionPreferenceStore {
 struct ReactionPreferenceResult {
     ReactionPreferenceError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ReactionPreferenceError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ReactionPreferenceError::none; }
 };
 
 // Zero initialize; a live guild bank must be released before reset.

@@ -32,8 +32,7 @@ const MessageRichRecord* message_rich_store_find_next(const MessageRichStore& st
 // it is resident at message_revision.
 static MessageRichRecord* dimension_target(MessageRichStore* store, u64 message_id, u32 message_revision,
                                            bool snapshot) noexcept {
-    if (!store || !store->records || !store->order || !message_id || !message_revision)
-        return nullptr;
+    if (!store || !store->records || !store->order || !message_id || !message_revision) return nullptr;
     const SearchResult search = find_record(*store, message_id);
     if (!search.found || (snapshot && !message_rich_store_snapshot_of(*store, store->records[search.slot])))
         return nullptr;
@@ -45,14 +44,12 @@ static MessageRichRecord* dimension_target(MessageRichStore* store, u64 message_
 bool message_rich_store_set_attachment_dimensions(MessageRichStore* store, u64 message_id,
                                                   u32 message_revision, u64 attachment_id, u32 width,
                                                   u32 height, bool* changed, bool snapshot) noexcept {
-    if (!changed)
-        return false;
+    if (!changed) return false;
     *changed = false;
     MessageRichRecord* target = attachment_id && width && height
                                     ? dimension_target(store, message_id, message_revision, snapshot)
                                     : nullptr;
-    if (!target)
-        return false;
+    if (!target) return false;
     MessageRichRecord& record = *target;
     for (u32 index = 0; index < record.attachment_count; ++index) {
         MessageRichAttachment& attachment = record.attachments[index];
@@ -72,13 +69,10 @@ bool message_rich_store_set_attachment_dimensions(MessageRichStore* store, u64 m
 bool message_rich_store_set_embed_dimensions(MessageRichStore* store, u64 message_id, u32 message_revision,
                                              u32 embed_index, MessageRichEmbedMediaSlot slot, u32 width,
                                              u32 height, bool* changed, bool snapshot) noexcept {
-    if (!changed)
-        return false;
     *changed = false;
     MessageRichRecord* target =
         width && height ? dimension_target(store, message_id, message_revision, snapshot) : nullptr;
-    if (!target || embed_index >= target->embed_count)
-        return false;
+    if (!target || embed_index >= target->embed_count) return false;
     MessageRichRecord& record = *target;
     auto& embed = record.embeds[embed_index];
     MessageRichEmbedMedia* media = slot == MessageRichEmbedMediaSlot::image       ? &embed.image
@@ -96,9 +90,7 @@ bool message_rich_store_set_embed_dimensions(MessageRichStore* store, u64 messag
 }
 
 bool message_rich_store_delete(MessageRichStore* store, u64 message_id) noexcept {
-    if (message_id == 0) {
-        return false;
-    }
+    if (message_id == 0) return false;
     const SearchResult search = find_record(*store, message_id);
     return !search.found || erase_slot(store, search.order_index, search.slot);
 }
@@ -152,15 +144,13 @@ struct PackStringContext {
 
 bool pack_string(void* opaque, MessageRichString* value) noexcept {
     auto* context = static_cast<PackStringContext*>(opaque);
-    if (value->bytes == 0)
-        return value->offset == 0;
+    if (value->bytes == 0) return value->offset == 0;
     const MessageRichStore& store = *context->store;
     const u32 base = bank_base(store);
     if (value->offset < base || value->offset > base + store.text_used ||
         value->bytes > base + store.text_used - value->offset || value->bytes > ~0u - context->cursor)
         return false;
-    if (context->cursor + value->bytes > context->capacity)
-        return false;
+    if (context->cursor + value->bytes > context->capacity) return false;
     copy_bytes(context->output + context->cursor, store.text + value->offset, value->bytes);
     value->offset = context->cursor;
     context->cursor += value->bytes;
@@ -175,8 +165,7 @@ inline bool write_items(const MessageRichRecord& source, u8** cursor, PackString
         const u8* from = static_cast<const u8*>(block_of(source, kind));
         for (u32 index = 0, count = count_of(source, kind); index < count; ++index, from += kItemBytes[kind]) {
             copy_bytes(item, from, kItemBytes[kind]);
-            if (!walk_item(kind, item, pack_string, strings))
-                return false;
+            if (!walk_item(kind, item, pack_string, strings)) return false;
             copy_bytes(*cursor, item, kItemBytes[kind]);
             *cursor += kItemBytes[kind];
         }
@@ -202,8 +191,7 @@ bool pack_record(const MessageRichStore& store, const MessageRichRecord& source,
         *written = fixed + static_cast<u32>(string_bytes);
         return true;
     }
-    if (fixed > capacity)
-        return false;
+    if (fixed > capacity) return false;
     MessageRichRecord copy;
     copy_bytes(&copy, &source, kRichHead);
     copy_bytes(reinterpret_cast<u8*>(&copy) + kRichTailBegin, reinterpret_cast<const u8*>(&source) + kRichTailBegin,
@@ -213,8 +201,7 @@ bool pack_record(const MessageRichStore& store, const MessageRichRecord& source,
     copy.forwarded_snapshot_slot = 0;
     PackStringContext strings{&store, output + fixed, capacity - fixed, 0};
     u8* cursor = output + sizeof(PackedRichHeader);
-    if (!walk_head_strings(&copy, kRichFields, pack_string, &strings))
-        return false;
+    if (!walk_head_strings(&copy, kRichFields, pack_string, &strings)) return false;
     copy_bytes(cursor, &copy, kRichHead);
     cursor += kRichHead;
     copy_bytes(cursor, reinterpret_cast<const u8*>(&copy) + kRichTailBegin, kRichTail);
@@ -235,8 +222,7 @@ struct UnpackStringContext {
 
 bool unpack_string(void* opaque, MessageRichString* value) noexcept {
     auto* context = static_cast<UnpackStringContext*>(opaque);
-    if (value->bytes == 0)
-        return value->offset == 0;
+    if (value->bytes == 0) return value->offset == 0;
     if (value->offset > context->string_bytes || value->bytes > context->string_bytes - value->offset)
         return false;
     value->offset += context->destination;
@@ -248,8 +234,7 @@ bool unpack_string(void* opaque, MessageRichString* value) noexcept {
 inline bool parse_record(MessageRichStore* store, ConstSlice<u8> input, MessageRichRecord* record,
                   ConstSlice<u8>* strings, u32* consumed) noexcept {
     PackedRichHeader header{};
-    if (!input.data || input.count < kPackedRichMinimum)
-        return false;
+    if (!input.data || input.count < kPackedRichMinimum) return false;
     copy_bytes(&header, input.data, sizeof(header));
     if (header.bytes < kPackedRichMinimum || header.bytes > input.count || header.string_bytes > header.bytes)
         return false;
@@ -279,8 +264,7 @@ inline bool parse_record(MessageRichStore* store, ConstSlice<u8> input, MessageR
         const u32 count = count_of(*record, kind);
         bool fresh = false;
         void* block = fit_block(&store->side, kind, block_of(*record, kind), count, &fresh);
-        if (!block)
-            return false;
+        if (!block) return false;
         set_block(record, kind, block);
         cursor = read_items(cursor, block, count * kItemBytes[kind]);
     }
@@ -293,24 +277,18 @@ inline bool parse_record(MessageRichStore* store, ConstSlice<u8> input, MessageR
 
 bool message_rich_store_pack(const MessageRichStore& store, u64 message_id, Slice<u8> output,
                              u32* written) noexcept {
-    if (!written)
-        return false;
     *written = 0;
-    if (!store.records || !store.order || !store.text || message_id == 0)
-        return false;
+    if (!store.records || !store.order || !store.text || message_id == 0) return false;
     const SearchResult found = find_record(store, message_id);
-    if (!found.found)
-        return true;
+    if (!found.found) return true;
     const MessageRichRecord& outer = store.records[found.slot];
     const MessageRichRecord* child =
         outer.has_forwarded_snapshot ? message_rich_store_snapshot_of(store, outer) : nullptr;
-    if (outer.has_forwarded_snapshot && !child)
-        return false;
+    if (outer.has_forwarded_snapshot && !child) return false;
     u8* data = output.data && output.count ? output.data : nullptr;
     u32 cursor = sizeof(u32);
     u32 bytes = 0;
-    if (data && output.count < cursor)
-        return false;
+    if (data && output.count < cursor) return false;
     if (!pack_record(store, outer, data ? data + cursor : nullptr, data ? output.count - cursor : 0, &bytes))
         return false;
     cursor += bytes;
@@ -335,20 +313,17 @@ bool message_rich_store_unpack(MessageRichStore* store, u64 message_id, u32 mess
         !packed.data || packed.count < sizeof(u32))
         return false;
     const SearchResult search = find_record(*store, message_id);
-    if (search.found || store->count >= store->capacity)
-        return false;
+    if (search.found || store->count >= store->capacity) return false;
     u32 flags = 0;
     copy_bytes(&flags, packed.data, sizeof(flags));
-    if (flags > 1u)
-        return false;
+    if (flags > 1u) return false;
     const bool has_child = flags != 0;
     const u32 parts = has_child ? 2u : 1u;
     PackedRichHeader headers[2]{};
     u32 cursor = sizeof(u32);
     u32 string_total = 0;
     for (u32 index = 0; index < parts; ++index) {
-        if (packed.count - cursor < sizeof(PackedRichHeader))
-            return false;
+        if (packed.count - cursor < sizeof(PackedRichHeader)) return false;
         copy_bytes(&headers[index], packed.data + cursor, sizeof(PackedRichHeader));
         if (headers[index].bytes < kPackedRichMinimum || headers[index].bytes > packed.count - cursor)
             return false;
@@ -356,8 +331,7 @@ bool message_rich_store_unpack(MessageRichStore* store, u64 message_id, u32 mess
         string_total += headers[index].string_bytes;
     }
     const u32 capacity = bank_capacity(*store);
-    if (cursor != packed.count || store->text_used > capacity || string_total > capacity)
-        return false;
+    if (cursor != packed.count || store->text_used > capacity || string_total > capacity) return false;
     if (string_total > capacity - store->text_used &&
         (!compact_excluding(store, 0, false, 0) || string_total > capacity - store->text_used))
         return false;
@@ -367,14 +341,11 @@ bool message_rich_store_unpack(MessageRichStore* store, u64 message_id, u32 mess
     for (;;) {
         slots[0] = free_slot(*store, from, 0xFFFFu);
         slots[1] = has_child && slots[0] != 0xFFFFu ? free_slot(*store, slots[0] + 1u, slots[0]) : 0;
-        if (slots[0] != 0xFFFFu && slots[1] != 0xFFFFu)
-            break;
-        if (!extend_records(store))
-            return false;
+        if (slots[0] != 0xFFFFu && slots[1] != 0xFFFFu) break;
+        if (!extend_records(store)) return false;
     }
     const auto abandon = [&](u32 count) noexcept {
-        for (u32 index = 0; index < count; ++index)
-            reset_slot(store, &store->records[slots[index]]);
+        for (u32 index = 0; index < count; ++index) reset_slot(store, &store->records[slots[index]]);
         return false;
     };
     const u32 base = bank_base(*store);
@@ -398,17 +369,14 @@ bool message_rich_store_unpack(MessageRichStore* store, u64 message_id, u32 mess
         destination += strings.count;
         cursor += consumed;
     }
-    for (u32 index = 0; index < parts; ++index)
-        store->records[slots[index]].occupied = true;
+    for (u32 index = 0; index < parts; ++index) store->records[slots[index]].occupied = true;
     store->text_used = destination - base;
     sorted_insert_gap(store->order, store->count, search.order_index);
     store->order[search.order_index] = static_cast<u16>(slots[0]);
     ++store->count;
-    if (has_child)
-        ++store->snapshot_count;
+    if (has_child) ++store->snapshot_count;
     ++store->updated;
-    if (slot_hint)
-        *slot_hint = slots[has_child ? 1 : 0] + 1u;
+    if (slot_hint) *slot_hint = slots[has_child ? 1 : 0] + 1u;
     return true;
 }
 #pragma clang attribute pop

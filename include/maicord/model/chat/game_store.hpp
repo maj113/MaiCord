@@ -59,7 +59,6 @@ struct GameStore {
     Slice<GameSearchEntry> searches;
     u32 count;
     u32 search_count;
-    // Changes whenever a record or a search result changes.
     u32 revision;
     u64 clock;
 };
@@ -70,7 +69,6 @@ const GameRecord* game_store_find(const GameStore& store, u64 id) noexcept;
 Utf8View game_store_name(const GameStore& store, u64 id) noexcept;
 // Asks for a game: true when it is wanted now (new, or failed and due).
 bool game_store_want(GameStore* store, u64 id, u64 now_ms) noexcept;
-// True when a wanted game is waiting for a batch.
 bool game_store_batch_due(const GameStore& store) noexcept;
 // Moves up to ids.count wanted games to pending and lists them; returns how many (the caller sizes ids to at most
 // kGameLookupBatchMaximum).

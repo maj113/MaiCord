@@ -42,9 +42,7 @@ u32 find_role_index(const ChatStateStore& store, u64 guild_id, u64 role_id, bool
 
 u32 empty_guild_slot(const ChatStateStore& store) noexcept {
     for (u32 slot = store.guild_free_hint; slot < store.guild_capacity; ++slot) {
-        if (!store.guilds[slot].occupied) {
-            return slot;
-        }
+        if (!store.guilds[slot].occupied) return slot;
     }
     return store.guild_capacity;
 }
@@ -67,9 +65,7 @@ bool back_names(const ChatStateStore& store, u32 bank, u32 bytes) noexcept {
 u32 empty_channel_slot(const ChatStateStore& store) noexcept {
     const u32 limit = minimum(store.channel_capacity, store.channel_count + 1);
     for (u32 slot = store.channel_free_hint; slot < limit; ++slot) {
-        if (!store.channels[slot].occupied) {
-            return slot;
-        }
+        if (!store.channels[slot].occupied) return slot;
     }
     return store.channel_capacity;
 }
@@ -79,8 +75,7 @@ void open_order(u16* order, u32& count, u16& free_hint, u32 order_index, u32 slo
     sorted_insert_gap(order, count, order_index);
     order[order_index] = static_cast<u16>(slot);
     ++count;
-    if (slot == free_hint)
-        free_hint = static_cast<u16>(slot + 1);
+    if (slot == free_hint) free_hint = static_cast<u16>(slot + 1);
 }
 
 // Closes the gap at `order_index` of a sorted order table once its record is freed.
@@ -95,38 +90,39 @@ inline u32 active_name_base(const ChatStateStore& store) noexcept {
     return static_cast<u32>(store.active_name_bank) * store.name_bank_bytes;
 }
 
+// Visits every record that carries a name, in the order the names are laid out. False when an order entry lies past
+// its table (a loaded account image is not trusted) or `visit` returns false.
+template <typename Visit>
+__forceinline bool each_named_record(const ChatStateStore& store, Visit&& visit) noexcept {
+    for (u32 order = 0; order < store.guild_count; ++order)
+        if (store.guild_order[order] >= store.guild_capacity || !visit(store.guilds[store.guild_order[order]]))
+            return false;
+    for (u32 order = 0; order < store.channel_count; ++order)
+        if (store.channel_order[order] >= store.channel_capacity || !visit(store.channels[store.channel_order[order]]))
+            return false;
+    for (u32 index = 0; index < store.role_count; ++index)
+        if (!visit(store.roles[index])) return false;
+    return true;
+}
+
 bool compact_names(ChatStateStore* store) noexcept {
     const u8 target_bank = store->active_name_bank == 0 ? 1 : 0;
     const u32 target_base = static_cast<u32>(target_bank) * store->name_bank_bytes;
-    // Visits every record that carries a name, in the order the names are laid out.
-    const auto each_name = [&](auto&& visit) noexcept {
-        for (u32 order = 0; order < store->guild_count; ++order)
-            if (!visit(store->guilds[store->guild_order[order]]))
-                return false;
-        for (u32 order = 0; order < store->channel_count; ++order)
-            if (!visit(store->channels[store->channel_order[order]]))
-                return false;
-        for (u32 index = 0; index < store->role_count; ++index)
-            if (!visit(store->roles[index]))
-                return false;
-        return true;
-    };
     // Back the target bank for every live name before moving any of them.
     u64 live = 0;
-    each_name([&](auto& record) noexcept {
+    each_named_record(*store, [&](auto& record) noexcept {
         live += record.name_bytes;
         return true;
     });
     if (live > store->name_bank_bytes || !back_names(*store, target_bank, static_cast<u32>(live)))
         return false;
     u32 used = 0;
-    if (!each_name([&](auto& record) noexcept {
+    if (!each_named_record(*store, [&](auto& record) noexcept {
             if (record.name_bytes == 0) {
                 record.name_offset = 0;
                 return true;
             }
-            if (record.name_bytes > store->name_bank_bytes - used)
-                return false;
+            if (record.name_bytes > store->name_bank_bytes - used) return false;
             copy_bytes(store->names + target_base + used, store->names + record.name_offset, record.name_bytes);
             record.name_offset = target_base + used;
             used += record.name_bytes;
@@ -146,11 +142,9 @@ bool allocate_name(ChatStateStore* store, Utf8View name, u32* offset) noexcept {
         return true;
     }
     if (name.bytes > store->name_bank_bytes - store->name_used &&
-        (!compact_names(store) || name.bytes > store->name_bank_bytes - store->name_used)) {
+        (!compact_names(store) || name.bytes > store->name_bank_bytes - store->name_used))
         return false;
-    }
-    if (!back_names(*store, store->active_name_bank, store->name_used + name.bytes))
-        return false;
+    if (!back_names(*store, store->active_name_bank, store->name_used + name.bytes)) return false;
     *offset = active_name_base(*store) + store->name_used;
     copy_bytes(store->names + *offset, reinterpret_cast<const u8*>(name.data), name.bytes);
     store->name_used += name.bytes;
@@ -158,10 +152,7 @@ bool allocate_name(ChatStateStore* store, Utf8View name, u32* offset) noexcept {
 }
 
 bool name_equals(const ChatStateStore& store, u32 offset, u16 bytes, Utf8View name) noexcept {
-    if (bytes != name.bytes) {
-        return false;
-    }
-    return bytes_equal(store.names + offset, name.data, name.bytes);
+    return bytes == name.bytes && bytes_equal(store.names + offset, name.data, name.bytes);
 }
 
 Utf8View stored_name(const ChatStateStore& store, bool present, u32 offset, u32 bytes) noexcept {
@@ -181,8 +172,7 @@ struct NamePreflight {
 
 // Whether a live name lies in the used part of the active bank. It adds the name's bytes to *live.
 bool live_name_valid(const ChatStateStore& store, u32* live, u32 offset, u32 bytes) noexcept {
-    if (bytes == 0)
-        return true;
+    if (bytes == 0) return true;
     const u32 base = active_name_base(store);
     if (offset < base || offset - base > store.name_used || bytes > store.name_used - (offset - base) ||
         bytes > store.name_bank_bytes - *live)
@@ -207,8 +197,7 @@ bool preflight_header(const ChatStateStore& store) noexcept {
 // a compaction sets name_used to the live bytes and name_wasted to zero. So the live bytes are their difference,
 // and a batch that appends without a compaction needs no walk over every name.
 bool preflight_names(const ChatStateStore& store, NamePreflight* budget) noexcept {
-    if (!preflight_header(store) || store.name_wasted > store.name_used)
-        return false;
+    if (!preflight_header(store) || store.name_wasted > store.name_used) return false;
     *budget = NamePreflight{store.name_used, store.name_used - store.name_wasted, store.name_used, false};
     return true;
 }
@@ -217,26 +206,11 @@ bool preflight_names(const ChatStateStore& store, NamePreflight* budget) noexcep
 // bank, and their bytes must be the live bytes that the budget took from the counters.
 bool live_names_valid(const ChatStateStore& store) noexcept {
     u32 live = 0;
-    for (u32 order = 0; order < store.guild_count; ++order) {
-        if (store.guild_order[order] >= store.guild_capacity)
-            return false;
-        const auto& record = store.guilds[store.guild_order[order]];
-        if (!live_name_valid(store, &live, record.name_offset, record.name_bytes))
-            return false;
-    }
-    for (u32 order = 0; order < store.channel_count; ++order) {
-        if (store.channel_order[order] >= store.channel_capacity)
-            return false;
-        const auto& record = store.channels[store.channel_order[order]];
-        if (!live_name_valid(store, &live, record.name_offset, record.name_bytes))
-            return false;
-    }
-    for (u32 index = 0; index < store.role_count; ++index) {
-        const auto& role = store.roles[index];
-        if (!live_name_valid(store, &live, role.name_offset, role.name_bytes))
-            return false;
-    }
-    return live == store.name_used - store.name_wasted;
+    return each_named_record(store,
+                             [&](const auto& record) noexcept {
+                                 return live_name_valid(store, &live, record.name_offset, record.name_bytes);
+                             }) &&
+           live == store.name_used - store.name_wasted;
 }
 
 inline ChatStateStoreError preflight_channel_slot(const ChatStateStore& store, u64 id, bool* found,
@@ -245,23 +219,19 @@ inline ChatStateStoreError preflight_channel_slot(const ChatStateStore& store, u
     while (count != 0) {
         const u32 step = count / 2, current = first + step;
         const u32 current_slot = store.channel_order[current];
-        if (current_slot >= store.channel_capacity)
-            return ChatStateStoreError::invalid_input;
+        if (current_slot >= store.channel_capacity) return ChatStateStoreError::invalid_input;
         const u64 current_id = store.channels[current_slot].id;
         if (current_id < id) {
             first = current + 1;
             count -= step + 1;
-        } else
-            count = step;
+        } else count = step;
     }
     *found = false;
     if (first < store.channel_count) {
         const u32 candidate = store.channel_order[first];
-        if (candidate >= store.channel_capacity)
-            return ChatStateStoreError::invalid_input;
+        if (candidate >= store.channel_capacity) return ChatStateStoreError::invalid_input;
         if (store.channels[candidate].id == id) {
-            if (!store.channels[candidate].occupied)
-                return ChatStateStoreError::invalid_input;
+            if (!store.channels[candidate].occupied) return ChatStateStoreError::invalid_input;
             *found = true;
             *slot = candidate;
             return ChatStateStoreError::none;
@@ -279,17 +249,14 @@ ChatStateStoreError preflight_replace_name(const ChatStateStore& store, NamePref
                                            u16 old_bytes, Utf8View name) noexcept {
     if (name.bytes == 0 || name_equals(store, old_offset, old_bytes, name))
         return ChatStateStoreError::none;
-    if (old_bytes > budget->live)
-        return ChatStateStoreError::name_capacity;
+    if (old_bytes > budget->live) return ChatStateStoreError::name_capacity;
     // Allocation precedes retiring the old name, as allocate_name does.
     if (name.bytes > store.name_bank_bytes - budget->used) {
-        if (!budget->compacts && !live_names_valid(store))
-            return ChatStateStoreError::invalid_input;
+        if (!budget->compacts && !live_names_valid(store)) return ChatStateStoreError::invalid_input;
         budget->used = budget->live;
         budget->compacts = true;
     }
-    if (name.bytes > store.name_bank_bytes - budget->used)
-        return ChatStateStoreError::name_capacity;
+    if (name.bytes > store.name_bank_bytes - budget->used) return ChatStateStoreError::name_capacity;
     budget->used += name.bytes;
     budget->peak = maximum(budget->peak, budget->used);
     budget->live = budget->live - old_bytes + name.bytes;
@@ -325,10 +292,7 @@ u8 store_asset_hash(char (&field)[kGuildIconHashMaximumBytes], Utf8View hash) no
 }
 
 inline bool guild_icon_equals(const GuildRecord& record, Utf8View hash) noexcept {
-    if (record.icon_hash_bytes != hash.bytes) {
-        return false;
-    }
-    return bytes_equal(record.icon_hash, hash.data, hash.bytes);
+    return record.icon_hash_bytes == hash.bytes && bytes_equal(record.icon_hash, hash.data, hash.bytes);
 }
 
 // The list that holds a guild's channels: the guild record's own, the private list for guild 0, else the
@@ -342,10 +306,8 @@ inline ChannelList& channel_list_of(ChatStateStore* store, u64 guild_id) noexcep
 }
 
 void append_channel(ChatStateStore* store, ChannelList& list, u16 link) noexcept {
-    if (list.tail)
-        store->channels[list.tail - 1].guild_next = link;
-    else
-        list.head = link;
+    if (list.tail) store->channels[list.tail - 1].guild_next = link;
+    else list.head = link;
     list.tail = link;
 }
 
@@ -360,8 +322,7 @@ void link_channel(ChatStateStore* store, ChannelList& list, u32 slot) noexcept {
     }
     // The tail has a larger ID, so the walk stops before the end.
     u16* at = &list.head;
-    while (store->channels[*at - 1].id < channel.id)
-        at = &store->channels[*at - 1].guild_next;
+    while (store->channels[*at - 1].id < channel.id) at = &store->channels[*at - 1].guild_next;
     channel.guild_next = *at;
     *at = link;
 }
@@ -376,8 +337,7 @@ inline void unlink_channel(ChatStateStore* store, ChannelList& list, u32 slot) n
     }
     *at = store->channels[slot].guild_next;
     store->channels[slot].guild_next = 0;
-    if (list.tail == link)
-        list.tail = previous;
+    if (list.tail == link) list.tail = previous;
 }
 
 void reverse_channels(ChatStateStore* store, ChannelList& list) noexcept {
@@ -394,7 +354,6 @@ void reverse_channels(ChatStateStore* store, ChannelList& list) noexcept {
     list.head = previous;
 }
 
-// Moves the detached channels of a new guild record into its list, in their order.
 inline void adopt_channels(ChatStateStore* store, GuildRecord& guild) noexcept {
     ChannelList& detached = store->detached_channel_list;
     u16* at = &detached.head;
@@ -409,8 +368,7 @@ inline void adopt_channels(ChatStateStore* store, GuildRecord& guild) noexcept {
         const u16 link = *at;
         *at = channel.guild_next;
         channel.guild_next = 0;
-        if (detached.tail == link)
-            detached.tail = previous;
+        if (detached.tail == link) detached.tail = previous;
         append_channel(store, guild.channel_list, link);
     }
 }
@@ -425,8 +383,7 @@ bool better_channel(const ChatStateStore& state, const ChannelRecord& candidate,
     if (channel_is_private(candidate.type) && channel_is_private(current.type)) {
         const u64 left = private_channel_recency(candidate.id, candidate.last_message_id);
         const u64 right = private_channel_recency(current.id, current.last_message_id);
-        if (left != right)
-            return left > right;
+        if (left != right) return left > right;
         const auto* a = state.private_channels
                             ? private_channel_store_find(*state.private_channels, candidate.id)
                             : nullptr;
@@ -436,17 +393,11 @@ bool better_channel(const ChatStateStore& state, const ChannelRecord& candidate,
         const u64 a_order = a ? a->sort_sequence : 0, b_order = b ? b->sort_sequence : 0;
         return a_order != b_order ? a_order > b_order : candidate.id < current.id;
     }
-    if (candidate.guild_id != current.guild_id) {
-        return candidate.guild_id < current.guild_id;
-    }
+    if (candidate.guild_id != current.guild_id) return candidate.guild_id < current.guild_id;
     const u32 candidate_rank = candidate.type == 0 || candidate.type == 5 ? 0u : 1u;
     const u32 current_rank = current.type == 0 || current.type == 5 ? 0u : 1u;
-    if (candidate_rank != current_rank) {
-        return candidate_rank < current_rank;
-    }
-    if (candidate.position != current.position) {
-        return candidate.position < current.position;
-    }
+    if (candidate_rank != current_rank) return candidate_rank < current_rank;
+    if (candidate.position != current.position) return candidate.position < current.position;
     return candidate.id < current.id;
 }
 
@@ -465,12 +416,9 @@ const ChannelRecord* best_channel(const ChatStateStore& store, u64 guild_id,
         // from the call view, a link or an explicit selection.
         if ((guild_id != 0 && candidate.guild_id != guild_id) ||
             (private_only && !channel_is_private(candidate.type)) || channel_is_voice_chat(candidate.type) ||
-            !selectable_channel(store, candidate)) {
+            !selectable_channel(store, candidate))
             return;
-        }
-        if (!selected || better_channel(store, candidate, *selected)) {
-            selected = &candidate;
-        }
+        if (!selected || better_channel(store, candidate, *selected)) selected = &candidate;
     };
     // better_channel is a total order, so the visit order does not change the result. Guild 0 gives the private
     // list.
@@ -488,16 +436,12 @@ const ChannelRecord* best_channel(const ChatStateStore& store, u64 guild_id,
 bool set_selection(ChatStateStore* store, const ChannelRecord* channel) noexcept {
     const u64 guild_id = channel ? channel->guild_id : 0;
     const u64 channel_id = channel ? channel->id : 0;
-    if (guild_id == store->selected_guild_id && channel_id == store->selected_channel_id) {
-        return false;
-    }
+    if (guild_id == store->selected_guild_id && channel_id == store->selected_channel_id) return false;
     read_state_leave_channel(store, store->selected_channel_id);
     store->selected_guild_id = guild_id;
     store->selected_channel_id = channel_id;
-    if (channel)
-        store->home_selected = channel_is_private(channel->type);
-    if (channel && store->home_selected)
-        store->last_private_channel_id = channel_id;
+    if (channel) store->home_selected = channel_is_private(channel->type);
+    if (channel && store->home_selected) store->last_private_channel_id = channel_id;
     saturating_increment(store->selection_revision);
     return true;
 }
@@ -518,8 +462,7 @@ bool chat_state_store_initialize(ChatStateStore* store, Slice<GuildRecord> guild
     store->name_bank_bytes = double_buffered_names.count / 2;
     store->channel_backed_count = channels.count;
     store->name_backed_bytes[0] = store->name_backed_bytes[1] = store->name_bank_bytes;
-    if (zeroed)
-        return true;
+    if (zeroed) return true;
     for (u32 index = 0; index < guilds.count; ++index) {
         reset_value<GuildRecord>(&guilds[index]);
         guild_order[index] = 0xFFFF;
@@ -551,20 +494,15 @@ static bool merge_guild_settings(GuildSettings* out, const GuildSettings& in) no
                              (!(out->known & guild_settings_mfa_level) || out->mfa_level != in.mfa_level);
     const bool quarantine_changed = (in.known & guild_settings_self_quarantine) &&
                                    guild_self_quarantined(*out) != guild_self_quarantined(in);
-    if (in.known & guild_settings_mfa_level)
-        out->mfa_level = in.mfa_level;
-    if (in.known & guild_settings_verification_level)
-        out->verification_level = in.verification_level;
+    if (in.known & guild_settings_mfa_level) out->mfa_level = in.mfa_level;
+    if (in.known & guild_settings_verification_level) out->verification_level = in.verification_level;
     if (in.known & guild_settings_default_notifications)
         out->default_message_notifications = in.default_message_notifications;
     if (in.known & guild_settings_explicit_content_filter)
         out->explicit_content_filter = in.explicit_content_filter;
-    if (in.known & guild_settings_system_channel)
-        out->system_channel_id = in.system_channel_id;
-    if (in.known & guild_settings_afk_channel)
-        out->afk_channel_id = in.afk_channel_id;
-    if (in.known & guild_settings_afk_timeout)
-        out->afk_timeout_seconds = in.afk_timeout_seconds;
+    if (in.known & guild_settings_system_channel) out->system_channel_id = in.system_channel_id;
+    if (in.known & guild_settings_afk_channel) out->afk_channel_id = in.afk_channel_id;
+    if (in.known & guild_settings_afk_timeout) out->afk_timeout_seconds = in.afk_timeout_seconds;
     if (in.known & guild_settings_self_timeout)
         out->self_communication_disabled_until = in.self_communication_disabled_until;
     if (in.known & guild_settings_self_member)
@@ -588,24 +526,21 @@ ChatStateStoreResult chat_state_store_upsert_guild(ChatStateStore* store,
     if (!store || !store->guilds || input.id == 0 || !valid_name(input.name) || input.nsfw_level > 3 ||
         (input.settings && !guild_settings_valid(*input.settings)) ||
         (!input.nsfw_level_known && input.nsfw_level) || input.kind == GuildMutationKind::remove ||
-        (input.icon_known && !asset_hash_valid(input.icon_hash))) {
+        (input.icon_known && !asset_hash_valid(input.icon_hash)))
         return state_error(ChatStateStoreError::invalid_input);
-    }
     bool found = false;
     const u32 order_index = find_guild_order(*store, input.id, &found);
     u32 slot = found ? store->guild_order[order_index] : empty_guild_slot(*store);
-    if (!found && (store->guild_count >= store->guild_capacity || slot >= store->guild_capacity)) {
+    if (!found && (store->guild_count >= store->guild_capacity || slot >= store->guild_capacity))
         return state_error(ChatStateStoreError::guild_capacity);
-    }
     GuildRecord& record = store->guilds[slot];
     const bool replace_name =
         input.name.bytes != 0 &&
         (!found || !name_equals(*store, record.name_offset, record.name_bytes, input.name));
     const bool replace_icon = input.icon_known && (!found || !guild_icon_equals(record, input.icon_hash));
     u32 name_offset = record.name_offset;
-    if (replace_name && !allocate_name(store, input.name, &name_offset)) {
+    if (replace_name && !allocate_name(store, input.name, &name_offset))
         return state_error(ChatStateStoreError::name_capacity);
-    }
     if (!found) {
         open_order(store->guild_order, store->guild_count, store->guild_free_hint, order_index, slot);
         const u16 generation = next_generation(record.generation);
@@ -630,14 +565,11 @@ ChatStateStoreResult chat_state_store_upsert_guild(ChatStateStore* store,
     if (input.banner_known)
         record.banner_hash_bytes =
             store_asset_hash(record.banner_hash, asset_hash_valid(input.banner_hash) ? input.banner_hash : Utf8View{});
-    if (input.owner_id != 0) {
-        record.owner_id = input.owner_id;
-    }
+    if (input.owner_id != 0) record.owner_id = input.owner_id;
     if (input.kind == GuildMutationKind::unavailable)
         chat_state_store_invalidate_thread_authority(store, input.id);
     record.unavailable = input.kind == GuildMutationKind::unavailable;
-    if (record.unavailable)
-        chat_state_store_recompute_guild_permissions(store, input.id);
+    if (record.unavailable) chat_state_store_recompute_guild_permissions(store, input.id);
     if (input.upload_features_known) {
         record.upload_features = input.upload_features;
         store->role_style_mutations += record.enhanced_role_colors != input.enhanced_role_colors;
@@ -650,6 +582,11 @@ ChatStateStoreResult chat_state_store_upsert_guild(ChatStateStore* store,
     const bool permissions_changed = input.settings && merge_guild_settings(&record.settings, *input.settings);
     saturating_increment(record.revision);
     ++store->guild_mutations;
+    // The join time moves the read baseline of the guild's channels without a read state.
+    if (input.joined_seconds && input.joined_seconds != record.joined_seconds) {
+        record.joined_seconds = input.joined_seconds;
+        recount_guild_activity(store, &record);
+    }
     if (permissions_changed && found && !record.unavailable)
         chat_state_store_recompute_guild_permissions(store, input.id);
     const bool changed = chat_state_store_select_default(store);
@@ -659,8 +596,7 @@ ChatStateStoreResult chat_state_store_upsert_guild(ChatStateStore* store,
 bool chat_state_store_set_guild_settings(ChatStateStore* store, u64 guild_id,
                                             const GuildSettings& settings) noexcept {
     const auto* found = store ? chat_state_store_find_guild(*store, guild_id) : nullptr;
-    if (!found || !guild_settings_valid(settings))
-        return false;
+    if (!found || !guild_settings_valid(settings)) return false;
     auto& record = store->guilds[found - store->guilds];
     const bool permissions_changed = merge_guild_settings(&record.settings, settings);
     saturating_increment(record.revision);
@@ -677,7 +613,6 @@ bool chat_state_store_set_self_timeout(ChatStateStore* store, u64 guild_id, u64 
     return chat_state_store_set_guild_settings(store, guild_id, settings);
 }
 
-// The guild's record slot and its name in the batch's name budget.
 static ChatStateStoreError preflight_guild_name(const ChatStateStore& store, const GuildInput& guild,
                                                 NamePreflight* budget) noexcept {
     bool found = false;
@@ -714,15 +649,13 @@ ChatStateStoreError chat_state_store_preflight_guild_role_update(const ChatState
         bool retained = false;
         for (u32 incoming = 0; incoming < role_count; ++incoming) {
             RoleInput input{};
-            if (!read_role(context, incoming, &input))
-                return ChatStateStoreError::invalid_input;
+            if (!read_role(context, incoming, &input)) return ChatStateStoreError::invalid_input;
             if (input.id == role.id) {
                 retained = true;
                 break;
             }
         }
-        if (!retained)
-            budget.live -= role.name_bytes;
+        if (!retained) budget.live -= role.name_bytes;
     }
     if (store.roles && role_count > store.role_capacity - (store.role_count - old_roles))
         return ChatStateStoreError::role_capacity;
@@ -731,8 +664,7 @@ ChatStateStoreError chat_state_store_preflight_guild_role_update(const ChatState
         if (!read_role(context, index, &input) || input.guild_id != guild.id)
             return ChatStateStoreError::invalid_input;
         // Without permission backing, role writes are accepted as no-ops.
-        if (!store.roles)
-            continue;
+        if (!store.roles) continue;
         const auto* old = chat_state_store_find_role(store, guild.id, input.id);
         if (const auto error = preflight_replace_name(store, &budget, old ? old->name_offset : 0,
                                                       old ? old->name_bytes : u16{0}, input.name);
@@ -790,8 +722,7 @@ ChatStateStoreError chat_state_store_preflight_guild_create(
             channel_is_private(input.type))
             return ChatStateStoreError::invalid_input;
         const auto* old = chat_state_store_find_channel(store, input.id);
-        if (old && old->guild_id != guild.id)
-            return ChatStateStoreError::invalid_input;
+        if (old && old->guild_id != guild.id) return ChatStateStoreError::invalid_input;
         if (const auto error = preflight_replace_name(store, &budget, 0, 0, input.name);
             error != ChatStateStoreError::none)
             return error;
@@ -811,16 +742,13 @@ static bool channel_input_invalid(const ChannelInput& input) noexcept {
 
 ChatStateStoreError chat_state_store_preflight_channel(const ChatStateStore& store,
                                                              const ChannelInput& input) noexcept {
-    if (!preflight_header(store) || channel_input_invalid(input))
-        return ChatStateStoreError::invalid_input;
+    if (!preflight_header(store) || channel_input_invalid(input)) return ChatStateStoreError::invalid_input;
     bool found = false;
     u32 slot = 0;
     const auto admission = preflight_channel_slot(store, input.id, &found, &slot);
-    if (admission != ChatStateStoreError::none)
-        return admission;
+    if (admission != ChatStateStoreError::none) return admission;
     const auto& old = store.channels[slot];
-    if (found && old.guild_id != input.guild_id)
-        return ChatStateStoreError::invalid_input;
+    if (found && old.guild_id != input.guild_id) return ChatStateStoreError::invalid_input;
     u32 target_live = 0;
     if (found && !live_name_valid(store, &target_live, old.name_offset, old.name_bytes))
         return ChatStateStoreError::invalid_input;
@@ -832,8 +760,7 @@ ChatStateStoreError chat_state_store_preflight_channel(const ChatStateStore& sto
         input.name.bytes <= store.name_bank_bytes - store.name_used)
         return ChatStateStoreError::none;
     NamePreflight budget{};
-    if (!preflight_names(store, &budget))
-        return ChatStateStoreError::invalid_input;
+    if (!preflight_names(store, &budget)) return ChatStateStoreError::invalid_input;
     return preflight_replace_name(store, &budget, found ? old.name_offset : 0,
                                   found ? old.name_bytes : u16{0}, input.name);
 }
@@ -847,27 +774,21 @@ ChatStateStoreError chat_state_store_preflight_channel_batch(const ChatStateStor
                                                                    ChannelInputRead read_channel,
                                                                    const void* context) noexcept {
     NamePreflight budget{};
-    if (!read_channel || !preflight_names(store, &budget))
-        return ChatStateStoreError::invalid_input;
+    if (!read_channel || !preflight_names(store, &budget)) return ChatStateStoreError::invalid_input;
     if (channel_count > store.channel_capacity || channel_count > kChatStateChannelBatchMaximum)
         return ChatStateStoreError::channel_capacity;
     u32 table = 2;
-    while (table < 2 * channel_count)
-        table *= 2;
+    while (table < 2 * channel_count) table *= 2;
     clear_bytes(g_batch_ids, table * static_cast<u32>(sizeof(u64)));
     u32 new_channels = 0;
     for (u32 index = 0; index < channel_count; ++index) {
         ChannelInput input{};
-        if (!read_channel(context, index, &input))
-            return ChatStateStoreError::invalid_input;
+        if (!read_channel(context, index, &input)) return ChatStateStoreError::invalid_input;
         const auto admission = chat_state_store_preflight_channel(store, input);
-        if (admission != ChatStateStoreError::none)
-            return admission;
+        if (admission != ChatStateStoreError::none) return admission;
         u32 at = static_cast<u32>((input.id * 0x9E3779B97F4A7C15ull) >> 40) & (table - 1);
-        while (g_batch_ids[at] != 0 && g_batch_ids[at] != input.id)
-            at = (at + 1) & (table - 1);
-        if (g_batch_ids[at] != 0)
-            return ChatStateStoreError::invalid_input;
+        while (g_batch_ids[at] != 0 && g_batch_ids[at] != input.id) at = (at + 1) & (table - 1);
+        if (g_batch_ids[at] != 0) return ChatStateStoreError::invalid_input;
         g_batch_ids[at] = input.id;
         const auto* old = chat_state_store_find_channel(store, input.id);
         if (!old && ++new_channels > store.channel_capacity - store.channel_count)
@@ -885,30 +806,25 @@ ChatStateStoreError chat_state_store_preflight_channel_batch(const ChatStateStor
 ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
                                                            const ChannelInput& input) noexcept {
     const bool private_channel = channel_is_private(input.type);
-    if (!store || !store->channels || channel_input_invalid(input)) {
+    if (!store || !store->channels || channel_input_invalid(input))
         return state_error(ChatStateStoreError::invalid_input);
-    }
     bool found = false;
     const u32 order_index = find_channel_order(*store, input.id, &found);
     if (!found && (store->channel_count >= store->channel_capacity ||
                    !back_channels(*store, store->channel_count + 1)))
         return state_error(ChatStateStoreError::channel_capacity);
     u32 slot = found ? store->channel_order[order_index] : empty_channel_slot(*store);
-    if (!found && slot >= store->channel_capacity) {
+    if (!found && slot >= store->channel_capacity)
         return state_error(ChatStateStoreError::channel_capacity);
-    }
     ChannelRecord& record = store->channels[slot];
-    if (found && record.guild_id != input.guild_id) {
-        return state_error(ChatStateStoreError::invalid_input);
-    }
+    if (found && record.guild_id != input.guild_id) return state_error(ChatStateStoreError::invalid_input);
     const ChannelActivity old = found ? channel_activity(*store, record) : ChannelActivity{};
     const bool replace_name =
         input.name.bytes != 0 &&
         (!found || !name_equals(*store, record.name_offset, record.name_bytes, input.name));
     u32 name_offset = record.name_offset;
-    if (replace_name && !allocate_name(store, input.name, &name_offset)) {
+    if (replace_name && !allocate_name(store, input.name, &name_offset))
         return state_error(ChatStateStoreError::name_capacity);
-    }
     if (!found) {
         open_order(store->channel_order, store->channel_count, store->channel_free_hint, order_index, slot);
         const u16 generation = next_generation(record.generation);
@@ -942,18 +858,13 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
     }
     record.guild_id = input.guild_id;
     record.parent_id = input.parent_id;
-    if (!channel_is_thread(input.type))
-        record.position = input.position;
-    else if (input.thread_join_seconds)
-        record.thread_join_seconds = input.thread_join_seconds;
+    if (!channel_is_thread(input.type)) record.position = input.position;
+    else if (input.thread_join_seconds) record.thread_join_seconds = input.thread_join_seconds;
     record.flags = input.flags;
     record.type = input.type;
-    if (!channel_is_voice_chat(input.type))
-        record.user_limit = 0;
-    else if (input.user_limit)
-        record.user_limit = static_cast<u16>(input.user_limit - 1);
-    if (input.rate_limit_known)
-        record.slowmode_code = slowmode_encode(input.rate_limit_per_user);
+    if (!channel_is_voice_chat(input.type)) record.user_limit = 0;
+    else if (input.user_limit) record.user_limit = static_cast<u16>(input.user_limit - 1);
+    if (input.rate_limit_known) record.slowmode_code = slowmode_encode(input.rate_limit_per_user);
     // Codes 1..4 (hour, day, three days, week) map to the record's two bits.
     if (input.default_archive_code)
         record.default_archive = static_cast<u8>(input.default_archive_code == 4   ? 3
@@ -970,8 +881,7 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
     if (input.thread_self_joined_known) {
         record.thread_self_joined = input.thread_self_joined;
         record.thread_self_joined_known = true;
-        if (!input.thread_self_joined && channel_is_thread(record.type))
-            record.thread_join_seconds = 0;
+        if (!input.thread_self_joined && channel_is_thread(record.type)) record.thread_join_seconds = 0;
     }
     if (input.thread_active_known && channel_is_thread(record.type)) {
         record.thread_listed_active = input.thread_listed_active;
@@ -990,8 +900,7 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
         // A thread has no overwrites: its parent's permissions resolve it without a guild recompute.
         ++store->permission_mutations;
     }
-    if (input.member_list_id_known)
-        record.member_list_id = input.member_list_id;
+    if (input.member_list_id_known) record.member_list_id = input.member_list_id;
     if (found && input.last_message_known && record.last_message_id != input.last_message_id) {
         record.last_message_id = input.last_message_id;
         if (input.last_message_id == 0 && !record.read_state_known) {
@@ -1001,8 +910,7 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
     }
     // A READY read entry may precede its channel. Reconcile it before the
     // insertion contributes activity to the guild, avoiding a transient badge.
-    if (!read_state_apply_pending(store, &record))
-        return state_error(ChatStateStoreError::invalid_input);
+    if (!read_state_apply_pending(store, &record)) return state_error(ChatStateStoreError::invalid_input);
     commit_channel_activity(store, record, old);
     saturating_increment(record.revision);
     ++store->channel_mutations;
@@ -1011,26 +919,19 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
 }
 
 bool chat_state_store_remove_channel(ChatStateStore* store, u64 channel_id) noexcept {
-    if (!store || channel_id == 0) {
-        return false;
-    }
+    if (!store || channel_id == 0) return false;
     bool found = false;
     const u32 order_index = find_channel_order(*store, channel_id, &found);
-    if (!found) {
-        return false;
-    }
+    if (!found) return false;
     const u32 slot = store->channel_order[order_index];
     ChannelRecord& record = store->channels[slot];
-    if (!read_state_remove_channel(store, record))
-        return false;
+    if (!read_state_remove_channel(store, record)) return false;
     const ChannelActivity old = channel_activity(*store, record);
     GuildRecord* guild = mutable_guild(store, record.guild_id);
     adjust_guild_activity(guild, old.unread, old.mentions, false, 0);
-    if (old.unread || old.mentions != 0)
-        ++store->activity_mutations;
+    if (old.unread || old.mentions != 0) ++store->activity_mutations;
     chat_state_store_clear_channel_overwrites(store, channel_id);
-    if (store->private_channels)
-        private_channel_store_remove(store->private_channels, channel_id);
+    if (store->private_channels) private_channel_store_remove(store->private_channels, channel_id);
     store->name_wasted += record.name_bytes;
     unlink_channel(store, channel_list_of(store, guild, record.guild_id), slot);
     const u16 generation = next_generation(record.generation);
@@ -1043,14 +944,10 @@ bool chat_state_store_remove_channel(ChatStateStore* store, u64 channel_id) noex
 }
 
 bool chat_state_store_remove_guild(ChatStateStore* store, u64 guild_id, bool unavailable) noexcept {
-    if (!store || guild_id == 0) {
-        return false;
-    }
+    if (!store || guild_id == 0) return false;
     bool found = false;
     const u32 order_index = find_guild_order(*store, guild_id, &found);
-    if (!found) {
-        return false;
-    }
+    if (!found) return false;
     GuildRecord& record = store->guilds[store->guild_order[order_index]];
     if (unavailable) {
         chat_state_store_invalidate_thread_authority(store, guild_id);
@@ -1075,9 +972,7 @@ bool chat_state_store_remove_guild(ChatStateStore* store, u64 guild_id, bool una
 }
 
 void chat_state_store_remove_guild_channels(ChatStateStore* store, u64 guild_id) noexcept {
-    if (!store || guild_id == 0) {
-        return;
-    }
+    if (!store || guild_id == 0) return;
     // The removal keeps the descending ID order of the earlier walk over the ID order. Reversed, the list holds
     // each channel to remove at its head, so each unlink is one step.
     ChannelList& list = channel_list_of(store, guild_id);
@@ -1085,18 +980,15 @@ void chat_state_store_remove_guild_channels(ChatStateStore* store, u64 guild_id)
     for (u16 link = list.head; link;) {
         const ChannelRecord& channel = store->channels[link - 1];
         link = channel.guild_next;
-        if (channel.guild_id == guild_id)
-            chat_state_store_remove_channel(store, channel.id);
+        if (channel.guild_id == guild_id) chat_state_store_remove_channel(store, channel.id);
     }
     reverse_channels(store, list);
 }
 
 u32 chat_state_store_clear_private_channels(ChatStateStore* store) noexcept {
-    if (!store || !store->channels || !store->channel_order)
-        return 0;
+    if (!store || !store->channels || !store->channel_order) return 0;
     const u32 old_count = store->channel_count;
     u32 retained = 0;
-    // Each private channel goes, and with it the whole private list.
     store->private_channel_list = {};
     for (u32 index = 0; index < old_count; ++index) {
         const u16 slot = store->channel_order[index];
@@ -1107,10 +999,8 @@ u32 chat_state_store_clear_private_channels(ChatStateStore* store) noexcept {
         }
         // READY preflight has already backed the carry prefix, so this hook
         // cannot allocate midway through the compact private-channel removal.
-        if (!read_state_remove_channel(store, channel))
-            return 0;
-        if (chat_state_store_channel_unread(*store, channel))
-            ++store->activity_mutations;
+        if (!read_state_remove_channel(store, channel)) return 0;
+        if (chat_state_store_channel_unread(*store, channel)) ++store->activity_mutations;
         store->name_wasted += channel.name_bytes;
         const u16 generation = next_generation(channel.generation);
         reset_value(&channel);
@@ -1118,15 +1008,13 @@ u32 chat_state_store_clear_private_channels(ChatStateStore* store) noexcept {
         store->channel_free_hint = minimum(store->channel_free_hint, slot);
         ++store->channel_mutations;
     }
-    for (u32 index = retained; index < old_count; ++index)
-        store->channel_order[index] = 0xFFFF;
+    for (u32 index = retained; index < old_count; ++index) store->channel_order[index] = 0xFFFF;
     store->channel_count = retained;
     if (store->private_channels &&
         (store->private_channels->count || store->private_channels->recipient_count ||
          store->private_channels->nickname_count))
         private_channel_store_clear(store->private_channels);
-    if (retained != old_count)
-        chat_state_store_select_default(store);
+    if (retained != old_count) chat_state_store_select_default(store);
     return old_count - retained;
 }
 
@@ -1139,9 +1027,7 @@ const ChannelRecord* chat_state_store_first_guild_channel(const ChatStateStore& 
 }
 
 void chat_state_store_clear_guilds(ChatStateStore* store) noexcept {
-    if (!store) {
-        return;
-    }
+    if (!store) return;
     for (u32 index = store->guild_count; index != 0; --index) {
         const GuildRecord& guild = store->guilds[store->guild_order[index - 1]];
         chat_state_store_remove_guild(store, guild.id, false);
@@ -1164,9 +1050,7 @@ const ChannelRecord* chat_state_store_find_channel(const ChatStateStore& store,
 
 const RoleRecord* chat_state_store_find_role(const ChatStateStore& store, u64 guild_id,
                                                        u64 role_id) noexcept {
-    if (!store.roles || guild_id == 0 || role_id == 0) {
-        return nullptr;
-    }
+    if (!store.roles || guild_id == 0 || role_id == 0) return nullptr;
     bool found = false;
     const u32 index = find_role_index(store, guild_id, role_id, &found);
     return found ? &store.roles[index] : nullptr;
@@ -1195,7 +1079,6 @@ Utf8View chat_state_store_role_name(const ChatStateStore& store,
     return stored_name(store, record.id != 0 && store.names, record.name_offset, record.name_bytes);
 }
 
-// The role fields that each write of a role sets.
 static void set_role(RoleRecord& role, const RoleInput& input) noexcept {
     role.permissions = input.permissions;
     role.position = input.position;
@@ -1210,15 +1093,10 @@ static void set_role(RoleRecord& role, const RoleInput& input) noexcept {
 }
 
 bool chat_state_store_upsert_role(ChatStateStore* store, const RoleInput& input) noexcept {
-    if (!store || input.id == 0 || input.guild_id == 0 || !valid_name(input.name)) {
+    if (!store || input.id == 0 || input.guild_id == 0 || !valid_name(input.name)) return false;
+    if (!store->roles) return true;
+    if (!chat_state_store_prepare_permissions(store, store->role_count, store->overwrite_count))
         return false;
-    }
-    if (!store->roles) {
-        return true;
-    }
-    if (!chat_state_store_prepare_permissions(store, store->role_count, store->overwrite_count)) {
-        return false;
-    }
     bool found = false;
     const u32 index = find_role_index(*store, input.guild_id, input.id, &found);
     if (found) {
@@ -1226,9 +1104,7 @@ bool chat_state_store_upsert_role(ChatStateStore* store, const RoleInput& input)
         const bool replace_name =
             input.name.bytes != 0 && !name_equals(*store, role.name_offset, role.name_bytes, input.name);
         u32 name_offset = role.name_offset;
-        if (replace_name && !allocate_name(store, input.name, &name_offset)) {
-            return false;
-        }
+        if (replace_name && !allocate_name(store, input.name, &name_offset)) return false;
         if (replace_name) {
             store->name_wasted += role.name_bytes;
             role.name_offset = name_offset;
@@ -1236,13 +1112,10 @@ bool chat_state_store_upsert_role(ChatStateStore* store, const RoleInput& input)
         }
     } else {
         if (store->role_count >= store->role_capacity ||
-            !chat_state_store_prepare_permissions(store, store->role_count + 1, store->overwrite_count)) {
+            !chat_state_store_prepare_permissions(store, store->role_count + 1, store->overwrite_count))
             return false;
-        }
         u32 name_offset = 0;
-        if (!allocate_name(store, input.name, &name_offset)) {
-            return false;
-        }
+        if (!allocate_name(store, input.name, &name_offset)) return false;
         // Keep the existing compact backing sorted: lookups need no extra index or cache.
         // Allocate the name before moving records so rejection leaves the order intact.
         sorted_insert_gap(store->roles, store->role_count, index);
@@ -1278,8 +1151,7 @@ bool chat_state_store_insert_guild_roles(ChatStateStore* store, u64 guild_id, u3
         role_count > store->role_capacity - store->role_count)
         return one_by_one();
     const RoleRun run = guild_role_run(*store, guild_id);
-    if (run.first != run.end)
-        return one_by_one();
+    if (run.first != run.end) return one_by_one();
     u64 ids[kGuildRoleMaximum];
     u32 name_bytes = 0;
     for (u32 index = 0; index < role_count; ++index) {
@@ -1288,8 +1160,7 @@ bool chat_state_store_insert_guild_roles(ChatStateStore* store, u64 guild_id, u3
             !valid_name(input.name))
             return one_by_one();
         for (u32 earlier = 0; earlier < index; ++earlier)
-            if (ids[earlier] == input.id)
-                return one_by_one();
+            if (ids[earlier] == input.id) return one_by_one();
         ids[index] = input.id;
         name_bytes += input.name.bytes;
     }
@@ -1310,8 +1181,7 @@ bool chat_state_store_insert_guild_roles(ChatStateStore* store, u64 guild_id, u3
         RoleInput input{};
         read_role(context, index, &input);
         u32 rank = 0;
-        for (u32 other = 0; other < role_count; ++other)
-            rank += ids[other] < ids[index] ? 1u : 0u;
+        for (u32 other = 0; other < role_count; ++other) rank += ids[other] < ids[index] ? 1u : 0u;
         u32 name_offset = 0;
         allocate_name(store, input.name, &name_offset);
         RoleRecord& role = run_start[rank];
@@ -1333,17 +1203,14 @@ bool channel_is_message_capable(u8 type) noexcept {
 }
 bool chat_state_store_touch_private_channel(ChatStateStore* store, u64 channel_id) noexcept {
     auto* channel = mutable_channel(store, channel_id);
-    if (!channel || !channel_is_private(channel->type))
-        return false;
+    if (!channel || !channel_is_private(channel->type)) return false;
     saturating_increment(channel->revision);
     saturating_increment(store->channel_mutations);
     return true;
 }
 
 bool chat_state_store_select_default(ChatStateStore* store) noexcept {
-    if (!store || store->selection_held) {
-        return false;
-    }
+    if (!store || store->selection_held) return false;
     const ChannelRecord* selected = nullptr;
     if (store->restore_channel_id) {
         selected = chat_state_store_find_channel(*store, store->restore_channel_id);
@@ -1358,26 +1225,21 @@ bool chat_state_store_select_default(ChatStateStore* store) noexcept {
         const ChannelRecord* resident =
             chat_state_store_find_channel(*store, store->selected_channel_id);
         if (resident && selectable_channel(*store, *resident) &&
-            (!store->home_selected || channel_is_private(resident->type))) {
+            (!store->home_selected || channel_is_private(resident->type)))
             selected = resident;
-        }
     }
-    if (!selected) {
-        selected = best_channel(*store, 0, store->home_selected);
-    }
+    if (!selected) selected = best_channel(*store, 0, store->home_selected);
     return set_selection(store, selected);
 }
 
 bool chat_state_store_finish_restore(ChatStateStore* store) noexcept {
-    if (!store || !store->restore_channel_id)
-        return false;
+    if (!store || !store->restore_channel_id) return false;
     const u64 guild_id = store->restore_guild_id;
     store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
     const auto* preferred = guild_id ? best_channel(*store, guild_id) : nullptr;
     const bool changed =
         preferred ? set_selection(store, preferred) : chat_state_store_select_default(store);
-    if (!changed)
-        saturating_increment(store->selection_revision);
+    if (!changed) saturating_increment(store->selection_revision);
     return true;
 }
 
@@ -1393,13 +1255,11 @@ ChatStateSelectionResult chat_state_store_select_home(ChatStateStore* store) noe
     store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
     const auto* selected = chat_state_store_find_channel(*store, store->selected_channel_id);
     if (!selected || !channel_is_private(selected->type) ||
-        !selectable_channel(*store, *selected)) {
+        !selectable_channel(*store, *selected))
         selected = chat_state_store_find_channel(*store, store->last_private_channel_id);
-    }
     if (!selected || !channel_is_private(selected->type) ||
-        !selectable_channel(*store, *selected)) {
+        !selectable_channel(*store, *selected))
         selected = best_channel(*store, 0, true);
-    }
     const bool scope_changed = !store->home_selected;
     store->home_selected = true;
     const bool channel_changed = set_selection(store, selected);
@@ -1411,16 +1271,10 @@ ChatStateSelectionResult chat_state_store_select_home(ChatStateStore* store) noe
 ChatStateSelectionResult chat_state_store_select_guild(ChatStateStore* store, u64 guild_id,
                                                        u64 remembered_channel_id,
                                                        u64 remembered_parent_id) noexcept {
-    if (guild_id == 0) {
-        return ChatStateSelectionResult{ChatStateSelectionError::invalid_input, false};
-    }
+    if (guild_id == 0) return ChatStateSelectionResult{ChatStateSelectionError::invalid_input, false};
     const GuildRecord* guild = chat_state_store_find_guild(*store, guild_id);
-    if (!guild) {
-        return ChatStateSelectionResult{ChatStateSelectionError::not_found, false};
-    }
-    if (guild->unavailable) {
-        return ChatStateSelectionResult{ChatStateSelectionError::unavailable, false};
-    }
+    if (!guild) return ChatStateSelectionResult{ChatStateSelectionError::not_found, false};
+    if (guild->unavailable) return ChatStateSelectionResult{ChatStateSelectionError::unavailable, false};
     const ChannelRecord* channel = nullptr;
     const u64 hints[] = {remembered_channel_id, remembered_parent_id};
     for (const u64 hint : hints) {
@@ -1430,11 +1284,8 @@ ChatStateSelectionResult chat_state_store_select_guild(ChatStateStore* store, u6
             break;
         }
     }
-    if (!channel)
-        channel = best_channel(*store, guild_id);
-    if (!channel) {
-        return ChatStateSelectionResult{ChatStateSelectionError::not_selectable, false};
-    }
+    if (!channel) channel = best_channel(*store, guild_id);
+    if (!channel) return ChatStateSelectionResult{ChatStateSelectionError::not_selectable, false};
     store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
     saturating_increment(store->navigation_intent_revision);
     return ChatStateSelectionResult{ChatStateSelectionError::none, set_selection(store, channel)};
@@ -1442,10 +1293,8 @@ ChatStateSelectionResult chat_state_store_select_guild(ChatStateStore* store, u6
 
 ChatStateSelectionResult chat_state_store_select_pending_guild(ChatStateStore* store, u64 guild_id,
                                                                u64 remembered_channel_id) noexcept {
-    if (guild_id == 0)
-        return {ChatStateSelectionError::invalid_input, false};
-    if (!chat_state_store_find_guild(*store, guild_id))
-        return {ChatStateSelectionError::not_found, false};
+    if (guild_id == 0) return {ChatStateSelectionError::invalid_input, false};
+    if (!chat_state_store_find_guild(*store, guild_id)) return {ChatStateSelectionError::not_found, false};
     saturating_increment(store->navigation_intent_revision);
     // Any channel ID marks the target; a missing one falls back to the
     // guild's default channel when READY's state completes.
@@ -1464,20 +1313,14 @@ ChatStateSelectionResult chat_state_store_select_pending_guild(ChatStateStore* s
 
 ChatStateSelectionResult chat_state_store_select_channel(ChatStateStore* store,
                                                                u64 channel_id) noexcept {
-    if (!store || channel_id == 0) {
-        return ChatStateSelectionResult{ChatStateSelectionError::invalid_input, false};
-    }
+    if (channel_id == 0) return ChatStateSelectionResult{ChatStateSelectionError::invalid_input, false};
     const ChannelRecord* channel = chat_state_store_find_channel(*store, channel_id);
-    if (!channel) {
-        return ChatStateSelectionResult{ChatStateSelectionError::not_found, false};
-    }
+    if (!channel) return ChatStateSelectionResult{ChatStateSelectionError::not_found, false};
     const GuildRecord* guild = chat_state_store_find_guild(*store, channel->guild_id);
-    if (!channel_is_private(channel->type) && (!guild || guild->unavailable)) {
+    if (!channel_is_private(channel->type) && (!guild || guild->unavailable))
         return ChatStateSelectionResult{ChatStateSelectionError::unavailable, false};
-    }
-    if (!selectable_channel(*store, *channel)) {
+    if (!selectable_channel(*store, *channel))
         return ChatStateSelectionResult{ChatStateSelectionError::not_selectable, false};
-    }
     store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
     saturating_increment(store->navigation_intent_revision);
     return ChatStateSelectionResult{ChatStateSelectionError::none, set_selection(store, channel)};
@@ -1485,27 +1328,20 @@ ChatStateSelectionResult chat_state_store_select_channel(ChatStateStore* store,
 
 bool chat_state_store_channel_age_restricted(const ChatStateStore& store,
                                                 const ChannelRecord& channel) noexcept {
-    if (channel.content_policy & kChannelContentAgeRestricted)
-        return true;
+    if (channel.content_policy & kChannelContentAgeRestricted) return true;
     const auto* guild = chat_state_store_find_guild(store, channel.guild_id);
     // nsfw_level 1 and 3 classify the whole server by age. This only feeds the
     // forward preflight; the server's REST response decides whether a forward
     // is accepted.
-    if (guild && (guild->nsfw_level == 1 || guild->nsfw_level == 3))
-        return true;
-    if (channel.type != 10 && channel.type != 11 && channel.type != 12)
-        return false;
+    if (guild && (guild->nsfw_level == 1 || guild->nsfw_level == 3)) return true;
+    if (channel.type != 10 && channel.type != 11 && channel.type != 12) return false;
     const auto* parent = chat_state_store_find_channel(store, channel.parent_id);
     return parent && parent->guild_id == channel.guild_id &&
            (parent->content_policy & kChannelContentAgeRestricted);
 }
 
 namespace {
-enum class ThreadAuthorityField : u8 {
-    membership,
-    archived,
-    active
-};
+enum class ThreadAuthorityField : u8 { membership, archived, active };
 
 void finish_thread_authority_change(ChatStateStore* store, ChannelRecord& channel, ChannelActivity old) noexcept {
     channel.actions = chat_state_store_thread_actions(*store, channel);
@@ -1516,8 +1352,7 @@ void finish_thread_authority_change(ChatStateStore* store, ChannelRecord& channe
 
 // The occupied thread of the current account, or null.
 ChannelRecord* self_thread(ChatStateStore* store, u64 thread_id, u64 self_user_id) noexcept {
-    if (!store || !self_user_id || self_user_id != store->self_user_id)
-        return nullptr;
+    if (!store || !self_user_id || self_user_id != store->self_user_id) return nullptr;
     auto* channel = mutable_channel(store, thread_id);
     return channel && channel->occupied && channel_is_thread(channel->type) ? channel : nullptr;
 }
@@ -1525,35 +1360,29 @@ ChannelRecord* self_thread(ChatStateStore* store, u64 thread_id, u64 self_user_i
 bool set_thread_authority(ChatStateStore* store, u64 thread_id, u64 self_user_id, bool value, bool known,
                           ThreadAuthorityField field) noexcept {
     auto* found = self_thread(store, thread_id, self_user_id);
-    if (!found)
-        return false;
+    if (!found) return false;
     auto& channel = *found;
-    if (guild_unavailable(*store, channel.guild_id))
-        return false;
+    if (guild_unavailable(*store, channel.guild_id)) return false;
     const bool old_known = field == ThreadAuthorityField::membership ? channel.thread_self_joined_known
                            : field == ThreadAuthorityField::archived ? channel.thread_archived_known
                                                                      : channel.thread_active_known;
     const bool old_value = field == ThreadAuthorityField::membership ? channel.thread_self_joined
                            : field == ThreadAuthorityField::archived ? channel.thread_archived
                                                                      : channel.thread_listed_active;
-    if (old_known == known && (!known || old_value == value))
-        return true;
+    if (old_known == known && (!known || old_value == value)) return true;
     const ChannelActivity old = channel_activity(*store, channel);
     if (field == ThreadAuthorityField::membership) {
         channel.thread_self_joined_known = known;
         if (known) {
             channel.thread_self_joined = value;
-            if (!value)
-                channel.thread_join_seconds = 0;
+            if (!value) channel.thread_join_seconds = 0;
         }
     } else if (field == ThreadAuthorityField::archived) {
         channel.thread_archived_known = known;
-        if (known)
-            channel.thread_archived = value;
+        if (known) channel.thread_archived = value;
     } else {
         channel.thread_active_known = known;
-        if (known)
-            channel.thread_listed_active = value;
+        if (known) channel.thread_listed_active = value;
     }
     finish_thread_authority_change(store, channel, old);
     chat_state_store_select_default(store);
@@ -1569,11 +1398,9 @@ bool chat_state_store_set_thread_self_membership(ChatStateStore* store, u64 thre
 
 bool chat_state_store_set_thread_join_time(ChatStateStore* store, u64 thread_id, u64 self_user_id,
                                               u32 seconds) noexcept {
-    if (!seconds)
-        return false;
+    if (!seconds) return false;
     auto* channel = self_thread(store, thread_id, self_user_id);
-    if (!channel || !channel->thread_self_joined_known || !channel->thread_self_joined)
-        return false;
+    if (!channel || !channel->thread_self_joined_known || !channel->thread_self_joined) return false;
     if (channel->thread_join_seconds != seconds) {
         // The join time is the unread baseline of a thread without an ACK.
         const ChannelActivity old = channel_activity(*store, *channel);
@@ -1599,8 +1426,7 @@ bool chat_state_store_set_thread_active(ChatStateStore* store, u64 thread_id, u6
 
 bool chat_state_store_set_thread_listing_synced(ChatStateStore* store, u64 parent_id,
                                                    u64 self_user_id, bool synced) noexcept {
-    if (!store || !self_user_id || self_user_id != store->self_user_id)
-        return false;
+    if (!store || !self_user_id || self_user_id != store->self_user_id) return false;
     auto* found = mutable_channel(store, parent_id);
     if (!found || !found->occupied || !channel_is_thread_parent(found->type) ||
         guild_unavailable(*store, found->guild_id))
@@ -1615,12 +1441,10 @@ bool chat_state_store_set_thread_listing_synced(ChatStateStore* store, u64 paren
 }
 
 void chat_state_store_invalidate_thread_authority(ChatStateStore* store, u64 guild_id) noexcept {
-    if (!store || !store->channels || !store->channel_order)
-        return;
+    if (!store || !store->channels || !store->channel_order) return;
     bool changed = false;
     const auto invalidate = [&](ChannelRecord& channel) noexcept {
-        if (!channel.occupied || (guild_id && channel.guild_id != guild_id))
-            return;
+        if (!channel.occupied || (guild_id && channel.guild_id != guild_id)) return;
         if (channel_is_thread_parent(channel.type) && channel.thread_listing_synced) {
             channel.thread_listing_synced = false;
             saturating_increment(channel.revision);
@@ -1646,8 +1470,7 @@ void chat_state_store_invalidate_thread_authority(ChatStateStore* store, u64 gui
         for (u32 order = 0; order < store->channel_count; ++order)
             invalidate(store->channels[store->channel_order[order]]);
     }
-    if (changed)
-        chat_state_store_select_default(store);
+    if (changed) chat_state_store_select_default(store);
 }
 
 namespace chat_activity_detail {
@@ -1671,12 +1494,8 @@ RoleRun guild_role_run(const ChatStateStore& store, u64 guild_id) noexcept {
 
 void adjust_guild_activity(GuildRecord* guild, bool old_unread, u32 old_mentions, bool new_unread,
                            u32 new_mentions) noexcept {
-    if (!guild || (old_unread == new_unread && old_mentions == new_mentions)) {
-        return;
-    }
-    if (old_unread && guild->unread_channels != 0) {
-        --guild->unread_channels;
-    }
+    if (!guild || (old_unread == new_unread && old_mentions == new_mentions)) return;
+    if (old_unread && guild->unread_channels != 0) --guild->unread_channels;
     saturating_increment_if(new_unread, guild->unread_channels);
     guild->mention_count = old_mentions > guild->mention_count ? 0 : guild->mention_count - old_mentions;
     guild->mention_count += minimum(new_mentions, ~0u - guild->mention_count);
@@ -1704,14 +1523,10 @@ void commit_channel_activity(ChatStateStore* store, const ChannelRecord& channel
 namespace chat_state_detail {
 bool back_range(const ChatStateStore& store, ChatStateBacking backing, u32 bank, u32& backed, u32 capacity,
                 u32 required) noexcept {
-    if (required <= backed)
-        return true;
-    if (required > capacity)
-        return false;
-    if (!store.backing_reserve)
-        return true;
-    if (!store.backing_reserve(store.backing_context, backing, bank, required))
-        return false;
+    if (required <= backed) return true;
+    if (required > capacity) return false;
+    if (!store.backing_reserve) return true;
+    if (!store.backing_reserve(store.backing_context, backing, bank, required)) return false;
     backed = required;
     return true;
 }

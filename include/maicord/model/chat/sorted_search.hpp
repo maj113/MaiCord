@@ -12,10 +12,8 @@ template <typename Before>
 constexpr u32 sorted_lower_bound(u32 end, Before before, u32 first = 0) noexcept {
     while (first < end) {
         const u32 middle = first + (end - first) / 2;
-        if (before(middle))
-            first = middle + 1;
-        else
-            end = middle;
+        if (before(middle)) first = middle + 1;
+        else end = middle;
     }
     return first;
 }

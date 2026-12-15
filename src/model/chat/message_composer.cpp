@@ -1,6 +1,7 @@
 #include "maicord/model/chat/message_composer.hpp"
 
 #include "maicord/core/memory.hpp"
+#include "maicord/text/unicode/grapheme.hpp"
 
 namespace maicord {
 namespace {
@@ -31,7 +32,6 @@ MessageComposerResult replay_history(MessageComposer* composer, bool forward) no
         MessageComposerResult::unchanged : MessageComposerResult::invalid_input;
     composer->bytes = state.storage.bytes; composer->anchor = state.anchor; composer->caret = state.caret; composer->revision = state.revision;
     ++composer->text_revision;
-    composer->phase = MessageComposerPhase::idle; composer->http_status = 0; composer->retry_at_ms = 0;
     return MessageComposerResult::changed;
 }
 
@@ -44,20 +44,31 @@ u32 selection_end(const MessageComposer& composer) noexcept {
 }
 
 u32 previous_boundary(const MessageComposer& composer, u32 position) noexcept {
-    if (position == 0) {
-        return 0;
-    }
+    if (position == 0) return 0;
     --position;
-    while (position != 0 && (static_cast<u8>(composer.text[position]) & 0xC0u) == 0x80u) {
-        --position;
-    }
+    while (position != 0 && (static_cast<u8>(composer.text[position]) & 0xC0u) == 0x80u) --position;
     return atomic_boundary(composer, position, false);
 }
 
-u32 next_boundary(const MessageComposer& composer, u32 position) noexcept {
-    if (position >= composer.bytes) {
-        return composer.bytes;
+// The start of the grapheme cluster (UAX #29) that ends at position (a cluster boundary after the text's start): a
+// flag, a ZWJ sequence, a skin tone, a keycap or a character with its variation selector or marks goes whole. A
+// cluster never runs on past a line break, so the scan starts at the start of the line of the character before.
+u32 previous_cluster(const MessageComposer& composer, u32 position) noexcept {
+    u32 at = position - 1;
+    while (at != 0 && composer.text[at - 1] != '\n') --at;
+    UnicodeGraphemeState state{};
+    u32 start = at;
+    while (at < position) {
+        const Utf8DecodeResult decoded = utf8_decode_one(composer.text + at, position - at);
+        if (!decoded.valid) return previous_boundary(composer, position);
+        if (unicode_grapheme_boundary(state, decoded.codepoint)) start = at;
+        at += decoded.width;
     }
+    return atomic_boundary(composer, start, false);
+}
+
+u32 next_boundary(const MessageComposer& composer, u32 position) noexcept {
+    if (position >= composer.bytes) return composer.bytes;
     const Utf8DecodeResult decoded = utf8_decode_one(composer.text + position, composer.bytes - position);
     return atomic_boundary(composer, decoded.valid ? position + decoded.width : composer.bytes, true);
 }
@@ -66,19 +77,16 @@ inline bool text_boundary(const MessageComposer& composer, u32 position) noexcep
     return utf8_is_boundary({composer.text, composer.bytes}, position);
 }
 
-bool usable(const MessageComposer* composer) noexcept {
-    return composer && composer->text;
-}
+bool usable(const MessageComposer* composer) noexcept { return composer && composer->text; }
 
 // An owned draft commits its text in page steps: the arena's offset is the committed prefix, so an edit within it
 // costs one comparison and only an edit crossing into a new page commits. False when the system refuses the pages.
 bool owned_text_reserve(MessageComposer* composer, u32 bytes) noexcept {
     Arena& storage = composer->owned_storage;
-    if (!composer->owns_storage || bytes <= storage.offset)
-        return true;
+    if (!composer->owns_storage || bytes <= storage.offset) return true;
     constexpr usize page = 4 * 1024;
     const usize offset = storage.offset;
-    const usize target = minimum<usize>((usize{bytes} + page - 1) & ~(page - 1), storage.reserved);
+    const usize target = minimum<usize>(align_up(usize{bytes}, page), storage.reserved);
     // The text is the arena's only allocation, so each extension continues it in place.
     return arena_allocate(&storage, target - offset, 1) == storage.base + offset;
 }
@@ -91,8 +99,7 @@ bool selection_valid(const MessageComposer* composer) noexcept {
 MessageComposerResult replace_selection(MessageComposer* composer, Utf8View inserted,
     TextEditHistoryInput input = TextEditHistoryInput::isolated, u64 time_ms = 0,
     u32 original_anchor = ~0u, u32 original_caret = ~0u) noexcept {
-    if (!selection_valid(composer) || composer->capacity == 0)
-        return MessageComposerResult::invalid_input;
+    if (!selection_valid(composer)) return MessageComposerResult::invalid_input;
     // A borrowed source may be overwritten by the suffix move. Reject it
     // before recording history or changing the document.
     if (inserted.bytes != 0) {
@@ -105,15 +112,9 @@ MessageComposerResult replace_selection(MessageComposer* composer, Utf8View inse
     const u32 begin = atomic_boundary(*composer, selection_begin(*composer), false);
     const u32 end = atomic_boundary(*composer, selection_end(*composer), true);
     const u32 retained = composer->bytes - (end - begin);
-    if (inserted.bytes > composer->capacity - retained) {
-        return MessageComposerResult::capacity;
-    }
-    if (begin == end && inserted.bytes == 0) {
-        return MessageComposerResult::unchanged;
-    }
-    if (!owned_text_reserve(composer, retained + inserted.bytes)) {
-        return MessageComposerResult::capacity;
-    }
+    if (inserted.bytes > composer->capacity - retained) return MessageComposerResult::capacity;
+    if (begin == end && inserted.bytes == 0) return MessageComposerResult::unchanged;
+    if (!owned_text_reserve(composer, retained + inserted.bytes)) return MessageComposerResult::capacity;
     if (composer->owns_storage && !composer->history) message_composer_enable_history(composer);
     auto history = history_state(*composer);
     text_edit_history_begin(&history, begin, end - begin, inserted.bytes,
@@ -127,10 +128,7 @@ MessageComposerResult replace_selection(MessageComposer* composer, Utf8View inse
         clear_bytes(composer->text + composer->bytes, old_bytes - composer->bytes);
     composer->anchor = begin + inserted.bytes;
     composer->caret = composer->anchor;
-    composer->phase = MessageComposerPhase::idle;
-    composer->http_status = 0;
     composer->pending_high_surrogate = 0;
-    composer->retry_at_ms = 0;
     ++composer->revision;
     text_edit_history_finish(composer->history, reinterpret_cast<const u8*>(composer->text), composer->anchor, composer->caret);
     ++composer->text_revision;
@@ -154,26 +152,21 @@ inline bool inserted_scalar_allowed(u32 codepoint) noexcept {
 }
 
 inline u32 line_begin(const MessageComposer& composer, u32 position) noexcept {
-    while (position != 0 && composer.text[position - 1] != '\n') {
-        --position;
-    }
+    while (position != 0 && composer.text[position - 1] != '\n') --position;
     return position;
 }
 
 inline u32 line_end(const MessageComposer& composer, u32 position) noexcept {
-    while (position < composer.bytes && composer.text[position] != '\n') {
-        ++position;
-    }
+    while (position < composer.bytes && composer.text[position] != '\n') ++position;
     return position;
 }
 
 } // namespace
 
 bool message_composer_initialize(MessageComposer* composer, Slice<char> storage) noexcept {
-    if (!composer || composer->owned_storage.base || !storage.data || storage.count == 0 ||
-        storage.count > kMessageComposerMaximumBytes) {
+    if (composer->owned_storage.base || !storage.data || storage.count == 0 ||
+        storage.count > kMessageComposerMaximumBytes)
         return false;
-    }
     reset_value<MessageComposer>(composer);
     composer->text = storage.data;
     composer->document_identity = 1;
@@ -184,9 +177,7 @@ bool message_composer_initialize(MessageComposer* composer, Slice<char> storage)
 
 bool message_composer_initialize_owned(MessageComposer* composer, u32 capacity) noexcept {
     reset_value<MessageComposer>(composer);
-    if (!arena_initialize(&composer->owned_storage, capacity, 0, 4 * 1024, ArenaTag::model)) {
-        return false;
-    }
+    if (!arena_initialize(&composer->owned_storage, capacity, 0, 4 * 1024, ArenaTag::model)) return false;
     // Address space only: the draft commits its pages as it grows (owned_text_reserve).
     composer->text = reinterpret_cast<char*>(composer->owned_storage.base);
     composer->capacity = capacity;
@@ -217,9 +208,7 @@ MessageComposerResult message_composer_redo(MessageComposer* composer) noexcept 
 TextEditHistoryCosts message_composer_history_costs(const MessageComposer& composer) noexcept { return text_edit_history_costs(history_state(composer)); }
 
 void message_composer_reset(MessageComposer* composer, u64 channel_id, bool retain_draft) noexcept {
-    if (!usable(composer)) {
-        return;
-    }
+    if (!usable(composer)) return;
     if (!retain_draft || channel_id != composer->channel_id) {
         reset_history(composer);
         next_document(composer);
@@ -235,27 +224,21 @@ void message_composer_reset(MessageComposer* composer, u64 channel_id, bool reta
     }
     composer->pending_high_surrogate = 0;
     composer->channel_id = channel_id;
-    composer->nonce = 0;
-    composer->retry_at_ms = 0;
-    composer->http_status = 0;
-    composer->phase = MessageComposerPhase::idle;
 }
 
 bool message_composer_restore(MessageComposer* composer, u64 channel_id, const Utf8View& text_view, u32 anchor,
                               u32 caret) noexcept {
     const Utf8View text = text_view; // the composer is written below
     if (!composer || !composer->text || text.bytes > composer->capacity || anchor > text.bytes || caret > text.bytes ||
-        !utf8_validate(text).valid || !utf8_is_boundary(text, anchor) || !utf8_is_boundary(text, caret)) {
+        !utf8_validate(text).valid || !utf8_is_boundary(text, anchor) || !utf8_is_boundary(text, caret))
         return false;
-    }
     const u64 source_begin = reinterpret_cast<u64>(text.data);
     const u64 source_end = source_begin + text.bytes;
     const u64 destination_begin = reinterpret_cast<u64>(composer->text);
     const u64 destination_end = destination_begin + composer->capacity;
     if ((text.bytes != 0 && source_begin < destination_end && source_end > destination_begin) ||
-        !owned_text_reserve(composer, text.bytes)) {
+        !owned_text_reserve(composer, text.bytes))
         return false;
-    }
     message_composer_reset(composer, channel_id, false);
     copy_bytes(composer->text, text.data, text.bytes);
     composer->bytes = text.bytes;
@@ -267,8 +250,7 @@ bool message_composer_restore(MessageComposer* composer, u64 channel_id, const U
 }
 
 bool message_composer_refresh_borrowed(MessageComposer* composer, u32 bytes) noexcept {
-    if (!composer->text || composer->owns_storage || !composer->capacity ||
-        composer->capacity > kMessageComposerMaximumBytes || bytes > composer->capacity ||
+    if (!composer->text || composer->owns_storage || bytes > composer->capacity ||
         !utf8_validate({composer->text, bytes}).valid)
         return false;
     reset_history(composer);
@@ -285,24 +267,17 @@ bool message_composer_refresh_borrowed(MessageComposer* composer, u32 bytes) noe
     reset_value(&composer->atomic_spans);
     composer->atomic_revision = 0;
     composer->pending_high_surrogate = 0;
-    composer->nonce = composer->retry_at_ms = 0;
-    composer->http_status = 0;
-    composer->phase = MessageComposerPhase::idle;
     ++composer->revision;
     ++composer->text_revision;
     return true;
 }
 
-Utf8View message_composer_text(const MessageComposer& composer) noexcept {
-    return composer.text && composer.bytes <= composer.capacity ? Utf8View{composer.text, composer.bytes}
-                                                                : Utf8View{};
-}
+Utf8View message_composer_text(const MessageComposer& composer) noexcept { return {composer.text, composer.bytes}; }
 
 bool message_composer_can_send(const MessageComposer& composer, bool channel_allows_send,
                                u32 maximum_codepoints, bool has_attachments) noexcept {
-    if (!channel_allows_send || composer.channel_id == 0 || !composer.text || maximum_codepoints == 0 ||
-        composer.phase == MessageComposerPhase::queued || composer.phase == MessageComposerPhase::sending ||
-        composer.phase == MessageComposerPhase::retry_wait) return false;
+    if (!channel_allows_send || composer.channel_id == 0 || !composer.text || maximum_codepoints == 0)
+        return false;
     // utf8_validate also counts the code points: one pass checks the text and the limit.
     const Utf8Validation validated = utf8_validate({composer.text, composer.bytes});
     if (!validated.valid || validated.codepoints > maximum_codepoints) return false;
@@ -320,34 +295,26 @@ bool message_composer_can_send(const MessageComposer& composer, bool channel_all
 }
 
 u32 message_composer_codepoints(const MessageComposer& composer) noexcept {
-    if (!composer.text) {
-        return ~0u;
-    }
+    if (!composer.text) return ~0u;
     const auto validated = utf8_validate({composer.text, composer.bytes});
     return validated.valid ? validated.codepoints : ~0u;
 }
 
 MessageComposerResult message_composer_insert_scalar(MessageComposer* composer, u32 codepoint, u64 time_ms) noexcept {
-    if (!scalar_allowed(codepoint)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!scalar_allowed(codepoint)) return MessageComposerResult::invalid_input;
     char encoded[4];
     return replace_selection(composer, Utf8View{encoded, utf8_encode(codepoint, encoded)},
                              TextEditHistoryInput::typing, time_ms);
 }
 
 MessageComposerResult message_composer_insert_utf16(MessageComposer* composer, u16 code_unit, u64 time_ms) noexcept {
-    if (!composer) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!composer) return MessageComposerResult::invalid_input;
     if (code_unit >= 0xD800u && code_unit <= 0xDBFFu) {
         composer->pending_high_surrogate = code_unit;
         return MessageComposerResult::unchanged;
     }
     if (code_unit >= 0xDC00u && code_unit <= 0xDFFFu) {
-        if (composer->pending_high_surrogate == 0) {
-            return MessageComposerResult::invalid_input;
-        }
+        if (composer->pending_high_surrogate == 0) return MessageComposerResult::invalid_input;
         const u32 high = composer->pending_high_surrogate - 0xD800u;
         const u32 low = code_unit - 0xDC00u;
         composer->pending_high_surrogate = 0;
@@ -362,9 +329,7 @@ MessageComposerResult message_composer_insert_utf8(MessageComposer* composer, Ut
     while (offset < text.bytes) {
         const Utf8DecodeResult decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
         if (!decoded.valid) return MessageComposerResult::invalid_utf8;
-        if (!inserted_scalar_allowed(decoded.codepoint)) {
-            return MessageComposerResult::invalid_input;
-        }
+        if (!inserted_scalar_allowed(decoded.codepoint)) return MessageComposerResult::invalid_input;
         offset += decoded.width;
     }
     return replace_selection(composer, text);
@@ -374,15 +339,13 @@ MessageComposerResult message_composer_replace_range(MessageComposer* composer, 
                                                      const Utf8View& text_view) noexcept {
     const Utf8View text = text_view; // the composer is written below
     if (!usable(composer) || begin > end || end > composer->bytes || !text_boundary(*composer, begin) ||
-        !text_boundary(*composer, end)) {
+        !text_boundary(*composer, end))
         return MessageComposerResult::invalid_input;
-    }
     u32 offset = 0;
     while (offset < text.bytes) {
         const Utf8DecodeResult decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid || !inserted_scalar_allowed(decoded.codepoint)) {
+        if (!decoded.valid || !inserted_scalar_allowed(decoded.codepoint))
             return MessageComposerResult::invalid_input;
-        }
         offset += decoded.width;
     }
     const u32 old_anchor = composer->anchor;
@@ -402,28 +365,20 @@ MessageComposerResult message_composer_insert_line_break(MessageComposer* compos
 }
 
 MessageComposerResult message_composer_backspace(MessageComposer* composer, u64 time_ms) noexcept {
-    if (!selection_valid(composer)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!selection_valid(composer)) return MessageComposerResult::invalid_input;
     const u32 original_anchor = composer->anchor, original_caret = composer->caret;
     if (composer->anchor == composer->caret) {
-        if (composer->caret == 0) {
-            return MessageComposerResult::unchanged;
-        }
-        composer->anchor = previous_boundary(*composer, composer->caret);
+        if (composer->caret == 0) return MessageComposerResult::unchanged;
+        composer->anchor = previous_cluster(*composer, composer->caret);
     }
     return replace_selection(composer, Utf8View{}, TextEditHistoryInput::backspace, time_ms, original_anchor, original_caret);
 }
 
 MessageComposerResult message_composer_delete_forward(MessageComposer* composer, u64 time_ms) noexcept {
-    if (!selection_valid(composer)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!selection_valid(composer)) return MessageComposerResult::invalid_input;
     const u32 original_anchor = composer->anchor, original_caret = composer->caret;
     if (composer->anchor == composer->caret) {
-        if (composer->caret == composer->bytes) {
-            return MessageComposerResult::unchanged;
-        }
+        if (composer->caret == composer->bytes) return MessageComposerResult::unchanged;
         composer->anchor = next_boundary(*composer, composer->caret);
     }
     return replace_selection(composer, Utf8View{}, TextEditHistoryInput::delete_forward, time_ms, original_anchor, original_caret);
@@ -431,9 +386,7 @@ MessageComposerResult message_composer_delete_forward(MessageComposer* composer,
 
 MessageComposerResult message_composer_move(MessageComposer* composer, MessageComposerMove movement,
                                             bool extend_selection) noexcept {
-    if (!selection_valid(composer)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!selection_valid(composer)) return MessageComposerResult::invalid_input;
     u32 position = composer->caret;
     message_composer_break_history_run(composer);
     // Plain arrows collapse selections; Home/End and word commands still move
@@ -472,9 +425,7 @@ MessageComposerResult message_composer_move(MessageComposer* composer, MessageCo
     const bool changed = position != composer->caret || (!extend_selection && composer->anchor != position);
     composer->caret = position;
     composer->pending_high_surrogate = 0;
-    if (!extend_selection) {
-        composer->anchor = position;
-    }
+    if (!extend_selection) composer->anchor = position;
     if (changed) {
         ++composer->revision;
         return MessageComposerResult::changed;
@@ -484,13 +435,10 @@ MessageComposerResult message_composer_move(MessageComposer* composer, MessageCo
 
 MessageComposerResult message_composer_set_selection(MessageComposer* composer, u32 anchor,
                                                      u32 caret) noexcept {
-    if (!usable(composer) || !text_boundary(*composer, anchor) || !text_boundary(*composer, caret)) {
+    if (!usable(composer) || !text_boundary(*composer, anchor) || !text_boundary(*composer, caret))
         return MessageComposerResult::invalid_input;
-    }
     message_composer_break_history_run(composer);
-    if (composer->anchor == anchor && composer->caret == caret) {
-        return MessageComposerResult::unchanged;
-    }
+    if (composer->anchor == anchor && composer->caret == caret) return MessageComposerResult::unchanged;
     composer->anchor = anchor;
     composer->caret = caret;
     composer->pending_high_surrogate = 0;
@@ -499,8 +447,7 @@ MessageComposerResult message_composer_set_selection(MessageComposer* composer, 
 }
 
 MessageComposerResult message_composer_delete_word(MessageComposer* composer, bool forward, u64 time_ms) noexcept {
-    if (!selection_valid(composer))
-        return MessageComposerResult::invalid_input;
+    if (!selection_valid(composer)) return MessageComposerResult::invalid_input;
     const u32 anchor = composer->anchor, caret = composer->caret;
     if (anchor == caret && !utf8_word_boundary(message_composer_text(*composer), caret, forward, &composer->anchor))
         return MessageComposerResult::invalid_input;
@@ -513,9 +460,8 @@ MessageComposerResult message_composer_delete_word(MessageComposer* composer, bo
 }
 
 MessageComposerResult message_composer_select_word(MessageComposer* composer, u32 position) noexcept {
-    if (!usable(composer) || !text_boundary(*composer, position)) {
+    if (!usable(composer) || !text_boundary(*composer, position))
         return MessageComposerResult::invalid_input;
-    }
     u32 begin = 0, end = 0;
     if (!utf8_word_range_near({composer->text, composer->bytes}, position, &begin, &end))
         return MessageComposerResult::invalid_input;
@@ -534,38 +480,27 @@ MessageComposerResult message_composer_select_range(MessageComposer* composer, u
 }
 
 MessageComposerResult message_composer_select_all(MessageComposer* composer) noexcept {
-    if (!usable(composer)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!usable(composer)) return MessageComposerResult::invalid_input;
     message_composer_break_history_run(composer);
     const bool changed = composer->anchor != 0 || composer->caret != composer->bytes;
     composer->anchor = 0;
     composer->caret = composer->bytes;
     composer->pending_high_surrogate = 0;
-    if (changed) {
-        ++composer->revision;
-    }
+    if (changed) ++composer->revision;
     return changed ? MessageComposerResult::changed : MessageComposerResult::unchanged;
 }
 
 MessageComposerResult message_composer_clear(MessageComposer* composer) noexcept {
-    if (!usable(composer)) {
-        return MessageComposerResult::invalid_input;
-    }
+    if (!usable(composer)) return MessageComposerResult::invalid_input;
     reset_history(composer);
     next_document(composer);
     composer->pending_high_surrogate = 0;
-    if (composer->bytes == 0 && composer->anchor == 0 && composer->caret == 0) {
+    if (composer->bytes == 0 && composer->anchor == 0 && composer->caret == 0)
         return MessageComposerResult::unchanged;
-    }
     clear_bytes(composer->text, composer->bytes);
     composer->bytes = 0;
     composer->anchor = 0;
     composer->caret = 0;
-    composer->phase = MessageComposerPhase::idle;
-    composer->nonce = 0;
-    composer->retry_at_ms = 0;
-    composer->http_status = 0;
     ++composer->revision;
     ++composer->text_revision;
     return MessageComposerResult::changed;

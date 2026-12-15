@@ -22,7 +22,6 @@ struct ForwardedInput {
             result.identity = target.identity;
         return result;
     }
-    // Ends the native composition group and drops pending input.
     static void abandon(const TextInputTarget& target) noexcept {
         text_input_end_group(forward(target));
         text_input_cancel(forward(target));
@@ -40,11 +39,9 @@ struct ForwardedInput {
             return text_input_copy(forward(t), a, b, out, n, next);
         },
         [](const TextInputTarget& t, u32 a, u32 b, ConstSlice<u16> in, TextInputChange* change) noexcept {
-            if (!change || (!in.data && in.count))
-                return TextInputResult::invalid_input;
+            if (!change || (!in.data && in.count)) return TextInputResult::invalid_input;
             for (u32 i = 0; i < in.count; ++i)
-                if (Forbidden(in[i]))
-                    return TextInputResult::invalid_input;
+                if (Forbidden(in[i])) return TextInputResult::invalid_input;
             return text_input_replace(forward(t), a, b, in, change);
         },
         [](const TextInputTarget& t) noexcept { text_input_cancel(forward(t)); },

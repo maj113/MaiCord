@@ -28,12 +28,12 @@ static_assert(sizeof(ReadStateEntry) == 32);
 struct ReadStateStore {
     Slice<ReadStateEntry> pending;
     StableStorage* bank;
-    u64 version;
-    u32 count;
     u32 backed_count;
+    // From here on: the content an account image restores (account_image.cpp adopt).
+    u32 count;
+    u64 version;
     u32 revision;
     u32 generation;
-    bool incomplete;
     bool preparing_ready;
     bool retaining_ready;
 };

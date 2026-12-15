@@ -2,7 +2,6 @@
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/messages/card_excerpt.hpp"
 #include "maicord/model/chat/message_rich_store.hpp"
-#include "maicord/protocol/gateway/events.hpp"
 
 namespace maicord {
 namespace {
@@ -49,9 +48,7 @@ struct RichSearchFixture {
     }
 } rich_search_fixture{};
 
-bool accept_all(void*, u32, const MessageSearchMessage&) noexcept {
-    return true;
-}
+bool accept_all(void*, u32, const MessageSearchMessage&) noexcept { return true; }
 MessageSearchDecodeResult decode(DecodeFixture* fixture, Utf8View body,
                                  const MessageSearchQuery& query) noexcept {
     return decode_message_search_page(
@@ -382,7 +379,7 @@ void test_search_tabs(void (*check)(bool, const char*) noexcept) noexcept {
         R"("pins":{"messages":[],"total_results":0}}})");
     auto decoded = decode(&fixture, tabs_body, tabs_query);
     check(decoded.ok() && decoded.page.total_results == 3 && decoded.page.message_count == 1 &&
-              fixture.messages[0].message.id == 12 && decoded.page.documents_indexed == 9 &&
+              fixture.messages[0].message.id == 12 &&
               decoded.page.tab_known == ((1u << 0) | (1u << 2) | (1u << 4)) &&
               decoded.page.tab_totals[0] == 40 && decoded.page.tab_totals[4] == 0,
           "search tabs: decoder publishes the active tab and records known tab totals");
@@ -401,6 +398,32 @@ void test_search_tabs(void (*check)(bool, const char*) noexcept) noexcept {
     constexpr auto partial = utf8_literal(R"({"tabs":{"files":{"messages":[]}}})");
     check(decode(&fixture, partial, tabs_query).error == MessageSearchDecodeError::missing_field,
           "search tabs: a tab without its total is rejected");
+    // A result in a thread carries no guild_id: the tab's (or the root's) threads give it the thread's server. This
+    // server's thread passes with its server known; another server's thread is rejected; an unlisted one stays unknown.
+    auto server_query = tabs_query;
+    server_query.scope = MessageSearchScope::guild;
+    server_query.scope_id = 100;
+    constexpr auto in_thread = utf8_literal(
+        R"({"tabs":{"files":{"messages":[[{"id":"13","channel_id":"98","author":{"id":"3"},"content":"t","timestamp":"2026-01-01T00:00:00Z","hit":true}]],"total_results":1,)"
+        R"("threads":[{"id":"98","type":11,"guild_id":"100","parent_id":"70","name":"caf\u00e9 \"notes\""}]}}})");
+    decoded = decode(&fixture, in_thread, server_query);
+    check(decoded.ok() && decoded.page.message_count == 1 && fixture.messages[0].guild_known &&
+              fixture.messages[0].guild_id == 100 && decoded.page.thread_count == 1 &&
+              decoded.page.threads[0].parent_id == 70 && decoded.page.threads[0].type == 11 &&
+              utf8_equal({decoded.page.threads[0].name, decoded.page.threads[0].name_bytes},
+                         utf8_literal("caf\xC3\xA9 \"notes\"")),
+          "search tabs: a result in a listed thread of this server knows its server, and the thread its name");
+    constexpr auto foreign_thread = utf8_literal(
+        R"({"total_results":1,"messages":[[{"id":"14","channel_id":"97","author":{"id":"3"},"content":"t","timestamp":"2026-01-01T00:00:00Z","hit":true}]],)"
+        R"("threads":[{"id":"97","type":11,"guild_id":"200","parent_id":"90"}]})");
+    check(decode(&fixture, foreign_thread, server_query).error == MessageSearchDecodeError::guild_mismatch,
+          "search: a result in another server's listed thread is rejected");
+    constexpr auto unlisted_thread = utf8_literal(
+        R"({"total_results":1,"messages":[[{"id":"15","channel_id":"96","author":{"id":"3"},"content":"t","timestamp":"2026-01-01T00:00:00Z","hit":true}]],)"
+        R"("threads":[{"id":"98","type":11,"guild_id":"100","parent_id":"70"}]})");
+    decoded = decode(&fixture, unlisted_thread, server_query);
+    check(decoded.ok() && decoded.page.message_count == 1 && !fixture.messages[0].guild_known,
+          "search: a result in a thread the response does not list keeps its server unknown");
 
     // Endpoint fallback: a missing tabs route retries the same query through GET once.
     MessageSearchController controller{};
@@ -517,13 +540,12 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
     constexpr auto body = utf8_literal(
         R"({"total_results":41,"doing_deep_historical_index":true,"documents_indexed":99,"messages":[[{"id":"30","channel_id":"7","author":{"id":"3","username":"Original"},"content":"hit\ntext","timestamp":"2026-01-01T00:00:00Z","hit":true},{"id":"29","channel_id":"7","author":{"id":"4","username":"Context"},"content":"before","timestamp":"2026-01-01T00:00:00Z","hit":false}],[{"id":"20","channel_id":"7","author":{"id":"3","username":"Original"},"content":"second","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     auto result = decode(&fixture, body, query);
-    check(result.ok() && result.page.total_results == 41 && result.page.documents_indexed == 99 &&
-              result.page.historical_indexing && result.page.group_count == 2 && result.page.message_count == 3 &&
+    check(result.ok() && result.page.total_results == 41 && result.page.group_count == 2 && result.page.message_count == 3 &&
               fixture.groups[0].first_message == 0 && fixture.groups[0].message_count == 2 &&
               fixture.groups[0].hit_count == 1 && fixture.groups[1].first_message == 2 &&
               fixture.messages[0].hit && !fixture.messages[1].hit && fixture.messages[2].hit &&
               fixture.messages[0].message.id == 30 && fixture.messages[1].message.id == 29,
-          "search: typed hit and context groups retain total and historical indexing metadata");
+          "search: typed hit and context groups retain the total");
     check(decode(&fixture, utf8_literal(R"({"total_results":0,"messages":[]})"), query).ok(),
           "search: explicit successful empty page decodes");
     check(decode(&fixture, utf8_literal(R"({"total_results":0,"total_results":0,"messages":[]})"), query)
@@ -576,39 +598,29 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
     empty_query.channel_ids[0] = 8;
     check(!message_search_query_valid(empty_query),
           "search: private channel filters cannot widen the typed channel endpoint");
+    // `groups` result groups of `per_group` hit messages each.
     u8 bounded_body[4096]{};
-    ProtocolWriter body_writer{{bounded_body, sizeof(bounded_body)}, 0};
-    bool body_written = protocol_writer_append_literal(&body_writer, "{\"total_results\":4,\"messages\":[");
-    for (u32 index = 0; index < 4; ++index) {
-        body_written &=
-            (!index || protocol_writer_append_byte(&body_writer, ',')) &&
-            protocol_writer_append_literal(&body_writer, "[{\"id\":\"") &&
-            protocol_writer_append_u64(&body_writer, 30 + index) &&
-            protocol_writer_append_literal(
-                &body_writer, "\",\"channel_id\":\"7\",\"author\":{\"id\":\"3\",\"username\":\"Original\"},"
-                              "\"content\":\"text\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"hit\":true}]");
-    }
-    body_written &= protocol_writer_append_literal(&body_writer, "]}");
-    check(body_written &&
-              decode(&fixture, {reinterpret_cast<const char*>(bounded_body), body_writer.used}, query)
-                      .error == MessageSearchDecodeError::group_capacity,
+    const auto bounded_page = [&](u32 groups, u32 per_group) noexcept {
+        ProtocolWriter writer{{bounded_body, sizeof(bounded_body)}, 0};
+        bool ok = protocol_writer_append_literal(&writer, "{\"total_results\":") &&
+                  protocol_writer_append_u64(&writer, groups) &&
+                  protocol_writer_append_literal(&writer, ",\"messages\":[");
+        for (u32 index = 0; index < groups * per_group; ++index)
+            ok &= (!index || protocol_writer_append_byte(&writer, ',')) &&
+                  (index % per_group || protocol_writer_append_byte(&writer, '[')) &&
+                  protocol_writer_append_literal(&writer, "{\"id\":\"") &&
+                  protocol_writer_append_u64(&writer, 30 + index) &&
+                  protocol_writer_append_literal(&writer, "\",\"channel_id\":\"7\",\"author\":{\"id\":"
+                                                          "\"3\",\"username\":\"Original\"},\"content\":"
+                                                          "\"text\",\"timestamp\":\"2026-01-01T00:00:00Z\","
+                                                          "\"hit\":true}") &&
+                  ((index + 1) % per_group || protocol_writer_append_byte(&writer, ']'));
+        if (!ok || !protocol_writer_append_literal(&writer, "]}")) return MessageSearchDecodeError::none;
+        return decode(&fixture, {reinterpret_cast<const char*>(bounded_body), writer.used}, query).error;
+    };
+    check(bounded_page(4, 1) == MessageSearchDecodeError::group_capacity,
           "search: fourth valid group rejects a three-slot result bank without publication");
-
-    body_writer.used = 0;
-    body_written = protocol_writer_append_literal(&body_writer, "{\"total_results\":1,\"messages\":[[");
-    for (u32 index = 0; index < 6; ++index) {
-        body_written &=
-            (!index || protocol_writer_append_byte(&body_writer, ',')) &&
-            protocol_writer_append_literal(&body_writer, "{\"id\":\"") &&
-            protocol_writer_append_u64(&body_writer, 30 + index) &&
-            protocol_writer_append_literal(
-                &body_writer, "\",\"channel_id\":\"7\",\"author\":{\"id\":\"3\",\"username\":\"Original\"},"
-                              "\"content\":\"text\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"hit\":true}");
-    }
-    body_written &= protocol_writer_append_literal(&body_writer, "]]}");
-    check(body_written &&
-              decode(&fixture, {reinterpret_cast<const char*>(bounded_body), body_writer.used}, query)
-                      .error == MessageSearchDecodeError::message_capacity,
+    check(bounded_page(1, 6) == MessageSearchDecodeError::message_capacity,
           "search: sixth valid context message rejects the bounded group without publication");
 
     MessageSearchController controller{};

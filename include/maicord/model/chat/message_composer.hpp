@@ -17,21 +17,7 @@ constexpr u32 message_composer_maximum_codepoints(u8 premium_type) noexcept {
 inline constexpr float kMessageComposerMinimumHeight = 48.0f;
 inline constexpr float kMessageComposerMaximumHeight = 208.0f;
 
-enum class MessageComposerPhase : u8 {
-    idle,
-    queued,
-    sending,
-    retry_wait,
-    failed,
-};
-
-enum class MessageComposerResult : u8 {
-    unchanged,
-    changed,
-    capacity,
-    invalid_input,
-    invalid_utf8,
-};
+enum class MessageComposerResult : u8 { unchanged, changed, capacity, invalid_input, invalid_utf8 };
 
 enum class MessageComposerMove : u8 {
     previous,
@@ -58,11 +44,7 @@ struct MessageComposer {
     u32 text_revision;
     u64 document_identity;
     u64 channel_id;
-    u64 nonce;
-    u64 retry_at_ms;
-    u16 http_status;
     u16 pending_high_surrogate;
-    MessageComposerPhase phase;
     bool focused;
     bool owns_storage;
     TextEditHistory* history;
@@ -109,6 +91,7 @@ MessageComposerResult message_composer_replace_range(
     MessageComposer* composer, u32 begin, u32 end, const Utf8View& text) noexcept;
 MessageComposerResult message_composer_insert_line_break(
     MessageComposer* composer) noexcept;
+// Without a selection, deletes the grapheme cluster before the caret (a flag, a ZWJ sequence or a keycap whole).
 MessageComposerResult message_composer_backspace(
     MessageComposer* composer, u64 input_time_ms = 0) noexcept;
 MessageComposerResult message_composer_delete_forward(

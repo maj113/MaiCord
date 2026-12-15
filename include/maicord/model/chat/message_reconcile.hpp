@@ -22,20 +22,14 @@ struct MessageReconcileResult {
     MessageReconcileError error;
     bool inserted;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageReconcileError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageReconcileError::none; }
 };
 
 struct MessageBulkReconcileResult {
     u32 deleted;
-    u32 not_found;
-    u32 channel_mismatch;
     MessageReconcileError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageReconcileError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageReconcileError::none; }
 };
 
 MessageReconcileResult message_reconcile_create(

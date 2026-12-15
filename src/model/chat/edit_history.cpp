@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
-
 namespace maicord {
 namespace {
 EditRecord& record(TextEditHistory& history, u32 index) noexcept {
@@ -137,7 +136,7 @@ void text_edit_history_finish(TextEditHistory* history, const u8* data, u32 anch
     entry.anchor_after = anchor; entry.caret_after = caret;
 }
 bool text_edit_begin_history_group(TextEditHistoryState* edit) noexcept {
-    if (!edit || !edit->storage.data) return false;
+    if (!edit->storage.data) return false;
     text_edit_break_history_run(edit);
     auto* history = edit->history;
     if (!history) return true;
