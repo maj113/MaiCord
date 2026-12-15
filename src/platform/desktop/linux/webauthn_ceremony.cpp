@@ -5,6 +5,7 @@
 #include "fido2.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
+#include "maicord/os/linux/srwlock.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/os/wait.hpp"
 #include "maicord/platform/crypto/hkdf_sha256.hpp"
@@ -32,7 +33,7 @@ struct Ceremony {
     Waitable event;               // auto-reset: a PIN came, or a cancel
     volatile LONG state;          // WebAuthnCeremonyState
     volatile LONG cancel;
-    volatile LONG device_lock;
+    SRWLOCK device_lock;          // zero is unlocked
     fido2::Device* device;        // the key the worker is asking, under device_lock
     volatile LONG pin_given;
     char pin[fido2::kMaximumPinBytes + 1];
@@ -43,21 +44,11 @@ struct Ceremony {
 };
 Ceremony g_ceremony;
 
-void set_state(Ceremony& c, WebAuthnCeremonyState state) noexcept {
-    InterlockedExchange(&c.state, static_cast<LONG>(state));
-}
+// Release: the caller's loop reads the prompt, or the outcome, only after it reads the state that announces it.
+void set_state(Ceremony& c, WebAuthnCeremonyState state) noexcept { WriteRelease(&c.state, static_cast<LONG>(state)); }
 
 WebAuthnCeremonyState state_of(Ceremony& c) noexcept {
     return static_cast<WebAuthnCeremonyState>(ReadAcquire(&c.state));
-}
-
-void lock_device(Ceremony& c) noexcept {
-    while (InterlockedCompareExchange(&c.device_lock, 1, 0) != 0)
-        thread_sleep(0);
-}
-
-void unlock_device(Ceremony& c) noexcept {
-    InterlockedExchange(&c.device_lock, 0);
 }
 
 bool cancelled(void* context) noexcept {
@@ -66,23 +57,21 @@ bool cancelled(void* context) noexcept {
 
 void on_device(void* context, fido2::Device* device) noexcept {
     auto& c = *static_cast<Ceremony*>(context);
-    lock_device(c);
+    AcquireSRWLockExclusive(&c.device_lock);
     c.device = device;
     // A cancel that came between two keys still stops the next one.
-    if (device && cancelled(&c))
-        c.api->fido_dev_cancel(device);
-    unlock_device(c);
+    if (device && cancelled(&c)) c.api->fido_dev_cancel(device);
+    ReleaseSRWLockExclusive(&c.device_lock);
 }
 
 bool on_pin(void* context, bool wrong, i32 retries, char* pin, u32 capacity) noexcept {
     auto& c = *static_cast<Ceremony*>(context);
     c.prompt = {wrong, retries};
-    InterlockedExchange(&c.pin_given, 0);
+    WriteRelease(&c.pin_given, 0);
     set_state(c, WebAuthnCeremonyState::need_pin);
     window_post(c.wake, c.token, kWebAuthnWakePin);
     for (;;) {
-        if (cancelled(&c))
-            return false;
+        if (cancelled(&c)) return false;
         if (ReadAcquire(&c.pin_given) != 0) {
             u32 length = 0;
             while (c.pin[length] && length + 1 < capacity) {
@@ -95,8 +84,7 @@ bool on_pin(void* context, bool wrong, i32 retries, char* pin, u32 capacity) noe
             return true;
         }
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= c.deadline)
-            return false;
+        if (now >= c.deadline) return false;
         // A PIN and a cancel set the event: the wait needs no shorter timeout than the time that is left.
         wait_one(c.event, static_cast<u32>(c.deadline - now));
     }
@@ -119,30 +107,18 @@ u32 worker(void* context) noexcept {
 WebAuthnCeremonyError error_of(fido2::Outcome outcome) noexcept {
     switch (outcome) {
     case fido2::Outcome::assertion:
-    case fido2::Outcome::created:
-        return WebAuthnCeremonyError::none;
-    case fido2::Outcome::no_device:
-        return WebAuthnCeremonyError::no_device;
-    case fido2::Outcome::cannot_open:
-        return WebAuthnCeremonyError::cannot_open;
-    case fido2::Outcome::not_registered:
-        return WebAuthnCeremonyError::not_registered;
-    case fido2::Outcome::pin_blocked:
-        return WebAuthnCeremonyError::pin_blocked;
-    case fido2::Outcome::pin_not_set:
-        return WebAuthnCeremonyError::pin_not_set;
-    case fido2::Outcome::cancelled:
-        return WebAuthnCeremonyError::cancelled;
-    case fido2::Outcome::timed_out:
-        return WebAuthnCeremonyError::timed_out;
-    case fido2::Outcome::excluded:
-        return WebAuthnCeremonyError::excluded;
-    case fido2::Outcome::unsupported:
-        return WebAuthnCeremonyError::unsupported;
-    case fido2::Outcome::key_full:
-        return WebAuthnCeremonyError::key_full;
-    default:
-        return WebAuthnCeremonyError::failed;
+    case fido2::Outcome::created: return WebAuthnCeremonyError::none;
+    case fido2::Outcome::no_device: return WebAuthnCeremonyError::no_device;
+    case fido2::Outcome::cannot_open: return WebAuthnCeremonyError::cannot_open;
+    case fido2::Outcome::not_registered: return WebAuthnCeremonyError::not_registered;
+    case fido2::Outcome::pin_blocked: return WebAuthnCeremonyError::pin_blocked;
+    case fido2::Outcome::pin_not_set: return WebAuthnCeremonyError::pin_not_set;
+    case fido2::Outcome::cancelled: return WebAuthnCeremonyError::cancelled;
+    case fido2::Outcome::timed_out: return WebAuthnCeremonyError::timed_out;
+    case fido2::Outcome::excluded: return WebAuthnCeremonyError::excluded;
+    case fido2::Outcome::unsupported: return WebAuthnCeremonyError::unsupported;
+    case fido2::Outcome::key_full: return WebAuthnCeremonyError::key_full;
+    default: return WebAuthnCeremonyError::failed;
     }
 }
 
@@ -152,8 +128,7 @@ void reset(Ceremony& c) noexcept {
         thread_wait(c.thread, kJoinMs);
         thread_close(c.thread);
     }
-    if (c.event)
-        waitable_close(c.event);
+    if (c.event) waitable_close(c.event);
     secure_clear_bytes(&c, static_cast<u32>(sizeof(c)));
 }
 
@@ -184,11 +159,9 @@ WebAuthnMfaResult serialize_creation(Ceremony& c, SecureBuffer* output) noexcept
     }
     u8 encoded[kAttestationObjectBytes];
     const WebAuthnMfaResult written = webauthn_mfa_write_attestation_object(object, Slice<u8>{encoded, sizeof(encoded)});
-    if (!written.ok())
-        return written;
+    if (!written.ok()) return written;
     i32 algorithm = webauthn_mfa_credential_algorithm(object.authenticator_data);
-    if (algorithm == 0)
-        algorithm = c.creation.algorithms[0];
+    if (algorithm == 0) algorithm = c.creation.algorithms[0];
     // A key on hidraw is reached over USB.
     const WebAuthnMfaAttestationView view{ConstSlice<u8>{made.credential_id, made.credential_id_bytes},
                                           ConstSlice<u8>{c.client_data, c.client_data_bytes},
@@ -245,16 +218,14 @@ bool begin(const fido2::Api& api, bool creating, const Waker& wake, u64 token) n
 
 bool webauthn_ceremony_start_with(const fido2::Api& api, const WebAuthnMfaRequestOptions& request, const Waker& wake,
                                   u64 token) noexcept {
-    if (state_of(g_ceremony) != WebAuthnCeremonyState::idle)
-        return false;
+    if (state_of(g_ceremony) != WebAuthnCeremonyState::idle) return false;
     copy_bytes(&g_ceremony.creation.request, &request, static_cast<u32>(sizeof(request)));
     return begin(api, false, wake, token);
 }
 
 bool webauthn_ceremony_start_creation_with(const fido2::Api& api, const WebAuthnMfaCreationOptions& creation,
                                            const Waker& wake, u64 token) noexcept {
-    if (state_of(g_ceremony) != WebAuthnCeremonyState::idle)
-        return false;
+    if (state_of(g_ceremony) != WebAuthnCeremonyState::idle) return false;
     copy_bytes(&g_ceremony.creation, &creation, static_cast<u32>(sizeof(creation)));
     return begin(api, true, wake, token);
 }
@@ -270,17 +241,11 @@ bool webauthn_ceremony_start_creation(const WebAuthnMfaCreationOptions& creation
     return api && webauthn_ceremony_start_creation_with(*api, creation, wake, token);
 }
 
-bool webauthn_platform_available() noexcept {
-    return fido2::library() != nullptr;
-}
+bool webauthn_platform_available() noexcept { return fido2::library() != nullptr; }
 
-WebAuthnCeremonyState webauthn_ceremony_state() noexcept {
-    return state_of(g_ceremony);
-}
+WebAuthnCeremonyState webauthn_ceremony_state() noexcept { return state_of(g_ceremony); }
 
-WebAuthnPinPrompt webauthn_ceremony_pin_prompt() noexcept {
-    return g_ceremony.prompt;
-}
+WebAuthnPinPrompt webauthn_ceremony_pin_prompt() noexcept { return g_ceremony.prompt; }
 
 bool webauthn_ceremony_submit_pin(ConstSlice<u8> pin) noexcept {
     Ceremony& c = g_ceremony;
@@ -288,24 +253,21 @@ bool webauthn_ceremony_submit_pin(ConstSlice<u8> pin) noexcept {
     if (state_of(c) != WebAuthnCeremonyState::need_pin || pin.count < 4 || pin.count > fido2::kMaximumPinBytes)
         return false;
     for (u32 i = 0; i < pin.count; ++i)
-        if (pin.data[i] == 0)
-            return false;
+        if (pin.data[i] == 0) return false;
     copy_bytes(c.pin, pin.data, pin.count);
     c.pin[pin.count] = 0;
-    InterlockedExchange(&c.pin_given, 1);
+    WriteRelease(&c.pin_given, 1);
     event_set(c.event);
     return true;
 }
 
 void webauthn_ceremony_cancel() noexcept {
     Ceremony& c = g_ceremony;
-    if (state_of(c) == WebAuthnCeremonyState::idle)
-        return;
+    if (state_of(c) == WebAuthnCeremonyState::idle) return;
     InterlockedExchange(&c.cancel, 1);
-    lock_device(c);
-    if (c.device)
-        c.api->fido_dev_cancel(c.device);
-    unlock_device(c);
+    AcquireSRWLockExclusive(&c.device_lock);
+    if (c.device) c.api->fido_dev_cancel(c.device);
+    ReleaseSRWLockExclusive(&c.device_lock);
     event_set(c.event);
 }
 
@@ -315,8 +277,7 @@ WebAuthnCeremonyResult webauthn_ceremony_finish(SecureBuffer* serialized_credent
     if (result.ok()) {
         const WebAuthnMfaResult serialized = c.creating ? serialize_creation(c, serialized_credential)
                                                         : serialize_assertion(c, serialized_credential);
-        if (serialized.ok())
-            serialized_credential->bytes = serialized.bytes;
+        if (serialized.ok()) serialized_credential->bytes = serialized.bytes;
         else
             result.error = serialized.error == WebAuthnMfaError::output_too_small
                                ? WebAuthnCeremonyError::output_too_small
@@ -328,8 +289,7 @@ WebAuthnCeremonyResult webauthn_ceremony_finish(SecureBuffer* serialized_credent
 
 void webauthn_ceremony_release() noexcept {
     Ceremony& c = g_ceremony;
-    if (state_of(c) == WebAuthnCeremonyState::idle)
-        return;
+    if (state_of(c) == WebAuthnCeremonyState::idle) return;
     webauthn_ceremony_cancel();
     reset(c);
 }

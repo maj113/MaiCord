@@ -18,9 +18,14 @@ struct DesktopLaunch {
     u32 url_units;
     wchar_t url[kDesktopUrlCapacity];
 };
-// False only for a malformed command line (unbalanced quotes, NUL, oversized
+#if defined(_WIN32)
+// The command line the system hands the process. False only for a malformed line (unbalanced quotes, NUL, oversized
 // URL). The URL is kept verbatim; desktop_link_parse validates it.
 bool desktop_launch_parse(ConstSlice<wchar_t> command_line, DesktopLaunch* launch) noexcept;
+#else
+// argv as the kernel hands it over (UTF-8). False only for an oversized URL.
+bool desktop_launch_arguments(int argc, const char* const* argv, DesktopLaunch* launch) noexcept;
+#endif
 
 // discord:// links routed to the existing navigation. Accepted shapes:
 //   discord://, discord://-/, discord:///app        open the window
@@ -93,7 +98,6 @@ DesktopForwardResult desktop_instance_forward(const wchar_t* name, const Desktop
                                               u32 timeout_ms) noexcept;
 // "Local\MaiCord.<kind>.<16 hex>" from a hash of the profile directory.
 bool desktop_instance_name(const wchar_t* kind, ConstSlice<wchar_t> profile, wchar_t* out, u32 capacity) noexcept;
-// Validates a received WM_COPYDATA payload.
 bool desktop_instance_receive(const COPYDATASTRUCT* data, DesktopForwardMessage* message) noexcept;
 #endif
 // Brings a hidden, minimized or background window to the front. Wayland lets a client ask, not take: Linux shows the
@@ -120,16 +124,12 @@ constexpr DesktopTrayClick desktop_tray_click(bool tray_visible, bool visible, b
                ? DesktopTrayClick::hide
                : DesktopTrayClick::reveal;
 }
-// ShowWindow commands as <Windows.h> defines them (checked in integration.cpp).
-inline constexpr int kDesktopShowHide = 0;              // SW_HIDE
-inline constexpr int kDesktopShowMinimizedNoActive = 7; // SW_SHOWMINNOACTIVE
-inline constexpr int kDesktopShowDefault = 10;          // SW_SHOWDEFAULT
 // How the first window appears: a startup-entry launch with Start minimized
 // goes to the tray (or the taskbar when the tray is off).
-constexpr int desktop_initial_show(bool startup_launch, bool start_minimized, bool minimize_to_tray) noexcept {
-    return !startup_launch || !start_minimized ? kDesktopShowDefault
-           : minimize_to_tray                  ? kDesktopShowHide
-                                               : kDesktopShowMinimizedNoActive;
+constexpr ShowMode desktop_initial_show(bool startup_launch, bool start_minimized, bool minimize_to_tray) noexcept {
+    return !startup_launch || !start_minimized ? ShowMode::show_default
+           : minimize_to_tray                  ? ShowMode::hide
+                                               : ShowMode::minimize_no_activate;
 }
 
 } // namespace maicord

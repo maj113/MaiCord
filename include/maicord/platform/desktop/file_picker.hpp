@@ -63,5 +63,22 @@ void native_file_picker_cancel(NativeFilePicker* picker) noexcept;
 bool native_file_picker_release(NativeFilePicker* picker, u32 timeout_ms = 0) noexcept;
 // Shared absolute-path validation for dialog, drop and clipboard files; no disk I/O.
 bool native_file_picker_valid_path(ConstSlice<wchar_t> path) noexcept;
+#if defined(__ANDROID__)
+// Android: the system Photo Picker (images and videos, no storage permission) where native_file_picker_start shows the
+// documents picker; the same result contract. Every Android choice is a source with its file name, never a path.
+NativeFilePickerError native_file_picker_start_media(NativeFilePicker* picker, u32 maximum_files) noexcept;
+// The answer to the pickers' startActivityForResult (MainActivity.onActivityResult with this request code, main thread).
+inline constexpr int kNativeFilePickerRequest = 2;
+void native_file_picker_android_result(int result, jobject data) noexcept;
+// Data Saving Mode and Video Uploads (ClientPreferences::data_saving, video_uploads), which the pickers read on the main
+// thread when choices arrive: photos and videos convert before they are published, as Discord mobile converts them
+// (src/platform/desktop/android/upload_image.hpp, upload_video.hpp).
+void native_file_picker_android_preferences(const bool* data_saving, const u8* video_uploads) noexcept;
+// The terms of the next choices: the channel's upload allowance, and whether the account's Nitro uploads videos in
+// higher quality. Set before a picker starts or takes a paste.
+void native_file_picker_android_upload_terms(u64 limit, bool video_perk) noexcept;
+// The share of a converting picker's choices done, in thousandths; ~0u when the picker converts nothing.
+u32 native_file_picker_android_progress(const NativeFilePicker* picker) noexcept;
+#endif
 }
 

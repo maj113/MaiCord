@@ -44,8 +44,7 @@ void source_release(void* opaque) noexcept {
 
 ConstSlice<u8> source_read(void* opaque, u64 offset, Slice<u8> scratch) noexcept {
     const auto& source = *static_cast<const MemorySource*>(opaque);
-    if (offset >= source.bytes || !scratch.count)
-        return {};
+    if (offset >= source.bytes || !scratch.count) return {};
     // The bytes are immutable and owned here: an exact range is a view, a read into scratch is the same view.
     if (!scratch.data)
         return scratch.count > source.bytes - offset ? ConstSlice<u8>{} : ConstSlice<u8>{source.data + offset, scratch.count};
@@ -76,64 +75,26 @@ struct Runtime {
     Thread* thread;
 };
 
-bool cancelled(const Runtime* runtime) noexcept {
-    return read_acquire(&runtime->cancelled) != 0;
-}
+bool cancelled(const Runtime* runtime) noexcept { return read_acquire(&runtime->cancelled) != 0; }
 
 void note_oversize(Runtime* runtime, ConstSlice<wchar_t> name, u64 bytes) noexcept {
     auto& oversize = runtime->oversize;
-    const u32 units = minimum<u32>(static_cast<u32>(name.count), 259);
+    const u32 units = minimum<u32>(name.count, 259);
     copy_bytes(oversize.name, name.data, units * sizeof(wchar_t));
     oversize.name[units] = 0;
     oversize.name_units = units;
     oversize.bytes = bytes;
 }
 
-bool snapshot_path(ConstSlice<wchar_t> path, FileSnapshot* snapshot, NativeFilePickerResult* outcome) noexcept {
-    if (!native_file_picker_valid_path(path)) {
-        outcome->error = NativeFilePickerError::path;
-        return false;
-    }
-    const FileHandle file = file_open(path.data, {FileAccess::attributes, FileCreate::existing,
-                                                  kFileShareRead | kFileShareWrite | kFileShareDelete, 0});
-    if (file == INVALID_HANDLE_VALUE) {
-        outcome->error = NativeFilePickerError::path;
-        outcome->native_error = thread_last_error();
-        return false;
-    }
-    const bool ok = file_snapshot_read(file, snapshot, &outcome->native_error);
-    file_close(file);
-    if (!ok)
-        outcome->error = NativeFilePickerError::path;
-    return ok;
-}
+#include "../file_picker_results.inc"
 
 // A copy of `path` in the runtime's arena, terminated; empty when the arena is full.
 ConstSlice<wchar_t> keep(Runtime* runtime, ConstSlice<wchar_t> path) noexcept {
     auto* copy = arena_allocate<wchar_t>(&runtime->paths, path.count + 1);
-    if (!copy)
-        return {};
+    if (!copy) return {};
     copy_bytes(copy, path.data, path.count * sizeof(wchar_t));
     copy[path.count] = 0;
     return {copy, path.count};
-}
-
-void publish(NativeFilePicker* picker, NativeFilePickerResult outcome) noexcept {
-    auto* runtime = static_cast<Runtime*>(picker->runtime);
-    if (cancelled(runtime)) {
-        outcome.count = 0;
-        outcome.error = NativeFilePickerError::cancelled;
-    }
-    if (outcome.error != NativeFilePickerError::none) {
-        outcome.count = 0;
-        arena_reset(&runtime->paths, ArenaRewindMode::erase);
-        SecureZeroMemory(runtime->selected, sizeof(runtime->selected));
-        SecureZeroMemory(runtime->snapshots, sizeof(runtime->snapshots));
-    }
-    outcome.phase = NativeFilePickerPhase::complete;
-    runtime->result = outcome;
-    InterlockedExchange(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::complete));
-    event_set(picker->notification);
 }
 
 // The portal's answer (the chooser's `settled` callback, with the picker), as paths checked on this thread (a few stat
@@ -152,8 +113,7 @@ void dialog_settled(void* context) noexcept {
         for (u32 i = 0; i < count; ++i) {
             const char* text = dbus::file_chooser_path(runtime->chooser, i);
             u32 bytes = 0;
-            while (text[bytes])
-                ++bytes;
+            while (text[bytes]) ++bytes;
             auto* wide = arena_allocate<wchar_t>(&runtime->paths, bytes + 1);
             const u32 units = wide ? utf8_to_utf16(text, bytes, wide, bytes + 1, true) : 0;
             if (!wide) {
@@ -176,14 +136,11 @@ void dialog_settled(void* context) noexcept {
                 } else {
                     snapshot_path({wide, units}, &runtime->snapshots[i], &outcome);
                 }
-                if (outcome.error == NativeFilePickerError::none)
-                    runtime->selected[i] = {wide, units};
+                if (outcome.error == NativeFilePickerError::none) runtime->selected[i] = {wide, units};
             }
-            if (outcome.error != NativeFilePickerError::none)
-                break;
+            if (outcome.error != NativeFilePickerError::none) break;
         }
-        if (outcome.error == NativeFilePickerError::none)
-            outcome.count = count;
+        if (outcome.error == NativeFilePickerError::none) outcome.count = count;
         break;
     }
     case dbus::FileChooserState::cancelled:
@@ -217,14 +174,12 @@ void check_pending(NativeFilePicker* picker, NativeFilePickerResult* outcome, bo
             return;
         }
         const ConstSlice<wchar_t> path = runtime->pending[i];
-        if (!snapshot_path(path, &runtime->snapshots[i], outcome))
-            return;
+        if (!snapshot_path(path, &runtime->snapshots[i], outcome)) return;
         if (sized && runtime->snapshots[i].bytes > runtime->maximum_bytes) {
             outcome->error = NativeFilePickerError::path;
             outcome->native_error = ERROR_FILE_TOO_LARGE;
             u32 first = path.count;
-            while (first && path[first - 1] != L'/')
-                --first;
+            while (first && path[first - 1] != L'/') --first;
             note_oversize(runtime, {path.data + first, path.count - first}, runtime->snapshots[i].bytes);
             outcome->oversize_bytes = runtime->snapshots[i].bytes;
             return;
@@ -238,13 +193,10 @@ void check_pending(NativeFilePicker* picker, NativeFilePickerResult* outcome, bo
 NativeFilePickerError take_paths(Runtime* runtime, const DroppedFiles* files, u32 count) noexcept {
     for (u32 i = 0; i < count; ++i) {
         const u32 units = dropped_files_path_length(files, i);
-        if (!units || units > kNativeFilePickerMaximumPathUnits)
-            return NativeFilePickerError::path;
+        if (!units || units > kNativeFilePickerMaximumPathUnits) return NativeFilePickerError::path;
         auto* path = arena_allocate<wchar_t>(&runtime->paths, units + 1);
-        if (!path)
-            return NativeFilePickerError::memory;
-        if (dropped_files_path(files, i, {path, units + 1}) != units)
-            return NativeFilePickerError::path;
+        if (!path) return NativeFilePickerError::memory;
+        if (dropped_files_path(files, i, {path, units + 1}) != units) return NativeFilePickerError::path;
         path[units] = 0;
         runtime->pending[runtime->pending_count++] = {path, units};
     }
@@ -257,12 +209,10 @@ u32 drop_worker(void* context) noexcept {
     NativeFilePickerResult outcome{};
     const u32 count = cancelled(runtime) ? 0 : dropped_files_count(runtime->drop);
     runtime->pending_too_many = count > runtime->maximum_files;
-    if (!runtime->pending_too_many)
-        outcome.error = take_paths(runtime, runtime->drop, count);
+    if (!runtime->pending_too_many) outcome.error = take_paths(runtime, runtime->drop, count);
     dropped_files_release(runtime->drop);
     runtime->drop = nullptr;
-    if (outcome.error == NativeFilePickerError::none)
-        check_pending(picker, &outcome, false);
+    if (outcome.error == NativeFilePickerError::none) check_pending(picker, &outcome, false);
     publish(picker, outcome);
     return 0;
 }
@@ -301,22 +251,15 @@ u32 clipboard_worker(void* context) noexcept {
 void destroy(NativeFilePicker* picker) noexcept {
     auto* runtime = static_cast<Runtime*>(picker->runtime);
     if (runtime) {
-        if (runtime->chooser)
-            dbus::file_chooser_release(runtime->chooser);
-        if (runtime->drop)
-            dropped_files_release(runtime->drop);
+        if (runtime->chooser) dbus::file_chooser_release(runtime->chooser);
+        if (runtime->drop) dropped_files_release(runtime->drop);
         upload_source_release(runtime->image);
-        for (const auto source : runtime->sources)
-            upload_source_release(source);
-        if (runtime->thread)
-            thread_close(runtime->thread);
-        arena_reset(&runtime->paths, ArenaRewindMode::erase);
+        for (const auto source : runtime->sources) upload_source_release(source);
+        if (runtime->thread) thread_close(runtime->thread);
         arena_release(&runtime->paths);
-        SecureZeroMemory(runtime, sizeof(*runtime));
         pages_release(runtime);
     }
-    if (picker->notification)
-        waitable_close(picker->notification);
+    if (picker->notification) waitable_close(picker->notification);
     reset_value(picker);
 }
 
@@ -326,8 +269,7 @@ NativeFilePickerError initialize(NativeFilePicker* picker, u32 maximum_files) no
         return NativeFilePickerError::invalid_input;
     reset_value(picker);
     auto* runtime = commit_pages<Runtime>();
-    if (!runtime)
-        return NativeFilePickerError::memory;
+    if (!runtime) return NativeFilePickerError::memory;
     picker->runtime = runtime;
     runtime->maximum_files = maximum_files;
     if (!arena_initialize(&runtime->paths,
@@ -350,19 +292,15 @@ NativeFilePickerError initialize(NativeFilePicker* picker, u32 maximum_files) no
 bool launch(NativeFilePicker* picker, ThreadProc routine) noexcept {
     auto* runtime = static_cast<Runtime*>(picker->runtime);
     runtime->thread = thread_start(routine, picker, 256 * 1024, nullptr);
-    if (!runtime->thread)
-        return false;
+    if (!runtime->thread) return false;
     picker->thread = thread_waitable(runtime->thread);
     return true;
 }
 
-// An empty title, or one without NULs that fits the dialog.
 bool title_plain(Utf8View title) noexcept {
-    if (title.bytes > 1024)
-        return false;
+    if (title.bytes > 1024) return false;
     for (u32 i = 0; i < title.bytes; ++i)
-        if (!title.data[i])
-            return false;
+        if (!title.data[i]) return false;
     return utf8_validate(title).valid;
 }
 
@@ -382,9 +320,8 @@ NativeFilePickerError open_dialog(NativeFilePicker* picker, Utf8View title, Utf8
     options.settled = dialog_settled;
     options.settled_context = picker;
     runtime->chooser = save ? dbus::file_chooser_save(options) : dbus::file_chooser_open(options);
-    if (!runtime->chooser)
-        return NativeFilePickerError::dialog;
-    InterlockedExchange(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::showing));
+    if (!runtime->chooser) return NativeFilePickerError::dialog;
+    write_release(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::showing));
     return NativeFilePickerError::none;
 }
 
@@ -396,11 +333,9 @@ bool native_file_picker_valid_path(ConstSlice<wchar_t> path) noexcept {
         return false;
     for (u32 i = 0; i < path.count; ++i) {
         const u16 c = path[i];
-        if (c < 0x20 || c == L'\\')
-            return false;
+        if (c < 0x20 || c == L'\\') return false;
         if (c >= 0xd800 && c <= 0xdbff) {
-            if (++i >= path.count || path[i] < 0xdc00 || path[i] > 0xdfff)
-                return false;
+            if (++i >= path.count || path[i] < 0xdc00 || path[i] > 0xdfff) return false;
         } else if (c >= 0xdc00 && c <= 0xdfff) {
             return false;
         }
@@ -410,14 +345,11 @@ bool native_file_picker_valid_path(ConstSlice<wchar_t> path) noexcept {
 
 NativeFilePickerError native_file_picker_start(NativeFilePicker* picker, Window window, u32 maximum_files,
                                                Utf8View title) noexcept {
-    if (!window || !title_plain(title))
-        return NativeFilePickerError::invalid_input;
+    if (!window || !title_plain(title)) return NativeFilePickerError::invalid_input;
     const auto initialized = initialize(picker, maximum_files);
-    if (initialized != NativeFilePickerError::none)
-        return initialized;
+    if (initialized != NativeFilePickerError::none) return initialized;
     const auto opened = open_dialog(picker, title, {}, false);
-    if (opened != NativeFilePickerError::none)
-        destroy(picker);
+    if (opened != NativeFilePickerError::none) destroy(picker);
     return opened;
 }
 
@@ -431,22 +363,18 @@ NativeFilePickerError native_file_picker_save_start(NativeFilePicker* picker, Wi
             filename.data[i] == ':')
             return NativeFilePickerError::invalid_input;
     const auto initialized = initialize(picker, 1);
-    if (initialized != NativeFilePickerError::none)
-        return initialized;
+    if (initialized != NativeFilePickerError::none) return initialized;
     const auto opened = open_dialog(picker, title, filename, true);
-    if (opened != NativeFilePickerError::none)
-        destroy(picker);
+    if (opened != NativeFilePickerError::none) destroy(picker);
     return opened;
 }
 
 bool native_file_picker_save_selection(const NativeFilePicker* picker, NativeFileSaveSelection* output) noexcept {
     reset_value(output);
     const auto status = native_file_picker_status(picker);
-    if (!status.ok())
-        return false;
+    if (!status.ok()) return false;
     const auto* runtime = static_cast<const Runtime*>(picker->runtime);
-    if (!runtime->save || !runtime->selected[0].count)
-        return false;
+    if (!runtime->save || !runtime->selected[0].count) return false;
     *output = {runtime->selected[0], runtime->snapshots[0], runtime->destination_exists, runtime->destination_exists};
     return true;
 }
@@ -456,8 +384,7 @@ bool native_file_picker_save_selection(const NativeFilePicker* picker, NativeFil
 NativeFilePickerError native_file_picker_take_clipboard(NativeFilePicker* picker, ClipboardCapture* input,
                                                         u32 maximum_files, u64 maximum_bytes) noexcept {
     const auto initialized = initialize(picker, maximum_files);
-    if (initialized != NativeFilePickerError::none)
-        return initialized;
+    if (initialized != NativeFilePickerError::none) return initialized;
     auto* runtime = static_cast<Runtime*>(picker->runtime);
     runtime->maximum_bytes = maximum_bytes;
     bool copied = true;
@@ -495,11 +422,9 @@ NativeFilePickerError native_file_picker_take_clipboard(NativeFilePicker* picker
 }
 
 void native_file_picker_cancel(NativeFilePicker* picker) noexcept {
-    if (!picker->runtime)
-        return;
+    if (!picker->runtime) return;
     auto* runtime = static_cast<Runtime*>(picker->runtime);
-    if (InterlockedExchange(&runtime->cancelled, 1))
-        return;
+    if (InterlockedExchange(&runtime->cancelled, 1)) return;
     // A dialog still up is closed and ends cancelled; the workers see the flag at their next check.
     if (runtime->chooser && static_cast<NativeFilePickerPhase>(read_acquire(&picker->phase)) != NativeFilePickerPhase::complete) {
         dbus::file_chooser_cancel(runtime->chooser);
@@ -508,12 +433,10 @@ void native_file_picker_cancel(NativeFilePicker* picker) noexcept {
 }
 
 bool native_file_picker_release(NativeFilePicker* picker, u32 timeout_ms) noexcept {
-    if (!picker->runtime)
-        return true;
+    if (!picker->runtime) return true;
     native_file_picker_cancel(picker);
     auto* runtime = static_cast<Runtime*>(picker->runtime);
-    if (runtime->thread && !thread_wait(runtime->thread, timeout_ms))
-        return false;
+    if (runtime->thread && !thread_wait(runtime->thread, timeout_ms)) return false;
     destroy(picker);
     return true;
 }

@@ -3,6 +3,9 @@
 #include "maicord/platform/window/window.hpp"
 
 #include "maicord/sys/com.hpp"
+#if defined(__ANDROID__)
+#include "maicord/sys/android/jni.hpp"
+#endif
 
 namespace maicord {
 inline constexpr u32 kDesktopNotificationXmlBytes = 4096;
@@ -14,6 +17,13 @@ struct DesktopNotificationResult {
     bool ok() const noexcept { return error == DesktopNotificationError::none; }
 };
 struct DesktopNotificationActivation { u64 profile_id{}, channel_id{}, message_id{}; };
+#if defined(__ANDROID__) || defined(MAICORD_NOTIFICATIONS_ANDROID)
+// Android's notification channel of a notification: the user sets each one's sound, importance and visibility. A
+// message, mention or direct message joins its conversation's notification; a reaction to the user's message and a
+// friend request (or its accept) each show alone. A friend request's target names no channel: its message_id is the
+// user, and its tap opens the friends list.
+enum class DesktopNotificationKind : u8 { message, mention, direct, reaction, friend_request };
+#endif
 struct DesktopNotificationPayload {
     DesktopNotificationActivation target;
     Utf8View title, body;
@@ -21,6 +31,16 @@ struct DesktopNotificationPayload {
     // file until OS history no longer needs it. No download or media cache is created.
     Utf8View avatar_file_uri;
     bool silent{};
+#if defined(__ANDROID__) || defined(MAICORD_NOTIFICATIONS_ANDROID)
+    // Android posts one MessagingStyle notification per conversation: its name ("Server #channel", a group's name;
+    // empty for a direct message) and the message's channel.
+    Utf8View conversation;
+    // The conversation's picture: a file URI of the server's or group's icon, else the initials drawn in its place (a
+    // server's acronym); both empty in a direct message, whose picture is the author's avatar, and in a group without
+    // an icon, which shows its members.
+    Utf8View conversation_icon_uri, conversation_initials;
+    DesktopNotificationKind kind{};
+#endif
 };
 struct DesktopNotificationXml { char bytes[kDesktopNotificationXmlBytes]; u32 count{}; };
 struct DesktopNotificationConfig {
@@ -30,7 +50,9 @@ struct DesktopNotificationConfig {
     Waker wake{};
 };
 struct DesktopNotifications { void* runtime{}; };
-enum class DesktopNotificationShowState : u8 { submitted, failed, retry_required };
+// deferred: nothing shown yet, the system waits for the user (Android's notification permission); the platform's wake
+// comes with the answer, and the caller shows the notification again then.
+enum class DesktopNotificationShowState : u8 { submitted, failed, retry_required, deferred };
 struct DesktopNotificationShowResult {
     DesktopNotificationShowState state{DesktopNotificationShowState::failed};
     DesktopNotificationResult result{DesktopNotificationError::closed,0};
@@ -65,4 +87,22 @@ void desktop_notifications_discard_activations(DesktopNotifications*) noexcept;
 // balances its COM apartment initialization. An outstanding COM callback keeps its own
 // inert state alive.
 void desktop_notifications_release(DesktopNotifications*) noexcept;
+#if defined(__ANDROID__)
+// The activity's onRequestPermissionsResult (MainActivity.onPermissionsResult): the deferred notification is shown or,
+// when the user refused, dropped at the wake this posts.
+void desktop_notifications_permission_answered() noexcept;
+// The broadcasts of a notification's Reply and Mark as Read (android/java/.../Broadcasts.java): the intent's longs
+// "profile", "channel" and "message" name the message (desktop_notifications_android_target reads them), RemoteInput's
+// result "reply" holds the reply's text.
+inline constexpr char kDesktopNotificationReply[] = "io.github.maj113.MaiCord.REPLY";
+inline constexpr char kDesktopNotificationRead[] = "io.github.maj113.MaiCord.READ";
+DesktopNotificationActivation desktop_notifications_android_target(jobject intent) noexcept;
+// The intents MainActivity.onOpen brings that are not a notification's (a share, a link): given to `route` on the main
+// thread, as they arrive. Set before the activity's first onOpen (inside its onCreate).
+void desktop_notifications_android_route(void (*route)(jobject intent) noexcept) noexcept;
+// The system's settings page of one conversation's notifications (sound, vibration, priority, bubble): its own channel,
+// made from its kind's channel the first time. The activity starts it: true when it did.
+bool desktop_notifications_android_conversation_settings(u64 profile, u64 channel,
+                                                         DesktopNotificationKind kind) noexcept;
+#endif
 }

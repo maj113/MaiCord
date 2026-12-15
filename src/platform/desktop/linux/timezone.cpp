@@ -6,7 +6,5 @@
 namespace maicord {
 // local_zone_name keeps identifiers of at most 63 bytes, inside kIanaTimezoneMaximumBytes, and refuses one that does not
 // fit `output` with an empty string, as this contract asks.
-u32 host_iana_timezone(Slice<char> output) noexcept {
-    return local_zone_name(output);
-}
+u32 host_iana_timezone(Slice<char> output) noexcept { return local_zone_name(output); }
 } // namespace maicord

@@ -4,13 +4,13 @@
 // instead of through the SDK projection headers (more than a second of
 // front-end time each): objects are opaque and called by vtable slot, and
 // strings go in as HSTRING references held in caller storage.
-// tests/platform/desktop/toast_abi.cpp checks every IID, slot and class name against the SDK
+// tests/platform/sdk_abi.cpp checks every IID, slot and class name against the SDK
 // and the reference layout against combase.
 #include "maicord/core/base.hpp"
 #include "maicord/sys/winrt.hpp"
 
 // RoGetActivationFactory (maicord/sys/winrt.hpp) is a combase.dll export, imported by name through the import
-// library that cmake/libraries.cmake generates from src/platform/desktop/combase.def.
+// library that rules/windows.txt generates from src/platform/desktop/combase.def.
 
 namespace maicord::toast_abi {
 
@@ -32,9 +32,7 @@ struct StringReference {
     template <usize N>
     explicit StringReference(const wchar_t (&literal)[N]) noexcept : StringReference(literal, N - 1) {
     }
-    HSTRING get() noexcept {
-        return reinterpret_cast<HSTRING>(&header);
-    }
+    HSTRING get() noexcept { return reinterpret_cast<HSTRING>(&header); }
 };
 
 // A COM or Windows Runtime interface pointer.
@@ -100,8 +98,6 @@ inline constexpr u32 kCreateNotifierWithId = 7;
 inline constexpr u32 kManagerHistory = 6;
 
 // Windows.UI.Notifications.NotificationSetting.
-enum NotificationSetting : int {
-    NotificationSetting_Enabled = 0
-};
+enum NotificationSetting : int { NotificationSetting_Enabled = 0 };
 
 } // namespace maicord::toast_abi

@@ -16,8 +16,7 @@ constexpr u32 kWordChars = kSpellCheckerWordBytes + 1;
 #endif
 
 bool copy_tag(Slice<wchar_t> output, const wchar_t* tag, u32 length) noexcept {
-    if (!length || length >= output.count)
-        return false;
+    if (!length || length >= output.count) return false;
     copy_bytes(output.data, tag, length * sizeof(wchar_t));
     output[length] = 0;
     return true;
@@ -25,12 +24,10 @@ bool copy_tag(Slice<wchar_t> output, const wchar_t* tag, u32 length) noexcept {
 #if defined(_WIN32)
 // UTF-8 word to a NUL-terminated UTF-16 buffer; rejects empty/oversized words.
 bool widen(Utf8View word, wchar_t (&output)[kWordChars]) noexcept {
-    if (!word.bytes || word.bytes > kSpellCheckerWordBytes)
-        return false;
+    if (!word.bytes || word.bytes > kSpellCheckerWordBytes) return false;
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, word.data, static_cast<int>(word.bytes),
                                           output, static_cast<int>(kWordChars - 1));
-    if (count <= 0)
-        return false;
+    if (count <= 0) return false;
     output[count] = 0;
     return true;
 }
@@ -43,22 +40,18 @@ bool factory_supports(void* context, const wchar_t* tag) noexcept {
 
 bool spell_checker_choose_language(const wchar_t* locale, bool (*supported)(void*, const wchar_t*) noexcept,
                                    void* context, Slice<wchar_t> output) noexcept {
-    if (!supported || !output.data || output.count < 2)
-        return false;
+    if (!supported || !output.data || output.count < 2) return false;
     wchar_t candidate[kSpellCheckerLanguageChars];
     const u32 length = locale ? wide_length(locale, kSpellCheckerLanguageChars - 1) : 0;
     if (length) {
         copy_bytes(candidate, locale, length * sizeof(wchar_t));
         candidate[length] = 0;
-        if (supported(context, candidate))
-            return copy_tag(output, candidate, length);
+        if (supported(context, candidate)) return copy_tag(output, candidate, length);
         u32 base = 0;
-        while (base < length && candidate[base] != L'-' && candidate[base] != L'_')
-            ++base;
+        while (base < length && candidate[base] != L'-' && candidate[base] != L'_') ++base;
         if (base && base < length) {
             candidate[base] = 0;
-            if (supported(context, candidate))
-                return copy_tag(output, candidate, base);
+            if (supported(context, candidate)) return copy_tag(output, candidate, base);
         }
     }
     static constexpr wchar_t fallback[] = L"en-US";
@@ -67,10 +60,8 @@ bool spell_checker_choose_language(const wchar_t* locale, bool (*supported)(void
 
 #if defined(_WIN32)
 bool spell_checker_open(SpellChecker* spell) noexcept {
-    if (spell->checker)
-        return true;
-    if (spell->attempted)
-        return false;
+    if (spell->checker) return true;
+    if (spell->attempted) return false;
     spell->attempted = true;
     thread_com_enter_ui();
     void* factory = nullptr;
@@ -80,8 +71,7 @@ bool spell_checker_open(SpellChecker* spell) noexcept {
         return false;
     spell->factory = static_cast<ISpellCheckerFactory*>(factory);
     wchar_t locale[LOCALE_NAME_MAX_LENGTH];  // NUL-terminated by the call, or emptied when it fails
-    if (!GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH))
-        locale[0] = 0;
+    if (!GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH)) locale[0] = 0;
     ISpellChecker* checker = nullptr;
     if (!spell_checker_choose_language(locale, factory_supports, spell->factory,
                                        {spell->language, kSpellCheckerLanguageChars}) ||
@@ -93,11 +83,9 @@ bool spell_checker_open(SpellChecker* spell) noexcept {
 
 SpellCheckerVerdict spell_checker_check(SpellChecker* spell, Utf8View word) noexcept {
     wchar_t text[kWordChars];
-    if (!widen(word, text) || !spell_checker_open(spell))
-        return SpellCheckerVerdict::unavailable;
+    if (!widen(word, text) || !spell_checker_open(spell)) return SpellCheckerVerdict::unavailable;
     IEnumSpellingError* errors = nullptr;
-    if (FAILED(spell->checker->Check(text, &errors)) || !errors)
-        return SpellCheckerVerdict::unavailable;
+    if (FAILED(spell->checker->Check(text, &errors)) || !errors) return SpellCheckerVerdict::unavailable;
     ISpellingError* error = nullptr;
     const HRESULT next = errors->Next(&error);
     bool misspelled = false;
@@ -115,14 +103,12 @@ u32 spell_checker_suggest(SpellChecker* spell, Utf8View word, Slice<char> storag
     if (!storage.data || !output.data || !output.count || !widen(word, text) || !spell_checker_open(spell))
         return 0;
     IEnumString* list = nullptr;
-    if (FAILED(spell->checker->Suggest(text, &list)) || !list)
-        return 0;
+    if (FAILED(spell->checker->Suggest(text, &list)) || !list) return 0;
     u32 count = 0, used = 0;
     while (count < output.count) {
         LPOLESTR value = nullptr;
         ULONG fetched = 0;
-        if (list->Next(1, &value, &fetched) != S_OK || !fetched || !value)
-            break;
+        if (list->Next(1, &value, &fetched) != S_OK || !fetched || !value) break;
         const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, storage.data + used,
                                               static_cast<int>(storage.count - used), nullptr, nullptr);
         CoTaskMemFree(value);

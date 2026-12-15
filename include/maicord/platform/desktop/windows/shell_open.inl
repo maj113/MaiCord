@@ -19,7 +19,8 @@ __forceinline bool desktop_reveal_file(const wchar_t* path) noexcept {
     if (!item)
         return false;
     SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-    ILFree(item);
+    // The Shell allocates item lists with the COM task allocator (ILFree's documentation names CoTaskMemFree).
+    CoTaskMemFree(item);
     return true;
 }
 

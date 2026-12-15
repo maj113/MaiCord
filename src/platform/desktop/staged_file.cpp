@@ -4,10 +4,10 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/os/ordinal.hpp"
+#if defined(__ANDROID__)
+#include "android/download.hpp"
+#endif
 namespace maicord { namespace {
-bool same_path(const wchar_t* a, const wchar_t* b) noexcept {
-    return ordinal_equal(a, -1, b, -1, true);
-}
 bool current(StagedFile* owner, u32* native) noexcept {
     *native = 0;
     const HANDLE file = file_open(owner->destination_path, {FileAccess::attributes, FileCreate::existing,
@@ -30,7 +30,7 @@ StagedFileResult fence(const volatile LONG* cancellation, u64 deadline) noexcept
 StagedFileResult staged_file_begin(StagedFile* owner, NetworkLoop* loop, const wchar_t* destination_path,
     const wchar_t* stage_path, u64 expected_bytes, bool destination_exists, bool overwrite_authorized, FileSnapshot destination) noexcept {
     if (owner->file.handle || owner->file.pending || owner->stage_owned || !destination_path || !destination_path[0] ||
-        !stage_path || !stage_path[0] || same_path(destination_path, stage_path) || expected_bytes > 0x7fffffffffffffffull ||
+        !stage_path || !stage_path[0] || ordinal_equal(destination_path, -1, stage_path, -1, true) || expected_bytes > 0x7fffffffffffffffull ||
         (destination_exists && (!overwrite_authorized || !destination.identity.index))) return {ERROR_INVALID_PARAMETER, StagedFileError::invalid_input};
     owner->destination_path = destination_path; owner->stage_path = stage_path; owner->expected_bytes = expected_bytes;
     owner->destination_exists = destination_exists; owner->overwrite_authorized = overwrite_authorized; owner->destination = destination;
@@ -54,7 +54,11 @@ StagedFileResult staged_file_commit(StagedFile* owner, u64 acknowledged_bytes, c
     const bool committed = owner->destination_exists ? file_replace(owner->stage_path, owner->destination_path, true)
                                                      : file_rename_noreplace(owner->stage_path, owner->destination_path);
     if (!committed) return {thread_last_error(), StagedFileError::commit};
-    owner->stage_owned = false; return {};
+    owner->stage_owned = false;
+#if defined(__ANDROID__)
+    android_download_saved(owner->destination_path, owner->expected_bytes);
+#endif
+    return {};
 }
 StagedFileResult staged_file_discard(StagedFile* owner) noexcept {
     network_file_close(&owner->file);

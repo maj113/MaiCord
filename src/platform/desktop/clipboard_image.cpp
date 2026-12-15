@@ -23,20 +23,16 @@ void store_header(u8* at, u32 block, bool last) noexcept {
     at[3] = static_cast<u8>(~block);
     at[4] = static_cast<u8>(~block >> 8);
 }
-u64 raw_bytes(u32 width, u32 height) noexcept {
-    return u64{height} * (1 + u64{width} * 4);
-}
+u64 raw_bytes(u32 width, u32 height) noexcept { return u64{height} * (1 + u64{width} * 4); }
 } // namespace
 u64 clipboard_image_png_bytes(u32 width, u32 height) noexcept {
-    if (!extent_valid(width, height))
-        return 0;
+    if (!extent_valid(width, height)) return 0;
     // Stored blocks of 65535 bytes fill the zlib_compress bound exactly.
     return kPngFrameBytes + zlib_compress_bound(raw_bytes(width, height));
 }
 u64 clipboard_image_encode_png(const u8* rgba, u32 width, u32 height, u32 stride, Slice<u8> output) noexcept {
     const u64 total = clipboard_image_png_bytes(width, height);
-    if (!rgba || !total || stride < width * 4 || !output.data || output.count < total)
-        return 0;
+    if (!rgba || !total || stride < width * 4 || !output.data || output.count < total) return 0;
     u8* idat = png_write_header(output.data, width, height, 6); // truecolor with alpha
     const u64 raw = raw_bytes(width, height), zlib = zlib_compress_bound(raw);
     u8* z = idat + 8;
@@ -78,8 +74,7 @@ u64 clipboard_image_dib_bytes(u32 width, u32 height) noexcept {
 }
 u64 clipboard_image_build_dib(const u8* rgba, u32 width, u32 height, u32 stride, Slice<u8> output) noexcept {
     const u64 total = clipboard_image_dib_bytes(width, height);
-    if (!rgba || !total || stride < width * 4 || !output.data || output.count < total)
-        return 0;
+    if (!rgba || !total || stride < width * 4 || !output.data || output.count < total) return 0;
     BITMAPV5HEADER header{};
     header.bV5Size = sizeof(BITMAPV5HEADER);
     header.bV5Width = static_cast<LONG>(width);
@@ -106,7 +101,6 @@ u64 clipboard_image_build_dib(const u8* rgba, u32 width, u32 height, u32 stride,
 }
 
 namespace {
-// ---- Paste conversion -------------------------------------------------------
 constexpr u8 kPngSignature[]{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
 void unreserve(void* memory) noexcept { if (memory) pages_release(memory); }
 struct Channel { u32 mask, shift, bits; };

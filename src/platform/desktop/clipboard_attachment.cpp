@@ -247,8 +247,8 @@ DWORD convert_stream(IStream* stream, ClipboardPasteKind kind, u64 limit, Clipbo
             else if (bytes > limit) { error = ERROR_FILE_TOO_LARGE; png->bytes = bytes; }
             else {
                 const u64 page = pages_page_size();  // a power of two
-                const u64 keep = (bytes + page - 1) & ~(page - 1);
-                const u64 committed = (capacity + page - 1) & ~(page - 1);
+                const u64 keep = align_up(bytes, page);
+                const u64 committed = align_up<u64>(capacity, page);
                 // The stream buffer already owns the PNG. Drop unused tail
                 // pages before transfer so retained commitment matches a copy.
                 if (keep < committed && !pages_decommit(buffer + keep, committed - keep)) {
@@ -339,13 +339,11 @@ DWORD visit_object(IDataObject* object, DWORD sequence, u32 maximum, u64 limit, 
 // Retains/marshals the data object, without copying attachment payloads; `output` is zeroed.
 bool capture_clipboard(ClipboardCapture* output) noexcept {
     if (!ole_initialized) {
-        if (FAILED(OleInitialize(nullptr)))
-            return false;
+        if (FAILED(OleInitialize(nullptr))) return false;
         ole_initialized = true;
     }
     IDataObject* object = clipboard_source_open(&output->sequence);
-    if (!object)
-        return false;
+    if (!object) return false;
     const HRESULT result =
         CoMarshalInterThreadInterfaceInStream(__uuidof(IDataObject), object, &output->object);
     object->Release();
@@ -373,8 +371,7 @@ ClipboardCapture* clipboard_capture_attachment() noexcept {
     return capture;
 }
 void clipboard_capture_release(ClipboardCapture* capture) noexcept {
-    if (!capture)
-        return;
+    if (!capture) return;
     clipboard_attachment_release(capture);
     heap_free(capture);
 }

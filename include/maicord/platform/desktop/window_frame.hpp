@@ -30,5 +30,4 @@ i32 window_frame_border(u32 dpi) noexcept;
 RECT window_frame_client(const RECT& window, i32 border, bool maximized, const RECT& work_area,
                          u8 autohide_edges) noexcept;
 
-
 } // namespace maicord

@@ -9,6 +9,7 @@
 #include "maicord/core/module.hpp"
 #include "maicord/sys/shell.hpp"
 #include "maicord/os/file.hpp"
+#include "maicord/os/wait.hpp"
 #include "maicord/platform/window/win32.hpp"
 
 namespace maicord {
@@ -61,16 +62,8 @@ HINSTANCE class_acquire() noexcept {
     type.lpfnWndProc = cancel_window; type.lpszClassName = kClassName;
     return (RegisterClassExW(&type) || thread_last_error() == ERROR_CLASS_ALREADY_EXISTS) ? module : nullptr;
 }
-bool snapshot_path(ConstSlice<wchar_t> path, FileSnapshot* snapshot, NativeFilePickerResult* outcome) noexcept {
-    if (!native_file_picker_valid_path(path)) { outcome->error = NativeFilePickerError::path; return false; }
-    const HANDLE file = file_open(path.data, {FileAccess::attributes, FileCreate::existing,
-        kFileShareRead | kFileShareWrite | kFileShareDelete, 0});
-    if (file == INVALID_HANDLE_VALUE) { outcome->error = NativeFilePickerError::path; outcome->native_error = thread_last_error(); return false; }
-    const bool ok = file_snapshot_read(file, snapshot, &outcome->native_error);
-    file_close(file);
-    if (!ok) outcome->error = NativeFilePickerError::path;
-    return ok;
-}
+#include "file_picker_results.inc"
+
 NativeFilePickerResult collect(Runtime* runtime) noexcept {
     IShellItemArray* items = nullptr;
     // An open dialog is created as IFileOpenDialog, so its IFileDialog pointer is one.
@@ -180,19 +173,6 @@ NativeFilePickerResult collect_save(Runtime* runtime) noexcept {
     if (path) CoTaskMemFree(path);
     return outcome;
 }
-void publish(NativeFilePicker* picker, NativeFilePickerResult outcome) noexcept {
-    auto* runtime = static_cast<Runtime*>(picker->runtime);
-    if (cancelled(runtime)) { outcome.count = 0; outcome.error = NativeFilePickerError::cancelled; }
-    if (outcome.error != NativeFilePickerError::none) {
-        outcome.count = 0; arena_reset(&runtime->paths, ArenaRewindMode::erase);
-        SecureZeroMemory(runtime->selected, sizeof(runtime->selected));
-        SecureZeroMemory(runtime->snapshots, sizeof(runtime->snapshots));
-    }
-    outcome.phase = NativeFilePickerPhase::complete;
-    runtime->result = outcome;
-    InterlockedExchange(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::complete));
-    SetEvent(picker->notification);
-}
 DWORD WINAPI drop_worker(void* context) noexcept {
     auto* picker = static_cast<NativeFilePicker*>(context);
     auto* runtime = static_cast<Runtime*>(picker->runtime);
@@ -290,7 +270,7 @@ DWORD WINAPI worker(void* context) noexcept {
         if (SUCCEEDED(result)) {
             if (cancelled(runtime) || !IsWindow(runtime->owner)) result = HRESULT_FROM_WIN32(ERROR_CANCELLED);
             else {
-                InterlockedExchange(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::showing));
+                write_release(&picker->phase, static_cast<LONG>(NativeFilePickerPhase::showing));
                 result = runtime->dialog->Show(runtime->owner);
             }
         }
@@ -312,9 +292,8 @@ void destroy(NativeFilePicker* picker) noexcept {
     if (runtime) {
         clipboard_attachment_release(&runtime->clipboard);
         for (auto source : runtime->sources) upload_source_release(source);
-        arena_reset(&runtime->paths, ArenaRewindMode::erase);
         arena_release(&runtime->paths);
-        SecureZeroMemory(runtime, sizeof(*runtime)); pages_release(runtime);
+        pages_release(runtime);
     }
     if (picker->thread) CloseHandle(picker->thread);
     if (picker->notification) CloseHandle(picker->notification);
@@ -411,8 +390,7 @@ NativeFilePickerError native_file_picker_save_start(NativeFilePicker* picker, Wi
 bool native_file_picker_save_selection(const NativeFilePicker* picker, NativeFileSaveSelection* output) noexcept {
     reset_value(output);
     const auto status = native_file_picker_status(picker);
-    if (!status.ok())
-        return false;
+    if (!status.ok()) return false;
     const auto* runtime = static_cast<const Runtime*>(picker->runtime);
     if (!runtime->save || !runtime->selected[0].count) return false;
     *output = {runtime->selected[0], runtime->snapshots[0], runtime->destination_exists, runtime->overwrite_authorized}; return true;

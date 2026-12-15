@@ -2,6 +2,7 @@
 // src/platform/dbus/open_uri.cpp. A path becomes a file: URI; a file is "revealed" by opening its folder, since
 // the portals cannot select a file in the manager.
 #include "maicord/platform/desktop/shell_open.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/os/text.hpp"
 #include "maicord/platform/dbus/open_uri.hpp"
@@ -21,29 +22,22 @@ bool unreserved(char c) noexcept {
 bool file_uri(const wchar_t* path, u32 units, char* output, u32 capacity) noexcept {
     char text[kMaximumUriBytes];
     const u32 bytes = utf16_to_utf8(path, units, text, sizeof(text), true);
-    if (bytes == 0 || text[0] != '/')
-        return false;
+    if (bytes == 0 || text[0] != '/') return false;
     static constexpr char kPrefix[] = "file://";
     u32 used = sizeof(kPrefix) - 1;
-    if (capacity <= used)
-        return false;
-    for (u32 index = 0; index < used; ++index)
-        output[index] = kPrefix[index];
+    if (capacity <= used) return false;
+    for (u32 index = 0; index < used; ++index) output[index] = kPrefix[index];
     for (u32 index = 0; index < bytes; ++index) {
         char c = text[index];
-        if (c == '\\')
-            c = '/';
+        if (c == '\\') c = '/';
         if (unreserved(c)) {
-            if (used + 1 >= capacity)
-                return false;
+            if (used + 1 >= capacity) return false;
             output[used++] = c;
         } else {
-            if (used + 3 >= capacity)
-                return false;
-            static constexpr char kHex[] = "0123456789ABCDEF";
+            if (used + 3 >= capacity) return false;
             output[used++] = '%';
-            output[used++] = kHex[static_cast<u8>(c) >> 4];
-            output[used++] = kHex[static_cast<u8>(c) & 15];
+            output[used++] = ascii_hex_digit_upper(static_cast<u8>(c) >> 4);
+            output[used++] = ascii_hex_digit_upper(static_cast<u8>(c));
         }
     }
     output[used] = 0;
@@ -58,8 +52,7 @@ bool desktop_open_target(Window, const wchar_t* target) noexcept {
     // A link is opened as written; anything that is not one is an absolute path.
     if (const u32 bytes = utf16_to_utf8(target, units, text, sizeof(text) - 1, true)) {
         text[bytes] = 0;
-        if (dbus::open_uri_valid(text))
-            return dbus::open_uri(text, nullptr);
+        if (dbus::open_uri_valid(text)) return dbus::open_uri(text, nullptr);
     }
     char uri[kMaximumUriBytes];
     return file_uri(target, units, uri, sizeof(uri)) && dbus::open_uri(uri, nullptr);
@@ -67,21 +60,16 @@ bool desktop_open_target(Window, const wchar_t* target) noexcept {
 
 bool desktop_reveal_file(const wchar_t* path) noexcept {
     u32 units = wide_length(path, ~0u);
-    while (units && path[units - 1] != L'/' && path[units - 1] != L'\\')
-        --units;
+    while (units && path[units - 1] != L'/' && path[units - 1] != L'\\') --units;
     // The folder, without its trailing separator (the root keeps its own).
     const u32 folder = units > 1 ? units - 1 : units;
     char uri[kMaximumUriBytes];
     return folder && file_uri(path, folder, uri, sizeof(uri)) && dbus::open_uri(uri, nullptr);
 }
 
-bool desktop_open_notification_settings(Window) noexcept {
-    return false;
-}
+bool desktop_open_notification_settings(Window) noexcept { return false; }
 
 // The compositor's bell where it has one (xdg-system-bell); nothing otherwise, as a client without a sound has no beep.
-void desktop_alert_beep() noexcept {
-    window_wayland_system_bell();
-}
+void desktop_alert_beep() noexcept { window_wayland_system_bell(); }
 
 } // namespace maicord

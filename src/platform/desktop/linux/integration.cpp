@@ -37,27 +37,20 @@ struct Text {
     }
     Text& add(const char* text) noexcept {
         u32 bytes = 0;
-        while (text[bytes])
-            ++bytes;
+        while (text[bytes]) ++bytes;
         return add(text, bytes);
     }
     Text& add_wide(const wchar_t* text, u32 units) noexcept {
-        if (!ok)
-            return *this;
+        if (!ok) return *this;
         const u32 bytes = units ? utf16_to_utf8(text, units, data + count, capacity - count, true) : 0;
-        if (units && !bytes)
-            ok = false;
+        if (units && !bytes) ok = false;
         count += bytes;
         return *this;
     }
+    Text& add_wide(const wchar_t* text) noexcept {
+        return add_wide(text, wide_length(text, kPathCapacity));
+    }
 };
-
-u32 wide_units(const wchar_t* text) noexcept {
-    u32 units = 0;
-    while (text && text[units])
-        ++units;
-    return units;
-}
 
 // The directory of a base-directory variable ($XDG_CONFIG_HOME, else $HOME/.config) joined with `relative`.
 bool base_path(const wchar_t* variable, const wchar_t* fallback, const wchar_t* relative, wchar_t* out,
@@ -67,8 +60,7 @@ bool base_path(const wchar_t* variable, const wchar_t* fallback, const wchar_t* 
     const bool home = !units || units >= kPathCapacity || root[0] != L'/';
     if (home) {
         units = environment_variable(L"HOME", root, kPathCapacity);
-        if (!units || units >= kPathCapacity || root[0] != L'/')
-            return false;
+        if (!units || units >= kPathCapacity || root[0] != L'/') return false;
     }
     u32 length = 0;
     out[0] = 0;
@@ -93,7 +85,7 @@ bool handler_path(const DesktopRegistryScope& s, wchar_t* out, u32 capacity) noe
     wchar_t id[kPathCapacity];
     if (!handler_id(s, id, kPathCapacity) || !base_path(L"XDG_DATA_HOME", L"/.local/share", L"/applications/", out, capacity))
         return false;
-    u32 length = wide_units(out);
+    u32 length = wide_length(out, kPathCapacity);
     return wide_append(out, capacity, &length, id);
 }
 
@@ -103,8 +95,7 @@ bool executable_valid(ConstSlice<wchar_t> executable) noexcept {
         return false;
     for (u32 i = 0; i < executable.count; ++i) {
         const wchar_t c = executable[i];
-        if (c < L' ' || c == L'"' || c == L'\\' || c == L'`' || c == L'$' || c == 0x7F)
-            return false;
+        if (c < L' ' || c == L'"' || c == L'\\' || c == L'`' || c == L'$' || c == 0x7F) return false;
     }
     return true;
 }
@@ -114,11 +105,9 @@ void exec_program(Text* text, ConstSlice<wchar_t> executable) noexcept {
     text->add("\"");
     u32 first = 0;
     for (u32 i = 0; i <= executable.count; ++i) {
-        if (i < executable.count && executable[i] != L'%')
-            continue;
+        if (i < executable.count && executable[i] != L'%') continue;
         text->add_wide(executable.data + first, i - first);
-        if (i < executable.count)
-            text->add("%%");
+        if (i < executable.count) text->add("%%");
         first = i + 1;
     }
     text->add("\"");
@@ -127,8 +116,7 @@ void exec_program(Text* text, ConstSlice<wchar_t> executable) noexcept {
 bool read_text(const wchar_t* path, char* buffer, u32* count) noexcept {
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead | kFileShareWrite,
                                             kFileSequential});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     u32 read = 0;
     const bool ok = file_read(file, buffer, kFileCapacity, &read) && read < kFileCapacity;
     file_close(file);
@@ -139,8 +127,7 @@ bool read_text(const wchar_t* path, char* buffer, u32* count) noexcept {
 // Every missing directory above the file.
 void make_parents(wchar_t* path) noexcept {
     for (u32 i = 1; path[i]; ++i) {
-        if (path[i] != L'/')
-            continue;
+        if (path[i] != L'/') continue;
         path[i] = 0;
         dir_create(path);
         path[i] = L'/';
@@ -151,8 +138,7 @@ bool write_text(wchar_t* path, const char* text, u32 count) noexcept {
     make_parents(path);
     const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_always, kFileShareRead,
                                             kFileSequential});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     u32 written = 0;
     const bool ok = file_write(file, text, count, &written) && written == count;
     return file_close(file) && ok;
@@ -164,11 +150,9 @@ bool remove_file(const wchar_t* path) noexcept {
 
 // The next line of `text` from *at, without its newline.
 bool next_line(const char* text, u32 count, u32* at, const char** line, u32* length) noexcept {
-    if (*at >= count)
-        return false;
+    if (*at >= count) return false;
     u32 end = *at;
-    while (end < count && text[end] != '\n')
-        ++end;
+    while (end < count && text[end] != '\n') ++end;
     *line = text + *at;
     *length = end - *at;
     *at = end < count ? end + 1 : end;
@@ -177,8 +161,7 @@ bool next_line(const char* text, u32 count, u32* at, const char** line, u32* len
 bool line_is(const char* line, u32 length, const char* literal) noexcept {
     u32 i = 0;
     for (; literal[i]; ++i)
-        if (i >= length || line[i] != literal[i])
-            return false;
+        if (i >= length || line[i] != literal[i]) return false;
     return i == length;
 }
 bool line_starts(const char* line, u32 length, const char* prefix, u32 prefix_length) noexcept {
@@ -190,8 +173,7 @@ bool exec_names(const char* text, u32 count, ConstSlice<wchar_t> executable, cha
     Text expected{scratch, 4096, 0, true};
     expected.add("Exec=");
     exec_program(&expected, executable);
-    if (!expected.ok)
-        return false;
+    if (!expected.ok) return false;
     const char* line;
     u32 length = 0, at = 0;
     while (next_line(text, count, &at, &line, &length))
@@ -207,9 +189,7 @@ void entry_header(Text* text) noexcept {
 
 } // namespace
 
-DesktopRegistryScope desktop_registry_user_scope() noexcept {
-    return {L"MaiCord", L"discord", L"Discord"};
-}
+DesktopRegistryScope desktop_registry_user_scope() noexcept { return {L"MaiCord", L"discord", L"Discord"}; }
 
 DesktopRegistryScope desktop_registry_maicord_scope() noexcept {
     DesktopRegistryScope scope = desktop_registry_user_scope();
@@ -236,13 +216,10 @@ DesktopRegistration desktop_startup_query(const DesktopRegistryScope&, ConstSlic
 
 bool desktop_startup_set(const DesktopRegistryScope&, ConstSlice<wchar_t> executable, bool enable) noexcept {
     wchar_t path[kPathCapacity];
-    if (!startup_path(path, kPathCapacity))
-        return false;
-    if (!enable)
-        return remove_file(path);
+    if (!startup_path(path, kPathCapacity)) return false;
+    if (!enable) return remove_file(path);
     ScratchPages<Files> files;
-    if (!files.data || !executable_valid(executable))
-        return false;
+    if (!files.data || !executable_valid(executable)) return false;
     Text text{files.data->first, kFileCapacity, 0, true};
     entry_header(&text);
     text.add("Exec=");
@@ -260,12 +237,11 @@ DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstS
         return DesktopRegistration::absent;
     // The default entry for the scheme in [Default Applications]: "x-scheme-handler/<scheme>=<id>.desktop;...".
     Text key{files.data->second, 256, 0, true};
-    key.add("x-scheme-handler/").add_wide(s.protocol, wide_units(s.protocol)).add("=");
+    key.add("x-scheme-handler/").add_wide(s.protocol).add("=");
     const u32 key_bytes = key.count;
     Text wanted{files.data->second + 256, 1024, 0, true};
-    wanted.add_wide(id, wide_units(id)).add(";");
-    if (!key.ok || !wanted.ok)
-        return DesktopRegistration::absent;
+    wanted.add_wide(id).add(";");
+    if (!key.ok || !wanted.ok) return DesktopRegistration::absent;
     bool in_defaults = false, found = false, first_is_ours = false;
     const char* line;
     u32 length = 0, at = 0;
@@ -277,10 +253,8 @@ DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstS
             first_is_ours = line_starts(line + key_bytes, length - key_bytes, wanted.data, wanted.count);
         }
     }
-    if (!found)
-        return DesktopRegistration::absent;
-    if (!first_is_ours)
-        return DesktopRegistration::other;
+    if (!found) return DesktopRegistration::absent;
+    if (!first_is_ours) return DesktopRegistration::other;
     // Our file must still start this program.
     wchar_t desktop[kPathCapacity];
     u32 file_count = 0;
@@ -295,17 +269,14 @@ DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstS
 static bool set_default(const DesktopRegistryScope& s, const wchar_t* id) noexcept {
     ScratchPages<Files> files;
     wchar_t path[kPathCapacity];
-    if (!files.data || !mimeapps_path(path, kPathCapacity))
-        return false;
+    if (!files.data || !mimeapps_path(path, kPathCapacity)) return false;
     u32 count = 0;
     read_text(path, files.data->first, &count);
     Text key{files.data->second + kFileCapacity - 512, 512, 0, true};
-    key.add("x-scheme-handler/").add_wide(s.protocol, wide_units(s.protocol)).add("=");
+    key.add("x-scheme-handler/").add_wide(s.protocol).add("=");
     const u32 key_bytes = key.count;
-    if (id)
-        key.add_wide(id, wide_units(id)).add(";");
-    if (!key.ok)
-        return false;
+    if (id) key.add_wide(id).add(";");
+    if (!key.ok) return false;
     Text out{files.data->second, kFileCapacity - 512, 0, true};
     const auto emit_key = [&]() noexcept { out.add(key.data, key.count).add("\n"); };
     bool in_defaults = false, seen_defaults = false, wrote = !id;
@@ -320,16 +291,14 @@ static bool set_default(const DesktopRegistryScope& s, const wchar_t* id) noexce
             in_defaults = line_is(line, length, "[Default Applications]");
             seen_defaults = seen_defaults || in_defaults;
         } else if (in_defaults && line_starts(line, length, key.data, key_bytes)) {
-            if (!wrote)
-                emit_key();
+            if (!wrote) emit_key();
             wrote = true;
             continue;
         }
         out.add(line, length).add("\n");
     }
     if (!wrote) {
-        if (!seen_defaults)
-            out.add("[Default Applications]\n");
+        if (!seen_defaults) out.add("[Default Applications]\n");
         emit_key();
     }
     return out.ok && write_text(path, out.data, out.count);
@@ -337,21 +306,18 @@ static bool set_default(const DesktopRegistryScope& s, const wchar_t* id) noexce
 
 bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable, bool enable) noexcept {
     wchar_t desktop[kPathCapacity], id[kPathCapacity];
-    if (!handler_id(s, id, kPathCapacity) || !handler_path(s, desktop, kPathCapacity))
-        return false;
+    if (!handler_id(s, id, kPathCapacity) || !handler_path(s, desktop, kPathCapacity)) return false;
     if (!enable) {
-        if (desktop_protocol_query(s, executable) != DesktopRegistration::ours)
-            return true;
+        if (desktop_protocol_query(s, executable) != DesktopRegistration::ours) return true;
         return set_default(s, nullptr) && remove_file(desktop);
     }
     ScratchPages<Files> files;
-    if (!files.data || !executable_valid(executable))
-        return false;
+    if (!files.data || !executable_valid(executable)) return false;
     Text text{files.data->first, kFileCapacity, 0, true};
     entry_header(&text);
     text.add("NoDisplay=true\nExec=");
     exec_program(&text, executable);
-    text.add(" --url -- %u\nMimeType=x-scheme-handler/").add_wide(s.protocol, wide_units(s.protocol)).add(";\n");
+    text.add(" --url -- %u\nMimeType=x-scheme-handler/").add_wide(s.protocol).add(";\n");
     return text.ok && write_text(desktop, text.data, text.count) && set_default(s, id);
 }
 

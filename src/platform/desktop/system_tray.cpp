@@ -19,9 +19,7 @@ constexpr UINT kTrayId = 1;
 // The count badge's side at the largest extent; smaller extents give smaller sides.
 constexpr u32 kBadgeSideMaximum = static_cast<u32>(kTrayIconMaximumExtent * .62f + .5f);
 
-float channel(u32 color, u32 shift) noexcept {
-    return static_cast<float>((color >> shift) & 255u) / 255.f;
-}
+float channel(u32 color, u32 shift) noexcept { return static_cast<float>((color >> shift) & 255u) / 255.f; }
 u32 pack(float a, float r, float g, float b) noexcept {
     const auto byte = [](float v) noexcept { return static_cast<u32>(clamp_unit(v) * 255.f + .5f); };
     return (byte(a) << 24) | (byte(r) << 16) | (byte(g) << 8) | byte(b);
@@ -30,8 +28,7 @@ u32 pack(float a, float r, float g, float b) noexcept {
 u32 over(u32 destination, u32 source, float coverage) noexcept {
     const float sa = channel(source, 24) * clamp_unit(coverage), da = channel(destination, 24);
     const float a = sa + da * (1 - sa);
-    if (a <= 0)
-        return 0;
+    if (a <= 0) return 0;
     const auto mix = [&](u32 shift) noexcept {
         return (channel(source, shift) * sa + channel(destination, shift) * da * (1 - sa)) / a;
     };
@@ -106,8 +103,7 @@ bool palette_equal(const TrayIconPalette& a, const TrayIconPalette& b) noexcept 
 }
 #endif
 u32 append(wchar_t* text, u32 at, u32 capacity, const wchar_t* value) noexcept {
-    while (*value && at + 1 < capacity)
-        text[at++] = *value++;
+    while (*value && at + 1 < capacity) text[at++] = *value++;
     text[at] = 0;
     return at;
 }
@@ -115,10 +111,8 @@ u32 append(wchar_t* text, u32 at, u32 capacity, const wchar_t* value) noexcept {
 
 TrayIconState tray_icon_state(const TrayInput& input) noexcept {
     if (input.connected) {
-        if (input.self_deaf || input.server_deaf)
-            return TrayIconState::deafened;
-        if (input.self_mute || input.server_mute || input.suppressed)
-            return TrayIconState::muted;
+        if (input.self_deaf || input.server_deaf) return TrayIconState::deafened;
+        if (input.self_mute || input.server_mute || input.suppressed) return TrayIconState::muted;
         return input.speaking ? TrayIconState::speaking : TrayIconState::connected;
     }
     return input.unread || input.mentions ? TrayIconState::unread : TrayIconState::normal;
@@ -135,8 +129,7 @@ TrayPlan tray_plan(TrayModel* model, const TrayInput& input) noexcept {
 }
 
 u32 tray_menu_build(const TrayInput& input, TrayMenuItem* items, u32 capacity) noexcept {
-    if (capacity < kTrayMenuItems)
-        return 0;
+    if (capacity < kTrayMenuItems) return 0;
     items[0] = {L"Open MaiCord", tray_command_open, false, false};
     items[1] = {L"Mute", tray_command_mute, input.self_mute || input.self_deaf, true};
     items[2] = {L"Deafen", tray_command_deafen, input.self_deaf, false};
@@ -161,20 +154,17 @@ u32 tray_tooltip(const TrayInput& input, wchar_t* text, u32 capacity) noexcept {
     case TrayIconState::unread:
         detail = input.mentions ? L" \x2014 Unread mentions" : L" \x2014 Unread messages";
         break;
-    default:
-        break;
+    default: break;
     }
     return detail ? append(text, at, capacity, detail) : at;
 }
 
 bool tray_icon_render(TrayIconState state, u8 badge, const TrayIconPalette& palette, u32 extent,
                       Slice<u32> pixels) noexcept {
-    if (extent < 16 || extent > kTrayIconMaximumExtent)
-        return false;
+    if (extent < 16 || extent > kTrayIconMaximumExtent) return false;
     tray_mark_render(palette, extent, pixels);
     const float e = static_cast<float>(extent);
-    if (state == TrayIconState::normal || (state == TrayIconState::unread && !badge))
-        return true;
+    if (state == TrayIconState::normal || (state == TrayIconState::unread && !badge)) return true;
     if (state == TrayIconState::unread && badge != kTaskbarBadgeDot) {
         // Mention count: the taskbar's badge in the lower-right corner.
         const u32 side = static_cast<u32>(e * .62f + .5f);
@@ -209,8 +199,7 @@ bool tray_icon_render(TrayIconState state, u8 badge, const TrayIconPalette& pale
         stroke(pixels, extent, cx - arm, cy + arm, cx + arm, cy - arm, half, palette.glyph);
         stroke(pixels, extent, cx - arm, cy - arm, cx + arm, cy + arm, half, palette.glyph);
         break;
-    default:
-        break;
+    default: break;
     }
     return true;
 }
@@ -237,19 +226,16 @@ bool system_tray_initialize(SystemTray* tray, HWND window, u32 callback_message)
 
 bool system_tray_apply(SystemTray* tray, const TrayPlan& plan, const TrayIconPalette& palette, const wchar_t* tooltip,
                        u32 dpi) noexcept {
-    if (!tray->window)
-        return false;
+    if (!tray->window) return false;
     NOTIFYICONDATAW data{};
     data.cbSize = sizeof(data);
     data.hWnd = tray->window;
     data.uID = kTrayId;
-    if (!plan.add && !plan.update && tray->added && palette_equal(palette, tray->palette))
-        return true;
+    if (!plan.add && !plan.update && tray->added && palette_equal(palette, tray->palette)) return true;
     const int metric = GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : 96);
     const u32 extent = static_cast<u32>(metric < 16 ? 16 : metric > 64 ? 64 : metric);
     const HICON icon = create_icon(plan.state, plan.badge, palette, extent);
-    if (!icon)
-        return false;
+    if (!icon) return false;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = tray->callback_message;
     data.hIcon = icon;
@@ -277,22 +263,18 @@ bool system_tray_apply(SystemTray* tray, const TrayPlan& plan, const TrayIconPal
 }
 
 bool system_tray_shell_restarted(SystemTray* tray, UINT message) noexcept {
-    if (!tray->created_message || message != tray->created_message)
-        return false;
+    if (!tray->created_message || message != tray->created_message) return false;
     tray->added = false;
     reset_value(&tray->model);
     return true;
 }
 
 u32 system_tray_menu(SystemTray* tray, const TrayMenuItem* items, u32 count) noexcept {
-    if (!tray->window)
-        return tray_command_none;
+    if (!tray->window) return tray_command_none;
     const HMENU menu = CreatePopupMenu();
-    if (!menu)
-        return tray_command_none;
+    if (!menu) return tray_command_none;
     for (u32 i = 0; i < count; ++i) {
-        if (items[i].separator_before)
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (items[i].separator_before) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (items[i].checked ? MF_CHECKED : MF_UNCHECKED), items[i].command,
                     items[i].label);
     }

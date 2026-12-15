@@ -8,7 +8,7 @@
 //
 // Real hardware is not exercised here: the fake's answers are what libfido2 documents, not what a key was seen to say.
 #include "../../../src/platform/desktop/linux/fido2.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
@@ -43,27 +43,16 @@ struct Credential {
 
 namespace {
 
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
 bool contains(const char* text, u32 bytes, const char* needle) noexcept {
     u32 length = 0;
-    while (needle[length])
-        ++length;
+    while (needle[length]) ++length;
     for (u32 i = 0; i + length <= bytes; ++i) {
         u32 j = 0;
-        while (j < length && text[i + j] == needle[j])
-            ++j;
-        if (j == length)
-            return true;
+        while (j < length && text[i + j] == needle[j]) ++j;
+        if (j == length) return true;
     }
     return false;
 }
-
-// The key -----------------------------------------------------------------------------------------------------------------
 
 enum class Mode : u8 {
     plain,           // answers at once
@@ -87,7 +76,6 @@ struct Fake {
     volatile LONG in_assert;   // a get_assert is waiting
     volatile LONG cancelled;   // fido_dev_cancel came
     u32 manifests, opens, closes, asserts, cancels;
-    u32 wrong_pins;
     i32 retries;
     // What the library was asked.
     char rp[64];
@@ -123,30 +111,19 @@ fido2::DeviceInfo* info_new(usize) noexcept {
     g_info.count = g_fake.devices;
     return &g_info;
 }
-void info_free(fido2::DeviceInfo** list, usize) noexcept {
-    *list = nullptr;
-}
+void info_free(fido2::DeviceInfo** list, usize) noexcept { *list = nullptr; }
 i32 info_manifest(fido2::DeviceInfo*, usize capacity, usize* found) noexcept {
     ++g_fake.manifests;
     *found = g_fake.devices < capacity ? g_fake.devices : capacity;
     return fido2::kOk;
 }
-const fido2::DeviceInfo* info_ptr(const fido2::DeviceInfo* list, usize) noexcept {
-    return list;
-}
-const char* info_path(const fido2::DeviceInfo*) noexcept {
-    return "/dev/hidraw-fake";
-}
-fido2::Device* dev_new() noexcept {
-    return &g_device;
-}
-void dev_free(fido2::Device** device) noexcept {
-    *device = nullptr;
-}
+const fido2::DeviceInfo* info_ptr(const fido2::DeviceInfo* list, usize) noexcept { return list; }
+const char* info_path(const fido2::DeviceInfo*) noexcept { return "/dev/hidraw-fake"; }
+fido2::Device* dev_new() noexcept { return &g_device; }
+void dev_free(fido2::Device** device) noexcept { *device = nullptr; }
 i32 dev_open(fido2::Device* device, const char*) noexcept {
     ++g_fake.opens;
-    if (g_fake.open_fails)
-        return fido2::kErrorInternal;
+    if (g_fake.open_fails) return fido2::kErrorInternal;
     device->open = true;
     return fido2::kOk;
 }
@@ -180,41 +157,31 @@ i32 dev_get_assert(fido2::Device*, fido2::Assertion* assertion, const char* pin)
     g_fake.uv = assertion->uv;
     if (pin && g_fake.pin_count < 8) {
         u32 i = 0;
-        for (; pin[i] && i < 7; ++i)
-            g_fake.pins[g_fake.pin_count][i] = pin[i];
+        for (; pin[i] && i < 7; ++i) g_fake.pins[g_fake.pin_count][i] = pin[i];
         g_fake.pins[g_fake.pin_count][i] = 0;
         ++g_fake.pin_count;
     }
     switch (g_fake.mode) {
-    case Mode::plain:
-        return fido2::kOk;
+    case Mode::plain: return fido2::kOk;
     case Mode::needs_pin:
-        if (!pin)
-            return fido2::kErrorPinRequired;
-        if (c_string_equal(pin, "1234"))
-            return fido2::kOk;
-        if (--g_fake.retries <= 0)
-            return fido2::kErrorPinBlocked;
+        if (!pin) return fido2::kErrorPinRequired;
+        if (c_string_equal(pin, "1234")) return fido2::kOk;
+        if (--g_fake.retries <= 0) return fido2::kErrorPinBlocked;
         return fido2::kErrorPinInvalid;
-    case Mode::no_credentials:
-        return fido2::kErrorNoCredentials;
+    case Mode::no_credentials: return fido2::kErrorNoCredentials;
     case Mode::never_touched:
         thread_sleep(10);
         return fido2::kErrorActionTimeout;
-    case Mode::uv_without_pin:
-        return fido2::kErrorPinNotSet;
-    case Mode::gone:
-        return fido2::kErrorTransmit;
+    case Mode::uv_without_pin: return fido2::kErrorPinNotSet;
+    case Mode::gone: return fido2::kErrorTransmit;
     case Mode::excluded:
     case Mode::key_full:
     case Mode::denied:
     case Mode::unsupported_es256:
-    case Mode::unsupported_all:
-        return fido2::kErrorInternal;
+    case Mode::unsupported_all: return fido2::kErrorInternal;
     case Mode::blocks:
         InterlockedExchange(&g_fake.in_assert, 1);
-        while (InterlockedCompareExchange(&g_fake.cancelled, 0, 0) == 0)
-            thread_sleep(2);
+        while (InterlockedCompareExchange(&g_fake.cancelled, 0, 0) == 0) thread_sleep(2);
         InterlockedExchange(&g_fake.in_assert, 0);
         return fido2::kErrorKeepaliveCancel;
     }
@@ -226,26 +193,21 @@ fido2::Assertion* assert_new() noexcept {
     g_assertion.uv = -1;
     return &g_assertion;
 }
-void assert_free(fido2::Assertion** assertion) noexcept {
-    *assertion = nullptr;
-}
+void assert_free(fido2::Assertion** assertion) noexcept { *assertion = nullptr; }
 i32 assert_set_rp(fido2::Assertion* assertion, const char* rp) noexcept {
     u32 i = 0;
-    for (; rp[i] && i < 63; ++i)
-        assertion->rp[i] = rp[i];
+    for (; rp[i] && i < 63; ++i) assertion->rp[i] = rp[i];
     assertion->rp[i] = 0;
     return fido2::kOk;
 }
 i32 assert_set_hash(fido2::Assertion* assertion, const u8* hash, usize bytes) noexcept {
-    if (bytes != 32)
-        return fido2::kErrorInternal;
+    if (bytes != 32) return fido2::kErrorInternal;
     copy_bytes(assertion->hash, hash, 32);
     assertion->hash_set = true;
     return fido2::kOk;
 }
 i32 assert_allow(fido2::Assertion* assertion, const u8* id, usize bytes) noexcept {
-    if (!id || bytes != sizeof(kId) || !bytes_equal(id, kId, sizeof(kId)))
-        return fido2::kErrorInternal;
+    if (!id || bytes != sizeof(kId) || !bytes_equal(id, kId, sizeof(kId))) return fido2::kErrorInternal;
     ++assertion->credentials;
     return fido2::kOk;
 }
@@ -253,33 +215,15 @@ i32 assert_set_uv(fido2::Assertion* assertion, i32 option) noexcept {
     assertion->uv = option;
     return fido2::kOk;
 }
-usize assert_count(const fido2::Assertion*) noexcept {
-    return 1;
-}
-const u8* assert_id(const fido2::Assertion*, usize) noexcept {
-    return kId;
-}
-usize assert_id_len(const fido2::Assertion*, usize) noexcept {
-    return sizeof(kId);
-}
-const u8* assert_authdata(const fido2::Assertion*, usize) noexcept {
-    return g_authdata;
-}
-usize assert_authdata_len(const fido2::Assertion*, usize) noexcept {
-    return sizeof(g_authdata);
-}
-const u8* assert_sig(const fido2::Assertion*, usize) noexcept {
-    return g_signature;
-}
-usize assert_sig_len(const fido2::Assertion*, usize) noexcept {
-    return sizeof(g_signature);
-}
-const u8* assert_user(const fido2::Assertion*, usize) noexcept {
-    return kUser;
-}
-usize assert_user_len(const fido2::Assertion*, usize) noexcept {
-    return sizeof(kUser);
-}
+usize assert_count(const fido2::Assertion*) noexcept { return 1; }
+const u8* assert_id(const fido2::Assertion*, usize) noexcept { return kId; }
+usize assert_id_len(const fido2::Assertion*, usize) noexcept { return sizeof(kId); }
+const u8* assert_authdata(const fido2::Assertion*, usize) noexcept { return g_authdata; }
+usize assert_authdata_len(const fido2::Assertion*, usize) noexcept { return sizeof(g_authdata); }
+const u8* assert_sig(const fido2::Assertion*, usize) noexcept { return g_signature; }
+usize assert_sig_len(const fido2::Assertion*, usize) noexcept { return sizeof(g_signature); }
+const u8* assert_user(const fido2::Assertion*, usize) noexcept { return kUser; }
+usize assert_user_len(const fido2::Assertion*, usize) noexcept { return sizeof(kUser); }
 
 // What a creation builds and what the key answers to it: the authenticator data as libfido2 returns it (a CBOR byte string:
 // a two-byte header and 75 bytes of rpIdHash, flags with the AT bit, a counter, an AAGUID, the id and a COSE key) and a
@@ -292,11 +236,9 @@ void build_make_data() noexcept {
     g_make_authdata[0] = 0x58;
     g_make_authdata[1] = 75;
     u8* data = g_make_authdata + 2;
-    for (u32 i = 0; i < 32; ++i)
-        data[i] = static_cast<u8>(0x10 + i);
+    for (u32 i = 0; i < 32; ++i) data[i] = static_cast<u8>(0x10 + i);
     data[32] = 0x41;
-    for (u32 i = 37; i < 53; ++i)
-        data[i] = 0x77;
+    for (u32 i = 37; i < 53; ++i) data[i] = 0x77;
     data[54] = sizeof(kId);
     copy_bytes(data + 55, kId, sizeof(kId));
     const u8 cose[11] = {0xA4, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x42, 9, 9};
@@ -308,36 +250,29 @@ fido2::Credential* cred_new() noexcept {
     g_credential.uv = g_credential.rk = -1;
     return &g_credential;
 }
-void cred_free(fido2::Credential** credential) noexcept {
-    *credential = nullptr;
-}
+void cred_free(fido2::Credential** credential) noexcept { *credential = nullptr; }
 i32 cred_set_type(fido2::Credential* credential, i32 algorithm) noexcept {
     credential->type = algorithm;
     return fido2::kOk;
 }
 i32 cred_set_hash(fido2::Credential* credential, const u8* hash, usize bytes) noexcept {
-    if (bytes != 32)
-        return fido2::kErrorInternal;
+    if (bytes != 32) return fido2::kErrorInternal;
     copy_bytes(credential->hash, hash, 32);
     return fido2::kOk;
 }
 i32 cred_set_rp(fido2::Credential* credential, const char* id, const char* name) noexcept {
     u32 i = 0;
-    for (; id[i] && i < 63; ++i)
-        credential->rp[i] = id[i];
+    for (; id[i] && i < 63; ++i) credential->rp[i] = id[i];
     credential->rp[i] = 0;
-    for (i = 0; name && name[i] && i < 31; ++i)
-        credential->rp_name[i] = name[i];
+    for (i = 0; name && name[i] && i < 31; ++i) credential->rp_name[i] = name[i];
     return fido2::kOk;
 }
 i32 cred_set_user(fido2::Credential* credential, const u8* id, usize id_bytes, const char* name, const char*,
                   const char*) noexcept {
-    if (!id || id_bytes == 0 || id_bytes > sizeof(credential->user_id))
-        return fido2::kErrorInternal;
+    if (!id || id_bytes == 0 || id_bytes > sizeof(credential->user_id)) return fido2::kErrorInternal;
     copy_bytes(credential->user_id, id, static_cast<u32>(id_bytes));
     credential->user_id_bytes = static_cast<u32>(id_bytes);
-    for (u32 i = 0; name && name[i] && i < 31; ++i)
-        credential->user_name[i] = name[i];
+    for (u32 i = 0; name && name[i] && i < 31; ++i) credential->user_name[i] = name[i];
     return fido2::kOk;
 }
 i32 cred_set_rk(fido2::Credential* credential, i32 option) noexcept {
@@ -349,8 +284,7 @@ i32 cred_set_uv(fido2::Credential* credential, i32 option) noexcept {
     return fido2::kOk;
 }
 i32 cred_exclude(fido2::Credential* credential, const u8* id, usize bytes) noexcept {
-    if (!id || bytes != sizeof(kId) || !bytes_equal(id, kId, sizeof(kId)))
-        return fido2::kErrorInternal;
+    if (!id || bytes != sizeof(kId) || !bytes_equal(id, kId, sizeof(kId))) return fido2::kErrorInternal;
     ++credential->excluded;
     return fido2::kOk;
 }
@@ -368,72 +302,45 @@ i32 dev_make_cred(fido2::Device*, fido2::Credential* credential, const char* pin
     g_fake.rk = credential->rk;
     if (pin && g_fake.pin_count < 8) {
         u32 i = 0;
-        for (; pin[i] && i < 7; ++i)
-            g_fake.pins[g_fake.pin_count][i] = pin[i];
+        for (; pin[i] && i < 7; ++i) g_fake.pins[g_fake.pin_count][i] = pin[i];
         g_fake.pins[g_fake.pin_count][i] = 0;
         ++g_fake.pin_count;
     }
     switch (g_fake.mode) {
-    case Mode::plain:
-        return fido2::kOk;
+    case Mode::plain: return fido2::kOk;
     case Mode::needs_pin:
-        if (!pin)
-            return fido2::kErrorPinRequired;
-        if (c_string_equal(pin, "1234"))
-            return fido2::kOk;
-        if (--g_fake.retries <= 0)
-            return fido2::kErrorPinBlocked;
+        if (!pin) return fido2::kErrorPinRequired;
+        if (c_string_equal(pin, "1234")) return fido2::kOk;
+        if (--g_fake.retries <= 0) return fido2::kErrorPinBlocked;
         return fido2::kErrorPinInvalid;
-    case Mode::excluded:
-        return fido2::kErrorCredentialExcluded;
-    case Mode::key_full:
-        return fido2::kErrorKeyStoreFull;
-    case Mode::denied:
-        return fido2::kErrorOperationDenied;
+    case Mode::excluded: return fido2::kErrorCredentialExcluded;
+    case Mode::key_full: return fido2::kErrorKeyStoreFull;
+    case Mode::denied: return fido2::kErrorOperationDenied;
     case Mode::unsupported_es256:
         return credential->type == fido2::kCoseEs256 ? fido2::kErrorUnsupportedAlgorithm : fido2::kOk;
-    case Mode::unsupported_all:
-        return fido2::kErrorUnsupportedAlgorithm;
+    case Mode::unsupported_all: return fido2::kErrorUnsupportedAlgorithm;
     case Mode::never_touched:
         thread_sleep(10);
         return fido2::kErrorActionTimeout;
-    case Mode::uv_without_pin:
-        return fido2::kErrorPinNotSet;
-    case Mode::gone:
-        return fido2::kErrorTransmit;
+    case Mode::uv_without_pin: return fido2::kErrorPinNotSet;
+    case Mode::gone: return fido2::kErrorTransmit;
     case Mode::blocks:
         InterlockedExchange(&g_fake.in_assert, 1);
-        while (InterlockedCompareExchange(&g_fake.cancelled, 0, 0) == 0)
-            thread_sleep(2);
+        while (InterlockedCompareExchange(&g_fake.cancelled, 0, 0) == 0) thread_sleep(2);
         InterlockedExchange(&g_fake.in_assert, 0);
         return fido2::kErrorKeepaliveCancel;
-    case Mode::no_credentials:
-        break;
+    case Mode::no_credentials: break;
     }
     return fido2::kErrorInternal;
 }
 
-const u8* cred_id(const fido2::Credential*) noexcept {
-    return kId;
-}
-usize cred_id_len(const fido2::Credential*) noexcept {
-    return sizeof(kId);
-}
-const u8* cred_authdata(const fido2::Credential*) noexcept {
-    return g_make_authdata;
-}
-usize cred_authdata_len(const fido2::Credential*) noexcept {
-    return sizeof(g_make_authdata);
-}
-const u8* cred_attstmt(const fido2::Credential*) noexcept {
-    return kStatement;
-}
-usize cred_attstmt_len(const fido2::Credential*) noexcept {
-    return sizeof(kStatement);
-}
-const char* cred_fmt(const fido2::Credential*) noexcept {
-    return "packed";
-}
+const u8* cred_id(const fido2::Credential*) noexcept { return kId; }
+usize cred_id_len(const fido2::Credential*) noexcept { return sizeof(kId); }
+const u8* cred_authdata(const fido2::Credential*) noexcept { return g_make_authdata; }
+usize cred_authdata_len(const fido2::Credential*) noexcept { return sizeof(g_make_authdata); }
+const u8* cred_attstmt(const fido2::Credential*) noexcept { return kStatement; }
+usize cred_attstmt_len(const fido2::Credential*) noexcept { return sizeof(kStatement); }
+const char* cred_fmt(const fido2::Credential*) noexcept { return "packed"; }
 
 const fido2::Api g_api = {
     fido_init_fake, info_new, info_free, info_manifest, info_ptr, info_path, dev_new, dev_free, dev_open, dev_close,
@@ -443,8 +350,6 @@ const fido2::Api g_api = {
     cred_new, cred_free, cred_set_type, cred_set_hash, cred_set_rp, cred_set_user, cred_set_rk, cred_set_uv,
     cred_exclude, dev_make_cred, cred_id, cred_id_len, cred_authdata, cred_authdata_len, cred_attstmt,
     cred_attstmt_len, cred_fmt};
-
-// The request -------------------------------------------------------------------------------------------------------------
 
 constexpr char kRequestJson[] =
     R"({"publicKey":{"challenge":"AQIDBA","timeout":600,"rpId":"discord.com","allowCredentials":[{"id":"Y3JlZC1pZC0x",)"
@@ -462,8 +367,6 @@ bool make_request(u32 timeout_ms, WebAuthnUserVerification verification) noexcep
     return decoded.ok() && g_request.credential_count == 1 && g_request.credentials[0].id_bytes == sizeof(kId);
 }
 
-// The surroundings of fido2::run -------------------------------------------------------------------------------------------
-
 struct Surroundings {
     u32 pins_asked;
     bool last_wrong;
@@ -473,12 +376,9 @@ struct Surroundings {
     u32 devices_seen;         // fido_dev_cancel target changes
 };
 
-bool never(void*) noexcept {
-    return false;
-}
+bool never(void*) noexcept { return false; }
 void note_device(void* context, fido2::Device* device) noexcept {
-    if (device)
-        ++static_cast<Surroundings*>(context)->devices_seen;
+    if (device) ++static_cast<Surroundings*>(context)->devices_seen;
 }
 bool answer_pin(void* context, bool wrong, i32 retries, char* pin, u32 capacity) noexcept {
     auto& s = *static_cast<Surroundings*>(context);
@@ -486,22 +386,17 @@ bool answer_pin(void* context, bool wrong, i32 retries, char* pin, u32 capacity)
     s.last_wrong = wrong;
     s.last_retries = retries;
     const char* answer = s.given < 4 ? s.answers[s.given++] : nullptr;
-    if (!answer)
-        return false;
+    if (!answer) return false;
     u32 i = 0;
-    for (; answer[i] && i + 1 < capacity; ++i)
-        pin[i] = answer[i];
+    for (; answer[i] && i + 1 < capacity; ++i) pin[i] = answer[i];
     pin[i] = 0;
     return true;
 }
-void short_pause(void*, u32 milliseconds) noexcept {
-    thread_sleep(milliseconds < 15 ? milliseconds : 15);
-}
+void short_pause(void*, u32 milliseconds) noexcept { thread_sleep(milliseconds < 15 ? milliseconds : 15); }
 
 fido2::Outcome run(Surroundings* s, fido2::Result* result) noexcept {
     u8 hash[32];
-    for (u32 i = 0; i < 32; ++i)
-        hash[i] = static_cast<u8>(0x40 + i);
+    for (u32 i = 0; i < 32; ++i) hash[i] = static_cast<u8>(0x40 + i);
     const fido2::Hooks hooks{s, never, note_device, answer_pin, short_pause};
     return fido2::run(g_api, g_request, hash, hooks, result);
 }
@@ -509,8 +404,7 @@ fido2::Outcome run(Surroundings* s, fido2::Result* result) noexcept {
 void test_assertion() noexcept {
     for (u32 i = 0; i < sizeof(g_authdata); ++i)
         g_authdata[i] = i < 2 ? (i == 0 ? 0x58 : 37) : static_cast<u8>(i);
-    for (u32 i = 0; i < sizeof(g_signature); ++i)
-        g_signature[i] = static_cast<u8>(0xA0 + i);
+    for (u32 i = 0; i < sizeof(g_signature); ++i) g_signature[i] = static_cast<u8>(0xA0 + i);
 
     // The request reaches the library as it is, and the answer comes back whole.
     forget(Mode::plain);
@@ -609,12 +503,9 @@ void test_keys() noexcept {
           "a key that goes away is looked for again, and the failure is told when time runs out");
 }
 
-// The ceremony -------------------------------------------------------------------------------------------------------------
-
 WebAuthnCeremonyState wait_state(WebAuthnCeremonyState wanted, u32 milliseconds) noexcept {
     const u64 end = clock_monotonic_milliseconds() + milliseconds;
-    while (webauthn_ceremony_state() != wanted && clock_monotonic_milliseconds() < end)
-        thread_sleep(2);
+    while (webauthn_ceremony_state() != wanted && clock_monotonic_milliseconds() < end) thread_sleep(2);
     return webauthn_ceremony_state();
 }
 
@@ -719,8 +610,6 @@ void test_ceremony() noexcept {
     check(!webauthn_ceremony_submit_pin({right, 4}), "and no PIN is taken when none is asked");
 }
 
-// Registering a key ---------------------------------------------------------------------------------------------------------
-
 constexpr char kCreationJson[] =
     R"({"publicKey":{"challenge":"AQIDBA","rp":{"id":"discord.com","name":"Discord"},)"
     R"("user":{"id":"dXNlci0x","name":"qa","displayName":"QA Tester"},)"
@@ -745,8 +634,7 @@ template <u32 N> bool make_creation(const char (&json)[N], u32 timeout_ms) noexc
 
 fido2::Outcome make_run(Surroundings* s, fido2::MakeResult* result) noexcept {
     u8 hash[32];
-    for (u32 i = 0; i < 32; ++i)
-        hash[i] = static_cast<u8>(0x40 + i);
+    for (u32 i = 0; i < 32; ++i) hash[i] = static_cast<u8>(0x40 + i);
     const fido2::Hooks hooks{s, never, note_device, answer_pin, short_pause};
     return fido2::make(g_api, g_creation, hash, hooks, result);
 }

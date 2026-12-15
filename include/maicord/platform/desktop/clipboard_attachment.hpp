@@ -2,6 +2,9 @@
 #include "maicord/platform/desktop/upload_source.hpp"
 #include "maicord/platform/window/clipboard.hpp"
 #include "maicord/core/win32_types.hpp"
+#if defined(__ANDROID__)
+#include "maicord/sys/android/jni.hpp"
+#endif
 
 struct IStream;
 namespace maicord {
@@ -16,6 +19,14 @@ void clipboard_attachment_shutdown() noexcept;
 // A capture on Linux is the window backend's own (platform/window/clipboard.hpp): it holds no system object that
 // outlives the application, so there is nothing to shut down.
 inline void clipboard_attachment_shutdown() noexcept {}
+#endif
+#if defined(__ANDROID__)
+// Android: content another app hands over (a share's streams, an image the keyboard inserts) is offered as the next
+// attachment: clipboard_capture_attachment takes it before the clipboard's, so the composer attaches it with its paste.
+// `uri` is an android.net.Uri, opened at once (false when it does not open); main thread.
+bool clipboard_android_offer(jobject uri) noexcept;
+// Drops what was offered and not taken.
+void clipboard_android_withdraw() noexcept;
 #endif
 // The attachment that exceeded `maximum_bytes`, as far as the clipboard states it: its byte count and name (a
 // pasted image is "image.png"). Zero bytes when nothing was refused for size.

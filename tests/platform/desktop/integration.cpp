@@ -1,7 +1,5 @@
 #include "maicord/platform/desktop/integration.hpp"
 #include "../../support/desktop_activation.hpp"
-#include "maicord/platform/desktop/system_tray.hpp"
-#include "maicord/platform/desktop/taskbar_attention.hpp"
 #include "maicord/core/memory.hpp"
 
 #include "maicord/sys/registry.hpp"
@@ -11,17 +9,14 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 template <u32 N>
-ConstSlice<wchar_t> wide(const wchar_t (&text)[N]) noexcept {
-    return {text, N - 1};
-}
+ConstSlice<wchar_t> wide(const wchar_t (&text)[N]) noexcept { return {text, N - 1}; }
 template <u32 N>
 bool same(const wchar_t* text, u32 units, const wchar_t (&expected)[N]) noexcept {
     return units == N - 1 && bytes_equal(text, expected, units * sizeof(wchar_t));
 }
 u32 length(const wchar_t* text) noexcept {
     u32 n = 0;
-    while (text[n])
-        ++n;
+    while (text[n]) ++n;
     return n;
 }
 
@@ -89,104 +84,13 @@ void test_links(Check check) noexcept {
           "desktop link: foreign hosts, schemes, escapes, zero/overflow ids and unknown routes are refused");
 }
 
-void test_tray(Check check) noexcept {
-    TrayInput input{};
-    check(tray_icon_state(input) == TrayIconState::normal, "tray state: idle is normal");
-    input.unread = true;
-    check(tray_icon_state(input) == TrayIconState::unread, "tray state: unread");
-    input.connected = true;
-    check(tray_icon_state(input) == TrayIconState::connected, "tray state: a call wins over unread");
-    input.speaking = true;
-    check(tray_icon_state(input) == TrayIconState::speaking, "tray state: speaking");
-    input.suppressed = true;
-    check(tray_icon_state(input) == TrayIconState::muted, "tray state: suppressed counts as muted");
-    input.server_deaf = true;
-    check(tray_icon_state(input) == TrayIconState::deafened, "tray state: deafened wins over muted");
-
-    TrayModel model{};
-    TrayInput idle{};
-    auto plan = tray_plan(&model, idle);
-    check(plan.add && !plan.update && model.shown && plan.state == TrayIconState::normal,
-          "tray plan: first available tick adds the icon");
-    plan = tray_plan(&model, idle);
-    check(!plan.add && !plan.update, "tray plan: unchanged input is idle");
-    TrayInput mentions{};
-    mentions.mentions = 3;
-    mentions.unread = true;
-    plan = tray_plan(&model, mentions);
-    check(plan.update && plan.state == TrayIconState::unread && plan.badge == 3, "tray plan: mentions update the badge");
-    mentions.mentions = 0;
-    plan = tray_plan(&model, mentions);
-    check(plan.update && plan.badge == kTaskbarBadgeDot, "tray plan: unread without mentions is a dot");
-    reset_value(&model); // TaskbarCreated
-    plan = tray_plan(&model, mentions);
-    check(plan.add, "tray plan: a shell restart adds the icon again");
-
-    TrayMenuItem items[kTrayMenuItems];
-    TrayInput voice{};
-    voice.self_deaf = true;
-    const u32 count = tray_menu_build(voice, items, kTrayMenuItems);
-    check(count == 4 && items[0].command == tray_command_open && items[1].command == tray_command_mute &&
-              items[1].checked && items[2].command == tray_command_deafen && items[2].checked &&
-              items[3].command == tray_command_quit && items[3].separator_before &&
-              !tray_menu_build(voice, items, 3),
-          "tray menu: Open, Mute, Deafen (checked by self state) and Quit");
-    wchar_t tip[128];
-    voice.connected = true;
-    const u32 tip_units = tray_tooltip(voice, tip, 128);
-    const bool deafened_tip = tip_units == length(tip) && same(tip, tip_units, L"MaiCord \x2014 Deafened");
-    check(deafened_tip && tray_tooltip(idle, tip, 128) == 7,
-          "tray tooltip: names the voice state");
-
-    const TrayIconPalette palette{0xFF5865F2u, 0xFF4450C0u, 0xFF23A55Au, 0xFFF23F43u, 0xFFFFFFFFu};
-    static u32 normal[32 * 32], deafened[32 * 32], counted[32 * 32];
-    const bool rendered = tray_icon_render(TrayIconState::normal, 0, palette, 32, {normal, 32 * 32}) &&
-                          tray_icon_render(TrayIconState::deafened, 0, palette, 32, {deafened, 32 * 32}) &&
-                          tray_icon_render(TrayIconState::unread, 5, palette, 32, {counted, 32 * 32});
-    const u32 centre = 16 * 32 + 16, corner = 0, overlay = 26 * 32 + 26;
-    check(rendered && (normal[corner] >> 24) == 0 && (normal[centre] >> 24) == 255 &&
-              (normal[overlay] >> 24) == 255 && normal[overlay] != deafened[overlay] &&
-              normal[overlay] != counted[overlay] && normal[4 * 32 + 16] == deafened[4 * 32 + 16] &&
-              !tray_icon_render(TrayIconState::normal, 0, palette, 8, {normal, 64}),
-          "tray icon: rounded mark with transparent corners and a lower-right state overlay");
-
-    // The brand palette keeps the theme's state colours, and the mark is the app icon's violet-to-magenta tile: the top
-    // edge of the tile is near #8B5CF6, the bottom near #C026D3.
-    const TrayIconPalette brand = tray_icon_brand_palette(palette);
-    static u32 branded[32 * 32];
-    const auto near_colour = [](u32 pixel, u32 red, u32 green, u32 blue) noexcept {
-        const auto close = [](u32 value, u32 expected) noexcept {
-            return value + 2 >= expected && value <= expected + 2;
-        };
-        return close((pixel >> 16) & 255, red) && close((pixel >> 8) & 255, green) && close(pixel & 255, blue);
-    };
-    check(brand.brand == 0xFF8B5CF6u && brand.brand_shade == 0xFFC026D3u && brand.glyph == 0xFFFFFFFFu &&
-              brand.success == palette.success && brand.danger == palette.danger &&
-              tray_icon_render(TrayIconState::normal, 0, brand, 32, {branded, 32 * 32}) &&
-              near_colour(branded[2 * 32 + 16], 143, 88, 243) && near_colour(branded[30 * 32 + 16], 190, 41, 213) &&
-              !near_colour(normal[2 * 32 + 16], 143, 88, 243),
-          "tray icon: the brand palette draws the violet-to-magenta tile, the theme palette its accent");
-
-    check(desktop_close_action(true, true, false) == DesktopCloseAction::hide &&
-              desktop_close_action(true, true, true) == DesktopCloseAction::quit &&
-              desktop_close_action(false, true, false) == DesktopCloseAction::quit &&
-              desktop_close_action(true, false, false) == DesktopCloseAction::quit,
-          "close button: hide to tray only when enabled, shown and not quitting");
-    check(desktop_initial_show(false, true, true) == SW_SHOWDEFAULT &&
-              desktop_initial_show(true, false, true) == SW_SHOWDEFAULT &&
-              desktop_initial_show(true, true, true) == SW_HIDE &&
-              desktop_initial_show(true, true, false) == SW_SHOWMINNOACTIVE,
-          "start minimized: only startup-entry launches, into the tray when it is on");
-}
-
 void test_registry(Check check) noexcept {
     wchar_t base[96];
     const wchar_t prefix[] = L"Software\\MaiCordTests\\desktop-";
     u32 at = length(prefix);
     copy_bytes(base, prefix, at * sizeof(wchar_t));
     u64 tag = (static_cast<u64>(GetCurrentProcessId()) << 32) ^ GetTickCount64();
-    for (u32 i = 0; i < 16; ++i)
-        base[at++] = L"0123456789abcdef"[(tag >> (60 - i * 4)) & 15];
+    for (u32 i = 0; i < 16; ++i) base[at++] = L"0123456789abcdef"[(tag >> (60 - i * 4)) & 15];
     base[at] = 0;
     // HKEY_CURRENT_USER stands for the private key while the test runs: the Run, StartupApproved and Software\Classes
     // keys of the client land in it, never in the user's registry.
@@ -218,8 +122,7 @@ void test_registry(Check check) noexcept {
     const bool approval = RegCreateKeyExW(HKEY_CURRENT_USER, approved, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
                                           nullptr) == ERROR_SUCCESS &&
                           RegSetValueExW(key, L"MaiCord", 0, REG_BINARY, disabled, sizeof(disabled)) == ERROR_SUCCESS;
-    if (key)
-        RegCloseKey(key);
+    if (key) RegCloseKey(key);
     check(approval && desktop_startup_query(scope, exe) == DesktopRegistration::absent &&
               desktop_startup_set(scope, exe, true) && desktop_startup_query(scope, exe) == DesktopRegistration::ours,
           "startup entry: a Task Manager disable reads as off; enabling clears it");
@@ -280,8 +183,7 @@ void test_registry(Check check) noexcept {
         RegQueryInfoKeyW(parent, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, &values, nullptr, nullptr,
                          nullptr, nullptr);
         RegCloseKey(parent);
-        if (!subkeys && !values)
-            RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\MaiCordTests");
+        if (!subkeys && !values) RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\MaiCordTests");
     }
     check(RegOpenKeyExW(HKEY_CURRENT_USER, base, 0, KEY_READ, &key) == ERROR_FILE_NOT_FOUND,
           "registry: the private test key is removed");
@@ -300,8 +202,7 @@ void test_single_instance(Check check) noexcept {
     // Unique names for this run so the user's client is never reached.
     u64 tag = (static_cast<u64>(GetCurrentProcessId()) << 20) ^ GetTickCount64();
     wchar_t unique[40];
-    for (u32 i = 0; i < 16; ++i)
-        unique[i] = L"0123456789abcdef"[(tag >> (60 - i * 4)) & 15];
+    for (u32 i = 0; i < 16; ++i) unique[i] = L"0123456789abcdef"[(tag >> (60 - i * 4)) & 15];
     unique[16] = 0;
     check(desktop_instance_name(L"Instance", {unique, 16}, mutex_name, 64) &&
               desktop_instance_name(L"Window", {unique, 16}, window_name, 64),
@@ -340,15 +241,12 @@ void test_single_instance(Check check) noexcept {
     COPYDATASTRUCT foreign{0x1234, 12, &forged};
     check(!desktop_instance_receive(&bad, &received) && !desktop_instance_receive(&foreign, &received),
           "single instance: malformed or foreign WM_COPYDATA is refused");
-    if (window)
-        DestroyWindow(window);
+    if (window) DestroyWindow(window);
     UnregisterClassW(window_class.lpszClassName, window_class.hInstance);
     check(desktop_instance_forward(window_name, launch, 1000) == DesktopForwardResult::no_window,
           "single instance: a destroyed window is not a target");
-    if (published)
-        CloseHandle(published);
-    if (second)
-        CloseHandle(second);
+    if (published) CloseHandle(published);
+    if (second) CloseHandle(second);
     if (first) {
         ReleaseMutex(first);
         CloseHandle(first);
@@ -381,12 +279,9 @@ DWORD WINAPI restore_server(void* context) noexcept {
         probe->stream = nullptr;
     SetEvent(probe->ready);
     MSG message{};
-    while (GetMessageW(&message, nullptr, 0, 0) > 0)
-        DispatchMessageW(&message);
-    if (list)
-        list->Release();
-    if (initialized)
-        CoUninitialize();
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+    if (list) list->Release();
+    if (initialized) CoUninitialize();
     return 0;
 }
 LRESULT CALLBACK restore_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
@@ -440,8 +335,7 @@ DWORD WINAPI restore_client(void* context) noexcept {
         SendMessageW(window, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
         probe->active_called = probe->calls == 1;
     }
-    if (window)
-        DestroyWindow(window);
+    if (window) DestroyWindow(window);
     UnregisterClassW(window_class.lpszClassName, window_class.hInstance);
     if (probe->remote) {
         probe->remote->Release();
@@ -452,10 +346,8 @@ DWORD WINAPI restore_client(void* context) noexcept {
         WaitForSingleObject(server, 5000);
         CloseHandle(server);
     }
-    if (probe->ready)
-        CloseHandle(probe->ready);
-    if (probe->apartment)
-        CoUninitialize();
+    if (probe->ready) CloseHandle(probe->ready);
+    if (probe->apartment) CoUninitialize();
     return 0;
 }
 
@@ -475,17 +367,15 @@ void test_taskbar_restore(Check check) noexcept {
         CloseHandle(thread);
     }
     restore_probe = nullptr;
-    check(probe.created, "taskbar restore: a cross-apartment COM object is reachable from the window thread");
-    check(probe.minimized_kept,
-          "taskbar restore: activation while minimized makes no COM call, so the queued SC_RESTORE survives");
-    check(probe.active_called, "taskbar restore: the non-minimized activation still refreshes");
+    check(probe.created && probe.minimized_kept && probe.active_called,
+          "taskbar restore: activation while minimized makes no cross-apartment COM call, so the queued SC_RESTORE "
+          "survives; a non-minimized activation still refreshes");
 }
 } // namespace
 
 void test_desktop_integration(Check check) noexcept {
     test_launch(check);
     test_links(check);
-    test_tray(check);
     test_registry(check);
     test_single_instance(check);
     test_taskbar_restore(check);

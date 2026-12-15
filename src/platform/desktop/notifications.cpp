@@ -1,4 +1,5 @@
 #include "maicord/platform/desktop/notifications.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/memory.hpp"
@@ -177,8 +178,7 @@ DesktopNotificationResult remove(DesktopNotifications* n,u64 channel,u64 message
 }
 bool desktop_notification_hex_id(u64 id,Slice<wchar_t> out) noexcept {
     if(!id||!out.data||out.count<17)return false;
-    static constexpr wchar_t digits[]=L"0123456789abcdef";
-    for(u32 i=0;i<16;++i)out[i]=digits[(id>>((15-i)*4))&15];out[16]=0;return true;
+    for(u32 i=0;i<16;++i)out[i]=static_cast<wchar_t>(ascii_hex_digit(static_cast<u32>(id>>((15-i)*4))));out[16]=0;return true;
 }
 bool desktop_notification_activation_format(DesktopNotificationActivation a,Slice<wchar_t> out,u32* count) noexcept {
     *count=0;if(!a.profile_id||!a.channel_id||!a.message_id)return false;

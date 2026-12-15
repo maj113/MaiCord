@@ -8,8 +8,7 @@ u32 host_iana_timezone(Slice<char> output) noexcept {
     // Windows supplies ICU from 1903 onward. Resolve it from System32 only;
     // older/missing components leave this optional metadata absent.
     HMODULE module = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!module)
-        return 0;
+    if (!module) return 0;
     using GetTimezone = i32(__cdecl*)(u16*, i32, i32*);
     const auto query = reinterpret_cast<GetTimezone>(GetProcAddress(module, "ucal_getDefaultTimeZone"));
     u16 wide[kIanaTimezoneMaximumBytes + 1];  // only the `length` units the call wrote are read

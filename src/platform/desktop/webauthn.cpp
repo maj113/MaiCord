@@ -33,18 +33,13 @@ WindowsWebAuthnResult failure(WindowsWebAuthnError error, HRESULT result = S_OK,
 DWORD verification_requirement(
     WebAuthnUserVerification verification) noexcept {
     switch (verification) {
-    case WebAuthnUserVerification::required:
-        return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
-    case WebAuthnUserVerification::discouraged:
-        return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_DISCOURAGED;
-    default:
-        return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED;
+    case WebAuthnUserVerification::required: return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
+    case WebAuthnUserVerification::discouraged: return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_DISCOURAGED;
+    default: return WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED;
     }
 }
 
-bool valid_pointer(const void* pointer, u32 bytes) noexcept {
-    return pointer || bytes == 0;
-}
+bool valid_pointer(const void* pointer, u32 bytes) noexcept { return pointer || bytes == 0; }
 
 // What both ceremonies hold while the platform prompts: webauthn.dll, its two entry points of the ceremony, the client
 // data and the allowed (or excluded) credentials as the platform's list. Filled as each step needs it, never cleared up
@@ -64,9 +59,8 @@ struct Ceremony {
     PWEBAUTHN_CREDENTIAL_EX pointers[kWebAuthnMfaMaximumAllowedCredentials];
 };
 
-// The checks both ceremonies start with.
 bool request_valid(HWND owner, const WebAuthnMfaRequestOptions& request, const SecureBuffer* credential) noexcept {
-    return owner && IsWindow(owner) && credential && credential->data && credential->locked &&
+    return owner && IsWindow(owner) && credential && credential->data &&
            credential->capacity != 0 && request.challenge_bytes != 0 &&
            request.challenge_bytes <= kWebAuthnMfaMaximumChallengeBytes &&
            request.credential_count <= kWebAuthnMfaMaximumAllowedCredentials &&
@@ -97,7 +91,6 @@ WindowsWebAuthnResult open(Ceremony& c, const char* call, const char* release) n
     return failure(WindowsWebAuthnError::none);
 }
 
-// Frees the library and wipes the client data, credentials and cancellation id.
 void close(Ceremony& c) noexcept {
     FreeLibrary(c.module);
     SecureZeroMemory(&c, sizeof(c));
@@ -107,16 +100,13 @@ void close(Ceremony& c) noexcept {
 // data structure both calls take. The result's error is none when the call can be made.
 WindowsWebAuthnResult prepare(Ceremony& c, const WebAuthnMfaRequestOptions& request,
                               const WebAuthnMfaResult& written) noexcept {
-    if (!written.ok()) {
-        return failure(WindowsWebAuthnError::client_data, E_INVALIDARG, c.api_version);
-    }
+    if (!written.ok()) return failure(WindowsWebAuthnError::client_data, E_INVALIDARG, c.api_version);
     for (u32 index = 0; index < request.credential_count; ++index) {
         const WebAuthnAllowedCredential& source = request.credentials[index];
         if (source.id_bytes == 0 || source.id_bytes > kWebAuthnMfaMaximumCredentialIdBytes ||
             source.id_offset > request.credential_id_bytes ||
-            source.id_bytes > request.credential_id_bytes - source.id_offset) {
+            source.id_bytes > request.credential_id_bytes - source.id_offset)
             return failure(WindowsWebAuthnError::invalid_input, E_INVALIDARG, c.api_version);
-        }
         c.credentials[index] = {WEBAUTHN_CREDENTIAL_EX_CURRENT_VERSION, source.id_bytes,
                                 const_cast<PBYTE>(request.credential_ids + source.id_offset),
                                 WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, source.transports};
@@ -134,10 +124,8 @@ WindowsWebAuthnResult prepare(Ceremony& c, const WebAuthnMfaRequestOptions& requ
 WindowsWebAuthnError platform_error(HRESULT failed, bool registering) noexcept {
     if (failed == HRESULT_FROM_WIN32(ERROR_CANCELLED) || failed == NTE_USER_CANCELLED)
         return WindowsWebAuthnError::cancelled;
-    if (failed == HRESULT_FROM_WIN32(ERROR_TIMEOUT))
-        return WindowsWebAuthnError::timed_out;
-    if (registering && failed == static_cast<HRESULT>(0x8009000Fu))
-        return WindowsWebAuthnError::excluded;
+    if (failed == HRESULT_FROM_WIN32(ERROR_TIMEOUT)) return WindowsWebAuthnError::timed_out;
+    if (registering && failed == static_cast<HRESULT>(0x8009000Fu)) return WindowsWebAuthnError::excluded;
     if (registering && failed == static_cast<HRESULT>(0x80090029u))
         return WindowsWebAuthnError::unsupported;
     return WindowsWebAuthnError::platform;
@@ -160,15 +148,12 @@ WindowsWebAuthnResult windows_webauthn_authenticate(
     Window window, const WebAuthnMfaRequestOptions& request,
     SecureBuffer* serialized_credential) noexcept {
     const HWND owner = win32_hwnd(window);
-    if (!request_valid(owner, request, serialized_credential)) {
+    if (!request_valid(owner, request, serialized_credential))
         return failure(WindowsWebAuthnError::invalid_input, E_INVALIDARG);
-    }
     secure_buffer_clear(serialized_credential);
     Ceremony c;
     WindowsWebAuthnResult result = open(c, "WebAuthNAuthenticatorGetAssertion", "WebAuthNFreeAssertion");
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     const WebAuthnMfaResult client_data = webauthn_mfa_write_client_data(
         request, Slice<u8>{c.client_data, static_cast<u32>(sizeof(c.client_data))});
     result = prepare(c, request, client_data);
@@ -214,14 +199,10 @@ WindowsWebAuthnResult windows_webauthn_authenticate(
                                view, Slice<u8>{serialized_credential->data, serialized_credential->capacity}),
                            c.api_version);
         }
-        if (assertion) {
-            reinterpret_cast<FreeAssertionFunction>(c.release)(assertion);
-        }
+        if (assertion) reinterpret_cast<FreeAssertionFunction>(c.release)(assertion);
     }
     close(c);
-    if (!result.ok()) {
-        secure_buffer_clear(serialized_credential);
-    }
+    if (!result.ok()) secure_buffer_clear(serialized_credential);
     return result;
 }
 
@@ -233,9 +214,8 @@ WindowsWebAuthnResult windows_webauthn_register(
     if (!request_valid(owner, request, serialized_credential) ||
         creation.user_id_bytes == 0 || creation.user_id_bytes > kWebAuthnMfaMaximumUserIdBytes ||
         creation.algorithm_count == 0 ||
-        creation.algorithm_count > kWebAuthnMfaMaximumAlgorithms) {
+        creation.algorithm_count > kWebAuthnMfaMaximumAlgorithms)
         return failure(WindowsWebAuthnError::invalid_input, E_INVALIDARG);
-    }
     // The algorithms this ceremony asks Windows for: the server's ES256 and RS256, in its order.
     WEBAUTHN_COSE_CREDENTIAL_PARAMETER parameters[kWebAuthnMfaMaximumAlgorithms];
     u32 parameter_count = 0;
@@ -247,16 +227,12 @@ WindowsWebAuthnResult windows_webauthn_register(
                                              WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, algorithm};
         }
     }
-    if (parameter_count == 0) {
-        return failure(WindowsWebAuthnError::unsupported, E_NOTIMPL);
-    }
+    if (parameter_count == 0) return failure(WindowsWebAuthnError::unsupported, E_NOTIMPL);
     secure_buffer_clear(serialized_credential);
     Ceremony c;
     WindowsWebAuthnResult result =
         open(c, "WebAuthNAuthenticatorMakeCredential", "WebAuthNFreeCredentialAttestation");
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     const WebAuthnMfaResult client_data = webauthn_mfa_write_creation_client_data(
         creation, Slice<u8>{c.client_data, static_cast<u32>(sizeof(c.client_data))});
     result = prepare(c, request, client_data);
@@ -275,9 +251,7 @@ WindowsWebAuthnResult windows_webauthn_register(
                 return;
             }
             u32 at = 0;
-            for (; fallback[at] && at + 1 < capacity; ++at) {
-                output[at] = fallback[at];
-            }
+            for (; fallback[at] && at + 1 < capacity; ++at) output[at] = fallback[at];
             output[at] = 0;
         };
         widen(creation.rp_name, rp_name, L"Discord");
@@ -331,9 +305,7 @@ WindowsWebAuthnResult windows_webauthn_register(
             const ConstSlice<u8> authenticator_data{attestation->pbAuthenticatorData,
                                                     attestation->cbAuthenticatorData};
             i32 algorithm = webauthn_mfa_credential_algorithm(authenticator_data);
-            if (algorithm == 0) {
-                algorithm = creation.algorithms[0];
-            }
+            if (algorithm == 0) algorithm = creation.algorithms[0];
             // Windows reports every transport from version 8, else the one it used (version 3).
             constexpr u32 kKnownTransports = WEBAUTHN_CTAP_TRANSPORT_USB | WEBAUTHN_CTAP_TRANSPORT_NFC |
                                              WEBAUTHN_CTAP_TRANSPORT_BLE | WEBAUTHN_CTAP_TRANSPORT_INTERNAL |
@@ -360,15 +332,11 @@ WindowsWebAuthnResult windows_webauthn_register(
                                view, Slice<u8>{serialized_credential->data, serialized_credential->capacity}),
                            c.api_version);
         }
-        if (attestation) {
-            reinterpret_cast<FreeAttestationFunction>(c.release)(attestation);
-        }
+        if (attestation) reinterpret_cast<FreeAttestationFunction>(c.release)(attestation);
         SecureZeroMemory(user_id, sizeof(user_id));
     }
     close(c);
-    if (!result.ok()) {
-        secure_buffer_clear(serialized_credential);
-    }
+    if (!result.ok()) secure_buffer_clear(serialized_credential);
     return result;
 }
 

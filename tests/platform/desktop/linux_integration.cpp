@@ -2,7 +2,7 @@
 #include "maicord/core/slice.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/platform/desktop/integration.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // The Linux startup and protocol registration (src/platform/desktop/linux/integration.cpp): an XDG autostart desktop
 // file, a scheme handler desktop file and the user's default in mimeapps.list, all under XDG_CONFIG_HOME and
@@ -12,15 +12,7 @@
 namespace maicord {
 namespace {
 
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-template <u32 N> ConstSlice<wchar_t> wide(const wchar_t (&text)[N]) noexcept {
-    return {text, N - 1};
-}
+template <u32 N> ConstSlice<wchar_t> wide(const wchar_t (&text)[N]) noexcept { return {text, N - 1}; }
 
 constexpr wchar_t kProgram[] = L"/opt/maicord/bin/MaiCord";
 constexpr wchar_t kOther[] = L"/usr/local/bin/other-client";
@@ -33,8 +25,7 @@ bool path_in(const wchar_t* variable, const wchar_t* relative, wchar_t* out, u32
 // The whole file as text; false when it cannot be read.
 bool read_file(const wchar_t* path, char* text, u32 capacity, u32* count) noexcept {
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     const bool ok = file_read(file, text, capacity - 1, count);
     file_close(file);
     text[ok ? *count : 0] = 0;
@@ -43,8 +34,7 @@ bool read_file(const wchar_t* path, char* text, u32 capacity, u32* count) noexce
 
 bool write_file(const wchar_t* path, const char* text) noexcept {
     const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_always, kFileShareRead, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     const u32 bytes = c_string_length(text);
     u32 written = 0;
     const bool ok = file_write(file, text, bytes, &written) && written == bytes;
@@ -56,16 +46,13 @@ u32 occurrences(const char* text, const char* needle) noexcept {
     u32 found = 0;
     for (; *text; ++text) {
         u32 i = 0;
-        while (needle[i] && text[i] == needle[i])
-            ++i;
+        while (needle[i] && text[i] == needle[i]) ++i;
         found += needle[i] == 0;
     }
     return found;
 }
 
-bool contains(const char* text, const char* needle) noexcept {
-    return occurrences(text, needle) != 0;
-}
+bool contains(const char* text, const char* needle) noexcept { return occurrences(text, needle) != 0; }
 
 void test_startup() noexcept {
     wchar_t path[1024];

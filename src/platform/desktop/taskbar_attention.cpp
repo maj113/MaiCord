@@ -23,9 +23,7 @@ constexpr CLSID kTaskbarListClass = {0x56FDF344, 0xFD6D, 0x11D0, {0x95, 0x8A, 0x
 constexpr IID kTaskbarList3 = {0xEA1AFB91, 0x9E28, 0x4B86, {0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}};
 #endif
 
-u32 pixel(u32 rgb, float alpha) noexcept {
-    return (static_cast<u32>(alpha * 255.f + .5f) << 24) | rgb;
-}
+u32 pixel(u32 rgb, float alpha) noexcept { return (static_cast<u32>(alpha * 255.f + .5f) << 24) | rgb; }
 void disc(Slice<u32> pixels, u32 extent, float radius) noexcept {
     const float center = static_cast<float>(extent) * .5f;
     for (u32 y = 0; y < extent; ++y)
@@ -39,17 +37,14 @@ void disc(Slice<u32> pixels, u32 extent, float radius) noexcept {
 void text(Slice<u32> pixels, u32 extent, const u8* glyphs, u32 count) noexcept {
     const u32 width_units = count * 3 + (count - 1);
     u32 scale = 1;
-    while ((scale + 1) * width_units * 10 <= extent * 7 && (scale + 1) * 5 * 10 <= extent * 7)
-        ++scale;
+    while ((scale + 1) * width_units * 10 <= extent * 7 && (scale + 1) * 5 * 10 <= extent * 7) ++scale;
     const u32 width = width_units * scale, height = 5 * scale;
-    if (width > extent || height > extent)
-        return;
+    if (width > extent || height > extent) return;
     const u32 left = (extent - width) / 2, top = (extent - height + 1) / 2;
     for (u32 g = 0; g < count; ++g)
         for (u32 row = 0; row < 5; ++row)
             for (u32 column = 0; column < 3; ++column) {
-                if (!(kGlyphs[glyphs[g]][row] & (4u >> column)))
-                    continue;
+                if (!(kGlyphs[glyphs[g]][row] & (4u >> column))) continue;
                 for (u32 sy = 0; sy < scale; ++sy)
                     for (u32 sx = 0; sx < scale; ++sx) {
                         const u32 x = left + (g * 4 + column) * scale + sx, y = top + row * scale + sy;
@@ -67,10 +62,8 @@ HICON create_icon(u8 badge, u32 extent) noexcept {
 // The shell's taskbar object is activated when the first badge is shown; a
 // session that never shows one never pays for it. One attempt per session.
 bool acquire_list(TaskbarAttention* attention) noexcept {
-    if (attention->list)
-        return true;
-    if (attention->list_attempted)
-        return false;
+    if (attention->list) return true;
+    if (attention->list_attempted) return false;
     attention->list_attempted = true;
     void* list = nullptr;
     if (FAILED(CoCreateInstance(kTaskbarListClass, nullptr, CLSCTX_INPROC_SERVER, kTaskbarList3, &list)) || !list)
@@ -87,10 +80,8 @@ bool acquire_list(TaskbarAttention* attention) noexcept {
 } // namespace
 
 u8 taskbar_attention_badge(u32 mentions, bool unread, bool enabled) noexcept {
-    if (!enabled)
-        return kTaskbarBadgeNone;
-    if (mentions)
-        return mentions > 9 ? kTaskbarBadgeOverflow : static_cast<u8>(mentions);
+    if (!enabled) return kTaskbarBadgeNone;
+    if (mentions) return mentions > 9 ? kTaskbarBadgeOverflow : static_cast<u8>(mentions);
     return unread ? kTaskbarBadgeDot : kTaskbarBadgeNone;
 }
 
@@ -128,14 +119,11 @@ bool taskbar_attention_render_badge(u8 badge, u32 extent, Slice<u32> pixels) noe
         return false;
     const float full = static_cast<float>(extent) * .5f - .5f;
     disc(pixels, extent, badge == kTaskbarBadgeDot ? full * .6f : full);
-    if (badge == kTaskbarBadgeDot)
-        return true;
+    if (badge == kTaskbarBadgeDot) return true;
     const u8 overflow[2] = {9, 10};
     const u8 single[1] = {badge};
-    if (badge == kTaskbarBadgeOverflow)
-        text(pixels, extent, overflow, 2);
-    else
-        text(pixels, extent, single, 1);
+    if (badge == kTaskbarBadgeOverflow) text(pixels, extent, overflow, 2);
+    else text(pixels, extent, single, 1);
     return true;
 }
 
@@ -149,8 +137,7 @@ bool taskbar_attention_initialize(TaskbarAttention* attention) noexcept {
 }
 
 bool taskbar_attention_window_message(TaskbarAttention* attention, UINT message) noexcept {
-    if (!attention->created_message || message != attention->created_message)
-        return false;
+    if (!attention->created_message || message != attention->created_message) return false;
     // Explorer restarts recreate the button; the overlay must be reapplied.
     attention->button_ready = true;
     attention->state.badge_applied = false;
@@ -160,21 +147,16 @@ bool taskbar_attention_window_message(TaskbarAttention* attention, UINT message)
 void taskbar_attention_apply(TaskbarAttention* attention, Window owner, const TaskbarAttentionPlan& plan,
                              u32 dpi) noexcept {
     const HWND window = win32_hwnd(owner);
-    if (!window)
-        return;
-    if (plan.stop_flash)
-        window_request_attention(owner, Attention::stop);
-    if (plan.start_flash)
-        window_request_attention(owner, Attention::flash);
-    if (!plan.set_badge)
-        return;
+    if (!window) return;
+    if (plan.stop_flash) window_request_attention(owner, Attention::stop);
+    if (plan.start_flash) window_request_attention(owner, Attention::flash);
+    if (!plan.set_badge) return;
     if (!attention->button_ready) {
         attention->state.badge_applied = false;
         return;
     }
     // Without a taskbar object nothing was shown, so there is no overlay to clear.
-    if ((!plan.badge && !attention->list) || !acquire_list(attention))
-        return;
+    if ((!plan.badge && !attention->list) || !acquire_list(attention)) return;
     HICON icon = nullptr;
     if (plan.badge) {
         const int extent = GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : 96);
@@ -185,8 +167,7 @@ void taskbar_attention_apply(TaskbarAttention* attention, Window owner, const Ta
                                                             : L"Unread mentions";
     const bool shown = SUCCEEDED(attention->list->SetOverlayIcon(window, icon, label));
     // The taskbar keeps its own copy of the icon.
-    if (icon)
-        DestroyIcon(icon);
+    if (icon) DestroyIcon(icon);
     if (!shown) {
         // Retry once Explorer announces the button instead of every tick.
         attention->state.badge_applied = false;
@@ -197,12 +178,10 @@ void taskbar_attention_apply(TaskbarAttention* attention, Window owner, const Ta
 void taskbar_attention_release(TaskbarAttention* attention, Window owner) noexcept {
     const HWND window = win32_hwnd(owner);
     if (attention->list) {
-        if (window && attention->button_ready)
-            attention->list->SetOverlayIcon(window, nullptr, L"");
+        if (window && attention->button_ready) attention->list->SetOverlayIcon(window, nullptr, L"");
         attention->list->Release();
     }
-    if (window && attention->state.flashing)
-        window_request_attention(owner, Attention::stop);
+    if (window && attention->state.flashing) window_request_attention(owner, Attention::stop);
     reset_value(attention);
 }
 #else
@@ -213,12 +192,9 @@ bool taskbar_attention_initialize(TaskbarAttention* attention) noexcept {
 
 void taskbar_attention_apply(TaskbarAttention* attention, Window window, const TaskbarAttentionPlan& plan,
                              u32) noexcept {
-    if (!window)
-        return;
-    if (plan.stop_flash)
-        window_request_attention(window, Attention::stop);
-    if (plan.start_flash)
-        window_request_attention(window, Attention::flash);
+    if (!window) return;
+    if (plan.stop_flash) window_request_attention(window, Attention::stop);
+    if (plan.start_flash) window_request_attention(window, Attention::flash);
     // The state already reflects the plan. Only flashing is urgent, so focus clears it. As in the official client on
     // Linux, the unread dot shows nothing: docks such as Plasma's task manager draw an urgent entry as a window that
     // asks for attention until the flag goes.
@@ -231,8 +207,7 @@ void taskbar_attention_apply(TaskbarAttention* attention, Window window, const T
 }
 
 void taskbar_attention_release(TaskbarAttention* attention, Window window) noexcept {
-    if (window && attention->state.flashing)
-        window_request_attention(window, Attention::stop);
+    if (window && attention->state.flashing) window_request_attention(window, Attention::stop);
     dbus::launcher_entry_update(dbus::LauncherEntryState{});
     reset_value(attention);
 }

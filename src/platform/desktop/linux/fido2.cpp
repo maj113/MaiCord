@@ -25,15 +25,13 @@ struct Paths {
 bool list_devices(const Api& api, Paths* paths) noexcept {
     paths->count = 0;
     DeviceInfo* list = api.fido_dev_info_new(kMaximumDevices);
-    if (!list)
-        return false;
+    if (!list) return false;
     usize found = 0;
     if (api.fido_dev_info_manifest(list, kMaximumDevices, &found) == kOk) {
         for (usize i = 0; i < found && paths->count < kMaximumDevices; ++i) {
             const DeviceInfo* info = api.fido_dev_info_ptr(list, i);
             const char* path = info ? api.fido_dev_info_path(info) : nullptr;
-            if (!path || !path[0])
-                continue;
+            if (!path || !path[0]) continue;
             u32 length = 0;
             while (path[length] && length + 1 < kPathCapacity) {
                 paths->path[paths->count][length] = path[length];
@@ -52,8 +50,7 @@ bool list_devices(const Api& api, Paths* paths) noexcept {
 void authenticator_data(const u8* encoded, u32 bytes, const u8** data, u32* count) noexcept {
     *data = encoded;
     *count = bytes;
-    if (bytes < 2)
-        return;
+    if (bytes < 2) return;
     const u8 initial = encoded[0];
     u32 header = 0, length = 0;
     if (initial >= 0x40 && initial <= 0x57) {
@@ -73,8 +70,7 @@ void authenticator_data(const u8* encoded, u32 bytes, const u8** data, u32* coun
 }
 
 bool copy_out(const u8* source, usize bytes, u8* destination, u32 capacity, u32* count) noexcept {
-    if (bytes > capacity)
-        return false;
+    if (bytes > capacity) return false;
     copy_bytes(destination, source, static_cast<u32>(bytes));
     *count = static_cast<u32>(bytes);
     return true;
@@ -90,9 +86,7 @@ struct Round {
     i32* native;    // where the last status libfido2 returned goes
 };
 
-bool plain_cancelled(const Round& round) noexcept {
-    return round.hooks->cancelled(round.hooks->context);
-}
+bool plain_cancelled(const Round& round) noexcept { return round.hooks->cancelled(round.hooks->context); }
 
 // What a ceremony asks of one key: `call` is libfido2's blocking call (given the PIN once the key has asked for it),
 // `collect` copies the key's answer out of the object, and `declined` is the status that says this key takes no part: it
@@ -168,8 +162,7 @@ Step drive(Round* round, Device* device, const Operation& operation) noexcept {
         if (status == kErrorPinRequired || refused) {
             wrong = refused;
             retries = -1;
-            if (refused)
-                api.fido_dev_get_retry_count(device, &retries);
+            if (refused) api.fido_dev_get_retry_count(device, &retries);
             if (!round->hooks->pin(round->hooks->context, wrong, retries, pin, sizeof(pin))) {
                 round->ended = plain_cancelled(*round) ? Outcome::cancelled : Outcome::timed_out;
                 step = Step::ended;
@@ -195,7 +188,6 @@ Step drive(Round* round, Device* device, const Operation& operation) noexcept {
     return step;
 }
 
-// An assertion over one key: the request's relying party, credentials and verification.
 struct AssertionJob {
     const WebAuthnMfaRequestOptions* request;
     const u8* hash;
@@ -297,8 +289,7 @@ bool collect_creation(const Api& api, void* object) noexcept {
     const usize statement_bytes = statement ? api.fido_cred_attstmt_len(credential) : 0;
     const char* format = api.fido_cred_fmt(credential);
     u32 format_bytes = 0;
-    while (format && format[format_bytes] && format_bytes < sizeof(job.result->format) - 1)
-        ++format_bytes;
+    while (format && format[format_bytes] && format_bytes < sizeof(job.result->format) - 1) ++format_bytes;
     const u8* data = nullptr;
     u32 data_bytes = 0;
     authenticator_data(encoded, static_cast<u32>(encoded_bytes), &data, &data_bytes);
@@ -331,8 +322,7 @@ Step ask_creation(Round* round, Device* device, void* context) noexcept {
     // The server's algorithms in its order: the first that this library and the key take.
     for (u32 index = 0; index < creation.algorithm_count; ++index) {
         const i32 algorithm = creation.algorithms[index];
-        if (algorithm != kCoseEs256 && algorithm != kCoseEdDsa && algorithm != kCoseRs256)
-            continue;
+        if (algorithm != kCoseEs256 && algorithm != kCoseEdDsa && algorithm != kCoseRs256) continue;
         Credential* credential = api.fido_cred_new();
         if (!credential) {
             round->ended = Outcome::failed;
@@ -361,8 +351,7 @@ Step ask_creation(Round* round, Device* device, void* context) noexcept {
         job.credential = credential;
         const Step step = drive(round, device, operation);
         api.fido_cred_free(&credential);
-        if (step != Step::unsupported)
-            return step;
+        if (step != Step::unsupported) return step;
     }
     round->ended = Outcome::unsupported;
     return Step::ended;
@@ -379,13 +368,11 @@ Outcome search(const Api& api, const Hooks& hooks, u64 deadline, i32* native, As
     u32 failed_opens = 0;    // consecutive rounds in which no listed key could be opened
     bool unreadable = false; // a key answered with an error that is no answer
     for (;;) {
-        if (plain_cancelled(round))
-            return Outcome::cancelled;
+        if (plain_cancelled(round)) return Outcome::cancelled;
         if (clock_monotonic_milliseconds() >= round.deadline)
             return !seen ? Outcome::no_device : unreadable ? Outcome::failed : Outcome::timed_out;
         Paths paths;
-        if (!list_devices(api, &paths))
-            return Outcome::failed;
+        if (!list_devices(api, &paths)) return Outcome::failed;
         if (paths.count == 0) {
             hooks.pause(hooks.context, kRescanMs);
             continue;
@@ -395,8 +382,7 @@ Outcome search(const Api& api, const Hooks& hooks, u64 deadline, i32* native, As
         bool again = false;
         for (u32 i = 0; i < paths.count; ++i) {
             Device* device = api.fido_dev_new();
-            if (!device)
-                return Outcome::failed;
+            if (!device) return Outcome::failed;
             if (api.fido_dev_open(device, paths.path[i]) != kOk) {
                 api.fido_dev_free(&device);
                 continue;
@@ -407,23 +393,17 @@ Outcome search(const Api& api, const Hooks& hooks, u64 deadline, i32* native, As
             hooks.device(hooks.context, nullptr);
             api.fido_dev_close(device);
             api.fido_dev_free(&device);
-            if (step == Step::done)
-                return success;
-            if (step == Step::ended)
-                return round.ended;
-            if (step == Step::declined)
-                ++refusals;
-            else
-                again = unreadable = true;
+            if (step == Step::done) return success;
+            if (step == Step::ended) return round.ended;
+            if (step == Step::declined) ++refusals;
+            else again = unreadable = true;
         }
         if (opened == 0) {
-            if (++failed_opens >= 3)
-                return Outcome::cannot_open;
+            if (++failed_opens >= 3) return Outcome::cannot_open;
         } else {
             failed_opens = 0;
         }
-        if (opened != 0 && refusals == opened && !again)
-            return declined;
+        if (opened != 0 && refusals == opened && !again) return declined;
         hooks.pause(hooks.context, kRescanMs);
     }
 }
@@ -431,15 +411,12 @@ Outcome search(const Api& api, const Hooks& hooks, u64 deadline, i32* native, As
 } // namespace
 
 const Api* library() noexcept {
-    if (g_state == 1)
-        return &g_api;
-    if (g_state == 2)
-        return nullptr;
+    if (g_state == 1) return &g_api;
+    if (g_state == 2) return nullptr;
     g_state = 2;
     // A test can name another soname (the no-library path); users and operators have MAICORD_LIBRARY_PATH.
     const char* soname = test_hook("MAICORD_FIDO2_LIBRARY");
-    if (!soname || !*soname)
-        soname = "libfido2.so.1";
+    if (!soname || !*soname) soname = "libfido2.so.1";
     if (!shared_library_open(&g_library, soname)) {
         log_write(LogLevel::info, "fido2", "libfido2.so.1 is not installed: security keys are unavailable");
         return nullptr;

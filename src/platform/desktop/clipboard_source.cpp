@@ -5,8 +5,7 @@
 namespace maicord {
 IDataObject* clipboard_source_open(DWORD* sequence) noexcept {
     IDataObject* object = nullptr;
-    if (FAILED(OleGetClipboard(&object)))
-        return nullptr;
+    if (FAILED(OleGetClipboard(&object))) return nullptr;
     *sequence = GetClipboardSequenceNumber();
     return object;
 }

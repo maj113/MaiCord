@@ -1,4 +1,4 @@
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/platform/desktop/notifications.hpp"
 #include "maicord/platform/desktop/notification_identity.hpp"
 #include "maicord/sys/registry.hpp"
@@ -19,7 +19,6 @@ bool contains(const DesktopNotificationXml& xml,Utf8View text) noexcept {
     for(u32 i=0;i+text.bytes<=xml.count;++i)if(bytes_equal(xml.bytes+i,text.data,text.bytes))return true;return false;
 }
 constexpr GUID kTestActivator{0x24a7b261,0xc3cf,0x42f8,{0x94,0x35,0x78,0x7a,0x3c,0xbc,0x9c,0x10}};
-// Reads one REG_SZ below HKCU and compares it with the expected text.
 bool registry_text(const wchar_t* key,const wchar_t* name,const wchar_t* expected) noexcept {
     wchar_t value[1100]{};DWORD bytes=sizeof(value)-sizeof(wchar_t),type=0;
     if(RegGetValueW(HKEY_CURRENT_USER,key,name,RRF_RT_REG_SZ,&type,value,&bytes)!=ERROR_SUCCESS)return false;
@@ -41,7 +40,6 @@ bool same(HSTRING h,const wchar_t* text) noexcept {
     return r&&r->length==n&&bytes_equal(r->text,text,n*sizeof(wchar_t));
 }
 void keep(wchar_t* out,HSTRING h) noexcept {const auto* r=reinterpret_cast<const toast_abi::StringHeader*>(h);copy_bytes(out,r->text,16*sizeof(wchar_t));out[16]=0;}
-// Removes the shown toasts `match` accepts.
 template<class Match> void forget(Match match) noexcept {
     u32 kept=0;for(u32 i=0;i<g_center.count;++i)if(!match(g_center.shown[i]))g_center.shown[kept++]=g_center.shown[i];g_center.count=kept;
 }
@@ -239,21 +237,27 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
     if(factory){void* absent=nullptr;check(factory->CreateInstance(nullptr,__uuidof(INotificationActivationCallback),&absent)==CO_E_SERVER_STOPPING&&!absent,
         "toast retained factory refuses construction after teardown");check(factory->Release()==0,"toast final external COM reference releases bounded callback allocation");}
 }
+// The XML the client builds for a toast is accepted by the OS parser, through the client's string references and
+// activation calls.
+bool probe_desktop_notifications() noexcept {
+    DesktopNotificationPayload payload{{1,2,3},utf8_literal("MaiCord native notification probe"),utf8_literal("Unicode \xF0\x9F\x87\xB9\xF0\x9F\x87\xAF & <safe>"),{},true};
+    DesktopNotificationXml text{};if(!desktop_notification_xml(payload,&text).ok())return false;
+    const HRESULT apartment=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);if(FAILED(apartment))return false;
+    namespace toast=toast_abi;toast::Object* factory_object=nullptr;toast::Object* instance=nullptr;toast::Object* io=nullptr;
+    wchar_t xml[4096];const int units=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.bytes,static_cast<int>(text.count),xml,4095);
+    if(units)xml[units]=0;toast::StringReference name(toast::kXmlDocumentClass),content(xml,static_cast<u32>(units));
+    HRESULT h=units?RoGetActivationFactory(name.get(),toast::kIidActivationFactory,reinterpret_cast<void**>(&factory_object)):E_INVALIDARG;
+    if(SUCCEEDED(h))h=toast::call(factory_object,toast::kActivateInstance,&instance);
+    if(SUCCEEDED(h))h=toast::query(instance,toast::kIidXmlDocumentIO,&io);
+    if(SUCCEEDED(h))h=toast::call(io,toast::kXmlLoad,content.get());
+    toast::release(io);toast::release(instance);toast::release(factory_object);CoUninitialize();
+    return SUCCEEDED(h);
 }
-
-namespace maicord {
 void test_toast_abi(void (*)(bool, const char*) noexcept) noexcept;
-bool probe_desktop_notifications() noexcept;
-namespace native_notifications_entry {
-u32 failures;
-void check(bool passed, const char* message) noexcept {
-    test_check(&failures, passed, message);
-}
-}
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_native_notifications_tests_entry() noexcept {
-    maicord::test_native_notifications(maicord::native_notifications_entry::check);
-    maicord::test_toast_abi(maicord::native_notifications_entry::check);
-    maicord::native_notifications_entry::check(maicord::probe_desktop_notifications(), "native notification XML, activation queue and lifetime probe");
-    maicord::test_process_exit(maicord::native_notifications_entry::failures ? 1 : 0);
+    maicord::test_native_notifications(maicord::check);
+    maicord::test_toast_abi(maicord::check);
+    maicord::check(maicord::probe_desktop_notifications(), "native notification XML, activation queue and lifetime probe");
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

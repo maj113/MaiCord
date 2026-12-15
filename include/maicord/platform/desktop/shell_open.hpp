@@ -23,6 +23,12 @@ bool desktop_open_notification_settings(Window owner) noexcept;
 // such sound for a program to ask for (Wayland has no portable bell).
 void desktop_alert_beep() noexcept;
 
+#if defined(__ANDROID__)
+// Settings > Web Browser (ClientPreferences::external_browser), which desktop_open_target reads on the main thread: a
+// web link opens in a Custom Tab over MaiCord unless it is set (src/platform/desktop/android/link_open.hpp).
+void desktop_open_android_preferences(const bool* external_browser) noexcept;
+#endif
+
 } // namespace maicord
 
 #if defined(_WIN32)

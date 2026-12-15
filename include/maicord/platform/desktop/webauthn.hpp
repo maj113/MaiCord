@@ -26,9 +26,7 @@ struct WindowsWebAuthnResult {
     u32 api_version;
     WindowsWebAuthnError error;
 
-    constexpr bool ok() const noexcept {
-        return error == WindowsWebAuthnError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WindowsWebAuthnError::none; }
 };
 
 // Binds the inbox Windows WebAuthn library at run time. This keeps the import
@@ -50,9 +48,7 @@ WindowsWebAuthnResult windows_webauthn_register(
 // Whether this system has a security-key ceremony. Windows does (webauthn.dll is asked when the ceremony runs, and
 // answers `unavailable` where it cannot). Linux has it when libfido2 (`libfido2.so.1`) can be loaded.
 #if defined(_WIN32)
-inline constexpr bool webauthn_platform_available() noexcept {
-    return true;
-}
+inline constexpr bool webauthn_platform_available() noexcept { return true; }
 #else
 bool webauthn_platform_available() noexcept;
 
@@ -93,9 +89,7 @@ struct WebAuthnCeremonyResult {
     WebAuthnCeremonyError error;
     i32 native;  // the last status libfido2 returned
 
-    constexpr bool ok() const noexcept {
-        return error == WebAuthnCeremonyError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WebAuthnCeremonyError::none; }
 };
 
 struct WebAuthnPinPrompt {

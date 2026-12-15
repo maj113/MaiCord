@@ -10,14 +10,12 @@ bool notification_identity_valid(const NotificationIdentityConfig& config) noexc
 }
 
 NotificationIdentityResult notification_identity_check(const NotificationIdentityConfig& config) noexcept {
-    if (!notification_identity_valid(config))
-        return {NotificationIdentityError::invalid_input, 0, false};
+    if (!notification_identity_valid(config)) return {NotificationIdentityError::invalid_input, 0, false};
     return {};
 }
 
 NotificationIdentityResult notification_identity_set_process(ConstSlice<wchar_t> app_id) noexcept {
-    if (!app_id.count)
-        return {NotificationIdentityError::invalid_input, 0, false};
+    if (!app_id.count) return {NotificationIdentityError::invalid_input, 0, false};
     return {};
 }
 
