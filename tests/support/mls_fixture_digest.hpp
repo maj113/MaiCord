@@ -20,8 +20,7 @@ struct MlsFixtureDigest {
                   borrow_label);
         }
         u8 size[4];
-        for (u32 i = 0; i != 4; ++i)
-            size[i] = static_cast<u8>(value.count >> (24 - i * 8));
+        for (u32 i = 0; i != 4; ++i) size[i] = static_cast<u8>(value.count >> (24 - i * 8));
         check(BCryptHashData(hash, size, 4, 0) >= 0, length_label);
         if (value.count)
             check(BCryptHashData(hash, const_cast<u8*>(value.data), value.count, 0) >= 0,
@@ -29,8 +28,7 @@ struct MlsFixtureDigest {
     }
     void number(u64 value, u32 n) noexcept {
         u8 b[8];
-        for (u32 i = 0; i != n; ++i)
-            b[n - 1 - i] = static_cast<u8>(value >> (i * 8));
+        for (u32 i = 0; i != n; ++i) b[n - 1 - i] = static_cast<u8>(value >> (i * 8));
         field({b, n}, false);
     }
     void leaf(const MlsLeafView& v) noexcept {

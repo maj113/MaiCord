@@ -9,6 +9,7 @@
 #include "../../src/platform/net/native.hpp"
 #else
 #include "../../src/platform/net/linux/internal.hpp"
+#include "linux_calls.hpp"
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_error.hpp"
@@ -78,8 +79,7 @@ inline bool udp_peer_bind(Socket* result, u16* port, i32* native_error) noexcept
     copy_bytes(address.address, kLoopback, 4);
     u32 address_bytes = sizeof(address);
     long status = sys_bind(fd, &address, sizeof(address));
-    if (!syscall_failed(status))
-        status = sys_getsockname(fd, &address, &address_bytes);
+    if (!syscall_failed(status)) status = sys_getsockname(fd, &address, &address_bytes);
     if (syscall_failed(status)) {
         *native_error = net_detail::map_result(status);
         sys_close(fd);
@@ -101,8 +101,7 @@ inline i32 udp_peer_receive_from(const Socket& peer, void* data, u32 bytes, Netw
         net_detail::map_result(result);
         return -1;
     }
-    if (from)
-        net_detail::from_socket_address(&source, source_bytes, from);
+    if (from) net_detail::from_socket_address(&source, source_bytes, from);
     return static_cast<i32>(result);
 }
 

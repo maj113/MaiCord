@@ -14,8 +14,7 @@ inline GatewayEventDecodeResult index(JsonValue data, Slice<u32> structural_scra
     if (data.kind != JsonValueKind::object)
         return {data.source_offset, GatewayEventDecodeError::invalid_data};
     const JsonScanResult scan = json_scan_structurals_avx1(data.source, structural_scratch);
-    if (!scan.ok())
-        return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
+    if (!scan.ok()) return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
     *document = {data.source, {structural_scratch.data, scan.count}};
     return {};
 }
@@ -84,8 +83,7 @@ inline GatewayEventDecodeResult gateway_decode_message_rich_fields(JsonValue dat
     if (!data.source.data || data.source.bytes == 0 || !structural_scratch.data || structural_scratch.count == 0)
         return {0, GatewayEventDecodeError::invalid_input};
     const JsonScanResult scan = json_scan_structurals_avx1(data.source, structural_scratch);
-    if (!scan.ok())
-        return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
+    if (!scan.ok()) return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
     const JsonIndexedDocument document{data.source, {structural_scratch.data, scan.count}};
     message_rich_detail::RootContext root{};
     const auto read = protocol_detail::read_object(data, document, maximum_depth, message_rich_detail::visit_root,

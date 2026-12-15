@@ -18,12 +18,10 @@ inline double natural_log(double x) noexcept {
     i32 exponent = static_cast<i32>((bits >> 52) & 0x7ff) - 1023;
     bits = (bits & 0x000fffffffffffffull) | 0x3ff0000000000000ull;
     double m = __builtin_bit_cast(double, bits);
-    if (m > 1.4142135623730951)
-        m *= 0.5, ++exponent;
+    if (m > 1.4142135623730951) m *= 0.5, ++exponent;
     const double y = (m - 1) / (m + 1), y2 = y * y;
     double term = y, sum = 0;
-    for (i32 k = 1; k < 30; k += 2)
-        sum += term / k, term *= y2;
+    for (i32 k = 1; k < 30; k += 2) sum += term / k, term *= y2;
     return exponent * 0.6931471805599453 + 2 * sum;
 }
 

@@ -47,9 +47,16 @@ inline bool voice_state_store_initialize_sparse(VoiceStateStore* store, Slice<Vo
     return true;
 }
 
+// A set applied as its mailbox record, as a presence applies it.
+inline bool user_activity_apply_set(UserActivityStore* store, const UserActivitySet& value, u64 scope,
+                                    bool offline) noexcept {
+    u8 record[kUserActivityRecordMaximumBytes];
+    const u32 bytes = user_activities_write(value, {record, sizeof(record)});
+    return bytes && user_activity_apply(store, value.user_id, {record, bytes}, scope, offline);
+}
 // Upsert without a presence scope: an empty set clears the user's activities.
 inline bool user_activity_upsert(UserActivityStore* store, const UserActivitySet& value) noexcept {
-    return user_activity_apply(store, value, 0, false);
+    return user_activity_apply_set(store, value, 0, false);
 }
 
 // How many activities the store holds for a user (zero when none).
@@ -66,8 +73,7 @@ inline void voice_channel_info_store_reset(VoiceChannelInfoStore* store) noexcep
 inline bool reaction_preferences_is_favorite_emoji(const ReactionPreferenceStore& store, ReactionEmojiRef emoji) noexcept {
     const auto favorites = reaction_preferences_favorites(store);
     for (u32 index = 0; index < favorites.count; ++index)
-        if (favorites[index] == emoji)
-            return true;
+        if (favorites[index] == emoji) return true;
     return false;
 }
 
@@ -79,17 +85,15 @@ inline bool chat_state_store_bind_permissions(ChatStateStore* store, Slice<RoleR
         roles.count > 65'535 || !overwrites.data || overwrites.count == 0 || overwrites.count > 65'535 ||
         store->roles || store->overwrites || store->role_count || store->overwrite_count ||
         store->role_bank || store->overwrite_bank || store->role_backed_count ||
-        store->overwrite_backed_count) {
+        store->overwrite_backed_count)
         return false;
-    }
     store->roles = roles.data;
     store->overwrites = overwrites.data;
     store->role_capacity = roles.count;
     store->overwrite_capacity = overwrites.count;
     store->role_backed_count = roles.count;
     store->overwrite_backed_count = overwrites.count;
-    for (u32 index = 0; index < roles.count; ++index)
-        reset_value<RoleRecord>(&roles[index]);
+    for (u32 index = 0; index < roles.count; ++index) reset_value<RoleRecord>(&roles[index]);
     for (u32 index = 0; index < overwrites.count; ++index)
         reset_value<PermissionOverwriteRecord>(&overwrites[index]);
     return true;

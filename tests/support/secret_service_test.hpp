@@ -8,16 +8,11 @@ namespace maicord::dbus {
 
 inline const char* secret_status_text(SecretStatus status) noexcept {
     switch (status) {
-    case SecretStatus::ok:
-        return "ok";
-    case SecretStatus::not_found:
-        return "not found";
-    case SecretStatus::unavailable:
-        return "unavailable";
-    case SecretStatus::locked:
-        return "locked";
-    default:
-        return "failed";
+    case SecretStatus::ok: return "ok";
+    case SecretStatus::not_found: return "not found";
+    case SecretStatus::unavailable: return "unavailable";
+    case SecretStatus::locked: return "locked";
+    default: return "failed";
     }
 }
 
@@ -25,8 +20,7 @@ inline const char* secret_status_text(SecretStatus status) noexcept {
 // went, -1 when the service could not be asked.
 inline i32 secret_test_erase(const SecretAttribute* attributes, u32 count) noexcept {
     Connection* c = connection_open_session();
-    if (!c)
-        return -1;
+    if (!c) return -1;
     Builder body;
     builder_init(&body);
     builder_open_array(&body, "{ss}");
@@ -53,14 +47,12 @@ inline i32 secret_test_erase(const SecretAttribute* attributes, u32 count) noexc
                 const CallTarget remove{"org.freedesktop.secrets", path, "org.freedesktop.Secret.Item", "Delete"};
                 Message answer;
                 const Status removed = connection_call_sync(c, remove, nullptr, 4000, &answer);
-                if (removed == Status::ok || removed == Status::error_reply)
-                    message_release(&answer);
+                if (removed == Status::ok || removed == Status::error_reply) message_release(&answer);
                 deleted += removed == Status::ok ? 1 : 0;
             }
         }
     }
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    if (status == Status::ok || status == Status::error_reply) message_release(&reply);
     connection_close(c);
     return deleted;
 }

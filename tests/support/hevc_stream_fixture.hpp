@@ -60,17 +60,13 @@ struct Cabac {
         first = true;
     }
     void put(u32 bit) noexcept {
-        if (first)
-            first = false;
-        else
-            bits->put(bit, 1);
-        for (; outstanding; --outstanding)
-            bits->put(1u - bit, 1);
+        if (first) first = false;
+        else bits->put(bit, 1);
+        for (; outstanding; --outstanding) bits->put(1u - bit, 1);
     }
     void renormalize() noexcept {
         while (range < 256) {
-            if (low < 256)
-                put(0);
+            if (low < 256) put(0);
             else if (low >= 512) {
                 low -= 512;
                 put(1);
@@ -88,11 +84,9 @@ struct Cabac {
         if (bin != c.mps) {
             low += range;
             range = lps;
-            if (!c.state)
-                c.mps = static_cast<u8>(1u - c.mps);
+            if (!c.state) c.mps = static_cast<u8>(1u - c.mps);
             c.state = kTransitionLps[c.state];
-        } else if (c.state < 62)
-            ++c.state;
+        } else if (c.state < 62) ++c.state;
         renormalize();
     }
     // A terminating 1 flushes; its last written bit is the stop bit.
@@ -274,15 +268,9 @@ inline void write_hevc_pps(Output* output, Bits* bits, const Pps& pps) noexcept 
     emit_hevc(output, 34, *bits);
 }
 
-constexpr u32 ctb_size(const Sps& sps) noexcept {
-    return 1u << sps.ctb_log2;
-}
-constexpr u32 ctb_columns(const Sps& sps) noexcept {
-    return sps.width >> sps.ctb_log2;
-}
-constexpr u32 ctb_count(const Sps& sps) noexcept {
-    return ctb_columns(sps) * (sps.height >> sps.ctb_log2);
-}
+constexpr u32 ctb_size(const Sps& sps) noexcept { return 1u << sps.ctb_log2; }
+constexpr u32 ctb_columns(const Sps& sps) noexcept { return sps.width >> sps.ctb_log2; }
+constexpr u32 ctb_count(const Sps& sps) noexcept { return ctb_columns(sps) * (sps.height >> sps.ctb_log2); }
 // PCM levels per CTU and per picture; decoded samples are level << (8 - pcm_bits).
 constexpr u32 luma_level(const Sps& sps, u32 ctu, u32 pattern) noexcept {
     return (ctu * 29u + pattern * 53u + 7u) % (1u << sps.pcm_bits);
@@ -312,8 +300,7 @@ inline void write_slice(Output* output, Bits* bits, const Sps& sps, const Pps& p
     bits->ue(pps.id);
     if (slice.first) {
         u32 address_bits = 0;
-        while ((1u << address_bits) < ctb_count(sps))
-            ++address_bits;
+        while ((1u << address_bits) < ctb_count(sps)) ++address_bits;
         bits->put(slice.first, address_bits);
     }
     bits->ue(irap ? 2u : 1u);
@@ -347,8 +334,7 @@ inline void write_slice(Output* output, Bits* bits, const Sps& sps, const Pps& p
             cabac.terminate(1);      // pcm_flag
             bits->align_zero();
             const u32 luma = luma_level(sps, ctu, slice.pattern);
-            for (u32 n = 0; n < size * size; ++n)
-                bits->put(luma, sps.pcm_bits);
+            for (u32 n = 0; n < size * size; ++n) bits->put(luma, sps.pcm_bits);
             for (u32 plane = 0; plane < 2; ++plane)
                 for (u32 n = 0; n < chroma; ++n)
                     bits->put(chroma_level(sps, slice.pattern, plane), sps.pcm_bits);

@@ -12,9 +12,7 @@ bool go_live_producer_capture(void*, GoLiveMedia*, const CaptureSource&, bool, u
     return false;
 }
 void go_live_producer_capture_stop(void*) noexcept {}
-bool go_live_producer_sound(void*, GoLiveMedia*, u32) noexcept {
-    return false;
-}
+bool go_live_producer_sound(void*, GoLiveMedia*, u32) noexcept { return false; }
 void go_live_producer_sound_stop(void*) noexcept {}
 bool go_live_producer_encoder(void*, GoLiveMedia*, GpuStreamCodec, const GpuStreamEncoderSettings&) noexcept {
     return false;
@@ -24,8 +22,6 @@ void go_live_producer_bitrate(void*, u32) noexcept {}
 void go_live_producer_keyframe(void*) noexcept {}
 void go_live_producer_hold(void*, bool) noexcept {}
 void go_live_producer_encoder_stop(void*) noexcept {}
-bool go_live_producer_preview(void*, GpuVideoFrame*, u32*) noexcept {
-    return false;
-}
+bool go_live_producer_preview(void*, GpuVideoFrame*, u32*) noexcept { return false; }
 
 } // namespace maicord

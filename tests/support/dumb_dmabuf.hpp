@@ -40,16 +40,13 @@ inline long call(i32 fd, unsigned long request, void* argument) noexcept {
 } // namespace dumb_detail
 
 // The DRM device to make buffers on; negative when this user has none.
-inline i32 dumb_open() noexcept {
-    return static_cast<i32>(sys_open("/dev/dri/card0", kOpenReadWrite));
-}
+inline i32 dumb_open() noexcept { return static_cast<i32>(sys_open("/dev/dri/card0", kOpenReadWrite)); }
 
 // A buffer of `rows` rows of `width` pixels of `bpp` bits, zeroed by the kernel, mapped read/write.
 inline bool dumb_create(i32 node, u32 width, u32 rows, u32 bpp, DumbBuffer* buffer) noexcept {
     using namespace dumb_detail;
     Create create{rows, width, bpp, 0, 0, 0, 0};
-    if (call(node, kCreateDumb, &create) != 0)
-        return false;
+    if (call(node, kCreateDumb, &create) != 0) return false;
     Map map{create.handle, 0, 0};
     long mapped = -1;
     if (call(node, kMapDumb, &map) == 0)
@@ -73,8 +70,7 @@ inline i32 dumb_export(i32 node, const DumbBuffer& buffer) noexcept {
 
 inline void dumb_destroy(i32 node, DumbBuffer* buffer) noexcept {
     using namespace dumb_detail;
-    if (!buffer->pixels)
-        return;
+    if (!buffer->pixels) return;
     sys_munmap(buffer->pixels, static_cast<usize>(buffer->size));
     u32 handle = buffer->handle;
     call(node, kDestroyDumb, &handle);

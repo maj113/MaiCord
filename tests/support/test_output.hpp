@@ -29,9 +29,7 @@ inline bool test_write_bytes(const void* data, u32 bytes) noexcept {
 }
 
 // Writes text to standard output without a newline.
-inline void test_write_text(const char* text) noexcept {
-    test_write_bytes(text, c_string_length(text));
-}
+inline void test_write_text(const char* text) noexcept { test_write_bytes(text, c_string_length(text)); }
 
 // Writes an unsigned decimal number to standard output.
 inline void test_write_u64(u64 value) noexcept {
@@ -42,9 +40,7 @@ inline void test_write_u64(u64 value) noexcept {
         value /= 10;
     } while (value != 0);
     char output[24]{};
-    for (u32 index = 0; index < count; ++index) {
-        output[index] = digits[count - index - 1];
-    }
+    for (u32 index = 0; index < count; ++index) output[index] = digits[count - index - 1];
     test_write_bytes(output, count);
 }
 
@@ -68,8 +64,7 @@ inline void test_write_metric(const char* label, u64 value) noexcept {
         digits[count++] = static_cast<char>('0' + value % 10);
         value /= 10;
     } while (value);
-    while (count)
-        line[used++] = digits[--count];
+    while (count) line[used++] = digits[--count];
     line[used++] = '\n';
     test_write_bytes(line, used);
 }
@@ -89,12 +84,10 @@ inline usize g_test_stack_top;
 // holds the fill. kTestStackFillBytes when the test used all of the filled part or more; zero when the process did
 // not start in test_start.cpp.
 inline usize test_stack_used_bytes() noexcept {
-    if (!g_test_stack_top)
-        return 0;
+    if (!g_test_stack_top) return 0;
     const volatile u64* word = reinterpret_cast<const volatile u64*>(g_test_stack_top - kTestStackFillBytes);
     const volatile u64* const top = reinterpret_cast<const volatile u64*>(g_test_stack_top);
-    while (word != top && *word == kTestStackFill)
-        ++word;
+    while (word != top && *word == kTestStackFill) ++word;
     return g_test_stack_top - reinterpret_cast<usize>(word);
 }
 
@@ -106,8 +99,7 @@ inline usize test_stack_used_bytes() noexcept {
         test_write_metric("stack_peak_kib=", (used + 1023) / 1024);
         if (used > kTestStackBudgetBytes) {
             test_write_line("FAIL main-thread stack over the 256 KiB budget of a test");
-            if (status == 0 || status == 77)
-                status = 1;
+            if (status == 0 || status == 77) status = 1;
         }
     }
 #if defined(_WIN32)
@@ -119,9 +111,17 @@ inline usize test_stack_used_bytes() noexcept {
 
 // Counts a failed expectation and reports its label.
 inline void test_check(u32* failures, bool valid, const char* label) noexcept {
-    if (valid)
-        return;
+    if (valid) return;
     ++*failures;
+    test_write_line(label);
+}
+
+// Counts an expectation and, when it failed, a failure, and reports "FAIL <label>".
+inline void test_check_counted(u32* checks, u32* failures, bool valid, const char* label) noexcept {
+    ++*checks;
+    if (valid) return;
+    ++*failures;
+    test_write_text("FAIL ");
     test_write_line(label);
 }
 
@@ -135,16 +135,14 @@ inline void test_check(u32* failures, bool valid, const char* label) noexcept {
 // Reports whether every one of count bytes equals value.
 inline bool test_filled(const u8* bytes, u32 count, u8 value) noexcept {
     for (u32 i = 0; i != count; ++i)
-        if (bytes[i] != value)
-            return false;
+        if (bytes[i] != value) return false;
     return true;
 }
 
 // Reports whether needle occurs in haystack; an empty needle never matches.
 inline bool test_contains(ConstSlice<u8> haystack, Utf8View needle) noexcept {
     for (u32 i = 0; needle.bytes && needle.bytes <= haystack.count && i <= haystack.count - needle.bytes; ++i)
-        if (bytes_equal(haystack.data + i, needle.data, needle.bytes))
-            return true;
+        if (bytes_equal(haystack.data + i, needle.data, needle.bytes)) return true;
     return false;
 }
 inline bool test_contains(Utf8View haystack, Utf8View needle) noexcept {

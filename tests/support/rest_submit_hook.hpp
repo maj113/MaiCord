@@ -23,11 +23,13 @@ struct RestCapture {
     RestClient* client{};
     RestRouteKey route{};
     u64 request_id{}, active_id{};
-    u32 submissions{}, cancellations{}, target_bytes{}, body_bytes{};
+    u32 submissions{}, cancellations{}, target_bytes{}, body_bytes{}, header_bytes{};
     // The response capacity of a rest_client_submit_large_response submission; 0 for the others.
     u32 response_capacity{};
     u8 target[kRestClientMaximumTargetBytes]{};
     u8 body[kRestClientMaximumRequestBodyBytes]{};
+    // The extra header lines ("Name: value\r\n"), as REST copies them.
+    u8 headers[2048]{};
     bool safe{}, json{}, published{};
     RestClientSubmitError error{};
 };

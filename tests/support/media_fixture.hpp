@@ -36,20 +36,11 @@ struct JpegFixtureResult {
     u16 restart_interval;
 };
 
-enum class JpegIccFixtureCurve : u8 {
-    parametric_srgb,
-    sampled_srgb,
-};
+enum class JpegIccFixtureCurve : u8 { parametric_srgb, sampled_srgb };
 
-enum class JpegIccLutFixtureSpace : u8 {
-    rgb,
-    cmyk,
-};
+enum class JpegIccLutFixtureSpace : u8 { rgb, cmyk };
 
-enum class JpegIccLutFixturePrecision : u8 {
-    mft1,
-    mft2,
-};
+enum class JpegIccLutFixturePrecision : u8 { mft1, mft2 };
 
 struct JpegIccFixtureResult {
     u32 encoded_bytes;

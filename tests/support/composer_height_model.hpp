@@ -1,5 +1,5 @@
 #pragma once
-// A model of the composer's height and width boundaries, for tests that lay out a shell or a composer viewport before
+// A model of the composer's height, for tests that lay out a shell or a composer viewport before
 // a scene has measured its text (the client sizes the composer from the measured row,
 // message_composer_scene_cached_height). Text is a 20 px line per 8 px column of the composer width less 144 px of
 // controls (the folded row of the default bank; at least 120 px wide), at most eight lines; the row, toolbar and
@@ -12,12 +12,6 @@
 
 namespace maicord {
 
-// The default theme bank's boundaries without plugin buttons: below the inline width the GIF and sticker buttons fold
-// into the emoji picker, below the compact width the trailing actions wrap into toolbar rows.
-// tests/ui/shell/composer_geometry.cpp checks both against the scene.
-inline constexpr float kComposerInlineWidth = 380.f;
-inline constexpr float kComposerCompactWidth = 264.f;
-
 inline float message_composer_preferred_height(const MessageComposer& composer, float composer_width) noexcept {
     const float usable_width = maximum(composer_width - 144.0f, 120.0f);
     const u32 columns = maximum(1u, static_cast<u32>(usable_width / 8.0f));
@@ -26,8 +20,7 @@ inline float message_composer_preferred_height(const MessageComposer& composer, 
     u32 offset = 0;
     while (offset < composer.bytes) {
         const Utf8DecodeResult decoded = utf8_decode_one(composer.text + offset, composer.bytes - offset);
-        if (!decoded.valid)
-            break;
+        if (!decoded.valid) break;
         if (decoded.codepoint == '\n' || ++column >= columns) {
             ++lines;
             column = 0;

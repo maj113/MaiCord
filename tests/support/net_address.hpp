@@ -28,4 +28,19 @@ inline NetworkAddress test_network_address(const void* socket_address, u32 bytes
     return address;
 }
 
+// The loopback address of an address family (AF_INET or AF_INET6) with port 0, for a bind; its size.
+inline i32 test_loopback_address(int family, sockaddr_storage* address) noexcept {
+    *address = {};
+    if (family == AF_INET) {
+        auto* a = reinterpret_cast<sockaddr_in*>(address);
+        a->sin_family = AF_INET;
+        a->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        return sizeof(*a);
+    }
+    auto* a = reinterpret_cast<sockaddr_in6*>(address);
+    a->sin6_family = AF_INET6;
+    a->sin6_addr = in6addr_loopback;
+    return sizeof(*a);
+}
+
 } // namespace maicord

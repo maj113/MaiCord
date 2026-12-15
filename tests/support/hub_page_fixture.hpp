@@ -39,17 +39,13 @@ GameRecord g_games[kGuildSpaceGames];
 namespace maicord::app_detail {
 const GameRecord* game_lookup_find(u64 id) noexcept {
     for (const GameRecord& game : hub_page_fixture::g_games)
-        if (game.game.id && game.game.id == id)
-            return &game;
+        if (game.game.id && game.game.id == id) return &game;
     return nullptr;
 }
-u32 game_lookup_revision() noexcept {
-    return 1;
-}
+u32 game_lookup_revision() noexcept { return 1; }
 UiSettingsAvatarMedia application_guild_icon_media(u64 guild_id) noexcept {
     UiSettingsAvatarMedia media{};
-    if (guild_id == hub_page_fixture::g_hub.guild)
-        media.key = hub_page_fixture::g_hub.guild_icon;
+    if (guild_id == hub_page_fixture::g_hub.guild) media.key = hub_page_fixture::g_hub.guild_icon;
     return media;
 }
 // The member list's avatar keys: a page shows the pictures the list already holds.
@@ -68,67 +64,33 @@ GatewayClientSelfStatusSnapshot application_self_status_snapshot() noexcept {
     status.available = status.authoritative = true;
     return status;
 }
-bool application_self_status_request(GatewayUserStatus) noexcept {
-    return false;
-}
-bool application_user_settings_guild_restricted(GuildPrivacyList, u64) noexcept {
-    return false;
-}
-bool application_user_settings_set_guild_restricted(GuildPrivacyList, u64, bool) noexcept {
-    return false;
-}
-bool application_guild_community_hub(GuildCommunityOperation, u64) noexcept {
-    return true;
-}
-bool application_profile_open(u64, const UiRect&, ProfileAnchor) noexcept {
-    return false;
-}
-bool application_profile_expand(u64, ProfileTab) noexcept {
-    return false;
-}
-bool application_game_profile_open(u64) noexcept {
-    return false;
-}
+bool application_self_status_request(GatewayUserStatus) noexcept { return false; }
+bool application_user_settings_guild_restricted(GuildPrivacyList, u64) noexcept { return false; }
+bool application_user_settings_set_guild_restricted(GuildPrivacyList, u64, bool) noexcept { return false; }
+bool application_guild_community_hub(GuildCommunityOperation, u64) noexcept { return true; }
+bool application_profile_open(u64, const UiRect&, ProfileAnchor) noexcept { return false; }
+bool application_profile_expand(u64, ProfileTab) noexcept { return false; }
+bool application_game_profile_open(u64) noexcept { return false; }
 // The Activity Sharing dialog never opens: the account counts.
-bool application_activity_settings_project(SettingBinding, UiSettingsControl*) noexcept {
-    return false;
-}
-bool application_activity_settings_activate(SettingBinding, bool, u32, bool*) noexcept {
-    return false;
-}
-u64 settings_layer_next_wake(const SettingsLayer&) noexcept {
-    return 0;
-}
+bool application_activity_settings_project(SettingBinding, UiSettingsControl*) noexcept { return false; }
+bool application_activity_settings_activate(SettingBinding, bool, u32, bool*) noexcept { return false; }
+u64 settings_layer_next_wake(const SettingsLayer&) noexcept { return 0; }
 void settings_modal_finish_exit(const SettingsModal*) noexcept {}
 void settings_modal_yield() noexcept {}
-bool settings_dialog_begin(SettingsDialog&, UiPageKey, Utf8View) noexcept {
-    return false;
-}
+bool settings_dialog_begin(SettingsDialog&, UiPageKey, Utf8View) noexcept { return false; }
 bool settings_dialog_show(SettingsDialog&, UiPageKey, u64, bool, bool (*)() noexcept) noexcept {
     return false;
 }
 void settings_modal_suspend(SettingsModal&) noexcept {}
 void settings_modal_close(SettingsModal&, bool) noexcept {}
-bool settings_modal_present(bool) noexcept {
-    return false;
-}
-bool settings_modal_update(SettingsModal&) noexcept {
-    return false;
-}
-bool settings_modal_refresh(SettingsModal&) noexcept {
-    return false;
-}
+bool settings_modal_present(bool) noexcept { return false; }
+bool settings_modal_update(SettingsModal&) noexcept { return false; }
+bool settings_modal_refresh(SettingsModal&) noexcept { return false; }
 // The unit lays the page out itself.
-bool application_content_page_open(const ContentPageOwner*) noexcept {
-    return true;
-}
+bool application_content_page_open(const ContentPageOwner*) noexcept { return true; }
 void application_content_page_invalidate() noexcept {}
-float application_content_page_pane_offset() noexcept {
-    return 0;
-}
-bool application_content_page_pane_scroll_to(double) noexcept {
-    return false;
-}
+float application_content_page_pane_offset() noexcept { return 0; }
+bool application_content_page_pane_scroll_to(double) noexcept { return false; }
 } // namespace maicord::app_detail
 
 namespace maicord::hub_page_fixture {
@@ -139,13 +101,11 @@ using namespace app_detail;
 // The account gave its personalization consent and shares its activity, so it counts. Null on a failed decode.
 inline const ContentPageOwner* load(const Hub& hub) noexcept {
     g_hub = hub;
-    if (!owner && !(owner = owner_allocate<Owner>()))
-        return nullptr;
+    if (!owner && !(owner = owner_allocate<Owner>())) return nullptr;
     for (u32 g = 0; g < kGuildSpaceGames; ++g) {
         GameRecord& record = g_games[g];
         record = {};
-        if (g >= hub.game_count)
-            continue;
+        if (g >= hub.game_count) continue;
         record.state = GameState::known;
         record.full = true;
         auto& game = record.game;
@@ -185,15 +145,14 @@ inline const ContentPageOwner* load(const Hub& hub) noexcept {
               R"("requires_hydration":true,"default_title":"Gaming Leaderboard","locked":false,)"
               R"("config":{"type":"leaderboard"}},)"
               R"({"id":"710000000000000002","type":"popular_games","position":{"column":1,"order":0},)"
-              R"("requires_hydration":true,"default_title":"Popular Games","locked":false,)"
+              R"("requires_hydration":true,"default_title":"Games played here","locked":false,)"
               R"("config":{"type":"popular_games"}},)"
               R"({"id":"710000000000000003","type":"image_text","position":{"column":1,"order":1},)"
               R"("requires_hydration":false,"default_title":"Text & Image","locked":false,)"
               R"("config":{"type":"image_text","title":"Game nights","text":"Fridays at 20:00 in the Lounge. )"
               R"(Bring a build of your plugin or a theme you are working on, then we play something together.",)"
               R"("image_hash":null}}]})");
-    if (!space.ok || !guild_space_decode({body, space.used}, {scratch, 8192}, &p.space))
-        return nullptr;
+    if (!space.ok || !guild_space_decode({body, space.used}, {scratch, 8192}, &p.space)) return nullptr;
     const u64 now = clock_unix_milliseconds() / 1000;
     TextWriter hydrate{{body, sizeof(body)}};
     hydrate.add(R"({"widgets":[{"id":"710000000000000001","data":{"stat":1,"next_stat":2,"week_start_ts":)");

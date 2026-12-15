@@ -8,13 +8,11 @@
 namespace maicord {
 inline SoundboardClip* soundboard_clip_from_pcm(u64 sound_id, ConstSlice<i16> stereo) noexcept {
     const u32 frames = stereo.count / 2;
-    if (!stereo.data || !frames || frames > kSoundboardClipMaximumFrames)
-        return nullptr;
+    if (!stereo.data || !frames || frames > kSoundboardClipMaximumFrames) return nullptr;
     const usize header = (sizeof(SoundboardClip) + 63) & ~usize{63};
     const usize bytes = header + usize{frames} * 2 * sizeof(i16);
     auto* block = static_cast<u8*>(VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-    if (!block)
-        return nullptr;
+    if (!block) return nullptr;
     auto* clip = reinterpret_cast<SoundboardClip*>(block);
     clip->references = 1;
     clip->frames = frames;

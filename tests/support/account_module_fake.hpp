@@ -15,6 +15,11 @@ struct AccountFake {
     decltype(&account_module_gateway_pop) gateway_pop;
     decltype(&account_module_guild_subscribe) guild_subscribe;
     decltype(&account_module_gateway_refresh) gateway_refresh;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    decltype(&account_module_gateway_session) gateway_session;
+    decltype(&account_module_gateway_connect_now) gateway_connect_now;
+    decltype(&account_module_gateway_park) gateway_park;
+#endif
     decltype(&account_module_private_conversation) private_conversation;
     decltype(&account_module_attachment_upload) attachment_upload;
     decltype(&account_module_upload) upload;
@@ -98,6 +103,11 @@ struct AccountFake {
     decltype(&account_module_action_captcha) action_captcha;
     decltype(&account_module_poll_create) poll_create;
     decltype(&account_module_private_channel) private_channel;
+#if defined(MAICORD_TOUCH_SHELL)
+    decltype(&account_module_preload_messages) preload_messages;
+    decltype(&account_module_remote_auth) remote_auth;
+    decltype(&account_module_saved_messages) saved_messages;
+#endif
     decltype(&account_module_guild_settings) guild_settings;
     decltype(&account_module_mentions) mentions;
     decltype(&account_module_guild_assets) guild_assets;
@@ -126,11 +136,18 @@ struct AccountFake {
     decltype(&account_module_client_focus) client_focus;
     decltype(&account_module_voice_video_notification) voice_video_notification;
     decltype(&account_module_media_vp8_cpu) media_vp8_cpu;
+    decltype(&account_module_media_release_videos) media_release_videos;
     decltype(&account_module_guild_automation) guild_automation;
     decltype(&account_module_credential_replace) credential_replace;
     decltype(&account_module_go_live) go_live;
     decltype(&account_module_go_live_snapshot) go_live_snapshot;
     decltype(&account_module_go_live_preview) go_live_preview;
+#if defined(MAICORD_CAMERA_SEND)
+    decltype(&account_module_camera) camera;
+    decltype(&account_module_camera_state) camera_state;
+    decltype(&account_module_camera_preview) camera_preview;
+    decltype(&account_module_camera_zoom) camera_zoom;
+#endif
 };
 inline AccountFake g_account_fake;
 

@@ -81,9 +81,7 @@ bool insert_jpeg_icc_profile(ConstSlice<u8> source, Slice<u8> encoded, u32 inser
     output.chunk_data_bytes[0] = static_cast<u16>(first_bytes);
     output.chunk_data_bytes[1] = static_cast<u16>(profile_bytes - first_bytes);
     u32 cursor = 0;
-    if (!append_bytes(encoded, &cursor, ConstSlice<u8>{source.data, insertion})) {
-        return false;
-    }
+    if (!append_bytes(encoded, &cursor, ConstSlice<u8>{source.data, insertion})) return false;
     for (u32 placement = 0; placement < 2; ++placement) {
         const u32 sequence = reverse_chunks ? 2u - placement : placement + 1u;
         const u32 profile_offset = sequence == 1 ? 0 : first_bytes;
@@ -92,24 +90,19 @@ bool insert_jpeg_icc_profile(ConstSlice<u8> source, Slice<u8> encoded, u32 inser
         constexpr u8 signature[12] = {
             'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0,
         };
-        for (u32 index = 0; index < sizeof(signature); ++index) {
-            payload[index] = signature[index];
-        }
+        for (u32 index = 0; index < sizeof(signature); ++index) payload[index] = signature[index];
         payload[12] = static_cast<u8>(sequence);
         payload[13] = 2;
-        for (u32 index = 0; index < part_bytes; ++index) {
+        for (u32 index = 0; index < part_bytes; ++index)
             payload[14u + index] = profile[profile_offset + index];
-        }
         output.chunk_data_offsets[sequence - 1u] = cursor + 18u;
         if (!append_jpeg_segment(encoded, &cursor, 0xE2,
-                                 ConstSlice<u8>{payload, 14u + part_bytes})) {
+                                 ConstSlice<u8>{payload, 14u + part_bytes}))
             return false;
-        }
     }
     if (!append_bytes(encoded, &cursor,
-                      ConstSlice<u8>{source.data + insertion, source.count - insertion})) {
+                      ConstSlice<u8>{source.data + insertion, source.count - insertion}))
         return false;
-    }
     output.encoded_bytes = cursor;
     *result = output;
     return true;

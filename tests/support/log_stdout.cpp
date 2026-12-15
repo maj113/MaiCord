@@ -1,5 +1,6 @@
-// The log of the UI probe (MaiCordUiProbe), linked in place of src/core/log.cpp: each line goes to standard output,
-// where CTest keeps it beside the probe's result, in the client's line format; nothing reaches maicord.log.
+// The log of the showcase probe (MaiCordShowcaseProbe), linked in place of src/core/log.cpp: each line goes to
+// standard output, where the test run keeps it beside the probe's result, in the client's line format; nothing reaches
+// maicord.log.
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
 
@@ -40,9 +41,7 @@ void write_line(LogLevel level, const char* component, const char* first, const 
 
 } // namespace
 
-bool log_open() noexcept {
-    return true;
-}
+bool log_open() noexcept { return true; }
 
 void log_close() noexcept {}
 

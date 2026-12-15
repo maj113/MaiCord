@@ -12,9 +12,7 @@ inline void print(Utf8View text) noexcept {
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data, text.bytes, &written, nullptr);
 }
 
-inline void number(u64 value) noexcept {
-    test_write_u64(value);
-}
+inline void number(u64 value) noexcept { test_write_u64(value); }
 
 // The command line after the program name (quotes respected), leading blanks skipped.
 inline const wchar_t* test_arguments() noexcept {
@@ -27,9 +25,7 @@ inline const wchar_t* test_arguments() noexcept {
             break;
         }
     }
-    while (*at == ' ' || *at == '\t') {
-        ++at;
-    }
+    while (*at == ' ' || *at == '\t') ++at;
     return at;
 }
 

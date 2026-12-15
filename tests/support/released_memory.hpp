@@ -26,18 +26,15 @@ inline bool memory_allocation(const void* address, const void** allocation, u64*
     MEMORY_BASIC_INFORMATION info{};
     *allocation = nullptr;
     *extent = *layout = 0;
-    if (!address || VirtualQuery(address, &info, sizeof(info)) != sizeof(info))
-        return false;
-    if (info.State == MEM_FREE)
-        return true;
+    if (!address || VirtualQuery(address, &info, sizeof(info)) != sizeof(info)) return false;
+    if (info.State == MEM_FREE) return true;
     const u8* const base = static_cast<const u8*>(info.AllocationBase);
     const u8* at = base;
     u64 hash = 14695981039346656037ull, total = 0;
     while (VirtualQuery(at, &info, sizeof(info)) == sizeof(info) && info.State != MEM_FREE &&
            info.AllocationBase == base && info.RegionSize) {
         const u64 values[4]{static_cast<u64>(at - base), static_cast<u64>(info.RegionSize), info.State, info.Protect};
-        for (const u64 value : values)
-            hash = (hash ^ value) * 1099511628211ull;
+        for (const u64 value : values) hash = (hash ^ value) * 1099511628211ull;
         total += info.RegionSize;
         at += info.RegionSize;
     }
@@ -57,8 +54,7 @@ inline MemoryMark memory_mark(const void* address) noexcept {
 inline bool memory_released(const MemoryMark& mark) noexcept {
     const void* allocation = nullptr;
     u64 extent = 0, layout = 0;
-    if (!mark.allocation || !memory_allocation(mark.address, &allocation, &extent, &layout))
-        return false;
+    if (!mark.allocation || !memory_allocation(mark.address, &allocation, &extent, &layout)) return false;
     return allocation != mark.allocation || extent != mark.extent || layout != mark.layout;
 }
 

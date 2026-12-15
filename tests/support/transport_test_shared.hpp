@@ -19,14 +19,12 @@ template <usize Count> constexpr ConstSlice<u8> byte_literal(const char (&text)[
 
 // Sentinel bytes proving an output buffer was left untouched on failure.
 inline void guard_fill(u8* data, usize bytes, u8 value = 0xA5) noexcept {
-    for (usize index = 0; index < bytes; ++index)
-        data[index] = value;
+    for (usize index = 0; index < bytes; ++index) data[index] = value;
 }
 
 inline bool guard_intact(const u8* data, usize bytes, u8 value = 0xA5) noexcept {
     for (usize index = 0; index < bytes; ++index)
-        if (data[index] != value)
-            return false;
+        if (data[index] != value) return false;
     return true;
 }
 

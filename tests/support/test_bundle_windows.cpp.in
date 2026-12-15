@@ -1,0 +1,43 @@
+#include "maicord/core/win32_kernel.hpp"
+#include "@test_output@"
+
+extern "C" {
+@declarations@}
+
+namespace {
+struct Entry {
+    const wchar_t* name;
+    unsigned (*run)();
+};
+constexpr Entry entries[]{
+@table@};
+} // namespace
+
+// Runs the member test whose entry symbol MAICORD_TEST_ENTRY names; any other
+// value lists the members.
+extern "C" __declspec(noreturn) void WINAPI maicord_test_bundle_entry() noexcept {
+    wchar_t name[128];
+    const DWORD length = GetEnvironmentVariableW(L"MAICORD_TEST_ENTRY", name, 128);
+    if (length != 0 && length < 128) {
+        for (const Entry& entry : entries) {
+            const wchar_t* a = entry.name;
+            const wchar_t* b = name;
+            while (*a && *a == *b) {
+                ++a;
+                ++b;
+            }
+            if (*a == *b)
+                maicord::test_process_exit(entry.run());
+        }
+    }
+    for (const Entry& entry : entries) {
+        char line[160];
+        unsigned used = 0;
+        for (; entry.name[used] && used < 150; ++used)
+            line[used] = static_cast<char>(entry.name[used]);
+        line[used++] = '\n';
+        DWORD written = 0;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, used, &written, nullptr);
+    }
+    maicord::test_process_exit(2);
+}

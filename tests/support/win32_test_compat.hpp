@@ -2,7 +2,7 @@
 
 // The handful of Win32 file, console and command-line calls the shared tests make, on Linux: raw system calls under
 // the Win32 names, so a test source builds unchanged on both systems. Test code only (the Linux build force-includes
-// this header into every test executable; cmake/test_support.cmake): shipping code takes the neutral os layer
+// this header into every test executable; rules/linux_tests.txt): shipping code takes the neutral os layer
 // instead (maicord/os/file.hpp and the other seams).
 //
 // A HANDLE is the file descriptor plus one (so 0 is never a handle); INVALID_HANDLE_VALUE is -1.
@@ -71,9 +71,7 @@ namespace maicord {
 struct Win32LargeInteger {
     LONGLONG QuadPart;
 
-    LARGE_INTEGER* native() noexcept {
-        return reinterpret_cast<LARGE_INTEGER*>(this);
-    }
+    LARGE_INTEGER* native() noexcept { return reinterpret_cast<LARGE_INTEGER*>(this); }
 };
 
 // SYSTEM_INFO.
@@ -89,9 +87,7 @@ struct Win32SystemInfo {
     WORD wProcessorLevel;
     WORD wProcessorRevision;
 
-    SYSTEM_INFO* native() noexcept {
-        return reinterpret_cast<SYSTEM_INFO*>(this);
-    }
+    SYSTEM_INFO* native() noexcept { return reinterpret_cast<SYSTEM_INFO*>(this); }
 };
 
 namespace test_compat {
@@ -104,9 +100,7 @@ inline int descriptor(HANDLE handle) noexcept {
     return static_cast<int>(reinterpret_cast<u64>(handle) - 1);
 }
 
-inline bool usable(HANDLE handle) noexcept {
-    return handle != nullptr && handle != INVALID_HANDLE_VALUE;
-}
+inline bool usable(HANDLE handle) noexcept { return handle != nullptr && handle != INVALID_HANDLE_VALUE; }
 
 // A file mapping is the descriptor it maps; a view is the address and the length, kept in a small table so
 // UnmapViewOfFile(address) needs no length.
@@ -133,17 +127,13 @@ inline BOOL WriteFile(HANDLE file, const void* buffer, DWORD bytes, DWORD* writt
         const long result = maicord::sys_write(maicord::test_compat::descriptor(file),
                                                static_cast<const maicord::u8*>(buffer) + done, bytes - done);
         if (maicord::syscall_failed(result)) {
-            if (result == -maicord::kErrorInterrupted) {
-                continue;
-            }
+            if (result == -maicord::kErrorInterrupted) continue;
             maicord::set_thread_last_error(maicord::win32_error_from_result(result));
             break;
         }
         done += static_cast<DWORD>(result);
     }
-    if (written) {
-        *written = done;
-    }
+    if (written) *written = done;
     return done == bytes;
 }
 
@@ -156,9 +146,7 @@ inline BOOL ReadFile(HANDLE file, void* buffer, DWORD bytes, DWORD* read, LPOVER
         maicord::set_thread_last_error(maicord::win32_error_from_result(result));
         return FALSE;
     }
-    if (read) {
-        *read = static_cast<DWORD>(result);
-    }
+    if (read) *read = static_cast<DWORD>(result);
     return TRUE;
 }
 
@@ -197,9 +185,7 @@ inline BOOL CloseHandle(HANDLE handle) noexcept {
 inline BOOL GetFileSizeEx(HANDLE file, PLARGE_INTEGER size) noexcept {
     const int fd = maicord::test_compat::descriptor(file);
     const long end = maicord::sys_seek(fd, 0, maicord::kSeekEnd);
-    if (maicord::syscall_failed(end)) {
-        return FALSE;
-    }
+    if (maicord::syscall_failed(end)) return FALSE;
     maicord::sys_seek(fd, 0, maicord::kSeekSet);
     size->QuadPart = end;
     return TRUE;
@@ -213,13 +199,9 @@ inline HANDLE CreateFileMappingW(HANDLE file, LPSECURITY_ATTRIBUTES, DWORD, DWOR
 inline LPVOID MapViewOfFile(HANDLE mapping, DWORD, DWORD, DWORD, SIZE_T) noexcept {
     const int fd = maicord::test_compat::descriptor(mapping);
     const long end = maicord::sys_seek(fd, 0, maicord::kSeekEnd);
-    if (maicord::syscall_failed(end) || end == 0) {
-        return nullptr;
-    }
+    if (maicord::syscall_failed(end) || end == 0) return nullptr;
     const long address = maicord::syscall6(maicord::kSysMmap, 0, end, maicord::kProtectRead, maicord::kMapPrivate, fd, 0);
-    if (maicord::syscall_failed(address)) {
-        return nullptr;
-    }
+    if (maicord::syscall_failed(address)) return nullptr;
     for (maicord::test_compat::View* view = maicord::test_compat::views(); view != maicord::test_compat::views() + 16; ++view) {
         if (view->address == nullptr) {
             *view = {reinterpret_cast<const void*>(address), static_cast<maicord::u64>(end)};
@@ -251,9 +233,7 @@ inline LPWSTR GetCommandLineW() noexcept {
         const maicord::ProcessStartup& startup = maicord::process_startup();
         maicord::u32 used = 0;
         auto put = [&](wchar_t unit) noexcept {
-            if (used + 1 < 32768) {
-                line[used++] = unit;
-            }
+            if (used + 1 < 32768) line[used++] = unit;
         };
         // The program name stands first, as on Windows; callers skip it.
         put(L'x');
@@ -261,20 +241,12 @@ inline LPWSTR GetCommandLineW() noexcept {
             put(L' ');
             const char* argument = startup.argv[index];
             bool blank = argument[0] == 0;
-            for (const char* at = argument; *at; ++at) {
-                blank = blank || *at == ' ' || *at == '\t';
-            }
+            for (const char* at = argument; *at; ++at) blank = blank || *at == ' ' || *at == '\t';
             wchar_t wide[4096];
             const maicord::u32 count = maicord::path_from_utf8(argument, wide, 4096);
-            if (blank) {
-                put(L'"');
-            }
-            for (maicord::u32 i = 0; i < count; ++i) {
-                put(wide[i]);
-            }
-            if (blank) {
-                put(L'"');
-            }
+            if (blank) put(L'"');
+            for (maicord::u32 i = 0; i < count; ++i) put(wide[i]);
+            if (blank) put(L'"');
         }
         line[used] = 0;
     }
@@ -288,24 +260,18 @@ inline void GetSystemInfo(LPSYSTEM_INFO info) noexcept {
     maicord::u64 mask[16]{};
     DWORD processors = 0;
     if (!maicord::syscall_failed(maicord::sys_sched_getaffinity(0, sizeof(mask), mask))) {
-        for (const maicord::u64 word : mask) {
-            processors += static_cast<DWORD>(__builtin_popcountll(word));
-        }
+        for (const maicord::u64 word : mask) processors += static_cast<DWORD>(__builtin_popcountll(word));
     }
     filled.dwNumberOfProcessors = processors == 0 ? 1 : processors;
     *info = *filled.native();
 }
 
 // No library of the system's font stack is ever loaded on Linux, which is what the tests ask.
-inline HMODULE GetModuleHandleW(LPCWSTR) noexcept {
-    return nullptr;
-}
+inline HMODULE GetModuleHandleW(LPCWSTR) noexcept { return nullptr; }
 
 inline DWORD GetEnvironmentVariableW(LPCWSTR name, LPWSTR buffer, DWORD capacity) noexcept {
     char utf8[256];
-    if (maicord::path_to_utf8(name, utf8, sizeof(utf8)) == 0) {
-        return 0;
-    }
+    if (maicord::path_to_utf8(name, utf8, sizeof(utf8)) == 0) return 0;
     const char* value = maicord::environment_get(utf8);
     if (value == nullptr) {
         maicord::set_thread_last_error(ERROR_ENVVAR_NOT_FOUND);
@@ -313,32 +279,20 @@ inline DWORD GetEnvironmentVariableW(LPCWSTR name, LPWSTR buffer, DWORD capacity
     }
     wchar_t wide[4096];
     const maicord::u32 count = maicord::path_from_utf8(value, wide, 4096);
-    if (count + 1 > capacity) {
-        return count + 1;
-    }
-    for (maicord::u32 index = 0; index <= count; ++index) {
-        buffer[index] = wide[index];
-    }
+    if (count + 1 > capacity) return count + 1;
+    for (maicord::u32 index = 0; index <= count; ++index) buffer[index] = wide[index];
     return count;
 }
 
 // $TMPDIR or /tmp, with a trailing separator.
 inline DWORD GetTempPathW(DWORD capacity, LPWSTR buffer) noexcept {
     const char* directory = maicord::environment_get("TMPDIR");
-    if (directory == nullptr || directory[0] != '/') {
-        directory = "/tmp";
-    }
+    if (directory == nullptr || directory[0] != '/') directory = "/tmp";
     wchar_t wide[1024];
     maicord::u32 count = maicord::path_from_utf8(directory, wide, 1000);
-    if (count == 0 || count + 2 > capacity) {
-        return 0;
-    }
-    if (wide[count - 1] != L'/') {
-        wide[count++] = L'/';
-    }
-    for (maicord::u32 index = 0; index < count; ++index) {
-        buffer[index] = wide[index];
-    }
+    if (count == 0 || count + 2 > capacity) return 0;
+    if (wide[count - 1] != L'/') wide[count++] = L'/';
+    for (maicord::u32 index = 0; index < count; ++index) buffer[index] = wide[index];
     buffer[count] = 0;
     return count;
 }
@@ -349,12 +303,8 @@ inline UINT GetTempFileNameW(LPCWSTR path, LPCWSTR prefix, UINT, LPWSTR output) 
     for (;;) {
         maicord::u32 length = 0;
         auto put = [&](wchar_t unit) noexcept { output[length++] = unit; };
-        for (const wchar_t* at = path; *at; ++at) {
-            put(*at);
-        }
-        for (const wchar_t* at = prefix; *at; ++at) {
-            put(*at);
-        }
+        for (const wchar_t* at = path; *at; ++at) put(*at);
+        for (const wchar_t* at = prefix; *at; ++at) put(*at);
         maicord::u32 digits = maicord::process_id() * 1024u + __atomic_add_fetch(&counter, 1u, __ATOMIC_RELAXED);
         wchar_t reversed[16];
         maicord::u32 count = 0;
@@ -362,37 +312,27 @@ inline UINT GetTempFileNameW(LPCWSTR path, LPCWSTR prefix, UINT, LPWSTR output) 
             reversed[count++] = static_cast<wchar_t>(L'0' + digits % 10);
             digits /= 10;
         } while (digits);
-        while (count) {
-            put(reversed[--count]);
-        }
-        for (const wchar_t* at = L".tmp"; *at; ++at) {
-            put(*at);
-        }
+        while (count) put(reversed[--count]);
+        for (const wchar_t* at = L".tmp"; *at; ++at) put(*at);
         output[length] = 0;
         HANDLE created = CreateFileW(output, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (created != INVALID_HANDLE_VALUE) {
             CloseHandle(created);
             return 1;
         }
-        if (maicord::thread_last_error() != ERROR_ALREADY_EXISTS) {
-            return 0;
-        }
+        if (maicord::thread_last_error() != ERROR_ALREADY_EXISTS) return 0;
     }
 }
 
 inline BOOL DeleteFileW(LPCWSTR path) noexcept {
     char utf8[4096];
-    if (maicord::path_to_utf8(path, utf8, sizeof(utf8)) == 0) {
-        return FALSE;
-    }
+    if (maicord::path_to_utf8(path, utf8, sizeof(utf8)) == 0) return FALSE;
     return !maicord::syscall_failed(maicord::sys_unlink(utf8));
 }
 
 inline BOOL CreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES) noexcept {
     char utf8[4096];
-    if (maicord::path_to_utf8(path, utf8, sizeof(utf8)) == 0) {
-        return FALSE;
-    }
+    if (maicord::path_to_utf8(path, utf8, sizeof(utf8)) == 0) return FALSE;
     return !maicord::syscall_failed(maicord::sys_mkdir(utf8, 0700));
 }
 

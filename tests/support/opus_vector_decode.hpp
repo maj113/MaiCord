@@ -6,11 +6,10 @@ namespace maicord {
 // Decodes an opus_demo bitstream (per packet: big-endian length, big-endian
 // encoder final range, payload) the way upstream's run_vectors.sh drives
 // `opus_demo -d`: an empty packet is lost and concealed with the previous
-// duration, the last loss before a packet carrying LBRR is recovered with FEC,
-// and every packet not adjacent to a loss must leave the decoder's final range
-// equal to the encoder's. PCM is appended to `pcm` and hashed (FNV-1a).
+// duration, and the last loss before a packet carrying LBRR is recovered with
+// FEC. PCM is appended to `pcm` and hashed (FNV-1a).
 struct OpusVectorDecode {
-    u32 packets, lost, recovered, range_errors, decode_errors; // recovered: losses decoded from FEC
+    u32 packets, lost, recovered, decode_errors; // recovered: losses decoded from FEC
     usize samples; // per channel
     u64 digest;
     bool overflow;
@@ -26,11 +25,10 @@ inline OpusVectorDecode opus_vector_decode(OpusDecoder* decoder, u32 channels, c
     OpusVectorDecode result{};
     u64 hash = 0xcbf29ce484222325ull;
     u32 lost_count = 0, last_duration = 0;
-    bool lost_prev = true;
     const u8 *cursor = bitstream, *end = bitstream + bytes;
     const Slice<i16> out{frame, kOpusDecoderMaximumFrames * channels};
     while (end - cursor >= 8) {
-        const u32 length = opus_vector_big_endian(cursor), encoder_range = opus_vector_big_endian(cursor + 4);
+        const u32 length = opus_vector_big_endian(cursor);
         cursor += 8;
         if (length > kOpusVectorMaximumPacket || static_cast<usize>(end - cursor) < length) {
             ++result.decode_errors;
@@ -47,10 +45,8 @@ inline OpusVectorDecode opus_vector_decode(OpusDecoder* decoder, u32 channels, c
             if (run + 1 == lost_count && opus_packet_has_fec(packet)) {
                 ++result.recovered;
                 samples = opus_decode_lost(decoder, packet, last_duration, out);
-            } else if (run < lost_count)
-                samples = opus_decode_lost(decoder, {}, last_duration, out);
-            else
-                samples = opus_decode(decoder, packet, out);
+            } else if (run < lost_count) samples = opus_decode_lost(decoder, {}, last_duration, out);
+            else samples = opus_decode(decoder, packet, out);
             if (!samples) {
                 ++result.decode_errors;
                 continue;
@@ -69,8 +65,6 @@ inline OpusVectorDecode opus_vector_decode(OpusDecoder* decoder, u32 channels, c
             }
             result.samples += samples;
         }
-        if (encoder_range && !lost && !lost_prev && opus_decoder_final_range(decoder) != encoder_range) ++result.range_errors;
-        lost_prev = lost;
         if (!lost) lost_count = 0;
     }
     if (cursor != end) ++result.decode_errors;

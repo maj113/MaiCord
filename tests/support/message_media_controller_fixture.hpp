@@ -18,8 +18,7 @@ inline bool message_media_controller_initialize(MessageMediaController* controll
     controller->row_capacity = rows.count;
     controller->asset_mark_capacity = marks;
     controller->asset_mark_epoch = 1;
-    for (u32 index = 0; index < marks; ++index)
-        reset_value<MessageMediaAssetMark>(&asset_marks[index]);
+    for (u32 index = 0; index < marks; ++index) reset_value<MessageMediaAssetMark>(&asset_marks[index]);
     controller->initialized = true;
     return true;
 }

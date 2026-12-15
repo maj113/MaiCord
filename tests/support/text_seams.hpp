@@ -23,49 +23,6 @@ inline void unicode_bidi_classify(ConstSlice<u32> scalars,Slice<UnicodeBidiCell>
     }
 }
 
-// Input is logical order. start<input_end<=glyphs.count bounds input matching;
-// backtrack/lookahead may extend outside that range within the run. The first input
-// glyph is not filtered; backtrack order is nearest-first. Actions keep their encoded
-// order and refer to matched input sequence positions, not raw run offsets, so the
-// nested executor must rebase after prior edits. A rule with no actions still
-// matches; no match returns ok with matched=false. On output_too_small only
-// input_count is set, to the required scratch capacity. feature_mask restricts the
-// full input span (including ignored glyphs) as in GSUB basic matching; backtrack
-// and lookahead need no eligibility bits. A non-sentinel first_coverage_index is the
-// already queried first-input coverage index for this context and glyph.
-inline SfntStatus sfnt_context_match_view(const SfntContext& c,const SfntGdef& gdef,const SfntLookupFilter& filter,
-    SfntGlyphView glyphs,u32 start,u32 input_end,Slice<u32> positions,SfntContextMatch* output,
-    u32 work=1000000,u32* work_used=nullptr,u8 mask=0,u32 first_coverage_index=sfnt_not_covered) noexcept {
-    const sfnt_read::WorkReport report{work,work,work_used};
-    if(!output)return SfntStatus::invalid_input;reset_value(output);if(!sfnt_glyph_view_valid(glyphs) || start>=input_end || input_end>sfnt_glyph_count(glyphs) || (positions.count && !positions.data))return SfntStatus::invalid_input;
-    return context_match(c,gdef,filter,glyphs,start,input_end,positions,output,&work,mask,first_coverage_index);
-}
-struct SfntSequenceAction {u16 sequence_index,lookup_index;};
-inline SfntStatus sfnt_context_action(const SfntContextMatch& match,u32 index,SfntSequenceAction* output) noexcept {
-    if(!output)return SfntStatus::invalid_input;reset_value(output);if(!match.matched || index>=match.actions.count/4)return SfntStatus::invalid_input;
-    *output={byte_load_be16(match.actions.data+index*4),byte_load_be16(match.actions.data+index*4+2)};return SfntStatus::ok;
-}
-
-inline SfntStatus sfnt_gsub_subtable_match_view(const SfntGsubSubtable& sub,const SfntGdef& gdef,const SfntLookupFilter& filter,
-    SfntGlyphView glyphs,u32 start,u32 alternate,Slice<u32> positions,SfntGsubMatch* output,
-    u32 work=1000000,u32* work_used=nullptr,u8 mask=0) noexcept {
-    const sfnt_read::WorkReport report{work,work,work_used};
-    if(!output)return SfntStatus::invalid_input;reset_value(output);
-    if(!sfnt_glyph_view_valid(glyphs) || start>=sfnt_glyph_count(glyphs) || (positions.count && !positions.data))return SfntStatus::invalid_input;
-    return gsub_subtable_match(sub,gdef,filter,glyphs,start,alternate,positions,output,&work,mask);
-}
-inline SfntStatus sfnt_gsub_replacement(const SfntGsubMatch& match,u16 index,u16* glyph) noexcept {
-    if(!glyph)return SfntStatus::invalid_input;*glyph=0;if(!match.matched || index>=match.output_count)return SfntStatus::invalid_input;
-    *glyph=match.replacements.data?byte_load_be16(match.replacements.data+static_cast<u32>(index)*2):match.single;return SfntStatus::ok;
-}
-
-inline SfntStatus sfnt_gpos_subtable_match_view(const SfntGposSubtable& sub,const SfntGdef& gdef,const SfntLookupFilter& filter,
-    SfntGlyphView glyphs,u32 start,u32 end,SfntGposMatch* output,u32 work=1000000,u32* used=nullptr) noexcept {
-    const sfnt_read::WorkReport report{work,work,used};if(!output)return SfntStatus::invalid_input;reset_value(output);
-    if(!sfnt_glyph_view_valid(glyphs) || start>=end || end>sfnt_glyph_count(glyphs))return SfntStatus::invalid_input;
-    return gpos_subtable_match(sub,gdef,filter,glyphs,start,end,output,&work);
-}
-
 // Flags are supplied by the shaping layer, not inferred from Unicode or GDEF.
 // The first glyph must begin a cluster. Storage must not overlap other inputs.
 inline SfntStatus sfnt_position_initialize(ConstSlice<double> advances,ConstSlice<u8> flags,Slice<SfntPosition> output,u64 work=1000000) noexcept {

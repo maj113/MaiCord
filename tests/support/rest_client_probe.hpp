@@ -16,8 +16,7 @@ namespace {
 
 inline bool zeros(ConstSlice<u8> bytes) noexcept {
     for (u32 i = 0; i < bytes.count; ++i)
-        if (bytes[i])
-            return false;
+        if (bytes[i]) return false;
     return true;
 }
 
@@ -28,8 +27,7 @@ struct RestClientProbe {
         const u32 bytes = allocation_bytes(capacity, false, true);
         runtime = static_cast<RestClientRuntime*>(
             VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-        if (!runtime)
-            return false;
+        if (!runtime) return false;
         client.runtime = runtime;
         runtime->owner = &client;
         runtime->allocation_bytes = bytes;
@@ -56,10 +54,8 @@ struct RestClientProbe {
             close_transport(runtime);
         }
         network_loop_release(&client.worker.loop);
-        if (client.worker.thread)
-            CloseHandle(client.worker.thread);
-        if (client.response_event)
-            CloseHandle(client.response_event);
+        if (client.worker.thread) CloseHandle(client.worker.thread);
+        if (client.response_event) CloseHandle(client.response_event);
         destroy_client_storage(&client);
     }
     // Consumes the request signal posted by an admitted submission.
@@ -77,8 +73,7 @@ struct RestClientProbe {
                 runtime->command.json_body};
     }
     bool receive(u16 status, Utf8View body, bool rate = false) noexcept {
-        if (!signal() || reject_restricted_request(&client, runtime))
-            return false;
+        if (!signal() || reject_restricted_request(&client, runtime)) return false;
         client.request_state = request_state_active;
         if (endpoint_gate_acquire(runtime->endpoint_gate, runtime->command.endpoint_key, 1, &runtime->endpoint_lease)
                 .kind != EndpointGateKind::acquired)
@@ -86,8 +81,7 @@ struct RestClientProbe {
         rest_transaction_acquire(&runtime->transaction, 10'000, false);
         rest_transaction_begin_send(&runtime->transaction, runtime->command.body_bytes);
         request_plaintext_committed(runtime, {runtime->request_body, runtime->command.body_bytes});
-        if (!zeros({runtime->request_body, runtime->command.body_bytes}))
-            return false;
+        if (!zeros({runtime->request_body, runtime->command.body_bytes})) return false;
         rest_response_initialize(&runtime->response, {runtime->response_input, kRestMaximumHeaderBytes},
                                  {runtime->response_body, runtime->response_capacity}, RestMethod::post);
         u8 bytes[384]{};
@@ -97,8 +91,7 @@ struct RestClientProbe {
         protocol_writer_append_literal(&writer,
                                        " Fixture\r\nContent-Type: application/json\r\nContent-Length: ");
         protocol_writer_append_u64(&writer, body.bytes);
-        if (rate)
-            protocol_writer_append_literal(&writer, "\r\nRetry-After: 0.25");
+        if (rate) protocol_writer_append_literal(&writer, "\r\nRetry-After: 0.25");
         protocol_writer_append_literal(&writer, "\r\n\r\n");
         auto step = response_plaintext_received(runtime, {bytes, writer.used}, false);
         if (body.bytes)
