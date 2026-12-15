@@ -299,7 +299,7 @@ inline bool substituted(const Policy& p,const SfntComponentGlyph& g) noexcept {
 }
 // Records each live node's glyph; nodes made later are substitution results.
 void snapshot(Policy& p,Slice<SfntComponentGlyph> glyphs) noexcept {
-    p.snapshot_used=minimum(p.snapshot_nodes,static_cast<u32>(p.forest->nodes.count));
+    p.snapshot_used=minimum(p.snapshot_nodes,p.forest->nodes.count);
     for(u32 i=0;i<p.snapshot_used;++i)p.snapshot[i]=0xffff;
     for(u32 i=0;i<glyphs.count;++i)if(glyphs[i].component<p.snapshot_used)p.snapshot[glyphs[i].component]=glyphs[i].glyph.glyph;
 }
@@ -334,7 +334,7 @@ SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntComponentF
     // USE: substitution flags clear before rphf (stage 2) and pref (3); rphf and pref results are recorded after
     // them; the syllables reorder after the orthographic unit features (5).
     if(!p.shaper->use||stage<2||stage>5)return SfntStatus::ok;
-    if(!work.spend(minimum(p.snapshot_nodes,static_cast<u32>(forest->nodes.count))+count))return SfntStatus::resource_limit;
+    if(!work.spend(minimum(p.snapshot_nodes,forest->nodes.count)+count))return SfntStatus::resource_limit;
     Glyphs s{*forest,glyphs,work};
     const bool rphf_pass=stage==3&&p.rphf;
     if(rphf_pass||(stage==4&&p.pref)||stage==5)status=syllables(p,glyphs,work,[&](u32 start,u32 end,u32 syllable) noexcept {

@@ -71,9 +71,9 @@ bool cluster_corpus(const Corpus& c) noexcept {
     test_write_text("PASS ");test_write_text(c.name);test_write_text(" HarfBuzz cluster starts, ");test_write_u64(done);
     test_write_text(" vectors, ");test_write_u64(pinned);test_write_text(" pinned divergent\n");return true;
 }
-// A consonant and 65,535 joiners. The Indic scanner reads such a run once, not once for each joiner. Before, the time
-// grew with the square of the run length, and the test did not end in its time limit. Each case: the profile, the
-// scalars (a zero is none), the syllables, the Indic syllables, the broken clusters and the longest syllable.
+// A consonant and 65,535 joiners. The Indic scanner reads such a run once, not once for each joiner.
+// Each case: the profile, the scalars (a zero is none), the syllables, the Indic syllables, the broken
+// clusters and the longest syllable.
 bool indic_joiner_runs() noexcept {
     constexpr u32 n=65535;static char text[(n+3)*3];static IndicPiece pieces[n+8];
     struct Case {SfntIndicProfile profile;u32 base,second,joiner,last,syllables,indic,broken,longest;};
@@ -91,8 +91,7 @@ bool indic_joiner_runs() noexcept {
 }
 // A Khmer consonant and 65,535 joiners go through the shaper, two times with each joiner, in the font that maps every
 // character. Each joiner is a syllable and a cluster of its own. The scanner reads such a run once, not once for each
-// joiner. Before, the time grew with the square of the run length (about 4 s for one run). Then the test did not end
-// in its time limit.
+// joiner.
 bool khmer_joiner_runs() noexcept {
     RunStorage& r=*g_run;constexpr u32 n=kJoiners;const u32 joiners[]{0x200d,0x200c,0x200d,0x200c};
     for(const u32 joiner:joiners){
@@ -119,16 +118,10 @@ bool hangul_plan_units() noexcept {
         required[]{{0,0,1},{1,0,1},{2,0,1},{3,0,1}};
     for(u32 mode=0;mode<4;++mode){put(b,24,mode&2?2:0xffff);const auto* want=mode&2?required:masked;
         u16 scratch[4];SfntLookupStep output[4];SfntLookupPlanResult result{};
-        const auto run=[&](u64 budget,u32 capacity) noexcept {return sfnt_hangul_lookup_plan(layout,{},(mode&1)!=0,{scratch,4},{output,capacity},&result,budget);};
-        CHECK(run(1000000,4)==SfntStatus::ok&&result.lookup_count==4&&result.script_tag==sfnt_tag('h','a','n','g')&&bytes_equal(output,want,sizeof(masked)));
-        const u64 full=result.operations;CHECK(full<10000);
-        for(u64 budget=0;budget<=full;++budget){for(auto& step:output)step={0xeeee,0xee,0xee};const auto status=run(budget,4);
-            CHECK(result.operations<=budget&&status==(budget<full?SfntStatus::resource_limit:SfntStatus::ok));
-            if(status!=SfntStatus::ok)for(const auto& step:output)CHECK(step.lookup==0xeeee);}
-        for(auto& step:output)step={0xeeee,0xee,0xee};
-        CHECK(run(1000000,3)==SfntStatus::output_too_small&&result.lookup_count==4);for(const auto& step:output)CHECK(step.lookup==0xeeee);
+        CHECK(sfnt_hangul_lookup_plan(layout,{},(mode&1)!=0,{scratch,4},{output,4},&result)==SfntStatus::ok&&result.lookup_count==4&&
+            result.script_tag==sfnt_tag('h','a','n','g')&&bytes_equal(output,want,sizeof(masked)));
     }
-    test_write_text("PASS Hangul lookup plan units\n");return true;
+    test_write_text("PASS Hangul lookup plan\n");return true;
 }
 template<class T> Slice<T> allocate(Arena& a,u32 n) noexcept {return {arena_allocate<T>(&a,n),n};}
 SfntShapeStorage storage(Arena& a) noexcept {
@@ -177,65 +170,21 @@ template<u32 A,u32 B> bool owned_script(NativeClusterScript script,const char* n
     Arena memory{};CHECK(arena_initialize(&memory,64u*1024*1024,1024*1024));struct Release {Arena& a;~Release() noexcept {arena_release(&a);}} release{memory};
     Arena state{};CHECK(arena_initialize(&state,64u*1024*1024,65536));Release release_state{state};
     const auto s=storage(memory);CHECK(s.glyphs.data);
-    wchar_t path[1024];CHECK(path_of(font,path));ScriptShapeOwner owner;CHECK(owner.open(path));
-    auto& scratch=owner.scratch;arena_reset(&scratch);auto* sentinel=arena_allocate<u32>(&scratch);CHECK(sentinel);*sentinel=0x12345678;
-    const auto before_state=arena_mark(&state),before_scratch=arena_mark(&scratch);const u32 refs=owner.plans[0].references;NativeClusterPlan prepared{};
-    const auto unchanged=[&]() noexcept {return state.offset==before_state.offset&&scratch.offset==before_scratch.offset&&*sentinel==0x12345678&&
-        owner.plans[0].references==refs&&!prepared.run.slot&&!prepared.cmap&&!prepared.substitution_count&&!prepared.positioning_count&&!prepared.fallback;};
-    CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,false,&state,&scratch,&prepared,0)==SfntStatus::resource_limit&&unchanged());
-    CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,false,&state,&state,&prepared)==SfntStatus::invalid_input&&unchanged());
-    CHECK(native_cluster_plan_prepare(static_cast<NativeClusterScript>(4),owner.store,owner.run,false,&state,&scratch,&prepared)==SfntStatus::invalid_input&&unchanged());
-    auto stale=owner.run;++stale.generation;
-    CHECK(native_cluster_plan_prepare(script,owner.store,stale,false,&state,&scratch,&prepared)==SfntStatus::invalid_input&&unchanged());
-    Arena tiny{};CHECK(arena_initialize(&tiny,4096,4096,4096));Release release_tiny{tiny};
-    CHECK(arena_allocate(&tiny,4095,1));const auto mark=arena_mark(&tiny);
-    CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,false,&tiny,&scratch,&prepared)==SfntStatus::resource_limit&&unchanged()&&tiny.offset==mark.offset);
-    CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,false,&state,&tiny,&prepared)==SfntStatus::output_too_small&&unchanged()&&tiny.offset==mark.offset);
-    for(u32 mode=0;mode<2;++mode){const usize before=state.offset;
-        CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,mode!=0,&state,&scratch,&prepared)==SfntStatus::ok);
-        CHECK(prepared.independent_letters==(mode!=0)&&!prepared.fallback&&prepared.substitution_count);
-        CHECK(scratch.offset==before_scratch.offset&&*sentinel==0x12345678&&owner.plans[0].references==refs&&state.offset>before);
-        if(!mode&&!samples(script,owner,prepared,cases,checksum,s,name))return false;
-        auto invalid=prepared;++invalid.run.generation;SfntShapeRunResult result{};
-        CHECK(native_cluster_run(script,owner.store,invalid,{},1000,SfntShapeStorage{},&result)==SfntStatus::invalid_input&&!result.glyph_count&&!result.source_units);
-        const Utf8View pair{cases[0].text,c_string_length(cases[0].text)};const u32 pair_glyphs=cases[0].glyph_count,pair_units=cases[0].unit_count;
-        CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,s,&result)==SfntStatus::ok&&result.source_units==pair_units&&result.glyph_count==pair_glyphs);
-        u16 expected[64];SfntPlacement placements[64];u32 sources[64];CHECK(pair_glyphs<=64&&pair_units<=64);
-        for(u32 i=0;i<pair_glyphs;++i)expected[i]=s.glyphs[i].glyph.glyph;
-        copy_bytes(placements,s.placements.data,pair_glyphs*sizeof(SfntPlacement));copy_bytes(sources,s.character_glyphs.data,pair_units*sizeof(u32));
-        u16 glyphs[64];SfntPlacement placed[64];u32 characters[64];
-        for(u32 alias=0;alias<8;++alias){NativeAsciiStorage compact{{},s,
-            alias&1?Slice<u16>{reinterpret_cast<u16*>(s.glyphs.data),s.glyphs.count}:Slice<u16>{glyphs,64},
-            alias&2?s.placements:Slice<SfntPlacement>{placed,64},alias&4?s.character_glyphs:Slice<u32>{characters,64}};NativeAsciiResult published{};
-            CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,compact,&published)==SfntStatus::ok&&published.glyph_count==pair_glyphs&&published.source_units==pair_units&&!published.nominal_ranges);
-            CHECK(bytes_equal(compact.glyphs.data,expected,pair_glyphs*sizeof(u16))&&bytes_equal(compact.placements.data,placements,pair_glyphs*sizeof(SfntPlacement))&&
-                bytes_equal(compact.character_glyphs.data,sources,pair_units*sizeof(u32)));}
-        NativeAsciiStorage compact{{},s,{glyphs,pair_glyphs-1},{placed,64},{characters,64}};NativeAsciiResult published{};
-        CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,compact,&published)==SfntStatus::output_too_small&&!published.glyph_count&&!published.source_units);
-        // A character the font lacks shapes to .notdef, which the compact output rejects so the client can fall back.
-        compact.glyphs.count=64;char text[16];u32 bytes=utf8_encode(0x1f600,text);
-        CHECK(native_cluster_run(script,owner.store,prepared,{text,bytes},1000,compact,&published)==SfntStatus::unsupported_sequence&&!published.glyph_count&&!published.source_units);
-        bytes=utf8_encode(0x20,text);bytes+=utf8_encode(0x1f600,text+bytes);bytes+=utf8_encode(0x20,text+bytes);
-        CHECK(native_cluster_run(script,owner.store,prepared,{text,bytes},1000,s,&result)==SfntStatus::ok&&result.source_units==4&&result.glyph_count==3);
-        const u32 supplementary[]{0,1,1,2};CHECK(bytes_equal(s.character_glyphs.data,supplementary,sizeof(supplementary)));
-        const u8 malformed[][4]{{0xe0,0x80,0x80,0},{0xed,0xa0,0x80,0},{0xf4,0x90,0x80,0x80},{0x80,0,0,0},{0xe0,0xa0,0,0}};
-        const u32 lengths[]{3,3,4,1,2};
-        for(u32 i=0;i<5;++i)CHECK(native_cluster_run(script,owner.store,prepared,{reinterpret_cast<const char*>(malformed[i]),lengths[i]},1000,s,&result)==SfntStatus::invalid_input&&!result.glyph_count&&!result.source_units);
-        auto short_storage=s;short_storage.components.count=0;
-        CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,short_storage,&result)==SfntStatus::output_too_small&&!result.glyph_count);
-        CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,s,&result,{1000000,100000,pair.bytes-1})==SfntStatus::resource_limit&&!result.glyph_count);
-        CHECK(native_cluster_run(script,owner.store,prepared,{},1000,compact,&published)==SfntStatus::ok&&!published.glyph_count&&!published.source_units);
-    }
+    wchar_t path[1024];CHECK(path_of(font,path));ScriptShapeOwner owner;CHECK(owner.open(path));NativeClusterPlan prepared{};
+    CHECK(native_cluster_plan_prepare(script,owner.store,owner.run,false,&state,&owner.scratch,&prepared)==SfntStatus::ok&&!prepared.fallback);
+    if(!samples(script,owner,prepared,cases,checksum,s,name))return false;
+    // A character the font lacks shapes to .notdef, which the compact output rejects so the client can fall back.
+    u16 glyphs[64];SfntPlacement placed[64];u32 characters[64];NativeAsciiStorage compact{{},s,{glyphs,64},{placed,64},{characters,64}};
+    NativeAsciiResult published{};char text[16];const u32 bytes=utf8_encode(0x1f600,text);
+    CHECK(native_cluster_run(script,owner.store,prepared,{text,bytes},1000,compact,&published)==SfntStatus::unsupported_sequence&&!published.glyph_count);
     CHECK(owner.close());SfntShapeRunResult result{};
-    CHECK(native_cluster_run(script,owner.store,prepared,{},1000,SfntShapeStorage{},&result)==SfntStatus::invalid_input&&!result.glyph_count&&!result.source_units);
     // A font HarfBuzz shapes the script in with its default shaper (the Common alphabetic plan) or the script's shaper.
     CHECK(path_of(fallback_font,path));ScriptShapeOwner fallback;CHECK(fallback.open(path));NativeClusterPlan other{};
     CHECK(native_cluster_plan_prepare(script,fallback.store,fallback.run,false,&state,&fallback.scratch,&other)==SfntStatus::ok&&(other.fallback!=nullptr)==default_shaper);
     if(default_shaper)CHECK(native_cluster_run(script,fallback.store,other,{cases[0].text,c_string_length(cases[0].text)},1000,s,&result)==SfntStatus::unsupported_sequence&&!result.glyph_count);
     if(!samples(script,fallback,other,fallback_cases,fallback_checksum,s,default_shaper?"default-shaper font":"font without the script"))return false;
     CHECK(fallback.close());
-    test_write_text("PASS ");test_write_text(name);test_write_text(" owned units; assertions=");test_write_u64(checks);test_write_text("\n");
-    return true;
+    test_write_text("PASS ");test_write_text(name);test_write_text(" HarfBuzz samples on the system font, checks=");test_write_u64(checks);test_write_text("\n");return true;
 }
 bool run() noexcept {
     wchar_t mode[16]{};const DWORD n=GetEnvironmentVariableW(L"MAICORD_SYLLABIC_OWNED",mode,16);

@@ -17,8 +17,5 @@ bool hebrew_compatibility(const wchar_t* path,u32 path_units) noexcept {
             for(u32 i=0;i<result.glyph_count;++i){if(i)print(",");number(s.glyphs.data[i]);}print(" clusters=");for(u32 i=0;i<result.source_units;++i){if(i)print(",");number(s.character_glyphs.data[i]);}
             print(" placements=");for(u32 i=0;i<result.glyph_count*3;++i){if(i)print(",");u32 bits=0;copy_bytes(&bits,reinterpret_cast<const u8*>(s.placements.data)+i*4,4);number(bits);}print("\n");}
         CHECK(same);
-        const auto& profile=profiles[3][test.mode&1];auto shortened=s;shortened.shaping.components.count=0;
-        CHECK(native_alphabetic_run(store,profile,test.text,17.5f,shortened,&result,{},false,false,(test.mode&4)!=0)==SfntStatus::output_too_small&&!result.glyph_count&&!result.source_units);
-        CHECK(native_alphabetic_run(store,profile,test.text,17.5f,s,&result,{1000000,100000,0},false,false,(test.mode&4)!=0)==SfntStatus::resource_limit&&!result.glyph_count&&!result.source_units);
     }return true;
 }

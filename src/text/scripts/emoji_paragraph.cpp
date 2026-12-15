@@ -11,7 +11,7 @@ SfntStatus native_emoji_paragraph_shape(const NativeRunPlanStore& store,const Na
     if(!plan.cmap||(plan.substitution_roots.count&&!plan.substitution_roots.data)||(plan.positioning_roots.count&&!plan.positioning_roots.data)||em>65536||
        (input.bytes&&!input.data)||(s.source_glyphs.count&&!s.source_glyphs.data)||(s.clusters.count&&!s.clusters.data)||
        (s.glyphs.count&&!s.glyphs.data)||(s.placements.count&&!s.placements.data))return SfntStatus::invalid_input;
-    NativeParagraphShape shaped{};const auto* metrics=native_run_plan_metrics(store,plan.run);if(!metrics)return SfntStatus::invalid_input;
+    NativeParagraphShape shaped{};const auto* metrics=native_run_plan_metrics(store,plan.run);if(!metrics)return SfntStatus::invalid_input;auto work=s.work;
     auto status=sfnt_single_font_line(*metrics,em,&shaped.vertical);if(status!=SfntStatus::ok)return status;
     bool start=paragraph_start;
     for(u32 at=0;at<input.bytes;){const auto cp=utf8_decode_one(input.data+at,input.bytes-at);if(!cp.valid)return SfntStatus::invalid_input;
@@ -29,7 +29,8 @@ SfntStatus native_emoji_paragraph_shape(const NativeRunPlanStore& store,const Na
         }
         u32 end=at+cp.width;while(end<input.bytes){const auto next=utf8_decode_one(input.data+end,input.bytes-end);if(!next.valid)return SfntStatus::invalid_input;
             if(native_text_nonvisual(next.codepoint))break;end+=next.width;}
-        NativeAsciiLineResult line{};status=native_emoji_line(store,plan,{input.data+at,end-at},em,s.work,&line,rtl,arabic,true,start);if(status!=SfntStatus::ok)return status;
+        native_paragraph_line_outputs(s,shaped,work.run);
+        NativeAsciiLineResult line{};status=native_emoji_line(store,plan,{input.data+at,end-at},em,work,&line,rtl,arabic,true,start);if(status!=SfntStatus::ok)return status;
         status=native_paragraph_append_line(s,line,shaped);if(status!=SfntStatus::ok)return status;
         at=end;start=false;
     }

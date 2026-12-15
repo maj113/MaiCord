@@ -27,14 +27,7 @@ constexpr PairRules pair_rules=[]() constexpr noexcept {
     }
     return rules;
 }();
-}
-bool unicode_grapheme_boundary(UnicodeGraphemeState& state,u32 scalar) noexcept {
-    const G previous=state.previous;
-    // Printable ASCII has Other/None/non-pictographic properties. GB9b is
-    // still relevant after Prepend; every other incoming state breaks here.
-    // This transition also clears RI, emoji-ZWJ and Indic lookbehind state.
-    if(scalar>=32&&scalar<=126){state.previous=G::xx;state.flags=0;state.indic=0;return previous!=G::pp;}
-    const auto& properties=*unicode_properties(scalar);
+__forceinline bool step(UnicodeGraphemeState& state,G previous,const UnicodeProperties& properties) noexcept {
     const G current=properties.grapheme_break();
     const I indic=properties.indic_conjunct_break();
     const bool pictograph=properties.has(UnicodeFlag::extended_pictographic);
@@ -53,4 +46,14 @@ bool unicode_grapheme_boundary(UnicodeGraphemeState& state,u32 scalar) noexcept 
     else if(indic!=I::extend && indic!=I::linker)state.indic=0;
     state.previous=current;state.flags=flags;return split;
 }
+}
+bool unicode_grapheme_boundary(UnicodeGraphemeState& state,u32 scalar) noexcept {
+    const G previous=state.previous;
+    // Printable ASCII has Other/None/non-pictographic properties. GB9b is
+    // still relevant after Prepend; every other incoming state breaks here.
+    // This transition also clears RI, emoji-ZWJ and Indic lookbehind state.
+    if(scalar>=32&&scalar<=126){state.previous=G::xx;state.flags=0;state.indic=0;return previous!=G::pp;}
+    return step(state,previous,*unicode_properties(scalar));
+}
+bool unicode_grapheme_boundary(UnicodeGraphemeState& state,const UnicodeProperties& properties) noexcept {return step(state,state.previous,properties);}
 } // namespace maicord

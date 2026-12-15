@@ -192,7 +192,6 @@ void unicode_line_breaks(ConstSlice<u32> text,Slice<u8> out) noexcept {
         // letter leaves none of the state the rules carry.
         if(in(letter,b)&&(in(letter,a)||a==B::sp)){out[i]=in(letter,a)||(carry&glue)?0:1;
             carry=zwj?joiner:0;nonspace=b;before=a;before_at=a_at;a=b;a_at=i;continue;}
-        // Then the pairs the table answers, LB28a after a virama, and the rules in order.
         const u32 ai=static_cast<u32>(a),bi=static_cast<u32>(b);const bool free=!(carry&(held|joiner|virama));
         if(free&&!((table.contextual[ai]>>bi)&1))out[i]=(table.allowed[ai]>>bi)&1;
         else if(free&&waits(a,b)){out[i]=1;carry|=static_cast<u32>(in(affix,a)?Defer::prefix:Defer::syllable);deferred=i;}

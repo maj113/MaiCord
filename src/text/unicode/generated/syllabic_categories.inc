@@ -1,4 +1,4 @@
-// Generated from Unicode 17.0.0 and HarfBuzz 15.0.0 (tools/unicode/syllabic_categories.py, removed in 5d2c32982).
+// Generated from Unicode 17.0.0 and HarfBuzz 15.0.0.
 // Unicode-derived data: Unicode License v3. Copyright (c) 1991-2025 Unicode, Inc.
 // See assets/licenses/Unicode-3.0.txt. Values are the K, M and U enumerators of syllabic_shape.cpp.
 constexpr u8 khmer_1780[128]{

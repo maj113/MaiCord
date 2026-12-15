@@ -1,7 +1,6 @@
 #include "script_paragraph.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/text/shaping/cluster_paragraph.hpp"
-// Paragraph entry points of the cluster-shaped scripts, one per run frontend.
 namespace maicord {
 SfntStatus native_script_paragraph_run(const NativeRunPlanStore& store,const void* plan,NativeRunPlanHandle handle,
     Utf8View text,float em,const NativeAsciiParagraphStorage& s,NativeLatinBoundaryStorage boundaries,NativeParagraphShape* output,

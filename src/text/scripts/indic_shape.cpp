@@ -112,11 +112,9 @@ void initial_reordering(const Font& font,Slice<IndicPiece> pieces,Slice<u32> ord
         for(u32 i=base+1;i<n;++i){
             if(consonant(i)){for(u32 j=last+1;j<i;++j)if(position(j)<P::smvd)set_position(pieces[j],position(i));last=i;}
             else if(category(i)==C::m||category(i)==C::mpst)last=i;}}
-    // Stable sort by position.
     {u32 starts[16]{};for(u32 i=0;i<n;++i)++starts[static_cast<u8>(position(i))+1];
         for(u32 p=1;p<16;++p)starts[p]+=starts[p-1];
         for(u32 i=0;i<n;++i)order[starts[static_cast<u8>(position(i))]++]=i;}
-    // Base again; consecutive left matras keep their logical order, each with its nuktas after it.
     base=n;u32 first_left=n,last_left=n;
     for(u32 i=0;i<n;++i){const auto p=position(order[i]);if(p==P::base_c){base=i;break;}
         if(p==P::pre_m){if(first_left==n)first_left=i;last_left=i;}}
@@ -234,7 +232,6 @@ SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntComponentF
     auto status=sfnt_glyph_buffer_seek(buffer,count,static_cast<u64>(count)*2);if(status!=SfntStatus::ok)return status;
     Slice<SfntComponentGlyph> glyphs{reinterpret_cast<SfntComponentGlyph*>(buffer->storage.data),count};
     if(!stage){
-        // Glyphs are still the reordered pieces, one each.
         p.forest=forest;if(count!=p.count)return SfntStatus::invalid_input;
         for(u32 i=0;i<count;++i){const u32 node=glyphs[i].component;if(node>=forest->nodes.count)return SfntStatus::invalid_input;
             forest->nodes[node].reserved=static_cast<u16>((forest->nodes[node].reserved&255u)|static_cast<u16>(p.metadata[i])<<8);}
@@ -315,7 +312,6 @@ SfntStatus indic_utf8_run(SfntIndicProfile profile,const SfntShapePlan& plan,con
         if(outcome==IndicSyllable::broken&&circle==2){u16 glyph=0;status=sfnt_cmap_glyph(cmap,0x25cc,0,&glyph);if(status!=SfntStatus::ok)return status;circle=glyph!=0;}
         if(outcome==IndicSyllable::broken&&circle){if(length==staging.count)return SfntStatus::output_too_small;
             u32 at=0;while(at<length&&staging[at].category()==C::repha)++at;
-            // A syllable holds few pieces: the shift stays scalar.
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
             for(u32 i=length;i>at;--i)staging[i]=staging[i-1];
             auto dotted=indic_piece(0x25cc,staging[0].source);set_position(dotted,P::end);staging[at]=dotted;++length;}
@@ -346,7 +342,6 @@ SfntStatus indic_utf8_run(SfntIndicProfile profile,const SfntShapePlan& plan,con
     const SfntShapeStagePolicy stages{&policy,prepare,2,true,per_syllable};
     status=sfnt_shape_run(plan,{mapped,count},total,{storage.targets.data,boundaries},rtl,em,storage,result,limits,steps,{},{&policy,finish},nullptr,&stages);
     if(status!=SfntStatus::ok)return status;
-    // Hidden glyphs become the space glyph without horizontal offset after positioning (finish).
     if(policy.space_known)for(u32 i=0;i<result->glyph_count;++i)if(storage.glyphs[i].glyph.reserved&1){storage.glyphs[i].glyph.glyph=policy.space;storage.placements[i].advance_offset=0;}
     if(!trailing_spacing)return status;
     // Tracking advances the last glyph of each cluster in reading order, skipping hidden glyphs.

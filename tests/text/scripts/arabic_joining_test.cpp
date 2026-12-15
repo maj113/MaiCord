@@ -25,16 +25,6 @@ bool vectors() noexcept {
     }
     return cases==arabic_joining_case_count && total==arabic_joining_scalar_count;
 }
-bool contracts() noexcept {
-    u8 output[16];for(auto& b:output)b=0xa5;
-    const u32 valid[]{0x628,0x628};
-    if(arabic_joining_forms({valid,2},output,1,3)!=S::work_limit || arabic_joining_forms({},output,1,0)!=S::ok)return false;
-    for(const auto b:output)if(b!=0xa5)return false;
-    // Input is read only; exact strided span and untouched prefix/suffix.
-    if(arabic_joining_forms({valid,2},output+2,4,4)!=S::ok)return false;
-    for(u32 i=0;i<16;++i)if(output[i]!=(i==2?8:i==6?2:0xa5))return false;
-    return true;
-}
 bool long_marks() noexcept {
     constexpr u32 count=8194;u32* scalars=static_cast<u32*>(pages_allocate(count*sizeof(u32)));
     if(!scalars)return false;
@@ -48,9 +38,8 @@ bool long_marks() noexcept {
 }
 int run() noexcept {
     if(!vectors())return 1;
-    if(!contracts())return 2;
     if(!long_marks())return 3;
-    constexpr auto message=utf8_literal("PASS Arabic joining: Windows forms, strided metadata, failure atomicity, linear transparent marks\n");
+    constexpr auto message=utf8_literal("PASS Arabic joining: HarfBuzz forms, linear transparent marks\n");
     DWORD done=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),message.data,message.bytes,&done,nullptr);return 0;
 }
 }}

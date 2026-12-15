@@ -76,12 +76,9 @@ struct SfntShapeGlyphPolicy {
 };
 static_assert(sizeof(SfntShapeGlyphPolicy)==24);
 // Optional pre-GSUB composition over initialized component/source history.
-// State is borrowed for this call. Edits must preserve buffer/forest
-// invariants and honor the supplied setup-work bound. On failure no output is valid.
-struct SfntShapeInputPolicy {
-    void* context;
-    SfntStatus (*prepare)(void*,SfntGlyphBuffer*,SfntComponentForest*,u64) noexcept;
-};
+// Edits must preserve buffer/forest invariants and honor the supplied setup-work
+// bound. On failure no output is valid.
+using SfntShapeInputPolicy=SfntStatus (*)(SfntGlyphBuffer*,SfntComponentForest*,u64) noexcept;
 
 // Script processing between substitution stages (for example Indic final
 // reordering before presentation forms). Called before each stage 0..count-1,
@@ -131,5 +128,5 @@ static_assert(sizeof(SfntShapeStagePolicy)==40);
 // before positioning).
 SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph> input,
     u32 source_units,ConstSlice<u32> cluster_boundaries,bool rtl,float em_size,
-    const SfntShapeStorage& storage,SfntShapeRunResult* result,SfntShapeLimits limits={},ConstSlice<SfntLookupStep> steps={},ConstSlice<u32> input_order={},SfntShapeGlyphPolicy glyph_policy={},const SfntShapeInputPolicy* input_policy=nullptr,const SfntShapeStagePolicy* stage_policy=nullptr) noexcept;
+    const SfntShapeStorage& storage,SfntShapeRunResult* result,SfntShapeLimits limits={},ConstSlice<SfntLookupStep> steps={},ConstSlice<u32> input_order={},SfntShapeGlyphPolicy glyph_policy={},SfntShapeInputPolicy input_policy=nullptr,const SfntShapeStagePolicy* stage_policy=nullptr) noexcept;
 }

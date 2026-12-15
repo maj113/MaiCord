@@ -94,6 +94,8 @@ template<class Present> SfntStatus normalize(u32* scalars,SfntClusterGlyph* entr
 // A selector joins its base only when the font maps the sequence (cmap format 14, default or not); otherwise it stays
 // a separate default-ignorable glyph, hidden like any other (hb-ot-shape-normalize.cc, handle_variation_selector_cluster).
 bool selects(const SfntCmap& cmap,u32 scalar,u32 selector) noexcept {u16 glyph=0;return sfnt_cmap_glyph(cmap,scalar,selector,&glyph)==SfntStatus::ok&&glyph;}
+// The Unicode flags the mapping of alphabetic_run reads.
+constexpr u32 mapping_flags=static_cast<u32>(UnicodeFlag::variation_selector)|static_cast<u32>(UnicodeFlag::default_ignorable_code_point);
 // Per source unit: kind << 16 | nominal glyph; kind 1 is a default ignorable. The table shares the shaping
 // advances, so it is gone once positioning starts.
 // hidden: finish_controls marked a hidden control (reserved bit 0) for alphabetic_run to replace after positioning.
@@ -101,7 +103,7 @@ bool selects(const SfntCmap& cmap,u32 scalar,u32 selector) noexcept {u16 glyph=0
 struct Controls {const SfntGdef* gdef;const u32* sources;u32 units;u16 space;bool expansion_attachments;mutable bool hidden=false;bool keep_marks=false;};
 // Preserve the origin of inserted dotted circles in existing component padding.
 // A missing synthetic base is permitted; a missing user character is not.
-SfntStatus remember_synthetic_bases(void*,SfntGlyphBuffer* buffer,SfntComponentForest* forest,u64 work) noexcept {
+SfntStatus remember_synthetic_bases(SfntGlyphBuffer* buffer,SfntComponentForest* forest,u64 work) noexcept {
     const auto view=sfnt_glyph_buffer_view(*buffer);const u32 count=sfnt_glyph_count(view);
     if(count>work)return SfntStatus::resource_limit;if(count!=forest->nodes.count)return SfntStatus::invalid_input;
     for(u32 i=0;i<count;++i){auto& glyph=const_cast<SfntGsubGlyph&>(sfnt_glyph_at(view,i));
@@ -244,7 +246,7 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
         // No scalar below U+00AD is a mark, a selector or a default ignorable: those need no property lookup.
         const UnicodeProperties* properties=cp.codepoint>=0xad?unicode_properties(cp.codepoint):nullptr;
         const bool mark=cp.codepoint>=0x300&&unicode_mark(*properties);
-        bool boundary=unicode_grapheme_boundary(graphemes,cp.codepoint);
+        bool boundary=properties?unicode_grapheme_boundary(graphemes,*properties):unicode_grapheme_boundary(graphemes,cp.codepoint);
         // Thai and Lao clusters follow HarfBuzz: marks, ZWJ and Sara Am (decomposed into Nikhahit and Sara Aa) continue
         // the previous cluster, and no sequence is broken (hb-ot-shaper-thai.cc, preprocess_text_thai).
         if(thai)boundary=!count||!(mark||cp.codepoint==0xe33||cp.codepoint==0xeb3||cp.codepoint==0x200d);
@@ -277,7 +279,9 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
             scalars[count]=cp.codepoint==0x0e33?0x0e4d:0x0ecd;s.mapped[count++]={{0,SfntGlyphClass{},2},units};sara_am=true;}
         scalars[count]=am?cp.codepoint-1:cp.codepoint;s.mapped[count].source=units;if(korean||thai)s.mapped[count].glyph.reserved=0;
         if(thai){const u32 cpmark=cp.codepoint&~0x80u;if(cpmark==0xe31||(cpmark>=0xe34&&cpmark<=0xe37)||(cpmark>=0xe47&&cpmark<=0xe4e)||cp.codepoint==0xebb)s.mapped[count].glyph.reserved=4;}
-        s.mapped[count].glyph.glyph=variation?static_cast<u16>(next.codepoint>65535?next.codepoint-0xe0000:next.codepoint):0;++count;
+        s.mapped[count].glyph.glyph=variation?static_cast<u16>(next.codepoint>65535?next.codepoint-0xe0000:next.codepoint):0;
+        // The class field keeps the selector and ignorable flags for the mapping below (Sara Am and its parts have neither).
+        s.mapped[count++].glyph.glyph_class=static_cast<SfntGlyphClass>(properties?properties->flags()&mapping_flags:0);
         units+=(cp.codepoint>65535?2u:1u)+(variation?(next.codepoint>65535?2u:1u):0u);at+=cp.width+(variation?next.width:0u);
         if(variation)unicode_grapheme_boundary(graphemes,next.codepoint);
         // HarfBuzz renders the Hangul fillers (is_default_ignorable leaves them out).
@@ -292,13 +296,20 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
     const bool hebrew=profile&&profile->script_tag==sfnt_tag('h','e','b','r');
     if(!nominal.glyph_limit)return SfntStatus::invalid_input;bool simple=!independent&&!force_shaping&&!marks;SfntGlyphClassMemo classes;
     // Reuse the plan's validated affine ASCII cmap prefix inside Latin text.
-    // Accented scalars and fonts without that prefix keep ordinary cmap lookup.
+    // Accented scalars and fonts without that prefix keep ordinary cmap lookup. A run repeats few other characters:
+    // their glyphs stay in 64 slots for the run, as in HarfBuzz's cmap cache (hb-ot-font.cc).
+    u32 cache_scalars[64];u16 cache_glyphs[64];u64 cached=0;
     const auto map=[&](u32 scalar,u16* glyph,u32 selector=0) noexcept {
         if(rtl)scalar=unicode_bidi_mirror(scalar);
         if(selector&&selector<0x200)selector+=0xe0000;
         const u32 offset=scalar-32u;if(!selector&&offset<nominal.ascii_count){*glyph=static_cast<u16>(nominal.ascii_first+offset);return SfntStatus::ok;}
+        if(!selector){const u32 slot=scalar&63;
+            if(((cached>>slot)&1)&&cache_scalars[slot]==scalar){*glyph=cache_glyphs[slot];return SfntStatus::ok;}
+            const auto status=sfnt_cmap_glyph(font->cmap,scalar,0,glyph);
+            if(status==SfntStatus::ok){cache_scalars[slot]=scalar;cache_glyphs[slot]=*glyph;cached|=1ull<<slot;}
+            return status;}
         const auto status=sfnt_cmap_glyph(font->cmap,scalar,selector,glyph);
-        return status==SfntStatus::unsupported_sequence&&selector?sfnt_cmap_glyph(font->cmap,scalar,0,glyph):status;
+        return status==SfntStatus::unsupported_sequence?sfnt_cmap_glyph(font->cmap,scalar,0,glyph):status;
     };
     // Whether the font maps a scalar: the Hangul preprocessing and the normalization ask this from a dozen places, so
     // the check stays out of line.
@@ -317,9 +328,22 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
             entries,present,zero_width,circle,&synthetic_bases);
         if(status!=SfntStatus::ok)return status;}
     // HarfBuzz also decomposes a precomposed character the font does not map (hb-ot-shape-normalize.cc,
-    // decompose_current_character), so such a character needs normalization even without marks.
-    if(!marks&&!korean)for(u32 j=0;j<count&&!marks;++j){const u32 cp=scalars[j];u32 second=0;if(cp<0xc0||!unicode_canonical_decompose(cp,&second))continue;
-        u16 glyph=0;const auto status=map(cp,&glyph,s.mapped[j].glyph.glyph);if(status!=SfntStatus::ok)return status;marks=!glyph;simple=simple&&glyph;}
+    // decompose_current_character). Text without marks finds such a character as it maps: it then normalizes and
+    // maps again from the start (renormalize).
+    bool composed=!marks&&!korean;
+    const auto precomposed=[](u32 cp) noexcept {u32 second=0;return cp>=0xc0&&unicode_canonical_decompose(cp,&second)!=0;};
+    // The hangul preprocessing and the normalization leave no flags in the class fields.
+    bool decoded=!marks&&!hangul;u32 unclassified=0;
+    // The entries before `mapped` hold glyphs: each takes back its selector code (from the text after its character,
+    // where its source units show one), then the text normalizes.
+    const auto renormalize=[&](u32 mapped) __attribute__((noinline,cold,minsize)) noexcept {
+        for(u32 k=0,byte=0,unit=0;k<mapped;++k){auto& entry=s.mapped[k];entry.glyph.glyph=0;
+            if((k+1<count?s.mapped[k+1].source:units)-entry.source<=(scalars[k]>65535?2u:1u))continue;
+            while(unit<entry.source){const auto skipped=utf8_decode_one(text.data+byte,text.bytes-byte);unit+=skipped.codepoint>65535?2u:1u;byte+=skipped.width;}
+            const u32 at=byte+utf8_decode_one(text.data+byte,text.bytes-byte).width;const u32 selector=utf8_decode_one(text.data+at,text.bytes-at).codepoint;
+            entry.glyph.glyph=static_cast<u16>(selector>65535?selector-0xe0000:selector);}
+        composed=decoded=simple=false;marks=true;unclassified=0;
+        return normalize(scalars,s.mapped.data,count,room,hebrew,hebrew&&!profile->mark_positioning,present);};
     // The Hangul shaper does not normalize (hb-ot-shaper-hangul.cc composes its own syllables).
     if(marks&&!korean){
         const auto status=normalize(scalars,s.mapped.data,count,room,hebrew,hebrew&&!profile->mark_positioning,present);
@@ -327,19 +351,30 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
     for(u32 j=0;j<count;++j){const u32 cp=scalars[j];const u32 source=s.mapped[j].source;
         // Jamo keep their own masks; every other character takes calt (hb-ot-shaper-hangul, setup_masks_hangul).
         const u8 metadata=static_cast<u8>(korean?s.mapped[j].glyph.reserved|(hangul_jamo(cp)?0:sfnt_hangul_calt):thai?s.mapped[j].glyph.reserved:0);
-        u16 glyph=0;const auto status=map(cp,&glyph,s.mapped[j].glyph.glyph);if(status!=SfntStatus::ok)return status;
+        u16 glyph=0;auto status=map(cp,&glyph,s.mapped[j].glyph.glyph);if(status!=SfntStatus::ok)return status;
+        if(composed&&!glyph&&precomposed(cp)){status=renormalize(j);if(status!=SfntStatus::ok)return status;j=~0u;continue;}
         // A syllable the font lacks may decompose into jamo it maps: shape again with the preprocessing.
         if(korean&&!hangul&&!glyph&&cp-0xac00u<11172u)
             return alphabetic_run(store,handle,text,independent,em,s,out,limits,require_source_coverage,profile,force_shaping,rtl,raw_output,paragraph_start,true);
-        const UnicodeProperties* properties=cp>=0xad?unicode_properties(cp):nullptr;const u32 flags=properties?properties->flags():0;
+        const UnicodeProperties* properties=!decoded&&cp>=0xad?unicode_properties(cp):nullptr;
+        const u32 flags=decoded?static_cast<u32>(s.mapped[j].glyph.glyph_class):properties?properties->flags():0;
         constexpr u32 selector=static_cast<u32>(UnicodeFlag::variation_selector),ignorable=static_cast<u32>(UnicodeFlag::default_ignorable_code_point);
-        if(require_source_coverage&&!glyph&&!(metadata&1)&&!(flags&selector))return SfntStatus::unsupported_sequence;
+        if(require_source_coverage&&!glyph&&!(metadata&1)&&!(flags&selector)){
+            // A later precomposed character the font does not map takes the normalization first.
+            u32 later=j+1;
+            for(;composed&&later<count;++later)if(precomposed(scalars[later])){
+                status=map(scalars[later],&glyph,s.mapped[later].glyph.glyph);if(status!=SfntStatus::ok)return status;if(!glyph)break;}
+            if(!composed||later==count)return SfntStatus::unsupported_sequence;
+            status=renormalize(j);if(status!=SfntStatus::ok)return status;j=~0u;continue;}
         const bool control=(flags&ignorable)&&!(korean&&hangul_filler(cp));if(controls&&control)control_sources[source]=1u<<16|glyph;
         simple=simple&&!control&&glyph&&nominal_scalar_is_simple(cp)&&(!nominal.participation.count||!(nominal.participation[glyph/64]&(1ull<<(glyph%64))));
+        // A nominal run needs no glyph classes: they wait until the run leaves the nominal path.
+        if(simple){s.mapped[j]={{glyph,SfntGlyphClass{},metadata},source};unclassified=j+1;continue;}
         // Without GDEF glyph classes HarfBuzz takes a nonspacing mark for a mark (hb_synthesize_glyph_classes).
         const bool synthesized=marks&&!plan->gdef.glyph_classes.format&&cp>=0x300&&properties->general_category()==UnicodeGeneralCategory::mn;
         s.mapped[j]={{glyph,synthesized?SfntGlyphClass::mark:sfnt_gdef_glyph_class(plan->gdef,glyph,classes),metadata},source};
     }
+    if(!simple)for(u32 j=0;j<unclassified;++j)s.mapped[j].glyph.glyph_class=sfnt_gdef_glyph_class(plan->gdef,s.mapped[j].glyph.glyph,classes);
     const u32 written=count;
     if(simple){if(written>s.glyphs.count||written>s.placements.count)return SfntStatus::output_too_small;
         const auto scale=_mm_div_ss(_mm_set_ss(em),_mm_set_ss(static_cast<float>(plan->units_per_em)));
@@ -369,7 +404,6 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
     auto latin=*plan;latin.refresh_substitution_classes=true;latin.position_instance.round_variable_anchors=true;
     if(profile){if(profile->positioning_program)latin.positioning=profile->positioning_program;latin.substitution_roots=profile->substitution_roots;latin.positioning_roots=profile->positioning_roots;}
     latin.retain_zero_positioning=false;
-    const SfntShapeInputPolicy initial{nullptr,remember_synthetic_bases};
     // Only the preprocessing gives jamo their ljmo, vjmo or tjmo mask: without it a plan of only those features
     // (Malgun Gothic's hang GSUB) has nothing to act on and runs no GSUB.
     ConstSlice<SfntLookupStep> steps=korean?profile->substitution_steps:ConstSlice<SfntLookupStep>{};
@@ -378,7 +412,7 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
         if(jamo_only)steps={};}
     SfntShapeRunResult result{};const auto status=sfnt_shape_run(latin,{s.mapped.data,written},units,{s.shaping.targets.data,boundary_count},rtl,em,s.shaping,&result,limits,
         steps,input_order,
-        egyptian?SfntShapeGlyphPolicy{&hieroglyphs,finish_egyptian_controls}:controls||extended?SfntShapeGlyphPolicy{&policy,finish_controls}:SfntShapeGlyphPolicy{},synthetic_bases||thai?&initial:nullptr);
+        egyptian?SfntShapeGlyphPolicy{&hieroglyphs,finish_egyptian_controls}:controls||extended?SfntShapeGlyphPolicy{&policy,finish_controls}:SfntShapeGlyphPolicy{},synthetic_bases||thai?remember_synthetic_bases:nullptr);
     out->lookup_operations=result.lookup_operations;if(status!=SfntStatus::ok)return status;
     // Hidden controls become the space glyph without horizontal offset after positioning (finish_controls).
     if(const auto& controlled=egyptian?hieroglyphs.common:policy;controlled.hidden)

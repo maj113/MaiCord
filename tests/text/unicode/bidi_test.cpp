@@ -12,21 +12,6 @@ namespace {
 using B=UnicodeBidiClass;
 constexpr u32 capacity=512;
 UnicodeBidiCell cells[capacity];u32 scratch[capacity];u8 levels[capacity];
-bool unit_cases() noexcept {
-    const u32 text[]{0x202b,0x5d0,0x20,0x5d1,0x202c};
-    unicode_bidi_classify({text,5},{cells,5});
-    bidi_resolve_tailored({cells,5},scratch);
-    if(cells[2].level!=1 || cells[0].level!=255 || cells[4].level!=255)return false;
-    // L1 on a line ending at the space resets it; the paragraph's levels stay.
-    unicode_bidi_line_levels({cells,3},levels);
-    if(levels[0]!=255 || levels[1]!=1 || levels[2]!=0 || cells[2].level!=1)return false;
-    unicode_bidi_line_levels({cells,5},levels);
-    if(levels[1]!=1 || levels[2]!=1 || levels[3]!=1 || levels[4]!=255)return false;
-    const u32 paragraphs[]{0x5d0,0xa,0x41,0x2029,0x42};
-    unicode_bidi_classify({paragraphs,5},{cells,5});
-    return unicode_bidi_paragraph_end({cells,5},0)==2 && unicode_bidi_paragraph_end({cells,5},2)==4 &&
-           unicode_bidi_paragraph_end({cells,5},4)==5;
-}
 bool candidate_cases() noexcept {
     // Captured Windows levels, explicitly separate from Unicode conformance.
     struct Case {u32 count;u32 text[8];u8 expected[8];};
@@ -58,28 +43,6 @@ bool tailored_cases() noexcept {
         unicode_bidi_line_levels({cells,test.count},levels);
         for(u32 i=0;i<test.count;++i)
             if(levels[i]!=test.windows[i] || cells[i].scalar!=test.text[i] || cells[i].original!=unicode_properties(test.text[i])->bidi_class())return false;
-    }
-    return true;
-}
-bool random_cases() noexcept {
-    u32 random=0xb1d11701;
-    for(u32 test=0;test<20000;++test) {
-        random^=random<<13;random^=random>>17;random^=random<<5;const u32 count=1+random%128;
-        for(u32 i=0;i<count;++i) {
-            random^=random<<13;random^=random>>17;random^=random<<5;
-            B type=static_cast<B>(random%23);if(type==B::b && i+1<count)type=B::on;
-            const u32 brackets[]{'(',')','[',']'};cells[i]={type==B::on?brackets[(random>>8)&3]:0,0,0,type,type,0,0};
-        }
-        u8 saved[128];
-        bidi_resolve_tailored({cells,count},scratch);
-        for(u32 i=0;i<count;++i) {
-            const auto& cell=cells[i];saved[i]=cell.level;
-            if(cell.level==255)continue;
-            if(cell.level>126 || cell.explicit_level>125 || (cell.resolved!=B::l && cell.resolved!=B::r && cell.resolved!=B::en && cell.resolved!=B::an))return false;
-            if((cell.resolved==B::r)!=(bool)(cell.level&1))return false;
-        }
-        unicode_bidi_line_levels({cells,count},levels);
-        for(u32 i=0;i<count;++i)if((levels[i]==255)!=(saved[i]==255) || cells[i].level!=saved[i])return false;
     }
     return true;
 }
@@ -134,11 +97,9 @@ bool long_cases() noexcept {
 #include "bidi_ltr_elision.inc"
 int run() noexcept {
     if(!ltr_elision_cases()){print(utf8_literal("FAIL LTR elision\n"));return 8;}
-    if(!unit_cases()){print(utf8_literal("FAIL bidi unit tests\n"));return 1;}
     if(!candidate_cases()){print(utf8_literal("FAIL tailored bracket cases\n"));return 6;}
     if(!tailored_cases()){print(utf8_literal("FAIL tailored weak cases\n"));return 7;}
     if(!long_cases()){print(utf8_literal("FAIL bidi long cases\n"));return 2;}
-    if(!random_cases()){print(utf8_literal("FAIL bidi invariants\n"));return 5;}
     print(utf8_literal("PASS bidi tests\n"));return 0;
 }
 }

@@ -15,7 +15,6 @@ SfntStatus forms(const SfntLayout& layout,const SfntFeatureSubstitutions& variat
     u16 halant=0,joiner=0;auto status=sfnt_cmap_glyph(*plan.cmap,first+0x4d,0,&halant);if(status!=SfntStatus::ok)return status;
     if(!halant)return SfntStatus::unsupported_sequence;
     status=sfnt_cmap_glyph(*plan.cmap,0x200d,0,&joiner);if(status!=SfntStatus::ok)return status;
-    // Map each consonant once, then reuse it for all five queries.
     u16 glyphs[128]{};if(limits.stage_work<128)return SfntStatus::resource_limit;
     for(u32 i=0;i<128;++i)if(unicode_properties(first+i)->indic_syllabic_category()==UnicodeIndicSyllabicCategory::consonant){
         status=sfnt_cmap_glyph(*plan.cmap,first+i,0,glyphs+i);if(status!=SfntStatus::ok)return status;}

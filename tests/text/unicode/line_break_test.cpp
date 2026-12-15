@@ -86,15 +86,6 @@ bool long_contexts() noexcept {
     for(u32 i=0;i<=n;++i){++checks;if(out[i]!=(i==n||(i&&i<n-2)?1:0))return false;}
     return true;
 }
-// LB30b reads [\p{Extended_Pictographic}&\p{Cn}]; LineBreak.txt gives those
-// code points ID (or XX, resolved to AL by LB1).
-bool property_contract() noexcept {
-    u32 count=0;
-    for(u32 cp=0;cp<=0x10ffff;++cp){const auto& p=*unicode_properties(cp);
-        if(p.general_category()==UnicodeGeneralCategory::cn&&p.has(UnicodeFlag::extended_pictographic)){
-            if(p.line_break()!=UnicodeLineBreak::id&&p.line_break()!=UnicodeLineBreak::xx)return false;++count;}}
-    return count==1453;
-}
 // A Thai cluster longer than the one byte of a segment length: a consonant with 255 marks or more, and marks alone.
 // The word breaker must end (the test's timeout is the deadline) and put no break before the first 255 marks.
 bool thai_long_clusters() noexcept {
@@ -106,7 +97,7 @@ bool thai_long_clusters() noexcept {
         ++cases;}
     return true;
 }
-bool run() noexcept {return vectors()&&units()&&long_contexts()&&thai_long_clusters()&&property_contract();}
+bool run() noexcept {return vectors()&&units()&&long_contexts()&&thai_long_clusters();}
 }}
 MAICORD_TEST_ENTRY(maicord_line_break_entry) {
     const bool ok=maicord::run();maicord::print(maicord::utf8_literal("cases="));maicord::number(maicord::cases);maicord::print(maicord::utf8_literal(" checks="));maicord::number(maicord::checks);

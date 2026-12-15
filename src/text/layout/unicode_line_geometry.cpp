@@ -5,7 +5,6 @@
 #include "../opentype/layout_float.hpp"
 namespace maicord {
 namespace {
-// Cluster geometry of a shaped line, specialized by what the source text must supply.
 using Geometry=NativeLineText;
 template<Geometry kind> SfntStatus geometry(const Utf8View& text,const NativeAsciiLineStorage& s,NativeAsciiLineResult& line) noexcept {
     const u32 units=line.run.source_units;
@@ -74,18 +73,22 @@ SfntStatus native_paragraph_append_control(const NativeAsciiParagraphStorage& s,
     for(u32 i=0;i<units;++i)s.source_glyphs[shaped.source_units+i]=0xffffffffu;
     shaped.source_units+=units;return SfntStatus::ok;
 }
+void native_paragraph_line_outputs(const NativeAsciiParagraphStorage& s,const NativeParagraphShape& shaped,NativeAsciiStorage& run) noexcept {
+    run.glyphs={s.glyphs.data+shaped.glyph_count,s.glyphs.count-shaped.glyph_count};
+    run.placements={s.placements.data+shaped.glyph_count,s.placements.count-shaped.glyph_count};
+    run.character_glyphs={s.source_glyphs.data+shaped.source_units,s.source_glyphs.count-shaped.source_units};
+}
 SfntStatus native_paragraph_append_line(const NativeAsciiParagraphStorage& s,const NativeAsciiLineResult& line,NativeParagraphShape& shaped) noexcept {
     if(!(line.geometry_flags&native_line_ordered_x))return SfntStatus::unsupported_sequence;
     const u32 glyphs=line.run.glyph_count,units=line.run.source_units;
     if(glyphs>s.glyphs.count-shaped.glyph_count||glyphs>s.placements.count-shaped.glyph_count||
        units>s.source_glyphs.count-shaped.source_units||line.cluster_count>s.clusters.count-shaped.cluster_count)return SfntStatus::output_too_small;
-    // The loops read their pointers and counts from locals: without them each store forces a reload.
-    const auto from=s.work.run;const auto* const lines=s.work.clusters.data;const u32 glyph_first=shaped.glyph_count,source_first=shaped.source_units,count=line.cluster_count;
-    u16* const ids=s.glyphs.data+glyph_first;SfntPlacement* const placed=s.placements.data+glyph_first;u32* const sources=s.source_glyphs.data+source_first;auto* const out=s.clusters.data+shaped.cluster_count;
-    for(u32 i=0;i<glyphs;++i){ids[i]=from.glyphs[i];placed[i]=from.placements[i];}
-    for(u32 i=0;i<units;++i)sources[i]=glyph_first+from.character_glyphs[i];
-    u32 first=0;for(u32 i=0;i<count;++i){const auto& c=lines[i];const u32 g=from.character_glyphs[first],end=c.source_end==units?glyphs:from.character_glyphs[c.source_end];
+    const auto* const lines=s.work.clusters.data;const u32 glyph_first=shaped.glyph_count,source_first=shaped.source_units,count=line.cluster_count;
+    u32* const sources=s.source_glyphs.data+source_first;auto* const out=s.clusters.data+shaped.cluster_count;
+    // The clusters read the run's source map before it becomes paragraph-relative.
+    u32 first=0;for(u32 i=0;i<count;++i){const auto& c=lines[i];const u32 g=sources[first],end=c.source_end==units?glyphs:sources[c.source_end];
         out[i]={source_first+first,source_first+c.source_end,glyph_first+g,end-g,c.width,0};first=c.source_end;}
+    for(u32 i=0;i<units;++i)sources[i]+=glyph_first;
     shaped.cluster_count+=count;shaped.source_units+=units;shaped.glyph_count+=glyphs;return SfntStatus::ok;
 }
 }

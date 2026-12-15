@@ -97,7 +97,6 @@ SfntStatus prepare_kerning(PlanData& p,const u64* substituted,Arena& state) noex
         if(other)continue;
         kerning.ready[i/64]|=1ull<<(i%64);if(type==SfntGlyphClass::base)kerning.base[i/64]|=1ull<<(i%64);
     }
-    // Two passes over the roots: the first counts the lookups that start at a ready glyph, the second keeps them.
     u32 count=0;Slice<u16> roots{};
     for(u32 pass=0;pass<2;++pass){count=0;
         for(u32 r=0;r<plan.positioning_roots.count;++r){const auto* lookup=sfnt_gpos_lookup(*plan.positioning,plan.positioning_roots[r]);if(!lookup||lookup->type>2)continue;
@@ -233,7 +232,7 @@ NativeFontResult native_run_plan_acquire(NativeRunPlanStore* store,NativeFontIns
     // A bold CFF or CFF2 plan keeps two bits for each glyph on pages after its metric view: whether bold_advance read
     // the ink of the glyph, and the ink. These pages stay writable. Plans change on the owning thread only.
     const u32 ink_glyphs=bold&&face->geometry.kind==FontGeometryKind::cff?face->geometry.outline.cff.glyph_count:0;
-    const usize ink=ink_glyphs?((ink_glyphs+31u)/32u*8u+page-1)&~(page-1):0;
+    const usize ink=ink_glyphs?align_up<usize>((ink_glyphs+31u)/32u*8u,page):0;
     if(bold&&limit<page+ink)return failure(SfntStatus::resource_limit);
     NativeRunPlanHandle parent{};
     struct ParentRelease {NativeRunPlanStore* s;NativeRunPlanHandle& h;~ParentRelease() noexcept{if(h.slot)native_run_plan_release(s,h);}} parent_release{store,parent};
@@ -247,7 +246,7 @@ NativeFontResult native_run_plan_acquire(NativeRunPlanStore* store,NativeFontIns
     if(bold){const auto& base=*reinterpret_cast<const PlanData*>(store->slots[parent.slot-1].state.base);
         data->metrics=base.metrics;data->nominal=base.nominal;data->nominal.ascii_advances=nullptr;data->layout_metrics=base.layout_metrics;data->parent=parent;
         data->bold=&font->geometry;data->parent_plan=&base.plans[0];
-        if(ink){data->ink=static_cast<u64*>(arena_bump_zero(&state,ink,page));data->ink_glyphs=ink_glyphs;if(!data->ink)return failure(SfntStatus::resource_limit);}
+        if(ink){data->ink=static_cast<u64*>(arena_allocate_zero(&state,ink,page));data->ink_glyphs=ink_glyphs;if(!data->ink)return failure(SfntStatus::resource_limit);}
         for(u32 mode=0;mode<2;++mode){data->plans[mode]=base.plans[mode];data->plans[mode].metric_context=data;data->plans[mode].advance=bold_advance;data->plans[mode].cache_advances=true;}}
     else{arena_reset(scratch);const auto status=prepare(*font,*face,*data,state,*scratch,work,limit,store->substitutions);if(status!=SfntStatus::ok)return failure(status);}
     if(!pages_protect(state.base,ink?page:state.committed,PageAccess::read))return {NativeFontError::io,SfntStatus::ok,thread_last_error()};

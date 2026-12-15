@@ -12,20 +12,15 @@ inline B direction(u32 level) noexcept {return level&1?B::r:B::l;}
 inline B strong(B type) noexcept {return type==B::en || type==B::an?B::r:type;}
 inline bool space(B type) noexcept {return type==B::ws || isolate(type) || type==B::pdi;}
 
-// Resets each cell's working fields. Isolate controls take part as BN: message layout has no isolate stacks.
-inline void reset(Slice<UnicodeBidiCell> cells) noexcept {
-    for(u32 i=0;i<cells.count;++i) {
-        auto& cell=cells[i];
-        cell.link=none;cell.next=none;cell.resolved=isolate(cell.original) || cell.original==B::pdi?B::bn:cell.original;
-        cell.explicit_level=0;cell.level=unicode_bidi_removed;
-    }
-}
+// Resets each cell's working fields, then X1-X9 and the links of X10: each cell that keeps a level links the next
+// one at the same explicit level. Isolate controls take part as BN: message layout has no isolate stacks.
 void explicit_levels(Slice<UnicodeBidiCell> cells) noexcept {
     struct Status {u8 level;B override_type;};
-    Status stack[126];u32 depth=1,overflow=0;
+    Status stack[126];u32 depth=1,overflow=0,previous=none;
     stack[0]={0,B::on};
     for(u32 i=0;i<cells.count;++i) {
-        auto& cell=cells[i];const B type=cell.resolved;const auto current=stack[depth-1];
+        auto& cell=cells[i];const B type=isolate(cell.original) || cell.original==B::pdi?B::bn:cell.original;const auto current=stack[depth-1];
+        cell.link=none;cell.next=none;cell.resolved=type;cell.level=unicode_bidi_removed;
         cell.explicit_level=current.level;
         if(embedding(type)) {
             const bool rtl=type==B::rle || type==B::rlo;
@@ -37,7 +32,11 @@ void explicit_levels(Slice<UnicodeBidiCell> cells) noexcept {
             else if(depth>1)--depth;
         } else if(type==B::b)cell.explicit_level=0;
         else if(type!=B::bn && current.override_type!=B::on)cell.resolved=current.override_type;
-        if(!removed(type))cell.level=cell.explicit_level;
+        if(!removed(type)) {
+            cell.level=cell.explicit_level;
+            if(previous!=none && cells[previous].explicit_level==cell.explicit_level)cells[previous].next=i;
+            previous=i;
+        }
     }
 }
 void tailored_weak_tail(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,B sos) noexcept {
@@ -64,33 +63,39 @@ void tailored_weak_tail(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,B sos
     }
 }
 void weak_types(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,B sos) noexcept {
-    B previous=sos;
+    // W1, W2 and W4 in one pass: W4 decides each cell one step late, once its right neighbour has its W2 type.
+    B previous=sos,strong=sos;B* left=nullptr;B* middle=nullptr;
     for(u32 at=0;at<order.count;++at) {
-        auto& type=cells[order[at]].resolved;
+        B& type=cells[order[at]].resolved;
         if(type==B::nsm)type=previous;
         previous=type;
-    }
-    previous=sos;
-    for(u32 at=0;at<order.count;++at) {
-        auto& type=cells[order[at]].resolved;
-        if(type==B::en && previous==B::al)type=B::an;
-        if(type==B::l || type==B::r || type==B::al)previous=type;
-    }
-    for(u32 i=1;i+1<order.count;++i) {
-        auto& type=cells[order[i]].resolved;const B left=cells[order[i-1]].resolved,right=cells[order[i+1]].resolved;
-        if(type==B::es && left==B::en && right==B::en)type=B::en;
-        else if(type==B::cs && left==right && (left==B::en || left==B::an))type=left;
+        if(type==B::en && strong==B::al)type=B::an;
+        if(type==B::l || type==B::r || type==B::al)strong=type;
+        if(left) {
+            if(*middle==B::es && *left==B::en && type==B::en)*middle=B::en;
+            else if(*middle==B::cs && *left==type && (type==B::en || type==B::an))*middle=type;
+        }
+        left=middle;middle=&type;
     }
     tailored_weak_tail(cells,order,sos);
 }
+// I1 and I2 for a cell whose type is final.
+inline void implicit_level(UnicodeBidiCell& cell) noexcept {
+    u8 level=cell.explicit_level;
+    if(level&1){if(cell.resolved==B::l || cell.resolved==B::en || cell.resolved==B::an)++level;}
+    else if(cell.resolved==B::r)++level;else if(cell.resolved==B::en || cell.resolved==B::an)level+=2;
+    cell.level=level;
+}
+// N1 and N2, then the implicit levels, in one pass.
 inline void neutral_types(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,B sos,B eos,B embedding_direction) noexcept {
     B previous=sos;
     for(u32 i=0;i<order.count;) {
-        if(!neutral(cells[order[i]].resolved)){previous=strong(cells[order[i++]].resolved);continue;}
+        auto& cell=cells[order[i]];
+        if(!neutral(cell.resolved)){previous=strong(cell.resolved);implicit_level(cell);++i;continue;}
         const u32 first=i;while(i<order.count && neutral(cells[order[i]].resolved))++i;
         const B after=i<order.count?strong(cells[order[i]].resolved):eos;
         const B value=previous==after?previous:embedding_direction;
-        for(u32 j=first;j<i;++j)cells[order[j]].resolved=value;
+        for(u32 j=first;j<i;++j){auto& span=cells[order[j]];span.resolved=value;implicit_level(span);}
         previous=value;
     }
 }
@@ -101,14 +106,8 @@ u32 unicode_bidi_paragraph_end(ConstSlice<UnicodeBidiCell> cells,u32 first) noex
     return cells.count;
 }
 void bidi_resolve_tailored(Slice<UnicodeBidiCell> cells,u32* scratch) noexcept {
-    reset(cells);
     explicit_levels(cells);
     u32 previous=none;
-    for(u32 i=0;i<cells.count;++i)if(cells[i].level!=unicode_bidi_removed) {
-        if(previous!=none && cells[previous].explicit_level==cells[i].explicit_level)cells[previous].next=i;
-        previous=i;
-    }
-    previous=none;
     for(u32 first=0;first<cells.count;++first)if(cells[first].level!=unicode_bidi_removed) {
         const bool start=previous==none || cells[previous].explicit_level!=cells[first].explicit_level;
         const u8 preceding=previous==none?0:cells[previous].explicit_level;previous=first;
@@ -120,12 +119,6 @@ void bidi_resolve_tailored(Slice<UnicodeBidiCell> cells,u32* scratch) noexcept {
         const B sos=direction(maximum(preceding,cells[first].explicit_level)),eos=direction(maximum(following,cells[last].explicit_level));
         const B embedding_direction=direction(cells[first].explicit_level);const ConstSlice<u32> order{scratch,count};
         weak_types(cells,order,sos);bidi_tailored_brackets(cells,order,sos,eos,embedding_direction);neutral_types(cells,order,sos,eos,embedding_direction);
-        for(u32 i=0;i<count;++i) {
-            auto& cell=cells[order[i]];u8 level=cell.explicit_level;
-            if(level&1){if(cell.resolved==B::l || cell.resolved==B::en || cell.resolved==B::an)++level;}
-            else if(cell.resolved==B::r)++level;else if(cell.resolved==B::en || cell.resolved==B::an)level+=2;
-            cell.level=level;
-        }
     }
 }
 void unicode_bidi_line_levels(ConstSlice<UnicodeBidiCell> cells,u8* levels) noexcept {

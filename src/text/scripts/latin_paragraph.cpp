@@ -45,7 +45,7 @@ SfntStatus native_script_paragraph_shape(const SfntFontLayoutMetrics& metrics,Ut
     reset_value(output);if(input.bytes>65535)return SfntStatus::resource_limit;
     if((input.bytes&&!input.data)||(s.source_glyphs.count&&!s.source_glyphs.data)||(s.clusters.count&&!s.clusters.data)||
        (s.glyphs.count&&!s.glyphs.data)||(s.placements.count&&!s.placements.data))return SfntStatus::invalid_input;
-    NativeParagraphShape shaped{};if(!source.shape)return SfntStatus::invalid_input;
+    NativeParagraphShape shaped{};if(!source.shape)return SfntStatus::invalid_input;auto work=s.work;
     auto status=sfnt_single_font_line(metrics,em,&shaped.vertical);if(status!=SfntStatus::ok)return status;
     bool start=paragraph_start;
     for(u32 at=0;at<input.bytes;){const auto cp=utf8_decode_one(input.data+at,input.bytes-at);if(!cp.valid)return SfntStatus::invalid_input;
@@ -57,7 +57,8 @@ SfntStatus native_script_paragraph_shape(const SfntFontLayoutMetrics& metrics,Ut
         }
         // Printable ASCII is not a control and is visible: it needs no decode.
         u32 end=at+cp.width;while(end<input.bytes){if(static_cast<u8>(input.data[end])-0x20u<0x5fu){++end;continue;}const auto next=utf8_decode_one(input.data+end,input.bytes-end);if(!next.valid)return SfntStatus::invalid_input;if(control(next.codepoint)||nonvisual(next.codepoint))break;end+=next.width;}
-        NativeAsciiLineResult line{};status=source.shape(source.context,{input.data+at,end-at},em,s.work,&line,start);if(status!=SfntStatus::ok)return status;
+        native_paragraph_line_outputs(s,shaped,work.run);
+        NativeAsciiLineResult line{};status=source.shape(source.context,{input.data+at,end-at},em,work,&line,start);if(status!=SfntStatus::ok)return status;
         status=native_paragraph_append_line(s,line,shaped);if(status!=SfntStatus::ok)return status;
         at=end;start=false;
     }

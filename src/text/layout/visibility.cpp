@@ -62,7 +62,6 @@ u32 text_hide_default_ignorables(Utf8View input,Slice<char> output) noexcept {
     if(!candidate)return 0;
     u32 previous=0,solid=0,changed=0;bool tagged=false;
     for(u32 at=0;at<input.bytes;){const auto cp=utf8_decode_one(input.data+at,input.bytes-at);if(!cp.valid||!cp.width)return changed?~0u:0;
-        // Fillers look past adjacent fillers to the jamo they join.
         const bool joins=filler(cp.codepoint);u32 next=0;
         if(joins)for(u32 ahead=at+cp.width;ahead<input.bytes;){const auto n=utf8_decode_one(input.data+ahead,input.bytes-ahead);if(!n.valid||!n.width)break;
             next=n.codepoint;if(!filler(next))break;ahead+=n.width;}

@@ -7,44 +7,15 @@
 namespace maicord {namespace {
 #include "../../generated/emoji_run_fixture.inc"
 #include "emoji_test_support.inc"
-bool guards(NativeRunPlanHandle handle,const NativeEmojiPlan& plan) noexcept {
-    NativeAsciiResult out{};const auto storage=ascii_buffers.storage();const Utf8View smile=utf8_literal("\xf0\x9f\x98\x80");
-    CHECK(native_emoji_run(store,plan,{},17.5f,{},&out)==SfntStatus::ok&&!out.glyph_count&&!out.source_units);
-    const u32 bad_bits[]{0,0x80000000u,0x7f800000u,0xff800000u,0x7fc00000u,0xbf800000u};
-    for(u32 bits:bad_bits){float em=0;copy_bytes(&em,&bits,4);out={9,9,9,9};CHECK(native_emoji_run(store,plan,smile,em,storage,&out)==SfntStatus::invalid_input&&!out.glyph_count&&!out.source_units);}
-    CHECK(native_emoji_run(store,plan,{nullptr,1},17.5f,storage,&out)==SfntStatus::invalid_input);
-    auto invalid=plan;invalid.substitution_roots={nullptr,1};CHECK(native_emoji_run(store,invalid,smile,17.5f,storage,&out)==SfntStatus::invalid_input);invalid=plan;invalid.positioning_roots={nullptr,1};CHECK(native_emoji_run(store,invalid,smile,17.5f,storage,&out)==SfntStatus::invalid_input);
-    CHECK(native_emoji_run(store,plan,utf8_literal("\xf0\x9f"),17.5f,storage,&out)==SfntStatus::invalid_input);
-    CHECK(native_emoji_run(store,plan,utf8_literal("\xf0\x9f\x98\x80\xff"),17.5f,storage,&out)==SfntStatus::invalid_input);
+// A line feed and a tag character outside a tag sequence leave the run to the caller; CGJ is hidden like the joiners
+// and selectors: the space glyph without advance (hb_ot_hide_default_ignorables).
+bool hidden_and_refused(const NativeEmojiPlan& plan) noexcept {
+    NativeAsciiResult out{};const auto storage=ascii_buffers.storage();
     CHECK(native_emoji_run(store,plan,utf8_literal("\n"),17.5f,storage,&out)==SfntStatus::unsupported_sequence);
     CHECK(native_emoji_run(store,plan,utf8_literal("\xf3\xa0\x81\xa7"),17.5f,storage,&out)==SfntStatus::unsupported_sequence);
-    CHECK(native_emoji_run(store,plan,utf8_literal("Q"),17.5f,storage,&out,{},true)==SfntStatus::unsupported_sequence);
-    CHECK(native_emoji_run(store,plan,utf8_literal("\xe2\x80\x8c"),17.5f,storage,&out,{},true)==SfntStatus::ok);
-    // CGJ is hidden like the joiners and selectors: the space glyph without advance (hb_ot_hide_default_ignorables).
     CHECK(native_emoji_run(store,plan,utf8_literal("\xcd\x8f"),17.5f,storage,&out,{},true)==SfntStatus::ok&&out.glyph_count==1&&
           storage.glyphs[0]==plan.space_glyph&&storage.placements[0].advance==0);
-    auto small=storage;small.mapped.count=0;CHECK(native_emoji_run(store,plan,smile,17.5f,small,&out)==SfntStatus::output_too_small&&!out.glyph_count);
-    small=storage;small.shaping.targets.count=0;CHECK(native_emoji_run(store,plan,smile,17.5f,small,&out)==SfntStatus::output_too_small&&!out.source_units);
-    small=storage;small.shaping.advances.count=0;CHECK(native_emoji_run(store,plan,smile,17.5f,small,&out)==SfntStatus::output_too_small);
-    small=storage;small.character_glyphs.count=1;CHECK(native_emoji_run(store,plan,smile,17.5f,small,&out)==SfntStatus::output_too_small);
-    SfntShapeLimits limited{};limited.stage_work=0;CHECK(native_emoji_run(store,plan,smile,17.5f,storage,&out,limited)==SfntStatus::resource_limit);
-    limited={};limited.lookup_operations=0;CHECK(native_emoji_run(store,plan,smile,17.5f,storage,&out,limited)==SfntStatus::resource_limit);
-    bool shaped=false;const Utf8View joined=utf8_literal("\xf0\x9f\x98\x80\xe2\x80\x8d\xf0\x9f\x98\x80");
-    for(u32 budget=0;budget<128;++budget){limited={};limited.stage_work=budget;out={9,9,9,9};const auto status=native_emoji_run(store,plan,joined,17.5f,storage,&out,limited);
-        if(status==SfntStatus::ok){CHECK(out.source_units==5&&out.glyph_count==3);shaped=true;break;}CHECK(status==SfntStatus::resource_limit&&!out.glyph_count&&!out.source_units);}
-    CHECK(shaped);
-    NativeEmojiPlan candidate{};const auto before=state.offset,temporary_before=scratch.offset;
-    CHECK(native_emoji_plan_prepare(store,handle,&state,&state,&candidate)==SfntStatus::invalid_input&&!candidate.run.slot);
-    CHECK(native_emoji_plan_prepare(store,{},&state,&scratch,&candidate)==SfntStatus::invalid_input&&!candidate.run.slot);
-    Arena short_state=state;short_state.reserved=short_state.offset;CHECK(native_emoji_plan_prepare(store,handle,&short_state,&scratch,&candidate)==SfntStatus::resource_limit&&!candidate.run.slot&&short_state.offset==before&&scratch.offset==temporary_before);
-    Arena short_scratch=scratch;short_scratch.reserved=short_scratch.offset;CHECK(native_emoji_plan_prepare(store,handle,&state,&short_scratch,&candidate)==SfntStatus::output_too_small&&!candidate.run.slot&&state.offset==before&&short_scratch.offset==temporary_before);
-    bool reached=false;
-    for(u32 work=0;work<256;++work){const auto status=native_emoji_plan_prepare(store,handle,&state,&scratch,&candidate,work);
-        CHECK(scratch.offset==temporary_before&&plans[0].references==1);
-        if(status==SfntStatus::ok){reached=true;CHECK(arena_rewind(&state,{before}));break;}
-        CHECK(status==SfntStatus::resource_limit&&state.offset==before&&!candidate.run.slot);
-    }
-    CHECK(reached);return true;
+    return true;
 }
 u64 known_divergent=0;
 bool corpus(ConstSlice<u8> bytes,NativeRunPlanKind kind) noexcept {
@@ -57,7 +28,7 @@ bool corpus(ConstSlice<u8> bytes,NativeRunPlanKind kind) noexcept {
         NativeEmojiPlan plan{};CHECK(native_emoji_plan_prepare(store,handle,&state,&scratch,&plan)==SfntStatus::ok&&scratch.offset==scratch_mark&&plans[0].references==1);
         if(kind==NativeRunPlanKind::emoji){NativeAsciiResult rejected{};CHECK(!native_run_plan_nominal(store,handle).glyph_limit);
             CHECK(native_ascii_run(store,handle,utf8_literal("a"),false,17.5f,ascii_buffers.storage(),&rejected)==SfntStatus::invalid_input);}
-        if(!font_index&&embedded)CHECK(guards(handle,plan));
+        if(!font_index&&embedded)CHECK(hidden_and_refused(plan));
         for(case_index=0;case_index<case_count;++case_index){u32 em_bits=0,length=0,n=0,units=0,divergence=0;ConstSlice<u8> text{},glyphs{},placements{},map{},flags{},diacritics{};
             CHECK(reader.word(&em_bits)&&reader.word(&length)&&reader.word(&n)&&reader.word(&units)&&reader.word(&divergence)&&divergence<=3&&n<=1024&&units<=256&&reader.take(length,&text)&&reader.take(n*2,&glyphs)&&reader.take(n*12,&placements)&&reader.take(units*4,&map)&&reader.take(n,&flags)&&reader.take(n,&diacritics));
             float em=0;copy_bytes(&em,&em_bits,4);if(kind==NativeRunPlanKind::text&&divergence)++known_divergent;

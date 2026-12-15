@@ -11,8 +11,8 @@ Unicode version or a new word list.
 The native tests (`MaiCordUnicodeTests`, `MaiCordBidiTests`,
 `MaiCordLineBreakTests`) run through the build script:
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Test -TestNames maicord_native_unicode,maicord_native_bidi,maicord_native_line_break
+```bat
+tools\build.cmd -Test -TestNames maicord_native_unicode,maicord_native_bidi,maicord_native_line_break
 ```
 
 ## Property data
@@ -40,6 +40,9 @@ spans, a 128-entry ASCII index); overlapping pages are shared, identical
 unassigned planes share one plane's top-index blocks, and the generator checked
 the reconstruction at every code point. A separate verifier compared every code
 point with the [flat XML dataset](https://www.unicode.org/Public/17.0.0/ucdxml/ucd.nounihan.flat.zip).
+When the tables inflate, `unicode.cpp` makes the top and middle levels of planes 0
+and 1 flat (32 KB: the leaf of each 8-code-point chunk, with a uniform leaf for
+each direct ID), so a lookup there reads 2 levels without a branch.
 Tables are static and allocate nothing. Enum values and layout are tied to the
 pinned data version.
 
@@ -105,9 +108,7 @@ compile time; the rest run the rules in order. The ASCII paragraph path
 (`ascii_paragraph.cpp`) applies the same rules to bytes.
 
 `MaiCordLineBreakTests` passes all 19,338 cases of LineBreakTest.txt and runs
-unit and stress checks; `maicord_native_run_plans` checks the ASCII path against
-it over every byte pair and every string of up to five bytes over the ASCII
-classes.
+unit and stress checks.
 
 ## Thai word breaking data
 
@@ -116,6 +117,13 @@ opportunities by maximal matching: each Thai run is divided into listed words
 and, where no word fits, syllables of an authored grammar, choosing the
 division with the fewest unknown syllables, then the fewest segments. Both
 tables come from open or first-party inputs only.
+
+Android builds neither table: there `native_thai_word_breaks`
+(`android/thai_word_break.cpp`) takes the breaks of the system's ICU line break
+iterator (`libicu.so`, API level 31), as every other app's text does. The shared
+driver `native_thai_system_breaks` (`thai_system_break.cpp`) hands each Thai run
+to it in windows of at most 1,024 scalars; `MaiCordThaiBreakAndroidTests` checks
+the device's ICU through it.
 
 The word list in `generated/thai_lexical_data.inc` holds every lexical ICU 78.3
 `thaidict.txt` word (Unicode License v3 and the ICU 1.8.1-57.1 license,
@@ -144,5 +152,4 @@ consonant); it reads no input data. It recognizes one syllable with one scalar o
 lookahead and ends closed, open (a following consonant may still be the final)
 or failed. The grammar is in the removed generator `thai_syllable_data.py`.
 Neither table is derived from a platform text service, and the breaks differ
-from DirectWrite's where the dictionaries or the searches do (see
-`tests/ui/text/thai_context_cases.inc`).
+from DirectWrite's where the dictionaries or the searches do.

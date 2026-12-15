@@ -22,9 +22,7 @@ constexpr UnaryPatterns unary_patterns() noexcept {
     return result;
 }
 constexpr auto unary=unary_patterns();
-inline u32 graph_rank(u64 value) noexcept {
-    return static_cast<u32>(__popcnt64(value));
-}
+inline u32 graph_rank(u64 value) noexcept { return static_cast<u32>(__popcnt64(value)); }
 u32 graph_reference(const u8* graph,u32 node,u32 at) noexcept {
     u32 value=0,shift=0;
     for(;;){const u32 byte=graph[at++];value|=(byte&127)<<shift;if(!(byte&128))break;shift+=7;}

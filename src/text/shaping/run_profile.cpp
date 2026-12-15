@@ -81,7 +81,6 @@ SfntStatus native_lookup_roots_prepare(const SfntLayout& layout,const SfntFeatur
     if(words&&!bits)return SfntStatus::output_too_small;SfntLookupPlanResult result{};
     const auto select=[&](Slice<u16> output) noexcept {return script?sfnt_alphabetic_lookup_plan(layout,variations,script,independent,{bits,words},output,&result,work):
         sfnt_common_lookup_plan(layout,variations,{bits,words},output,&result,work,independent);};
-    // The count pass reports the size; the second pass emits the stages in order.
     auto status=select({});if(status!=SfntStatus::ok&&status!=SfntStatus::output_too_small)return status;
     auto* indices=result.lookup_count?arena_allocate<u16>(&state,result.lookup_count):nullptr;if(result.lookup_count&&!indices)return SfntStatus::resource_limit;
     status=select({indices,result.lookup_count});

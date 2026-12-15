@@ -17,8 +17,8 @@ inline float text_whole_pixels(float pixels) noexcept {
 // .24 em above the baseline instead, which sits within a few hundredths of an em of the ink centre of Latin UI faces
 // (half their x-height, .25 to .27 em), and sized in ems so every font size and UI scale gets the same proportions.
 inline constexpr float kTextPillCentre = .24f;
-// A mention in running text (it must not touch the pill of the next wrapped line, whose line pitch is about 1.33 em)
-// and a command option or game chip in the composer (a bordered box with room around the text).
+// A mention in running text (taller than a wrapped line's pitch of about 1.33 em: the message renderer cuts it to its
+// line box) and a command option or game chip in the composer (a bordered box with room around the text).
 inline constexpr float kTextInlinePillHeight = 1.4f;
 inline constexpr float kTextChipPillHeight = 1.6f;
 

@@ -15,10 +15,14 @@ SfntStatus native_unicode_line_geometry(const SfntFontLayoutMetrics&,const Utf8V
 // only on success.
 SfntStatus native_finish_line(const NativeRunPlanStore&,NativeRunPlanHandle,const Utf8View&,float em,const NativeAsciiLineStorage&,
     NativeAsciiLineResult& line,NativeAsciiLineResult* output,float trailing_spacing,bool rtl,NativeLineText) noexcept;
-// Paragraph assembly shared by the ASCII, alphabetic and emoji frontends. A
-// control item (tab, newline, nonvisual) of `units` source units becomes one
-// glyphless cluster; a shaped line (in s.work) is appended with its glyphs,
-// source map and clusters. Both advance `shaped`.
+// Paragraph assembly shared by the paragraph frontends. A control item (tab,
+// newline, nonvisual) of `units` source units becomes one glyphless cluster.
+// A printable segment is shaped into a copy of s.work whose run outputs
+// native_paragraph_line_outputs points at the paragraph arrays after the
+// glyphs and source units already appended: the run publishes straight into
+// the paragraph. native_paragraph_append_line then adds its clusters and makes
+// its source map paragraph-relative. Both advance `shaped`.
 SfntStatus native_paragraph_append_control(const NativeAsciiParagraphStorage&,NativeParagraphShape&,u32 units,u32 flags) noexcept;
+void native_paragraph_line_outputs(const NativeAsciiParagraphStorage&,const NativeParagraphShape&,NativeAsciiStorage& run) noexcept;
 SfntStatus native_paragraph_append_line(const NativeAsciiParagraphStorage&,const NativeAsciiLineResult&,NativeParagraphShape&) noexcept;
 }

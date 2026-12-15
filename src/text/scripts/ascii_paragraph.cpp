@@ -114,7 +114,7 @@ SfntStatus native_ascii_paragraph_shape(const NativeRunPlanStore& store,NativeRu
     if((input.bytes&&!input.data)||(s.source_glyphs.count&&!s.source_glyphs.data)||(s.clusters.count&&!s.clusters.data)||
        (s.glyphs.count&&!s.glyphs.data)||(s.placements.count&&!s.placements.data))return SfntStatus::invalid_input;
     for(u32 i=0;i<input.bytes;++i){const u8 c=static_cast<u8>(input.data[i]);if((c<32&&c!=9&&c!=10&&c!=13)||c>126)return SfntStatus::unsupported_sequence;}
-    NativeParagraphShape shaped{};const auto* metrics=native_run_plan_metrics(store,plan);if(!metrics)return SfntStatus::invalid_input;
+    NativeParagraphShape shaped{};const auto* metrics=native_run_plan_metrics(store,plan);if(!metrics)return SfntStatus::invalid_input;auto work=s.work;
     auto status=sfnt_single_font_line(*metrics,em,&shaped.vertical);if(status!=SfntStatus::ok)return status;
     for(u32 at=0;at<input.bytes;){
         if(input.data[at]=='\r'||input.data[at]=='\n'||input.data[at]=='\t'){
@@ -123,7 +123,8 @@ SfntStatus native_ascii_paragraph_shape(const NativeRunPlanStore& store,NativeRu
             at+=count;continue;
         }
         u32 end=at;while(end<input.bytes&&input.data[end]>=32)++end;
-        NativeAsciiLineResult line{};status=native_ascii_line(store,plan,{input.data+at,end-at},independent,em,s.work,&line,trailing_spacing);if(status!=SfntStatus::ok)return status;
+        native_paragraph_line_outputs(s,shaped,work.run);
+        NativeAsciiLineResult line{};status=native_ascii_line(store,plan,{input.data+at,end-at},independent,em,work,&line,trailing_spacing);if(status!=SfntStatus::ok)return status;
         status=native_paragraph_append_line(s,line,shaped);if(status!=SfntStatus::ok)return status;
         at=end;
     }
@@ -177,7 +178,6 @@ SfntStatus paragraph_layout(const NativeParagraphShape& shape,ConstSlice<NativeP
             if(lines.data){if(layout.line_count==lines.count)return SfntStatus::output_too_small;lines[layout.line_count]={static_cast<u16>(layout.run_count),0,top,0,0};}
             ++layout.line_count;start=end;continue;
         }
-        // Line metrics sum cluster widths left to right, as the clusters are placed.
         const float baseline=layout_add(top,line_baseline);float metric=0,ink_metric=0,x=0;
         u32 trailing=end;while(trailing>start&&(sink.trailing_reset.count?sink.trailing_reset[trailing-1]!=0:(clusters[trailing-1].flags&(native_paragraph_space|native_paragraph_newline|native_paragraph_crlf_prefix))!=0))--trailing;
         u32 at=start;

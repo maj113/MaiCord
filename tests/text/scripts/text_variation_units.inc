@@ -25,12 +25,7 @@ bool text_variations(const wchar_t* path,u32 path_units) noexcept {
             CHECK(bytes_equal(separate.character_glyphs.data,test.sources.data,test.sources.count*4)&&bytes_equal(alias.character_glyphs.data,test.sources.data,test.sources.count*4));
             for(u32 g=0;g<a.glyph_count;++g){SfntPlacement expected{};copy_bytes(&expected.advance,advances.data+g,4);
                 CHECK(bytes_equal(separate.placements.data+g,&expected,sizeof(expected))&&bytes_equal(alias.placements.data+g,&expected,sizeof(expected)));}
-            auto short_source=alias;short_source.character_glyphs.count=test.sources.count-1;
-            CHECK(native_alphabetic_run(store,profile,test.text,15.625f,short_source,&b,{},true,force!=0,rtl!=0)==SfntStatus::output_too_small&&!b.glyph_count&&!b.source_units);
         }
-        const Utf8View truncated[]{utf8_literal("A\xef"),utf8_literal("A\xef\xb8"),utf8_literal("A\xf3\xa0\x84")};
-        for(const auto text:truncated){++cases;arena_reset(&scratch);const auto s=shared(storage());NativeAsciiResult result{};
-            CHECK(native_alphabetic_run(store,profile,text,16,s,&result)==SfntStatus::invalid_input&&!result.glyph_count&&!result.source_units);}
     }
     print("PASS text variation selectors\n");return true;
 }

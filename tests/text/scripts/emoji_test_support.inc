@@ -1,7 +1,6 @@
 // Shared first-party emoji test storage, font ownership and diagnostics.
 u32 checks=0,case_index=0,font_index=0,cases=0,runs=0,rejected_fonts=0,nominal_runs=0,proof_fallbacks=0;
-void print(const char* s) noexcept {u32 length=0;while(s[length])++length;DWORD written=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),s,length,&written,nullptr);}
-void number(u64 value) noexcept {char s[32];u32 count=0;do{s[count++]=static_cast<char>('0'+value%10);value/=10;}while(value);for(u32 i=0;i<count/2;++i){const auto c=s[i];s[i]=s[count-1-i];s[count-1-i]=c;}s[count]=0;print(s);}
+constexpr auto& print=test_write_text;constexpr auto& number=test_write_u64;
 bool check(bool value,u32 line) noexcept {++checks;if(value)return true;print("FAIL line=");number(line);print(" font=");number(font_index);print(" case=");number(case_index);print("\n");return false;}
 #define CHECK(v) do{if(!check((v),__LINE__))return false;}while(false)
 bool equal(u32 actual,u32 expected,u32 line) noexcept {if(actual==expected)return true;print("actual=");number(actual);print(" expected=");number(expected);print(" ");return check(false,line);}

@@ -52,5 +52,5 @@ transformations and final SHA-256 digests are in [sources.json](sources.json).
   Devanagari is dropped) and renamed `MaiCord Teko` with Regular style flags and
   weight 400, so the formats find it as the other single-face families.
 
-CMake copies this directory beside the client and the Windows UI probes and text tests that read it
-(`maicord_copy_fonts`). Keep it next to the executable.
+The build (the `copy` statements of `rules/client.txt`) copies the fonts and their OFL texts into `fonts/` beside the
+client and the tests that read them. Keep them next to the executable.

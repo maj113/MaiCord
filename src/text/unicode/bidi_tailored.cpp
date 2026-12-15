@@ -13,9 +13,7 @@ Content content(ConstSlice<UnicodeBidiCell> cells,ConstSlice<u32> order,u32 firs
     }
     return result;
 }
-inline B context(B type) noexcept {
-    return type==B::an?B::r:type;
-}
+inline B context(B type) noexcept { return type==B::an?B::r:type; }
 // The opener of a matched pair at order position i. Matching links an ON bracket to its partner's position, and
 // only isolate controls (never ON) keep other links: an opener links forward, a closer back.
 inline bool paired_open(const UnicodeBidiCell& cell,u32 i) noexcept {
@@ -53,7 +51,7 @@ void terminator_context(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order) noex
 }
 void bidi_tailored_brackets(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,
                                     B sos,B eos,B embedding_direction) noexcept {
-    struct Open {u32 paired,position;};Open stack[61];u32 depth=0;
+    struct Open {u32 paired,position;};Open stack[61];u32 depth=0;bool paired=false;
     for(u32 i=0;i<order.count;++i) {
         auto& cell=cells[order[i]];if(cell.resolved!=B::on)continue;
         cell.link=none;const auto bracket=unicode_bidi_bracket(cell.scalar);
@@ -61,10 +59,12 @@ void bidi_tailored_brackets(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,
             if(depth<61)stack[depth++]={bracket.paired,i};
         } else if(bracket.type==UnicodeBracketType::close) {
             for(u32 j=depth;j>0;--j)if(stack[j-1].paired==cell.scalar) {
-                cells[order[stack[j-1].position]].link=i;cell.link=stack[j-1].position;depth=j-1;break;
+                cells[order[stack[j-1].position]].link=i;cell.link=stack[j-1].position;depth=j-1;paired=true;break;
             }
         }
     }
+    // The passes below only resolve matched pairs.
+    if(!paired)return;
     // Resolve pairs containing the embedding direction before consulting the
     // context of opposite-only pairs. A later mixed pair can therefore supply
     // context to an earlier pair without a speculative backward repair pass.

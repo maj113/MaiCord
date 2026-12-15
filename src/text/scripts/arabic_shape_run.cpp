@@ -23,7 +23,7 @@ SfntStatus finish_controls(void* opaque,Slice<SfntComponentGlyph> glyphs,Slice<u
 }
 // A ligature keeps its first component's mask and a decomposition its input's (HarfBuzz), not the component forest's
 // preserved forms.
-SfntStatus first_component_masks(void*,SfntGlyphBuffer*,SfntComponentForest* forest,u64) noexcept {
+SfntStatus first_component_masks(SfntGlyphBuffer*,SfntComponentForest* forest,u64) noexcept {
     forest->preserve_forms=false;return SfntStatus::ok;
 }
 }
@@ -65,8 +65,7 @@ SfntStatus sfnt_arabic_shape_run(const SfntShapePlan& plan,const SfntCmap& cmap,
         for(u32 i=0;i<input.count;++i){expanded[i+1]=input[order[i]];expanded[i+1].source=input[i].source;}
         input={expanded,static_cast<u32>(count)};reset_value(&order);
     }
-    static constexpr SfntShapeInputPolicy masks{nullptr,first_component_masks};
-    const auto shaped=sfnt_shape_run(plan,input,units,boundaries,true,em,storage,result,limits,steps,order,glyph_policy,&masks);
+    const auto shaped=sfnt_shape_run(plan,input,units,boundaries,true,em,storage,result,limits,steps,order,glyph_policy,first_component_masks);
     if(shaped==SfntStatus::ok&&controls)for(u32 i=0;i<result->glyph_count;++i)if(storage.glyphs[i].glyph.reserved&1){storage.glyphs[i].glyph.glyph=policy.space;storage.placements[i].advance_offset=0;}
     return shaped;
 }

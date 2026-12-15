@@ -14,4 +14,6 @@ struct UnicodeGraphemeState {
 static_assert(sizeof(UnicodeGraphemeState)==3);
 // The scalar must be a valid Unicode scalar value, as a UTF decoder yields it.
 bool unicode_grapheme_boundary(UnicodeGraphemeState& state,u32 scalar) noexcept;
+// The same step from the scalar's property record, for a caller that already looked the record up.
+bool unicode_grapheme_boundary(UnicodeGraphemeState& state,const UnicodeProperties& properties) noexcept;
 } // namespace maicord
