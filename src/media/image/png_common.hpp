@@ -29,9 +29,7 @@ inline constexpr u32 kChunkCicp = png_chunk_type('c', 'I', 'C', 'P');
 
 constexpr bool png_chunk_type_valid(const u8* type) noexcept {
     for (u32 index = 0; index < 4; ++index) {
-        if (static_cast<u32>(type[index] | 0x20u) - 'a' >= 26u) {
-            return false;
-        }
+        if (static_cast<u32>(type[index] | 0x20u) - 'a' >= 26u) return false;
     }
     return true;
 }
@@ -40,6 +38,17 @@ constexpr bool png_color_metadata_chunk(u32 type) noexcept {
     return type == kChunkSrgb || type == kChunkGama || type == kChunkChrm || type == kChunkIccp ||
            type == kChunkCicp;
 }
+
+enum class PngError : u8;
+struct PngChunk {
+    const u8* type_bytes;
+    const u8* data;
+    u32 type, length, next;
+};
+// The chunk at `cursor` (before the end) of the `bytes` of `encoded`, and the offset after its CRC. Fails, in this
+// order, with truncated (the chunk does not fit), chunk_type (a type byte is no letter or, with `reserved`, the
+// third has its reserved bit) and chunk_crc; ApngError has the same values for these.
+PngError png_chunk_read(const u8* encoded, u32 bytes, u32 cursor, bool reserved, PngChunk* chunk) noexcept;
 
 struct PngImage;
 // Channel count of a colour type; false when the bit depth is not allowed for it.

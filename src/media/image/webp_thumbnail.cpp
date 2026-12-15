@@ -16,7 +16,7 @@ constexpr u32 kWork = 32; // work-buffer stride
 // Signed offsets: the row above and the left column precede dst.
 constexpr i32 kStride = static_cast<i32>(kWork);
 
-// ---- Inverse transform (section 14.3) ---------------------------------------
+// Inverse transform (section 14.3)
 // 32-bit lanes, so every product wraps exactly as the scalar form's does. The
 // first pass runs the four columns at once; after a transpose the second pass
 // runs the four rows at once.
@@ -61,8 +61,7 @@ __declspec(noinline) void add_transform(__m128i low, __m128i high, u8* dst) noex
     transpose4(t);
     transform_pass(t, _mm_set1_epi32(4), m);
     transpose4(m);
-    for (u32 i = 0; i < 4; ++i)
-        m[i] = _mm_srai_epi32(m[i], 3);
+    for (u32 i = 0; i < 4; ++i) m[i] = _mm_srai_epi32(m[i], 3);
     const __m128i rows01 = _mm_packs_epi32(m[0], m[1]), rows23 = _mm_packs_epi32(m[2], m[3]);
     const __m128i pixels01 = _mm_cvtepu8_epi16(_mm_unpacklo_epi32(_mm_loadu_si32(dst), _mm_loadu_si32(dst + kWork)));
     const __m128i pixels23 = _mm_cvtepu8_epi16(
@@ -81,29 +80,23 @@ __forceinline void add_residual(const i16* in, u8* dst) noexcept {
     const __m128i high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + 8));
     const __m128i zero = _mm_setzero_si128();
     const __m128i acs = _mm_or_si128(_mm_blend_epi16(low, zero, 1), high);
-    if (_mm_movemask_epi8(_mm_cmpeq_epi8(acs, zero)) != 0xFFFF)
-        add_transform(low, high, dst);
-    else if (in[0] != 0)
-        add_dc(in[0], dst);
+    if (_mm_movemask_epi8(_mm_cmpeq_epi8(acs, zero)) != 0xFFFF) add_transform(low, high, dst);
+    else if (in[0] != 0) add_dc(in[0], dst);
 }
 
-// ---- Intra prediction (section 12) ------------------------------------------
+// Intra prediction (section 12)
 // dst points at the block's first pixel; dst[-kWork..] is the row above
 // (including four above-right samples), dst[-1 + k * kWork] the left column.
 // size is 4, 8 or 16: one store per row.
 __forceinline void store_row(u8* row, u32 size, __m128i value) noexcept {
-    if (size == 16)
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(row), value);
-    else if (size == 8)
-        _mm_storel_epi64(reinterpret_cast<__m128i*>(row), value);
-    else
-        _mm_storeu_si32(row, value);
+    if (size == 16) _mm_storeu_si128(reinterpret_cast<__m128i*>(row), value);
+    else if (size == 8) _mm_storel_epi64(reinterpret_cast<__m128i*>(row), value);
+    else _mm_storeu_si32(row, value);
 }
 void fill(u8* dst, u32 size, u8 value) noexcept {
     const __m128i pattern = _mm_set1_epi8(static_cast<char>(value));
 #pragma clang loop unroll(disable)
-    for (u32 y = 0; y < size; ++y)
-        store_row(dst + y * kWork, size, pattern);
+    for (u32 y = 0; y < size; ++y) store_row(dst + y * kWork, size, pattern);
 }
 // size is 8 or 16.
 void predict_dc(u8* dst, u32 size, bool top, bool left) noexcept {
@@ -117,8 +110,7 @@ void predict_dc(u8* dst, u32 size, bool top, bool left) noexcept {
     }
     if (left) {
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 i = 0; i < size; ++i)
-            sum += dst[static_cast<i32>(i) * kStride - 1];
+        for (u32 i = 0; i < size; ++i) sum += dst[static_cast<i32>(i) * kStride - 1];
     }
     const u32 shift = size == 16 ? 4 : 3;
     const u8 value = top && left ? static_cast<u8>((sum + size) >> (shift + 1))
@@ -143,8 +135,7 @@ void predict_true_motion(u8* dst, u32 size) noexcept {
 void predict_vertical(u8* dst, u32 size) noexcept {
     const __m128i above = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst - kStride));
 #pragma clang loop unroll(disable)
-    for (u32 y = 0; y < size; ++y)
-        store_row(dst + y * kWork, size, above);
+    for (u32 y = 0; y < size; ++y) store_row(dst + y * kWork, size, above);
 }
 void predict_horizontal(u8* dst, u32 size) noexcept {
 #pragma clang loop unroll(disable)
@@ -182,8 +173,7 @@ void predict_subblock(u8* dst, Vp8SubblockMode mode) noexcept {
     const u32 I = dst[-1], J = dst[kStride - 1], K = dst[2 * kStride - 1], L = dst[3 * kStride - 1];
     if (mode == Vp8SubblockMode::dc)
         return fill(dst, 4, static_cast<u8>((top[0] + top[1] + top[2] + top[3] + I + J + K + L + 4) >> 3));
-    if (mode == Vp8SubblockMode::true_motion)
-        return predict_true_motion(dst, 4);
+    if (mode == Vp8SubblockMode::true_motion) return predict_true_motion(dst, 4);
     // Scalar loads build the edge: a 16-byte load across the corner would wait for the stores that wrote it.
     const u64 above = byte_load_le64(top);
     const u64 low = L * 0x010101ull | u64{K} << 24 | u64{J} << 32 | u64{I} << 40 | u64{top[-1]} << 48 | above << 56;
@@ -206,7 +196,7 @@ void predict_subblock(u8* dst, Vp8SubblockMode mode) noexcept {
     _mm_storeu_si32(dst + 3 * kWork, _mm_srli_si128(pixels, 12));
 }
 
-// ---- Loop filter (section 15) ------------------------------------------------
+// Loop filter (section 15)
 // Edge positions run in SIMD lanes, the eight pixels p3..p0, q0..q3 across the
 // edge in vector v[0..7]; the arithmetic is exact in 16-bit lanes (clip8 is
 // the saturating pack at the end).
@@ -289,8 +279,7 @@ MAICORD_HASWELL __forceinline void filter_lanes(__m256i* v, const EdgeLimits& li
 template <EdgeFilter Filter>
 MAICORD_HASWELL __declspec(noinline) void filter_bytes(__m128i* v, const EdgeLimits& limits) noexcept {
     __m256i lanes[8];
-    for (u32 i = 0; i < 8; ++i)
-        lanes[i] = _mm256_cvtepu8_epi16(v[i]);
+    for (u32 i = 0; i < 8; ++i) lanes[i] = _mm256_cvtepu8_epi16(v[i]);
     filter_lanes<Filter>(lanes, limits);
     // The pack works in each 128-bit half: quadwords 0 and 2 hold the sixteen bytes.
     for (u32 i = 1; i < 7; ++i)
@@ -308,8 +297,7 @@ __declspec(noinline) void filter_rows(FilterBytes filter, u8* p, i32 stride, con
     for (i32 i = 0; i < 8; ++i)
         v[i] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + (i - 4) * stride));
     filter(v, limits);
-    for (i32 i = 1; i < 7; ++i)
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(p + (i - 4) * stride), v[i]);
+    for (i32 i = 1; i < 7; ++i) _mm_storeu_si128(reinterpret_cast<__m128i*>(p + (i - 4) * stride), v[i]);
 }
 __declspec(noinline) void filter_chroma_rows(FilterBytes filter, u8* u, u8* v_plane, i32 stride,
                                              const EdgeLimits& limits) noexcept {
@@ -331,11 +319,9 @@ __declspec(noinline) void filter_columns(FilterBytes filter, u8* first, u8* seco
                                          const EdgeLimits& limits) noexcept {
     const auto row = [&](u32 i) noexcept { return (i < 8 ? first : second) + (i & 7u) * stride - 4; };
     __m128i r[16];
-    for (u32 i = 0; i < 16; ++i)
-        r[i] = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(row(i)));
+    for (u32 i = 0; i < 16; ++i) r[i] = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(row(i)));
     __m128i t[8];
-    for (u32 i = 0; i < 8; ++i)
-        t[i] = _mm_unpacklo_epi8(r[2 * i], r[2 * i + 1]);
+    for (u32 i = 0; i < 8; ++i) t[i] = _mm_unpacklo_epi8(r[2 * i], r[2 * i + 1]);
     __m128i s[8];
     for (u32 i = 0; i < 4; ++i) {
         s[2 * i] = _mm_unpacklo_epi16(t[2 * i], t[2 * i + 1]);
@@ -376,10 +362,7 @@ struct FilterStrength {
     i32 hev;
 };
 
-// ---- Container -----------------------------------------------------------
-inline u32 padded(u32 bytes) noexcept {
-    return bytes + (bytes & 1u);
-}
+inline u32 padded(u32 bytes) noexcept { return bytes + (bytes & 1u); }
 
 struct Workspace {
     Vp8ControlHeader* header;
@@ -406,9 +389,7 @@ struct Workspace {
 // fancy upsampling of luma line 9 already needs chroma line 5).
 inline constexpr u32 kPendingLuma = 7, kPendingChroma = 4;
 
-inline u64 align16(u64 value) noexcept {
-    return (value + 15u) & ~15ull;
-}
+inline u64 align16(u64 value) noexcept { return (value + 15u) & ~15ull; }
 Workspace carve(u8* base, u32 width, bool filtered_alpha) noexcept {
     const u32 columns = (width + 15u) / 16u;
     const u64 w16 = columns * 16ull, w8 = columns * 8ull;
@@ -575,8 +556,7 @@ bool emit(Decoder* d, u32 mb_y) noexcept {
     }
     u8* out = d->w.rgba;
     convert_row(luma, d->w.upsampled_u, d->w.upsampled_v, alpha, d->width, out);
-    if (!d->sink(d->context, y, out))
-        return false;
+    if (!d->sink(d->context, y, out)) return false;
     ++d->emitted;
     return true;
 }
@@ -587,14 +567,11 @@ void reconstruct_macroblock(Decoder* d, u32 mb_x, u32 mb_y, u8 (*work_y)[kWork],
     const auto& residual = d->w.coefficients[mb_x];
     // Left column: the previous macroblock's right column (unfiltered), or 129.
     if (mb_x == 0) {
-        for (u32 j = 1; j <= 16; ++j)
-            work_y[j][0] = 129;
-        for (u32 j = 1; j <= 8; ++j)
-            work_u[j][0] = work_v[j][0] = 129;
+        for (u32 j = 1; j <= 16; ++j) work_y[j][0] = 129;
+        for (u32 j = 1; j <= 8; ++j) work_u[j][0] = work_v[j][0] = 129;
         work_y[0][0] = work_u[0][0] = work_v[0][0] = mb_y ? 129 : 127;
     } else {
-        for (u32 j = 0; j <= 16; ++j)
-            work_y[j][0] = work_y[j][16];
+        for (u32 j = 0; j <= 16; ++j) work_y[j][0] = work_y[j][16];
         for (u32 j = 0; j <= 8; ++j) {
             work_u[j][0] = work_u[j][8];
             work_v[j][0] = work_v[j][8];
@@ -602,18 +579,15 @@ void reconstruct_macroblock(Decoder* d, u32 mb_x, u32 mb_y, u8 (*work_y)[kWork],
     }
     // Top row and above-right samples: the unfiltered row above, or 127.
     if (mb_y == 0) {
-        for (u32 i = 1; i <= 20; ++i)
-            work_y[0][i] = 127;
-        for (u32 i = 1; i <= 8; ++i)
-            work_u[0][i] = work_v[0][i] = 127;
+        for (u32 i = 1; i <= 20; ++i) work_y[0][i] = 127;
+        for (u32 i = 1; i <= 8; ++i) work_u[0][i] = work_v[0][i] = 127;
     } else {
         copy_bytes(&work_y[0][1], d->w.top_y + mb_x * 16u, 20);
         copy_bytes(&work_u[0][1], d->w.top_u + mb_x * 8u, 8);
         copy_bytes(&work_v[0][1], d->w.top_v + mb_x * 8u, 8);
     }
     // The right subblock column reuses the macroblock's above-right samples.
-    for (u32 row = 4; row <= 12; row += 4)
-        copy_bytes(&work_y[row][17], &work_y[0][17], 4);
+    for (u32 row = 4; row <= 12; row += 4) copy_bytes(&work_y[row][17], &work_y[0][17], 4);
     u8* y_origin = &work_y[1][1];
     if (mode.luma == Vp8IntraMode::subblocks) {
 #pragma clang loop unroll(disable)
@@ -638,8 +612,7 @@ void reconstruct_macroblock(Decoder* d, u32 mb_x, u32 mb_y, u8 (*work_y)[kWork],
         }
     }
     u8* y_row = d->w.y + static_cast<usize>(kPendingLuma) * d->w16 + mb_x * 16u;
-    for (u32 j = 0; j < 16; ++j)
-        copy_bytes(y_row + static_cast<usize>(j) * d->w16, &work_y[1 + j][1], 16);
+    for (u32 j = 0; j < 16; ++j) copy_bytes(y_row + static_cast<usize>(j) * d->w16, &work_y[1 + j][1], 16);
     u8* u_row = d->w.u + static_cast<usize>(kPendingChroma) * d->w8 + mb_x * 8u;
     u8* v_row = d->w.v + static_cast<usize>(kPendingChroma) * d->w8 + mb_x * 8u;
     for (u32 j = 0; j < 8; ++j) {
@@ -654,21 +627,18 @@ void filter_row(Decoder* d, u32 mb_y, const FilterStrength (*strengths)[2], bool
         const auto& mode = d->w.modes[mb_x];
         const bool i4 = mode.luma == Vp8IntraMode::subblocks;
         const auto& strength = strengths[mode.segment_id & 3u][i4 ? 1 : 0];
-        if (!strength.limit)
-            continue;
+        if (!strength.limit) continue;
         // Inner edges are skipped only for coefficient-free whole-block modes.
         const bool inner = i4 || d->w.coefficients[mb_x].has_coefficients;
         u8* y = d->w.y + static_cast<usize>(kPendingLuma) * d->w16 + mb_x * 16u;
         const EdgeLimits macroblock = edge_limits(strength.limit + 4, strength.interior, strength.hev);
         const EdgeLimits interior = edge_limits(strength.limit, strength.interior, strength.hev);
         if (simple) {
-            if (mb_x > 0)
-                filter_columns(filter_bytes<EdgeFilter::simple>, y, y + 8 * ys, ys, macroblock);
+            if (mb_x > 0) filter_columns(filter_bytes<EdgeFilter::simple>, y, y + 8 * ys, ys, macroblock);
             if (inner)
                 for (u32 k = 4; k < 16; k += 4)
                     filter_columns(filter_bytes<EdgeFilter::simple>, y + k, y + k + 8 * ys, ys, interior);
-            if (mb_y > 0)
-                filter_rows(filter_bytes<EdgeFilter::simple>, y, ys, macroblock);
+            if (mb_y > 0) filter_rows(filter_bytes<EdgeFilter::simple>, y, ys, macroblock);
             if (inner)
                 for (u32 k = 4; k < 16; k += 4)
                     filter_rows(filter_bytes<EdgeFilter::simple>, y + k * d->w16, ys, interior);
@@ -714,24 +684,19 @@ WebpThumbnailError webp_thumbnail_parse(ConstSlice<u8> encoded, WebpThumbnailLay
     for (u64 at = 12; at + 8 <= riff_end;) {
         const u32 type = byte_load_le32(encoded.data + at);
         const u32 bytes = byte_load_le32(encoded.data + at + 4);
-        if (bytes > riff_end - at - 8)
-            return WebpThumbnailError::container;
+        if (bytes > riff_end - at - 8) return WebpThumbnailError::container;
         const ConstSlice<u8> payload{encoded.data + at + 8, bytes};
-        if (type == byte_fourcc_le('V', 'P', '8', 'L'))
-            return WebpThumbnailError::unsupported_lossless;
+        if (type == byte_fourcc_le('V', 'P', '8', 'L')) return WebpThumbnailError::unsupported_lossless;
         if (type == byte_fourcc_le('A', 'N', 'I', 'M') || type == byte_fourcc_le('A', 'N', 'M', 'F'))
             return WebpThumbnailError::unsupported_animation;
         if (type == byte_fourcc_le('V', 'P', '8', 'X')) {
-            if (bytes < 10 || at != 12)
-                return WebpThumbnailError::container;
-            if (payload[0] & 0x02u)
-                return WebpThumbnailError::unsupported_animation;
+            if (bytes < 10 || at != 12) return WebpThumbnailError::container;
+            if (payload[0] & 0x02u) return WebpThumbnailError::unsupported_animation;
             extended = true;
             canvas_width = 1u + byte_load_le24(payload.data + 4);
             canvas_height = 1u + byte_load_le24(payload.data + 7);
         } else if (type == byte_fourcc_le('A', 'L', 'P', 'H')) {
-            if (!extended || !bytes)
-                return WebpThumbnailError::container;
+            if (!extended || !bytes) return WebpThumbnailError::container;
             alph = payload;
         } else if (type == byte_fourcc_le('V', 'P', '8', ' ')) {
             layout->vp8 = payload;
@@ -739,8 +704,7 @@ WebpThumbnailError webp_thumbnail_parse(ConstSlice<u8> encoded, WebpThumbnailLay
         }
         at += 8ull + padded(bytes);
     }
-    if (!layout->vp8.data)
-        return WebpThumbnailError::container;
+    if (!layout->vp8.data) return WebpThumbnailError::container;
     Vp8Keyframe frame{};
     if (!vp8_parse_keyframe_bounded(layout->vp8, kWebpThumbnailEncodedMaximumBytes, &frame).ok())
         return WebpThumbnailError::vp8_header;
@@ -751,10 +715,8 @@ WebpThumbnailError webp_thumbnail_parse(ConstSlice<u8> encoded, WebpThumbnailLay
     if (alph.data) {
         // Header byte: compression (bits 0-1), filter (2-3), preprocessing.
         const u8 info = alph[0];
-        if ((info & 3u) == 1u)
-            layout->alpha_chunk = alph;
-        else if ((info & 3u) != 0)
-            return WebpThumbnailError::unsupported_alpha;
+        if ((info & 3u) == 1u) layout->alpha_chunk = alph;
+        else if ((info & 3u) != 0) return WebpThumbnailError::unsupported_alpha;
         else if (alph.count - 1u < static_cast<u64>(frame.width) * frame.height)
             return WebpThumbnailError::container;
         if (!layout->alpha_chunk.data) {
@@ -763,8 +725,7 @@ WebpThumbnailError webp_thumbnail_parse(ConstSlice<u8> encoded, WebpThumbnailLay
         }
     }
     const u64 bytes = carve(nullptr, frame.width, layout->alpha.data && layout->alpha_filter).bytes;
-    if (bytes > 0x7FFFFFFFull)
-        return WebpThumbnailError::workspace;
+    if (bytes > 0x7FFFFFFFull) return WebpThumbnailError::workspace;
     layout->workspace_bytes = static_cast<u32>(bytes);
     return WebpThumbnailError::none;
 }
@@ -808,27 +769,22 @@ WebpThumbnailError webp_thumbnail_decode(const WebpThumbnailLayout& layout, Slic
         i32 base = filter.level;
         if (header.segmentation.enabled) {
             base = header.segmentation.filter_strength[s];
-            if (!header.segmentation.absolute_delta)
-                base += filter.level;
+            if (!header.segmentation.absolute_delta) base += filter.level;
         }
         for (u32 i4 = 0; i4 < 2; ++i4) {
             i32 level = base;
             if (filter.use_delta) {
                 level += filter.reference_delta[0];
-                if (i4)
-                    level += filter.mode_delta[0];
+                if (i4) level += filter.mode_delta[0];
             }
             level = level < 0 ? 0 : level > 63 ? 63 : level;
-            if (!level)
-                continue;
+            if (!level) continue;
             i32 interior = level;
             if (filter.sharpness > 0) {
                 interior >>= filter.sharpness > 4 ? 2 : 1;
-                if (interior > 9 - filter.sharpness)
-                    interior = 9 - filter.sharpness;
+                if (interior > 9 - filter.sharpness) interior = 9 - filter.sharpness;
             }
-            if (interior < 1)
-                interior = 1;
+            if (interior < 1) interior = 1;
             strengths[s][i4] = {2 * level + interior, interior, level >= 40 ? 2 : level >= 15 ? 1 : 0};
         }
     }
@@ -850,15 +806,13 @@ WebpThumbnailError webp_thumbnail_decode(const WebpThumbnailLayout& layout, Slic
         byte_store_le32(d.w.top_y + d.w16, d.w.top_y[d.w16 - 1] * 0x01010101u);
         copy_bytes(d.w.top_u, d.w.u + (kPendingChroma + 7) * c_line, d.w8);
         copy_bytes(d.w.top_v, d.w.v + (kPendingChroma + 7) * c_line, d.w8);
-        if (filtered)
-            filter_row(&d, mb_y, strengths, filter.simple != 0);
+        if (filtered) filter_row(&d, mb_y, strengths, filter.simple != 0);
         const bool last = mb_y + 1 == parser.rows;
         // The pending lines of the row above are final now; then this row's
         // final lines (all of them for the last row).
         const u32 through = last ? 16u * (mb_y + 1u) : 16u * mb_y + 16u - kPendingLuma;
         while (d.emitted < through && d.emitted < d.height)
-            if (!emit(&d, mb_y))
-                return WebpThumbnailError::sink;
+            if (!emit(&d, mb_y)) return WebpThumbnailError::sink;
         if (!last) {
             // Keep this row's lines 9..15 and chroma 4..7 for the next row.
             copy_bytes(d.w.y, d.w.y + 16 * y_line, static_cast<u32>(kPendingLuma * y_line));

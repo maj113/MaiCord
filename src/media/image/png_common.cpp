@@ -1,5 +1,6 @@
 #include "png_common.hpp"
 
+#include "maicord/core/crc32.hpp"
 #include "maicord/media/image/png.hpp"
 
 #include "maicord/sys/simd.hpp"
@@ -7,25 +8,37 @@
 
 namespace maicord {
 
+// Once per chunk, before any decode: compiled for size.
+__attribute__((minsize)) PngError png_chunk_read(const u8* encoded, u32 bytes, u32 cursor, bool reserved,
+                                                 PngChunk* chunk) noexcept {
+    if (bytes - cursor < 12) return PngError::truncated;
+    const u32 length = byte_load_be32(encoded + cursor);
+    const u64 next = static_cast<u64>(cursor) + 12u + length;
+    if (length > 0x7FFFFFFFu || next > bytes) return PngError::truncated;
+    const u8* type_bytes = encoded + cursor + 4;
+    if (!png_chunk_type_valid(type_bytes) || (reserved && (type_bytes[2] & 0x20u) != 0))
+        return PngError::chunk_type;
+    const u8* data = type_bytes + 4;
+    if (crc32_extend(0, type_bytes, length + 4) != byte_load_be32(data + length))
+        return PngError::chunk_crc;
+    *chunk = {type_bytes, data, byte_load_be32(type_bytes), length, static_cast<u32>(next)};
+    return PngError::none;
+}
+
 bool png_format_channels(u8 color_type, u8 bit_depth, u8* channels) noexcept {
     // For color types 0 to 6 (1 and 5 are not valid): the channels, and the sum of the valid bit depths.
     static constexpr u8 kChannels[7] = {1, 0, 3, 1, 2, 0, 4}, kDepths[7] = {31, 0, 24, 15, 24, 0, 24};
-    if (color_type > 6 || kChannels[color_type] == 0) {
-        return false;
-    }
+    if (color_type > 6 || kChannels[color_type] == 0) return false;
     *channels = kChannels[color_type];
     return (bit_depth & (bit_depth - 1)) == 0 && (kDepths[color_type] & bit_depth) != 0;
 }
 
 bool png_apply_palette(PngImage* image, const u8* data, u32 length) noexcept {
     if (image->color_type == 0 || image->color_type == 4 || length == 0 || length % 3 != 0 ||
-        length > 768) {
+        length > 768)
         return false;
-    }
     const u32 entries = length / 3;
-    if (image->color_type == 3 && entries > (1u << image->bit_depth)) {
-        return false;
-    }
+    if (image->color_type == 3 && entries > (1u << image->bit_depth)) return false;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
     for (u32 index = 0; index < entries; ++index) {
         image->palette_rgba[index] = static_cast<u32>(data[index * 3]) |
@@ -40,17 +53,14 @@ bool png_apply_transparency(PngImage* image, const u8* data, u32 length) noexcep
     const u32 maximum_sample = image->bit_depth == 16 ? 65'535u : (1u << image->bit_depth) - 1u;
     if (image->color_type == 0 && length == 2) {
         image->transparent_gray = byte_load_be16(data);
-        if (image->transparent_gray > maximum_sample) {
-            return false;
-        }
+        if (image->transparent_gray > maximum_sample) return false;
     } else if (image->color_type == 2 && length == 6) {
         image->transparent_red = byte_load_be16(data);
         image->transparent_green = byte_load_be16(data + 2);
         image->transparent_blue = byte_load_be16(data + 4);
         if (image->transparent_red > maximum_sample || image->transparent_green > maximum_sample ||
-            image->transparent_blue > maximum_sample) {
+            image->transparent_blue > maximum_sample)
             return false;
-        }
     } else if (image->color_type == 3 && length != 0 && length <= image->palette_count) {
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
         for (u32 index = 0; index < length; ++index) {
@@ -118,9 +128,7 @@ void unfilter_sub(u8* bytes, u32 count, u32 bpp) noexcept {
     default: break;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (x = maximum(x, bpp); x < count; ++x) {
-        bytes[x] = static_cast<u8>(bytes[x] + bytes[x - bpp]);
-    }
+    for (x = maximum(x, bpp); x < count; ++x) bytes[x] = static_cast<u8>(bytes[x] + bytes[x - bpp]);
 }
 
 MAICORD_HASWELL void unfilter_up(u8* bytes, const u8* previous, u32 count) noexcept {
@@ -131,9 +139,7 @@ MAICORD_HASWELL void unfilter_up(u8* bytes, const u8* previous, u32 count) noexc
                                                  _mm256_loadu_si256(reinterpret_cast<const __m256i_u*>(previous + x))));
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; x < count; ++x) {
-        bytes[x] = static_cast<u8>(bytes[x] + previous[x]);
-    }
+    for (; x < count; ++x) bytes[x] = static_cast<u8>(bytes[x] + previous[x]);
 }
 
 // The whole pixels of kBpp bytes of a row from byte x on, one for each step: 4-byte loads and stores for
@@ -153,17 +159,13 @@ __forceinline u32 unfilter_pixels(u8* bytes, const u8* previous, u32 x, u32 coun
         }
     };
     if constexpr (kBpp == kLoad) {
-        for (; x + kLoad <= count; x += kBpp) {
-            store(bytes + x, step(load(bytes + x), load(previous + x)));
-        }
+        for (; x + kLoad <= count; x += kBpp) store(bytes + x, step(load(bytes + x), load(previous + x)));
         return x;
     } else {
         // The bytes past a 3 or 6 byte pixel belong to the next pixel. The store keeps them, and the raw bytes
         // of that pixel load one step early: a load that shares only some bytes with a store before it waits
         // for that store.
-        if (x + kLoad > count) {
-            return x;
-        }
+        if (x + kLoad > count) return x;
         const __m128i keep = _mm_cmpgt_epi8(_mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),
                                             _mm_set1_epi8(static_cast<char>(kBpp - 1u)));
         __m128i next = load(bytes + x);
@@ -171,14 +173,10 @@ __forceinline u32 unfilter_pixels(u8* bytes, const u8* previous, u32 x, u32 coun
             const __m128i raw = next;
             const u32 following = x + kBpp;
             const bool more = following + kLoad <= count;
-            if (more) {
-                next = load(bytes + following);
-            }
+            if (more) next = load(bytes + following);
             store(bytes + x, _mm_blendv_epi8(step(raw, load(previous + x)), raw, keep));
             x = following;
-            if (!more) {
-                return x;
-            }
+            if (!more) return x;
         }
     }
 }
@@ -186,9 +184,7 @@ __forceinline u32 unfilter_pixels(u8* bytes, const u8* previous, u32 x, u32 coun
 // Average: floor((left + above) / 2) (pavgb rounds up; subtracting the low bit of left ^ above floors it).
 template <u32 kBpp> u32 unfilter_average_wide(u8* bytes, const u8* previous, u32 count) noexcept {
     // The first pixel is done: it is the left pixel of the first step.
-    if (kBpp + (kBpp <= 4 ? 4u : 8u) > count) {
-        return kBpp;
-    }
+    if (kBpp + (kBpp <= 4 ? 4u : 8u) > count) return kBpp;
     __m128i left = kBpp <= 4 ? _mm_loadu_si32(bytes) : _mm_loadl_epi64(reinterpret_cast<const __m128i*>(bytes));
     return unfilter_pixels<kBpp>(bytes, previous, kBpp, count, [&](__m128i raw, __m128i above) noexcept {
         const __m128i average =
@@ -200,9 +196,7 @@ template <u32 kBpp> u32 unfilter_average_wide(u8* bytes, const u8* previous, u32
 
 void unfilter_average(u8* bytes, const u8* previous, u32 count, u32 bpp) noexcept {
 #pragma clang loop vectorize(disable) interleave(disable)
-    for (u32 x = 0; x < bpp && x < count; ++x) {
-        bytes[x] = static_cast<u8>(bytes[x] + (previous[x] >> 1));
-    }
+    for (u32 x = 0; x < bpp && x < count; ++x) bytes[x] = static_cast<u8>(bytes[x] + (previous[x] >> 1));
     u32 x = bpp;
     switch (bpp) {
     case 3: x = unfilter_average_wide<3>(bytes, previous, count); break;
@@ -212,9 +206,8 @@ void unfilter_average(u8* bytes, const u8* previous, u32 count, u32 bpp) noexcep
     default: break;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; x < count; ++x) {
+    for (; x < count; ++x)
         bytes[x] = static_cast<u8>(bytes[x] + ((static_cast<u32>(bytes[x - bpp]) + previous[x]) >> 1));
-    }
 }
 
 __forceinline u32 paeth_predictor(i32 left, i32 above, i32 upper_left) noexcept {
@@ -273,9 +266,7 @@ void unfilter_paeth(u8* bytes, const u8* previous, u32 count, u32 bpp) noexcept 
     }
     // The first pixel has no left or upper-left neighbour: Paeth picks above.
 #pragma clang loop vectorize(disable) interleave(disable)
-    for (; x < bpp && x < count; ++x) {
-        bytes[x] = static_cast<u8>(bytes[x] + previous[x]);
-    }
+    for (; x < bpp && x < count; ++x) bytes[x] = static_cast<u8>(bytes[x] + previous[x]);
     if (bpp == 1 && x < count) {
         // Palette and 8-bit gray rows: the left byte stays in a register
         // rather than being reloaded right after it was stored.
@@ -292,24 +283,20 @@ void unfilter_paeth(u8* bytes, const u8* previous, u32 count, u32 bpp) noexcept 
         return;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; x < count; ++x) {
+    for (; x < count; ++x)
         bytes[x] = static_cast<u8>(bytes[x] + paeth_predictor(bytes[x - bpp], previous[x], previous[x - bpp]));
-    }
 }
 
 } // namespace
 
 bool png_unfilter_row(u8 filter, u8* bytes, const u8* previous, u32 count, u32 bpp) noexcept {
     switch (filter) {
-    case 0:
-        return true;
+    case 0: return true;
     case 1:
         unfilter_sub(bytes, count, bpp);
         return true;
     case 2:
-        if (previous) {
-            unfilter_up(bytes, previous, count);
-        }
+        if (previous) unfilter_up(bytes, previous, count);
         return true;
     case 3:
         if (previous) {
@@ -318,9 +305,7 @@ bool png_unfilter_row(u8 filter, u8* bytes, const u8* previous, u32 count, u32 b
             // Each byte adds a byte this loop wrote bpp bytes earlier. The compiler's vector copy of the loop is
             // valid only for rows of two pixels or fewer, which are shorter than one vector, so it never runs.
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-            for (u32 x = bpp; x < count; ++x) {
-                bytes[x] = static_cast<u8>(bytes[x] + (bytes[x - bpp] >> 1));
-            }
+            for (u32 x = bpp; x < count; ++x) bytes[x] = static_cast<u8>(bytes[x] + (bytes[x - bpp] >> 1));
         }
         return true;
     case 4:
@@ -331,8 +316,7 @@ bool png_unfilter_row(u8 filter, u8* bytes, const u8* previous, u32 count, u32 b
             unfilter_sub(bytes, count, bpp);
         }
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 

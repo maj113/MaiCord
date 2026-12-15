@@ -24,26 +24,19 @@ LossyWebpDecodeResult decode_payloads(
     Slice<u8> alpha_rgba_scratch, Slice<u8> alpha_output) noexcept {
     result.envelope = vp8_parse_keyframe(vp8_payload, frame);
     if (!result.envelope.ok() || frame->width != expected_width ||
-        frame->height != expected_height) {
+        frame->height != expected_height)
         return failure(result, LossyWebpError::vp8_envelope);
-    }
     result.control =
         vp8_parse_keyframe_control(*frame, header, probabilities);
-    if (!result.control.ok()) {
-        return failure(result, LossyWebpError::vp8_control);
-    }
+    if (!result.control.ok()) return failure(result, LossyWebpError::vp8_control);
     result.coefficients = vp8_decode_keyframe_macroblocks(
         *frame, *header, *probabilities, modes, coefficients);
-    if (!result.coefficients.ok()) {
-        return failure(result, LossyWebpError::vp8_coefficients);
-    }
+    if (!result.coefficients.ok()) return failure(result, LossyWebpError::vp8_coefficients);
     if (alpha_payload.count != 0) {
         result.alpha = webp_alpha_decode(
             alpha_payload, expected_width, expected_height,
             alpha_lossless_workspace, alpha_rgba_scratch, alpha_output);
-        if (!result.alpha.ok()) {
-            return failure(result, LossyWebpError::alpha);
-        }
+        if (!result.alpha.ok()) return failure(result, LossyWebpError::alpha);
         result.alpha_bytes = result.alpha.alpha_bytes;
     }
     return result;
@@ -60,9 +53,7 @@ LossyWebpDecodeResult lossy_webp_decode_keyframe(
     Slice<u8> alpha_output) noexcept {
     LossyWebpDecodeResult result{};
     result.parse = webp_parse(encoded, image);
-    if (!result.parse.ok()) {
-        return failure(result, LossyWebpError::container);
-    }
+    if (!result.parse.ok()) return failure(result, LossyWebpError::container);
     return decode_payloads(
         result, image->bitstream, image->alpha_bitstream,
         image->width, image->height, frame, header, probabilities, modes,

@@ -4,20 +4,11 @@
 
 namespace maicord {
 
-enum class AnimatedWebpBlend : u8 {
-    over,
-    source,
-};
+enum class AnimatedWebpBlend : u8 { over, source };
 
-enum class AnimatedWebpDispose : u8 {
-    none,
-    background,
-};
+enum class AnimatedWebpDispose : u8 { none, background };
 
-enum class AnimatedWebpCodec : u8 {
-    vp8l_lossless,
-    vp8_lossy,
-};
+enum class AnimatedWebpCodec : u8 { vp8l_lossless, vp8_lossy };
 
 struct AnimatedWebpFrame {
     u32 payload_offset;

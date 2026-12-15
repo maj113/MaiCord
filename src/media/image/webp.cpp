@@ -27,9 +27,7 @@ __forceinline u64 total_bits(const BitReader& reader) noexcept {
 __declspec(noinline) u64 peek_tail(const u8* data, u64 byte, u64 count) noexcept {
     u64 value = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u64 index = count; index > byte; --index) {
-        value = value << 8 | data[index - 1u];
-    }
+    for (u64 index = count; index > byte; --index) value = value << 8 | data[index - 1u];
     return value;
 }
 
@@ -84,30 +82,22 @@ bool count_code(const u8* lengths, u32 alphabet_size, u16* counts, u16* symbol_c
                 u16* single_symbol) noexcept {
     for (u32 symbol = 0; symbol < alphabet_size; ++symbol) {
         const u8 length = lengths[symbol];
-        if (length > 15) {
-            return false;
-        }
+        if (length > 15) return false;
         if (length != 0) {
             ++counts[length];
             ++*symbol_count;
             *single_symbol = static_cast<u16>(symbol);
         }
     }
-    if (*symbol_count == 0) {
-        return false;
-    }
+    if (*symbol_count == 0) return false;
     if (*symbol_count != 1) {
         i32 open = 1;
 #pragma clang loop unroll(disable)
         for (u32 length = 1; length <= 15; ++length) {
             open = open * 2 - counts[length];
-            if (open < 0) {
-                return false;
-            }
+            if (open < 0) return false;
         }
-        if (open != 0) {
-            return false;
-        }
+        if (open != 0) return false;
     }
     return true;
 }
@@ -125,9 +115,7 @@ void sort_symbols(const u8* lengths, u32 alphabet_size, const u16* counts, u16* 
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
     for (u32 symbol = 0; symbol < alphabet_size; ++symbol) {
         const u32 length = lengths[symbol];
-        if (length != 0) {
-            output[next[length]++] = static_cast<u16>(symbol);
-        }
+        if (length != 0) output[next[length]++] = static_cast<u16>(symbol);
     }
 }
 
@@ -144,18 +132,13 @@ __forceinline u32 next_reversed_code(u32 code, u32 length) noexcept {
 
 inline bool build_small_code(const u8* lengths, u32 alphabet_size, SmallHuffmanCode* code) noexcept {
     reset_value<SmallHuffmanCode>(code);
-    if (!count_code(lengths, alphabet_size, code->counts, &code->symbol_count, &code->single_symbol)) {
+    if (!count_code(lengths, alphabet_size, code->counts, &code->symbol_count, &code->single_symbol))
         return false;
-    }
     sort_symbols(lengths, alphabet_size, code->counts, code->symbols);
-    if (code->symbol_count < 2) {
-        return true;
-    }
+    if (code->symbol_count < 2) return true;
     // Lengths are 3-bit values: every codeword fits the 7-bit table.
     u32 longest = 7;
-    while (code->counts[longest] == 0) {
-        --longest;
-    }
+    while (code->counts[longest] == 0) --longest;
     const u32 size = 1u << longest;
     u32 reversed = 0;
     u32 sorted = 0;
@@ -164,9 +147,7 @@ inline bool build_small_code(const u8* lengths, u32 alphabet_size, SmallHuffmanC
         for (u32 left = code->counts[length]; left != 0; --left) {
             const u8 entry = static_cast<u8>(code->symbols[sorted++] | length << 5);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-            for (u32 index = reversed; index < size; index += 1u << length) {
-                code->table[index] = entry;
-            }
+            for (u32 index = reversed; index < size; index += 1u << length) code->table[index] = entry;
             reversed = next_reversed_code(reversed, length);
         }
     }
@@ -184,9 +165,7 @@ inline bool decode_length_symbol(BitReader* reader, const SmallHuffmanCode& code
     // bits is where a bit-serial decode runs out.
     const u32 entry = code.table[static_cast<u32>(peek_bits(*reader)) & ((1u << code.table_bits) - 1u)];
     const u32 length = entry >> 5;
-    if (length > total_bits(*reader) - reader->bit_position) {
-        return fail_at_end(reader);
-    }
+    if (length > total_bits(*reader) - reader->bit_position) return fail_at_end(reader);
     reader->bit_position += length;
     *symbol = static_cast<u16>(entry & 31u);
     return true;
@@ -208,9 +187,7 @@ bool decode_canonical(BitReader* reader, const u16* counts, u32 symbol_count, u1
     u32 base = 0;
 #pragma clang loop unroll(disable)
     for (u32 length = 1; length <= 15; ++length) {
-        if (length > available) {
-            return fail_at_end(reader);
-        }
+        if (length > available) return fail_at_end(reader);
         canonical = canonical << 1 | static_cast<u32>(bits >> (length - 1u) & 1u);
         const u32 count = counts[length];
         if (canonical >= first && canonical - first < count) {
@@ -233,9 +210,7 @@ u32 second_level_bits(const u16* left, u32 length, u32 root_bits) noexcept {
     i32 space = 1 << (length - root_bits);
     while (length < 15) {
         space -= left[length];
-        if (space <= 0) {
-            break;
-        }
+        if (space <= 0) break;
         ++length;
         space <<= 1;
     }
@@ -260,18 +235,14 @@ u32 build_tables(const u16* counts, const u16* symbols, u32 longest, u32 root_bi
             for (u32 left = counts[length]; left != 0; --left) {
                 const u16 entry = static_cast<u16>(symbols[sorted++] | length << 12);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-                for (u32 index = reversed; index < root_size; index += 1u << length) {
-                    table[index] = entry;
-                }
+                for (u32 index = reversed; index < root_size; index += 1u << length) table[index] = entry;
                 reversed = next_reversed_code(reversed, length);
             }
         }
     }
     u16 left[16];
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 length = 0; length < 16; ++length) {
-        left[length] = counts[length];
-    }
+    for (u32 length = 0; length < 16; ++length) left[length] = counts[length];
     u32 size = root_size;
     u32 current = 0;
     u32 current_bits = 0;
@@ -286,17 +257,15 @@ u32 build_tables(const u16* counts, const u16* symbols, u32 longest, u32 root_bi
                 current = size;
                 size += 1u << current_bits;
                 open = 1u << sub_length;
-                if (table) {
+                if (table)
                     table[reversed & (root_size - 1u)] = static_cast<u16>(current | (root_bits + current_bits) << 12);
-                }
             }
             --open;
             if (table) {
                 const u16 entry = static_cast<u16>(symbols[sorted++] | sub_length << 12);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-                for (u32 index = reversed >> root_bits; index < (1u << current_bits); index += 1u << sub_length) {
+                for (u32 index = reversed >> root_bits; index < (1u << current_bits); index += 1u << sub_length)
                     table[current + index] = entry;
-                }
                 reversed = next_reversed_code(reversed, length);
             }
         }
@@ -306,20 +275,14 @@ u32 build_tables(const u16* counts, const u16* symbols, u32 longest, u32 root_bi
 
 void build_lookup(Vp8lWorkspace* workspace, Vp8lHuffmanCode* code) noexcept {
     code->table_bits = 0;
-    if (code->symbol_count < 2) {
-        return;
-    }
+    if (code->symbol_count < 2) return;
     u32 longest = 15;
-    while (code->counts[longest] == 0) {
-        --longest;
-    }
+    while (code->counts[longest] == 0) --longest;
     const u32 root_bits = minimum(longest, kVp8lLookupBits);
     const u32 size = longest > root_bits ? build_tables(code->counts, nullptr, longest, root_bits, nullptr)
                                          : 1u << root_bits;
     // Link offsets are 12-bit entry values.
-    if (size > kVp8lLookupCapacity - workspace->lookup_count || size > 0x1000u) {
-        return;
-    }
+    if (size > kVp8lLookupCapacity - workspace->lookup_count || size > 0x1000u) return;
     build_tables(code->counts, workspace->symbols + code->symbol_offset, longest, root_bits,
                  workspace->lookup + workspace->lookup_count);
     code->table_offset = workspace->lookup_count;
@@ -331,9 +294,8 @@ inline bool build_code(Vp8lWorkspace* workspace, u32 alphabet_size, Vp8lHuffmanC
     reset_value<Vp8lHuffmanCode>(code);
     if (!count_code(workspace->code_lengths, alphabet_size, code->counts, &code->symbol_count,
                     &code->single_symbol) ||
-        workspace->symbol_count + code->symbol_count > kVp8lHuffmanSymbolCapacity) {
+        workspace->symbol_count + code->symbol_count > kVp8lHuffmanSymbolCapacity)
         return false;
-    }
     code->symbol_offset = workspace->symbol_count;
     sort_symbols(workspace->code_lengths, alphabet_size, code->counts, workspace->symbols + workspace->symbol_count);
     workspace->symbol_count += code->symbol_count;
@@ -346,9 +308,7 @@ inline bool build_code(Vp8lWorkspace* workspace, u32 alphabet_size, Vp8lHuffmanC
 bool build_simple_code(Vp8lWorkspace* workspace, u32 first, u32 second, Vp8lHuffmanCode* code) noexcept {
     reset_value<Vp8lHuffmanCode>(code);
     const u32 count = first == second ? 1u : 2u;
-    if (workspace->symbol_count + count > kVp8lHuffmanSymbolCapacity) {
-        return false;
-    }
+    if (workspace->symbol_count + count > kVp8lHuffmanSymbolCapacity) return false;
     code->counts[1] = static_cast<u16>(count);
     code->symbol_count = static_cast<u16>(count);
     code->single_symbol = static_cast<u16>(maximum(first, second));
@@ -406,9 +366,7 @@ __forceinline bool window_decode(BitReader* reader, BitWindow* window, const Vp8
         return true;
     }
     if (code.table_bits != 0) {
-        if (window->available < 15) {
-            window_fill(*reader, window);
-        }
+        if (window->available < 15) window_fill(*reader, window);
         const u16* table = workspace->lookup + code.table_offset;
         const u32 root_bits = code.table_bits;
         const u32 bits = static_cast<u32>(window->bits);
@@ -420,9 +378,7 @@ __forceinline bool window_decode(BitReader* reader, BitWindow* window, const Vp8
         }
         // Below 15 bits the window holds exactly the rest of the stream, zeros
         // after it: a codeword longer than that is where a bit-serial decode runs out.
-        if (length > window->available) {
-            return fail_at_end(reader);
-        }
+        if (length > window->available) return fail_at_end(reader);
         window_consume(window, length);
         *symbol = static_cast<u16>(entry & 0xFFFu);
         return true;
@@ -446,65 +402,46 @@ bool read_huffman_code(BitReader* reader, u32 alphabet_size, Vp8lWorkspace* work
         const u32 symbols = read_bits(reader, 1) + 1;
         const u32 first_bits = read_bits(reader, 1) != 0 ? 8u : 1u;
         const u32 first = read_bits(reader, first_bits);
-        if (reader->failed || first >= alphabet_size) {
-            return false;
-        }
+        if (reader->failed || first >= alphabet_size) return false;
         u32 second = first;
         if (symbols == 2) {
             second = read_bits(reader, 8);
-            if (reader->failed || second >= alphabet_size) {
-                return false;
-            }
+            if (reader->failed || second >= alphabet_size) return false;
         }
         return build_simple_code(workspace, first, second, code);
     }
 
-    for (u32 index = 0; index < alphabet_size; ++index) {
-        workspace->code_lengths[index] = 0;
-    }
+    for (u32 index = 0; index < alphabet_size; ++index) workspace->code_lengths[index] = 0;
     u8 length_code_lengths[19]{};
     const u32 length_code_count = read_bits(reader, 4) + 4;
-    for (u32 index = 0; index < length_code_count; ++index) {
+    for (u32 index = 0; index < length_code_count; ++index)
         length_code_lengths[kCodeLengthOrder[index]] = static_cast<u8>(read_bits(reader, 3));
-    }
     SmallHuffmanCode length_code;
-    if (reader->failed || !build_small_code(length_code_lengths, 19, &length_code)) {
-        return false;
-    }
+    if (reader->failed || !build_small_code(length_code_lengths, 19, &length_code)) return false;
     u32 maximum_codes = alphabet_size;
     if (read_bits(reader, 1) != 0) {
         const u32 bits = 2 + 2 * read_bits(reader, 3);
         maximum_codes = 2 + read_bits(reader, bits);
-        if (reader->failed || maximum_codes > alphabet_size) {
-            return false;
-        }
+        if (reader->failed || maximum_codes > alphabet_size) return false;
     }
     u32 output = 0;
     u8 previous = 8;
     while (output < alphabet_size && maximum_codes != 0) {
         --maximum_codes;
         u16 value = 0;
-        if (!decode_length_symbol(reader, length_code, &value)) {
-            return false;
-        }
+        if (!decode_length_symbol(reader, length_code, &value)) return false;
         if (value < 16) {
             workspace->code_lengths[output++] = static_cast<u8>(value);
-            if (value != 0) {
-                previous = static_cast<u8>(value);
-            }
+            if (value != 0) previous = static_cast<u8>(value);
             continue;
         }
         const u32 extra_bits = value == 16 ? 2u : value == 17 ? 3u : 7u;
         const u32 offset = value == 18 ? 11u : 3u;
         const u32 repeat = offset + read_bits(reader, extra_bits);
-        if (reader->failed || value > 18 || repeat > alphabet_size - output) {
-            return false;
-        }
+        if (reader->failed || value > 18 || repeat > alphabet_size - output) return false;
         const u8 repeated = value == 16 ? previous : 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 index = 0; index < repeat; ++index) {
-            workspace->code_lengths[output++] = repeated;
-        }
+        for (u32 index = 0; index < repeat; ++index) workspace->code_lengths[output++] = repeated;
     }
     return build_code(workspace, alphabet_size, code);
 }
@@ -516,16 +453,11 @@ __attribute__((minsize))
 WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
     WebpParseResult result{};
     reset_value<WebpImage>(image);
-    if (encoded.count > kWebpEncodedMaximumBytes) {
-        return parse_failure(result, WebpError::encoded_limit);
-    }
-    if (encoded.count < 20) {
-        return parse_failure(result, WebpError::truncated);
-    }
+    if (encoded.count > kWebpEncodedMaximumBytes) return parse_failure(result, WebpError::encoded_limit);
+    if (encoded.count < 20) return parse_failure(result, WebpError::truncated);
     if (byte_load_le32(encoded.data) != kRiff || byte_load_le32(encoded.data + 8) != kWebp ||
-        byte_load_le32(encoded.data + 4) != encoded.count - 8 || (encoded.count & 1u) != 0) {
+        byte_load_le32(encoded.data + 4) != encoded.count - 8 || (encoded.count & 1u) != 0)
         return parse_failure(result, WebpError::riff);
-    }
     bool vp8x_seen = false;
     bool image_seen = false;
     bool alph_seen = false;
@@ -537,37 +469,29 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
     u32 canvas_height = 0;
     u32 cursor = 12;
     while (cursor < encoded.count) {
-        if (encoded.count - cursor < 8) {
-            return parse_failure(result, WebpError::truncated);
-        }
+        if (encoded.count - cursor < 8) return parse_failure(result, WebpError::truncated);
         const u32 type = byte_load_le32(encoded.data + cursor);
         const u32 size = byte_load_le32(encoded.data + cursor + 4);
         const u64 payload_end = static_cast<u64>(cursor) + 8u + size;
         const u64 chunk_end = payload_end + (size & 1u);
         if (payload_end > encoded.count || chunk_end > encoded.count ||
-            (size & 1u) != 0 && encoded[static_cast<u32>(payload_end)] != 0) {
+            (size & 1u) != 0 && encoded[static_cast<u32>(payload_end)] != 0)
             return parse_failure(result, WebpError::chunk);
-        }
         const u8* payload = encoded.data + cursor + 8;
         if (type == kVp8x) {
-            if (vp8x_seen || image_seen || size != 10) {
+            if (vp8x_seen || image_seen || size != 10)
                 return parse_failure(result, vp8x_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
-            if ((payload[0] & 0xC1u) != 0 || payload[1] != 0 || payload[2] != 0 || payload[3] != 0) {
+            if ((payload[0] & 0xC1u) != 0 || payload[1] != 0 || payload[2] != 0 || payload[3] != 0)
                 return parse_failure(result, WebpError::unsupported_feature);
-            }
-            if ((payload[0] & 0x02u) != 0) {
-                return parse_failure(result, WebpError::unsupported_animation);
-            }
+            if ((payload[0] & 0x02u) != 0) return parse_failure(result, WebpError::unsupported_animation);
             canvas_width = byte_load_le24(payload + 4) + 1;
             canvas_height = byte_load_le24(payload + 7) + 1;
             feature_flags = payload[0];
             image->has_alpha = (payload[0] & 0x10u) != 0;
             vp8x_seen = true;
         } else if (type == kVp8l) {
-            if (image_seen || size < 5 || payload[0] != 0x2Fu) {
+            if (image_seen || size < 5 || payload[0] != 0x2Fu)
                 return parse_failure(result, image_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             const u32 header = byte_load_le32(payload + 1);
             const u32 width = (header & 0x3FFFu) + 1;
             const u32 height = (header >> 14 & 0x3FFFu) + 1;
@@ -578,13 +502,11 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
                                          ? WebpError::dimensions
                                          : WebpError::bitstream);
             }
-            if (vp8x_seen && (canvas_width != width || canvas_height != height)) {
+            if (vp8x_seen && (canvas_width != width || canvas_height != height))
                 return parse_failure(result, WebpError::dimensions);
-            }
             const bool bitstream_alpha = (header & (1u << 28)) != 0;
-            if (alph_seen || (vp8x_seen && image->has_alpha != bitstream_alpha)) {
+            if (alph_seen || (vp8x_seen && image->has_alpha != bitstream_alpha))
                 return parse_failure(result, WebpError::chunk);
-            }
             image->bitstream = ConstSlice<u8>{payload + 5, size - 5};
             image->width = width;
             image->height = height;
@@ -592,32 +514,27 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
             image->codec = WebpCodec::vp8l_lossless;
             image_seen = true;
         } else if (type == kAlph) {
-            if (!vp8x_seen || image_seen || alph_seen || size < 1 || !image->has_alpha) {
+            if (!vp8x_seen || image_seen || alph_seen || size < 1 || !image->has_alpha)
                 return parse_failure(result, alph_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             image->alpha_bitstream = ConstSlice<u8>{payload, size};
             alph_seen = true;
         } else if (type == kVp8) {
-            if (image_seen || size < 10) {
+            if (image_seen || size < 10)
                 return parse_failure(result, image_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             const u32 tag = byte_load_le24(payload);
             const u32 first_partition_bytes = tag >> 5;
             if ((tag & 1u) != 0 || ((tag >> 1) & 7u) > 3u || (tag & (1u << 4)) == 0 ||
                 payload[3] != 0x9Du || payload[4] != 0x01u || payload[5] != 0x2Au ||
-                first_partition_bytes == 0 || static_cast<u64>(10u) + first_partition_bytes > size) {
+                first_partition_bytes == 0 || static_cast<u64>(10u) + first_partition_bytes > size)
                 return parse_failure(result, WebpError::bitstream);
-            }
             const u32 width = (static_cast<u32>(payload[6]) | static_cast<u32>(payload[7]) << 8) & 0x3FFFu;
             const u32 height = (static_cast<u32>(payload[8]) | static_cast<u32>(payload[9]) << 8) & 0x3FFFu;
             if (width == 0 || height == 0 || width > kWebpDimensionMaximum ||
-                height > kWebpDimensionMaximum || static_cast<u64>(width) * height > kWebpPixelMaximum) {
+                height > kWebpDimensionMaximum || static_cast<u64>(width) * height > kWebpPixelMaximum)
                 return parse_failure(result, WebpError::dimensions);
-            }
             if ((vp8x_seen && (canvas_width != width || canvas_height != height)) ||
-                (!vp8x_seen && alph_seen) || (vp8x_seen && image->has_alpha != alph_seen)) {
+                (!vp8x_seen && alph_seen) || (vp8x_seen && image->has_alpha != alph_seen))
                 return parse_failure(result, WebpError::dimensions);
-            }
             image->bitstream = ConstSlice<u8>{payload, size};
             image->width = width;
             image->height = height;
@@ -626,19 +543,16 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
         } else if (type == kAnim || type == kAnmf) {
             return parse_failure(result, WebpError::unsupported_animation);
         } else if (type == kIccp) {
-            if (!vp8x_seen || image_seen || alph_seen || iccp_seen || (feature_flags & 0x20u) == 0) {
+            if (!vp8x_seen || image_seen || alph_seen || iccp_seen || (feature_flags & 0x20u) == 0)
                 return parse_failure(result, iccp_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             iccp_seen = true;
         } else if (type == kExif) {
-            if (!vp8x_seen || !image_seen || exif_seen || xmp_seen || (feature_flags & 0x08u) == 0) {
+            if (!vp8x_seen || !image_seen || exif_seen || xmp_seen || (feature_flags & 0x08u) == 0)
                 return parse_failure(result, exif_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             exif_seen = true;
         } else if (type == kXmp) {
-            if (!vp8x_seen || !image_seen || xmp_seen || (feature_flags & 0x04u) == 0) {
+            if (!vp8x_seen || !image_seen || xmp_seen || (feature_flags & 0x04u) == 0)
                 return parse_failure(result, xmp_seen ? WebpError::duplicate_chunk : WebpError::chunk);
-            }
             xmp_seen = true;
         } else {
             return parse_failure(result, WebpError::unsupported_feature);
@@ -648,20 +562,14 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
     if (!image_seen || cursor != encoded.count ||
         (vp8x_seen &&
          (((feature_flags & 0x20u) != 0) != iccp_seen || ((feature_flags & 0x08u) != 0) != exif_seen ||
-          ((feature_flags & 0x04u) != 0) != xmp_seen))) {
+          ((feature_flags & 0x04u) != 0) != xmp_seen)))
         return parse_failure(result, WebpError::chunk);
-    }
     return result;
 }
 
 namespace {
 
-enum class TransformType : u8 {
-    predictor,
-    color,
-    subtract_green,
-    color_indexing,
-};
+enum class TransformType : u8 { predictor, color, subtract_green, color_indexing };
 
 struct Transform {
     u32 width;
@@ -679,15 +587,11 @@ struct DecodeState {
 };
 
 void set_error(DecodeState* state, WebpError error) noexcept {
-    if (state->error == WebpError::none) {
-        state->error = error;
-    }
+    if (state->error == WebpError::none) state->error = error;
 }
 
 __forceinline u32 window_prefix_value(BitReader* reader, BitWindow* window, u32 prefix) noexcept {
-    if (prefix < 4) {
-        return prefix + 1;
-    }
+    if (prefix < 4) return prefix + 1;
     const u32 extra_bits = (prefix - 2) >> 1;
     const u32 offset = (2 + (prefix & 1u)) << extra_bits;
     return offset + window_read_bits(reader, window, extra_bits) + 1;
@@ -708,12 +612,8 @@ inline constexpr signed char kDistanceOffsets[120][2] = {
 };
 
 __forceinline u32 distance_value(u32 code, u32 width) noexcept {
-    if (code == 0) {
-        return 0;
-    }
-    if (code > 120) {
-        return code - 120;
-    }
+    if (code == 0) return 0;
+    if (code > 120) return code - 120;
     const i32 value = static_cast<i32>(kDistanceOffsets[code - 1][0]) +
                       static_cast<i32>(kDistanceOffsets[code - 1][1]) * static_cast<i32>(width);
     return value < 1 ? 1u : static_cast<u32>(value);
@@ -735,14 +635,11 @@ __forceinline void copy_backward(u32* target, u32 distance, u32 length) noexcept
             distance == 1 ? _mm_set1_epi32(static_cast<int>(source[0]))
                           : _mm_shuffle_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)),
                                               _MM_SHUFFLE(1, 0, 1, 0));
-        for (; index + 4 <= length; index += 4) {
+        for (; index + 4 <= length; index += 4)
             _mm_storeu_si128(reinterpret_cast<__m128i*>(target + index), pattern);
-        }
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; index < length; ++index) {
-        target[index] = source[index];
-    }
+    for (; index < length; ++index) target[index] = source[index];
 }
 
 bool decode_entropy_image(DecodeState* state, u32 width, u32 height, bool allow_meta, u32* output,
@@ -761,9 +658,7 @@ bool decode_entropy_image(DecodeState* state, u32 width, u32 height, bool allow_
         }
     }
     const u32 cache_size = cache_bits == 0 ? 0u : 1u << cache_bits;
-    for (u32 index = 0; index < cache_size; ++index) {
-        workspace->color_cache[index] = 0;
-    }
+    for (u32 index = 0; index < cache_size; ++index) workspace->color_cache[index] = 0;
 
     u32 prefix_bits = 0;
     u32 prefix_width = 0;
@@ -777,9 +672,7 @@ bool decode_entropy_image(DecodeState* state, u32 width, u32 height, bool allow_
         if (prefix_pixels > kVp8lTransformPixelCapacity ||
             !decode_entropy_image(state, prefix_width, prefix_height, false, workspace->subimage_pixels,
                                   kVp8lTransformPixelCapacity)) {
-            if (state->error == WebpError::none) {
-                set_error(state, WebpError::resource_limit);
-            }
+            if (state->error == WebpError::none) set_error(state, WebpError::resource_limit);
             return false;
         }
         u32 maximum_group = 0;
@@ -907,9 +800,7 @@ bool decode_entropy_image(DecodeState* state, u32 width, u32 height, bool allow_
     return true;
 }
 
-__forceinline u8 channel(u32 pixel, u32 shift) noexcept {
-    return static_cast<u8>(pixel >> shift);
-}
+__forceinline u8 channel(u32 pixel, u32 shift) noexcept { return static_cast<u8>(pixel >> shift); }
 
 // Per-channel sums and floor averages without carries between channels. The
 // sum adds the low seven bits of each byte and sets bit 7 by xor; its masked
@@ -1056,13 +947,9 @@ void predict_run(u32* pixels, u32 begin, u32 end, u32 width) noexcept {
         // The four-wide modes leave at most three pixels: no vector loop for them.
         if constexpr (Mode == 0 || Mode == 2 || Mode == 3 || Mode == 4 || Mode == 8 || Mode == 9) {
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-            for (; p < end; ++p) {
-                left = predict_pixel<Mode>(pixels, p, width, left);
-            }
+            for (; p < end; ++p) left = predict_pixel<Mode>(pixels, p, width, left);
         } else {
-            for (; p < end; ++p) {
-                left = predict_pixel<Mode>(pixels, p, width, left);
-            }
+            for (; p < end; ++p) left = predict_pixel<Mode>(pixels, p, width, left);
         }
     }
 }
@@ -1187,9 +1074,8 @@ __forceinline void expand_indexed_row(const u32* packed, u32* row, u32 width, co
     if (tail != 0) {
         u32 indices = packed[full] >> 8;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 index = 0; index < tail; ++index, indices >>= kSampleBits) {
+        for (u32 index = 0; index < tail; ++index, indices >>= kSampleBits)
             row[full * kPerPixel + index] = palette[indices & kMask];
-        }
     }
     if constexpr (Bits == 3) {
         // Eight 1-bit indices: each lane takes the second color where its bit is set.
@@ -1211,9 +1097,8 @@ __forceinline void expand_indexed_row(const u32* packed, u32* row, u32 width, co
             --full;
             u32 indices = packed[full] >> 8;
             u32* out = row + full * kPerPixel;
-            for (u32 index = 0; index < kPerPixel; ++index, indices >>= kSampleBits) {
+            for (u32 index = 0; index < kPerPixel; ++index, indices >>= kSampleBits)
                 out[index] = palette[indices & kMask];
-            }
         }
     }
 }
@@ -1224,9 +1109,7 @@ void inverse_color_indexing(const Transform& transform, const u32* palette, u32 
     if (transform.width_bits == 0) {
         const u32 count = width * transform.height;
 #pragma clang loop vectorize(disable) interleave(disable)
-        for (u32 index = 0; index < count; ++index) {
-            pixels[index] = palette[pixels[index] >> 8 & 0xFFu];
-        }
+        for (u32 index = 0; index < count; ++index) pixels[index] = palette[pixels[index] >> 8 & 0xFFu];
         return;
     }
     // Rows bottom up: a row's outputs lie past every packed row above it.
@@ -1264,9 +1147,7 @@ bool read_transforms(DecodeState* state, u32 original_width, u32 height, Transfo
             if (map_pixels > kVp8lTransformPixelCapacity ||
                 !decode_entropy_image(state, map_width, map_height, false,
                                       state->workspace->subimage_pixels, kVp8lTransformPixelCapacity)) {
-                if (state->error == WebpError::none) {
-                    set_error(state, WebpError::resource_limit);
-                }
+                if (state->error == WebpError::none) set_error(state, WebpError::resource_limit);
                 return false;
             }
             if (transform.type == TransformType::predictor) {
@@ -1280,16 +1161,14 @@ bool read_transforms(DecodeState* state, u32 original_width, u32 height, Transfo
                 }
             } else {
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-                for (u32 index = 0; index < map_pixels; ++index) {
+                for (u32 index = 0; index < map_pixels; ++index)
                     state->workspace->color_elements[index] = state->workspace->subimage_pixels[index];
-                }
             }
         } else if (transform.type == TransformType::color_indexing) {
             transform.palette_count = static_cast<u16>(read_bits(&state->reader, 8) + 1);
             if (!decode_entropy_image(state, transform.palette_count, 1, false,
-                                      state->workspace->subimage_pixels, kVp8lTransformPixelCapacity)) {
+                                      state->workspace->subimage_pixels, kVp8lTransformPixelCapacity))
                 return false;
-            }
             u32 previous = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
             for (u32 index = 0; index < transform.palette_count; ++index) {
@@ -1313,9 +1192,7 @@ bool read_transforms(DecodeState* state, u32 original_width, u32 height, Transfo
 }
 
 bool remaining_padding_is_zero(BitReader* reader) noexcept {
-    if (reader->failed) {
-        return false;
-    }
+    if (reader->failed) return false;
     const u64 remaining = total_bits(*reader) - reader->bit_position;
     return remaining <= 7 && (remaining == 0 || read_bits(reader, static_cast<u32>(remaining)) == 0);
 }

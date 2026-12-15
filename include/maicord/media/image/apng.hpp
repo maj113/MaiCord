@@ -73,9 +73,7 @@ enum class ApngError : u8 {
 struct ApngParseResult {
     ApngError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ApngError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ApngError::none; }
 };
 
 struct ApngDecodeResult {
@@ -86,9 +84,7 @@ struct ApngDecodeResult {
     u32 frame_index;
     ApngError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ApngError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ApngError::none; }
 };
 
 ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,

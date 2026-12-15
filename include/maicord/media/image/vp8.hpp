@@ -16,31 +16,13 @@ enum class Vp8Error : u8 {
     first_partition,
 };
 
-enum class Vp8BoolError : u8 {
-    none,
-    truncated,
-};
+enum class Vp8BoolError : u8 { none, truncated };
 
-enum class Vp8ControlError : u8 {
-    none,
-    boolean_stream,
-    token_partition_table,
-    token_partition_bounds,
-};
+enum class Vp8ControlError : u8 { none, boolean_stream, token_partition_table, token_partition_bounds };
 
-enum class Vp8CoefficientError : u8 {
-    none,
-    boolean_stream,
-    coefficient_range,
-};
+enum class Vp8CoefficientError : u8 { none, boolean_stream, coefficient_range };
 
-enum class Vp8IntraMode : u8 {
-    dc = 0,
-    true_motion = 1,
-    vertical = 2,
-    horizontal = 3,
-    subblocks = 10,
-};
+enum class Vp8IntraMode : u8 { dc = 0, true_motion = 1, vertical = 2, horizontal = 3, subblocks = 10 };
 
 enum class Vp8SubblockMode : u8 {
     dc = 0,
@@ -64,9 +46,7 @@ struct Vp8BoolReader {
     Vp8BoolError error;
     u16 reserved;
 
-    constexpr bool ok() const noexcept {
-        return error == Vp8BoolError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Vp8BoolError::none; }
 };
 
 struct Vp8Keyframe {
@@ -179,25 +159,19 @@ struct Vp8CoefficientWorkspace {
 struct Vp8ParseResult {
     Vp8Error error;
 
-    constexpr bool ok() const noexcept {
-        return error == Vp8Error::none;
-    }
+    constexpr bool ok() const noexcept { return error == Vp8Error::none; }
 };
 
 struct Vp8ControlParseResult {
     Vp8ControlError error;
 
-    constexpr bool ok() const noexcept {
-        return error == Vp8ControlError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Vp8ControlError::none; }
 };
 
 struct Vp8CoefficientParseResult {
     Vp8CoefficientError error;
 
-    constexpr bool ok() const noexcept {
-        return error == Vp8CoefficientError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Vp8CoefficientError::none; }
 };
 
 // Parses the uncompressed ten-byte header of one complete VP8 keyframe

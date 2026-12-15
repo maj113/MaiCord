@@ -1,7 +1,6 @@
 #include "maicord/media/image/apng.hpp"
 #include "maicord/core/memory.hpp"
 
-#include "maicord/core/crc32.hpp"
 #include "png_common.hpp"
 
 // The chunk walk runs once per image: compiled for size.
@@ -14,6 +13,9 @@ ApngParseResult fail(ApngParseResult result, ApngError error) noexcept {
     result.error = error;
     return result;
 }
+static_assert(u8(ApngError::truncated) == u8(PngError::truncated) &&
+              u8(ApngError::chunk_type) == u8(PngError::chunk_type) &&
+              u8(ApngError::chunk_crc) == u8(PngError::chunk_crc));
 
 inline void initialize_image(ApngImage* image,
                       ApngWorkspace* workspace) noexcept {
@@ -30,30 +32,23 @@ inline void initialize_image(ApngImage* image,
 
 bool append_span(ApngImage* image, ApngFrame* frame, u32 offset,
                  u32 bytes, bool default_data) noexcept {
-    if (bytes == 0) {
-        return true;
-    }
+    if (bytes == 0) return true;
     if (image->span_count >= image->span_capacity ||
-        (frame && frame->span_count >= kApngFrameDataSpanCapacity)) {
+        (frame && frame->span_count >= kApngFrameDataSpanCapacity))
         return false;
-    }
-    if (image->frame_count == 0 && image->span_count == 0) {
+    if (image->frame_count == 0 && image->span_count == 0)
         image->spans[kApngRetainedSpanCapacity].offset = 0;
-    }
     image->spans[image->span_count++] = ApngDataSpan{offset, bytes};
     if (frame) {
         ++frame->span_count;
-        if (bytes > kPngEncodedMaximumBytes - frame->compressed_bytes) {
-            return false;
-        }
+        if (bytes > kPngEncodedMaximumBytes - frame->compressed_bytes) return false;
         frame->compressed_bytes += bytes;
     }
     if (default_data) {
         ++image->default_span_count;
         if (bytes > kPngEncodedMaximumBytes -
-                        image->default_compressed_bytes) {
+                        image->default_compressed_bytes)
             return false;
-        }
         image->default_compressed_bytes += bytes;
     }
     return true;
@@ -67,9 +62,7 @@ inline u64 apng_frame_duration_us(const ApngFrame& frame) noexcept {
     const u32 denominator = frame.delay_den == 0 ? 100 : frame.delay_den;
     const u64 scaled = static_cast<u64>(frame.delay_num) * 1'000'000ull;
     u64 duration = scaled / denominator;
-    if (scaled % denominator != 0) {
-        ++duration;
-    }
+    if (scaled % denominator != 0) ++duration;
     duration = maximum(duration, kApngCompatibilityFrameFloorUs);
     return minimum(duration, kApngFrameDurationMaximumUs);
 }
@@ -77,15 +70,12 @@ inline u64 apng_frame_duration_us(const ApngFrame& frame) noexcept {
 bool bind_spans(ConstSlice<u8> encoded, const ApngImage& image, u32 first, u32 count, u32 compressed_bytes,
                 PngImage* out) noexcept {
     if (count == 0 || count > kPngIdatSpanCapacity || first > image.span_count ||
-        count > image.span_count - first) {
+        count > image.span_count - first)
         return false;
-    }
     out->compressed_bytes = 0;
     for (u32 index = 0; index < count; ++index) {
         const ApngDataSpan span = image.spans[first + index];
-        if (span.offset > encoded.count || span.bytes > encoded.count - span.offset) {
-            return false;
-        }
+        if (span.offset > encoded.count || span.bytes > encoded.count - span.offset) return false;
         out->idat_spans[index] = DeflateInputSpan{encoded.data + span.offset, span.bytes};
         out->compressed_bytes += span.bytes;
     }
@@ -113,15 +103,10 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
                            ApngWorkspace* workspace) noexcept {
     ApngParseResult result{};
     initialize_image(image, workspace);
-    if (encoded.count > kPngEncodedMaximumBytes) {
-        return fail(result, ApngError::encoded_limit);
-    }
-    if (encoded.count < sizeof(kPngSignature)) {
-        return fail(result, ApngError::truncated);
-    }
-    if (!bytes_equal(encoded.data, kPngSignature, sizeof(kPngSignature))) {
+    if (encoded.count > kPngEncodedMaximumBytes) return fail(result, ApngError::encoded_limit);
+    if (encoded.count < sizeof(kPngSignature)) return fail(result, ApngError::truncated);
+    if (!bytes_equal(encoded.data, kPngSignature, sizeof(kPngSignature)))
         return fail(result, ApngError::signature);
-    }
 
     bool header_seen = false;
     bool animation_seen = false;
@@ -135,30 +120,14 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
     i32 current_frame = -1;
     u32 cursor = sizeof(kPngSignature);
     while (cursor < encoded.count) {
-        if (encoded.count - cursor < 12) {
-            return fail(result, ApngError::truncated);
-        }
-        const u32 length = byte_load_be32(encoded.data + cursor);
-        const u64 end = static_cast<u64>(cursor) + 12u + length;
-        if (length > 0x7FFFFFFFu || end > encoded.count) {
-            return fail(result, ApngError::truncated);
-        }
-        const u8* type_bytes = encoded.data + cursor + 4;
-        if (!png_chunk_type_valid(type_bytes) || (type_bytes[2] & 0x20u) != 0) {
-            return fail(result, ApngError::chunk_type);
-        }
-        const u32 type = byte_load_be32(type_bytes);
-        const u8* data = type_bytes + 4;
-        if (crc32_extend(0, type_bytes, length + 4) !=
-            byte_load_be32(data + length)) {
-            return fail(result, ApngError::chunk_crc);
-        }
-        if (!header_seen && type != kChunkIhdr) {
-            return fail(result, ApngError::chunk_order);
-        }
-        if (idat_seen && type != kChunkIdat) {
-            idat_closed = true;
-        }
+        PngChunk chunk;
+        if (const PngError error = png_chunk_read(encoded.data, encoded.count, cursor, true, &chunk);
+            error != PngError::none)
+            return fail(result, static_cast<ApngError>(error));
+        const u32 type = chunk.type, length = chunk.length;
+        const u8* data = chunk.data;
+        if (!header_seen && type != kChunkIhdr) return fail(result, ApngError::chunk_order);
+        if (idat_seen && type != kChunkIdat) idat_closed = true;
 
         if (type == kChunkIhdr) {
             if (header_seen || length != 13) {
@@ -192,9 +161,8 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
             }
             declared_frames = byte_load_be32(data);
             if (declared_frames == 0 ||
-                declared_frames > image->frame_capacity) {
+                declared_frames > image->frame_capacity)
                 return fail(result, ApngError::frame_limit);
-            }
             image->play_count = byte_load_be32(data + 4);
             animation_seen = true;
         } else if (type == kChunkPlte) {
@@ -218,12 +186,9 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
             if (!animation_seen || length != 26 ||
                 image->frame_count >= declared_frames ||
                 (current_frame >= 0 &&
-                 !frame_complete(image->frames[current_frame]))) {
+                 !frame_complete(image->frames[current_frame])))
                 return fail(result, ApngError::frame_control);
-            }
-            if (byte_load_be32(data) != expected_sequence) {
-                return fail(result, ApngError::frame_sequence);
-            }
+            if (byte_load_be32(data) != expected_sequence) return fail(result, ApngError::frame_sequence);
             ++expected_sequence;
             ApngFrame frame{};
             frame.first_span = image->span_count;
@@ -249,75 +214,56 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
                 image->default_in_animation = true;
                 if (frame.x_offset != 0 || frame.y_offset != 0 ||
                     frame.width != image->canvas.width ||
-                    frame.height != image->canvas.height) {
+                    frame.height != image->canvas.height)
                     return fail(result, ApngError::frame_control);
-                }
             }
             if (image->frame_count == 0 &&
-                frame.dispose == ApngDispose::previous) {
+                frame.dispose == ApngDispose::previous)
                 frame.dispose = ApngDispose::background;
-            }
             // Invalidate before the first table write. Earlier errors leave a
             // previous table intact and do not touch another workspace page.
-            if (image->frame_count == 0 && image->span_count == 0) {
+            if (image->frame_count == 0 && image->span_count == 0)
                 image->spans[kApngRetainedSpanCapacity].offset = 0;
-            }
             image->frames[image->frame_count] = frame;
             current_frame = static_cast<i32>(image->frame_count++);
         } else if (type == kChunkIdat) {
             if (!animation_seen || idat_closed ||
                 (image->canvas.color_type == 3 && !palette_seen) ||
                 (current_frame >= 0 &&
-                 (!image->default_in_animation || current_frame != 0))) {
+                 (!image->default_in_animation || current_frame != 0)))
                 return fail(result, ApngError::chunk_order);
-            }
-            if (!idat_seen) {
-                image->default_first_span = image->span_count;
-            }
+            if (!idat_seen) image->default_first_span = image->span_count;
             ApngFrame* frame =
                 image->default_in_animation
                     ? &image->frames[0]
                     : nullptr;
-            if (!append_span(image, frame, cursor + 8, length, true)) {
+            if (!append_span(image, frame, cursor + 8, length, true))
                 return fail(result, ApngError::span_limit);
-            }
             idat_seen = true;
         } else if (type == kChunkFdat) {
             if (!animation_seen || !idat_seen || current_frame < 0 ||
                 (image->default_in_animation && current_frame == 0) ||
-                length < 4) {
+                length < 4)
                 return fail(result, ApngError::frame_data);
-            }
-            if (byte_load_be32(data) != expected_sequence) {
-                return fail(result, ApngError::frame_sequence);
-            }
+            if (byte_load_be32(data) != expected_sequence) return fail(result, ApngError::frame_sequence);
             ++expected_sequence;
             if (!append_span(image, &image->frames[current_frame],
-                             cursor + 12, length - 4, false)) {
+                             cursor + 12, length - 4, false))
                 return fail(result, ApngError::span_limit);
-            }
         } else if (type == kChunkIend) {
-            if (!animation_seen || !idat_seen || length != 0 ||
-                end != encoded.count || end_seen) {
+            if (!animation_seen || !idat_seen || length != 0 || chunk.next != encoded.count || end_seen)
                 return fail(result, ApngError::chunk_order);
-            }
             end_seen = true;
         } else {
-            const bool ancillary = (type_bytes[0] & 0x20u) != 0;
-            if (!ancillary) {
-                return fail(result, ApngError::unknown_critical_chunk);
-            }
+            const bool ancillary = (type >> 24 & 0x20u) != 0;
+            if (!ancillary) return fail(result, ApngError::unknown_critical_chunk);
             image->canvas.has_color_metadata =
                 image->canvas.has_color_metadata || png_color_metadata_chunk(type);
         }
-        cursor = static_cast<u32>(end);
-        if (end_seen) {
-            break;
-        }
+        cursor = chunk.next;
+        if (end_seen) break;
     }
-    if (!animation_seen) {
-        return fail(result, ApngError::missing_animation);
-    }
+    if (!animation_seen) return fail(result, ApngError::missing_animation);
     if (!end_seen || !idat_seen || image->frame_count != declared_frames ||
         current_frame < 0 ||
         !frame_complete(image->frames[current_frame]) ||

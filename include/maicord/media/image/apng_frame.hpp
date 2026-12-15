@@ -4,16 +4,9 @@
 
 namespace maicord {
 
-enum class ApngDispose : u8 {
-    none,
-    background,
-    previous,
-};
+enum class ApngDispose : u8 { none, background, previous };
 
-enum class ApngBlend : u8 {
-    source,
-    over,
-};
+enum class ApngBlend : u8 { source, over };
 
 struct ApngFrame {
     u32 first_span;

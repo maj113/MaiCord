@@ -5,14 +5,7 @@
 
 namespace maicord {
 
-enum class LossyWebpError : u8 {
-    none,
-    container,
-    vp8_envelope,
-    vp8_control,
-    vp8_coefficients,
-    alpha,
-};
+enum class LossyWebpError : u8 { none, container, vp8_envelope, vp8_control, vp8_coefficients, alpha };
 
 // The one-byte results follow the alpha result, with no padding between them.
 struct LossyWebpDecodeResult {
@@ -25,9 +18,7 @@ struct LossyWebpDecodeResult {
     LossyWebpError error;
     u8 reserved[3];
 
-    constexpr bool ok() const noexcept {
-        return error == LossyWebpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == LossyWebpError::none; }
 };
 
 struct LossyWebpWorkspace {

@@ -15,17 +15,14 @@ inline AnimatedWebpParseResult parse_failure(AnimatedWebpParseResult value, Anim
 
 bool chunk_bounds(ConstSlice<u8> encoded, u32 cursor, u32 limit, u32* type, u32* size, u32* payload,
                   u32* end) noexcept {
-    if (cursor > limit || limit - cursor < 8) {
-        return false;
-    }
+    if (cursor > limit || limit - cursor < 8) return false;
     *type = byte_load_le32(encoded.data + cursor);
     *size = byte_load_le32(encoded.data + cursor + 4);
     const u64 payload_end = static_cast<u64>(cursor) + 8u + *size;
     const u64 chunk_end = payload_end + (*size & 1u);
     if (payload_end > limit || chunk_end > limit ||
-        ((*size & 1u) != 0 && encoded[static_cast<u32>(payload_end)] != 0)) {
+        ((*size & 1u) != 0 && encoded[static_cast<u32>(payload_end)] != 0))
         return false;
-    }
     *payload = cursor + 8;
     *end = static_cast<u32>(chunk_end);
     return true;
@@ -43,9 +40,7 @@ u32 bgra_to_rgba(const u8* bytes) noexcept {
 
 AnimatedWebpError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 size, AnimatedWebpImage* image,
                               AnimatedWebpFrame* frame) noexcept {
-    if (size <= 16) {
-        return AnimatedWebpError::chunk;
-    }
+    if (size <= 16) return AnimatedWebpError::chunk;
     const u8* control = encoded.data + payload;
     const u32 stored_x = byte_load_le24(control);
     const u32 stored_y = byte_load_le24(control + 3);
@@ -53,19 +48,15 @@ AnimatedWebpError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 size, Ani
     const u32 height = byte_load_le24(control + 9) + 1;
     const u32 duration_ms = byte_load_le24(control + 12);
     const u8 flags = control[15];
-    if ((flags & 0xFCu) != 0) {
-        return AnimatedWebpError::unsupported_feature;
-    }
+    if ((flags & 0xFCu) != 0) return AnimatedWebpError::unsupported_feature;
     if (stored_x > kWebpDimensionMaximum / 2 || stored_y > kWebpDimensionMaximum / 2 ||
-        width > kWebpDimensionMaximum || height > kWebpDimensionMaximum) {
+        width > kWebpDimensionMaximum || height > kWebpDimensionMaximum)
         return AnimatedWebpError::dimensions;
-    }
     const u32 x = stored_x * 2;
     const u32 y = stored_y * 2;
     if (x > image->width || y > image->height || width > static_cast<u32>(image->width) - x ||
-        height > static_cast<u32>(image->height) - y) {
+        height > static_cast<u32>(image->height) - y)
         return AnimatedWebpError::rectangle;
-    }
 
     reset_value<AnimatedWebpFrame>(frame);
     frame->duration_ms = duration_ms;
@@ -87,51 +78,38 @@ AnimatedWebpError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 size, Ani
         u32 child_size = 0;
         u32 child_payload = 0;
         u32 child_end = 0;
-        if (!chunk_bounds(encoded, cursor, limit, &type, &child_size, &child_payload, &child_end)) {
+        if (!chunk_bounds(encoded, cursor, limit, &type, &child_size, &child_payload, &child_end))
             return AnimatedWebpError::chunk;
-        }
         if (type == kVp8l) {
-            if (image_seen || alpha_seen || unknown_seen || child_size < 5) {
+            if (image_seen || alpha_seen || unknown_seen || child_size < 5)
                 return image_seen ? AnimatedWebpError::duplicate_chunk : AnimatedWebpError::order;
-            }
             const u8* vp8l = encoded.data + child_payload;
             const u32 header = byte_load_le32(vp8l + 1);
             const u32 bitstream_width = (header & 0x3FFFu) + 1;
             const u32 bitstream_height = (header >> 14 & 0x3FFFu) + 1;
-            if (vp8l[0] != 0x2Fu || (header >> 29) != 0) {
-                return AnimatedWebpError::chunk;
-            }
-            if (bitstream_width != width || bitstream_height != height) {
+            if (vp8l[0] != 0x2Fu || (header >> 29) != 0) return AnimatedWebpError::chunk;
+            if (bitstream_width != width || bitstream_height != height)
                 return AnimatedWebpError::dimensions;
-            }
             frame->has_alpha = (header & (1u << 28)) != 0;
             frame->codec = AnimatedWebpCodec::vp8l_lossless;
             image_seen = true;
         } else if (type == kAlph) {
-            if (image_seen || alpha_seen || unknown_seen || child_size < 1) {
+            if (image_seen || alpha_seen || unknown_seen || child_size < 1)
                 return alpha_seen ? AnimatedWebpError::duplicate_chunk : AnimatedWebpError::order;
-            }
             alpha_seen = true;
         } else if (type == kVp8) {
-            if (image_seen || unknown_seen || child_size < 10) {
+            if (image_seen || unknown_seen || child_size < 10)
                 return image_seen ? AnimatedWebpError::duplicate_chunk : AnimatedWebpError::order;
-            }
             Vp8Keyframe keyframe{};
             const Vp8ParseResult parsed =
                 vp8_parse_keyframe(ConstSlice<u8>{encoded.data + child_payload, child_size}, &keyframe);
-            if (!parsed.ok()) {
-                return AnimatedWebpError::chunk;
-            }
-            if (keyframe.width != width || keyframe.height != height) {
-                return AnimatedWebpError::dimensions;
-            }
+            if (!parsed.ok()) return AnimatedWebpError::chunk;
+            if (keyframe.width != width || keyframe.height != height) return AnimatedWebpError::dimensions;
             frame->has_alpha = alpha_seen;
             frame->codec = AnimatedWebpCodec::vp8_lossy;
             image_seen = true;
         } else {
-            if (!image_seen || top_level_type(type)) {
-                return AnimatedWebpError::order;
-            }
+            if (!image_seen || top_level_type(type)) return AnimatedWebpError::order;
             unknown_seen = true;
         }
         cursor = child_end;
@@ -143,8 +121,7 @@ AnimatedWebpError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 size, Ani
 bool grow_frames(AnimatedWebpWorkspace* workspace, u32 required) noexcept {
     Arena* arena = &workspace->frame_arena;
     constexpr usize kReserve = static_cast<usize>(kAnimatedWebpFrameCapacity) * sizeof(AnimatedWebpFrame);
-    if (!arena->base && !arena_initialize(arena, kReserve, 0, 4096, ArenaTag::media))
-        return false;
+    if (!arena->base && !arena_initialize(arena, kReserve, 0, 4096, ArenaTag::media)) return false;
     const u32 grown = maximum(kAnimatedWebpInlineFrameCapacity, workspace->extended_frames.count) * 2u;
     const u32 capacity = minimum(kAnimatedWebpFrameCapacity, maximum(required, grown));
     if (!arena_allocate<AnimatedWebpFrame>(arena, capacity - workspace->extended_frames.count))
@@ -167,16 +144,12 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
     u32 capacity = workspace->extended_frames.data
                        ? workspace->extended_frames.count : kAnimatedWebpInlineFrameCapacity;
     image->frames = frames;
-    if (encoded.count > kAnimatedWebpEncodedMaximumBytes) {
+    if (encoded.count > kAnimatedWebpEncodedMaximumBytes)
         return parse_failure(result, AnimatedWebpError::encoded_limit);
-    }
-    if (encoded.count < 12) {
-        return parse_failure(result, AnimatedWebpError::truncated);
-    }
+    if (encoded.count < 12) return parse_failure(result, AnimatedWebpError::truncated);
     if (byte_load_le32(encoded.data) != kRiff || byte_load_le32(encoded.data + 8) != kWebp ||
-        byte_load_le32(encoded.data + 4) != encoded.count - 8 || (encoded.count & 1u) != 0) {
+        byte_load_le32(encoded.data + 4) != encoded.count - 8 || (encoded.count & 1u) != 0)
         return parse_failure(result, AnimatedWebpError::riff);
-    }
 
     bool vp8x_seen = false;
     bool anim_seen = false;
@@ -196,9 +169,8 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
         u32 size = 0;
         u32 payload = 0;
         u32 end = 0;
-        if (!chunk_bounds(encoded, cursor, encoded.count, &type, &size, &payload, &end)) {
+        if (!chunk_bounds(encoded, cursor, encoded.count, &type, &size, &payload, &end))
             return parse_failure(result, AnimatedWebpError::chunk);
-        }
         const u8* data = encoded.data + payload;
         if (type == kVp8x) {
             if (vp8x_seen || cursor != 12 || size != 10) {
@@ -207,15 +179,13 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
             }
             const u8 flags = data[0];
             if ((flags & 0xC1u) != 0 || data[1] != 0 || data[2] != 0 || data[3] != 0 ||
-                (flags & 0x02u) == 0) {
+                (flags & 0x02u) == 0)
                 return parse_failure(result, AnimatedWebpError::unsupported_feature);
-            }
             const u32 width = byte_load_le24(data + 4) + 1;
             const u32 height = byte_load_le24(data + 7) + 1;
             if (width > kWebpDimensionMaximum || height > kWebpDimensionMaximum ||
-                static_cast<u64>(width) * height > kWebpPixelMaximum) {
+                static_cast<u64>(width) * height > kWebpPixelMaximum)
                 return parse_failure(result, AnimatedWebpError::dimensions);
-            }
             image->width = static_cast<u16>(width);
             image->height = static_cast<u16>(height);
             alpha_flag = (flags & 0x10u) != 0;
@@ -239,12 +209,9 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
             image->play_count = byte_load_le16(data + 4);
             anim_seen = true;
         } else if (type == kAnmf) {
-            if (!anim_seen || trailing_seen) {
-                return parse_failure(result, AnimatedWebpError::order);
-            }
-            if (image->frame_count == kAnimatedWebpFrameCapacity) {
+            if (!anim_seen || trailing_seen) return parse_failure(result, AnimatedWebpError::order);
+            if (image->frame_count == kAnimatedWebpFrameCapacity)
                 return parse_failure(result, AnimatedWebpError::frame_count);
-            }
             if (image->frame_count >= capacity) {
                 if (!grow_frames(workspace, image->frame_count + 1))
                     return parse_failure(result, AnimatedWebpError::output_capacity);
@@ -258,9 +225,7 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
             AnimatedWebpFrame& frame = frames[image->frame_count];
             const AnimatedWebpError frame_error =
                 parse_frame(encoded, payload, size, image, &frame);
-            if (frame_error != AnimatedWebpError::none) {
-                return parse_failure(result, frame_error);
-            }
+            if (frame_error != AnimatedWebpError::none) return parse_failure(result, frame_error);
             frame_alpha = frame_alpha || frame.has_alpha;
             ++image->frame_count;
         } else if (type == kExif || type == kXmp) {
@@ -275,9 +240,8 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
         } else if (type == kVp8 || type == kVp8l || type == kAlph) {
             return parse_failure(result, AnimatedWebpError::order);
         } else {
-            if (!anim_seen || image->frame_count == 0) {
+            if (!anim_seen || image->frame_count == 0)
                 return parse_failure(result, AnimatedWebpError::order);
-            }
             trailing_seen = true;
             unknown_seen = true;
         }

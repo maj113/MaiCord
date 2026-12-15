@@ -8,22 +8,18 @@ namespace jpeg_detail {
 JpegError validate_progression(const JpegScan& scan, u8 progression[kJpegComponentMaximum][64]) noexcept {
     for (u32 scan_index = 0; scan_index < scan.component_count; ++scan_index) {
         const u32 component = scan.component_indices[scan_index];
-        if (scan.spectral_start != 0 && progression[component][0] == 0xFF) {
-            return JpegError::order;
-        }
+        if (scan.spectral_start != 0 && progression[component][0] == 0xFF) return JpegError::order;
         for (u32 coefficient = scan.spectral_start; coefficient <= scan.spectral_end; ++coefficient) {
             const u8 previous = progression[component][coefficient];
             if ((scan.approximation_high == 0 && previous != 0xFF) ||
-                (scan.approximation_high != 0 && previous != scan.approximation_high)) {
+                (scan.approximation_high != 0 && previous != scan.approximation_high))
                 return JpegError::scan;
-            }
         }
     }
     for (u32 scan_index = 0; scan_index < scan.component_count; ++scan_index) {
         const u32 component = scan.component_indices[scan_index];
-        for (u32 coefficient = scan.spectral_start; coefficient <= scan.spectral_end; ++coefficient) {
+        for (u32 coefficient = scan.spectral_start; coefficient <= scan.spectral_end; ++coefficient)
             progression[component][coefficient] = scan.approximation_low;
-        }
     }
     return JpegError::none;
 }
@@ -48,25 +44,17 @@ JpegError find_entropy_end(ConstSlice<u8> encoded, u32 start, JpegScan* scan, u3
             continue;
         }
         const u32 marker_start = cursor;
-        while (cursor < encoded.count && encoded[cursor] == 0xFF) {
-            ++cursor;
-        }
-        if (cursor >= encoded.count) {
-            return JpegError::truncated;
-        }
+        while (cursor < encoded.count && encoded[cursor] == 0xFF) ++cursor;
+        if (cursor >= encoded.count) return JpegError::truncated;
         const u8 marker = encoded[cursor++];
-        if (marker == 0) {
-            continue;
-        }
+        if (marker == 0) continue;
         if (marker >= 0xD0 && marker <= 0xD7) {
             ++restart_markers;
             continue;
         }
         scan->entropy_offset = start;
         scan->entropy_bytes = marker_start - start;
-        if (restart_markers > 65'535u) {
-            return JpegError::restart;
-        }
+        if (restart_markers > 65'535u) return JpegError::restart;
         scan->restart_markers = static_cast<u16>(restart_markers);
         *next_marker = marker_start;
         return JpegError::none;
@@ -98,30 +86,22 @@ void build_decode_table(const JpegHuffmanTable& table, JpegDecodeTable* decode,
 #pragma clang loop vectorize(disable) interleave(disable)
 #pragma clang loop unroll(disable)
             for (u32 fill = 0; fill < (1u << shift); ++fill) {
-                if (decode->lookahead[first + fill] == 0) {
-                    decode->lookahead[first + fill] = entry;
-                }
+                if (decode->lookahead[first + fill] == 0) decode->lookahead[first + fill] = entry;
             }
         }
     }
-    if (!coefficients) {
-        return;
-    }
+    if (!coefficients) return;
     for (u32 index = 0; index < (1u << kJpegLookaheadBits); ++index) {
         const u32 entry = decode->lookahead[index];
         const u32 length = entry >> 8;
         const u32 size = entry & 0x0Fu;
         coefficients[index] = 0;
-        if (entry == 0) {
-            continue;
-        }
+        if (entry == 0) continue;
         if ((entry & 0xFFu) == 0) {
             coefficients[index] = kJpegEndOfBlock | length;
             continue;
         }
-        if (size == 0 || length + size > kJpegLookaheadBits) {
-            continue;
-        }
+        if (size == 0 || length + size > kJpegLookaheadBits) continue;
         const u32 raw = index >> (kJpegLookaheadBits - length - size) & ((1u << size) - 1u);
         const i32 value = raw < (1u << (size - 1u)) ? static_cast<i32>(raw) - static_cast<i32>((1u << size) - 1u)
                                                     : static_cast<i32>(raw);
@@ -156,18 +136,15 @@ void build_component_tables(const JpegImage& image, JpegDecodeTable* dc, JpegAcD
 __declspec(noinline) u32 canonical_entry(const JpegHuffmanTable& table, u32 window) noexcept {
     for (u32 length = kJpegLookaheadBits; length < 16; ++length) {
         const i32 code = static_cast<i32>(window >> (15u - length));
-        if (code >= table.minimum_code[length] && code <= table.maximum_code[length]) {
+        if (code >= table.minimum_code[length] && code <= table.maximum_code[length])
             return (length + 1u) << 8 | table.symbols[table.value_offset[length] + code];
-        }
     }
     return 0;
 }
 
 __forceinline bool decode_huffman_symbol(JpegEntropyReader* reader, const JpegDecodeTable& decode,
                                          u8* symbol) noexcept {
-    if (reader->error != JpegError::none) {
-        return false;
-    }
+    if (reader->error != JpegError::none) return false;
     if (reader->bits < 16) [[unlikely]] {
         entropy_refill(reader);
     }
@@ -191,9 +168,7 @@ __forceinline bool decode_huffman_symbol(JpegEntropyReader* reader, const JpegDe
 }
 
 __forceinline i32 receive_extend(JpegEntropyReader* reader, u32 bits) noexcept {
-    if (bits == 0) {
-        return 0;
-    }
+    if (bits == 0) return 0;
     const u32 value = entropy_read_bits(reader, bits);
     const u32 threshold = 1u << (bits - 1u);
     return value < threshold ? static_cast<i32>(value) - static_cast<i32>((1u << bits) - 1u)
@@ -204,9 +179,7 @@ __forceinline i32 receive_extend(JpegEntropyReader* reader, u32 bits) noexcept {
 __forceinline u32 decode_block_local(JpegEntropyReader* reader, const JpegDecodeTable& dc_table,
                                      const JpegAcDecodeTable& ac_table, i32* predictor,
                                      JpegCoefficientBlock* block) noexcept {
-    for (u32 index = 0; index < 64; ++index) {
-        block->values[index] = 0;
-    }
+    for (u32 index = 0; index < 64; ++index) block->values[index] = 0;
     u8 symbol = 0;
     if (!decode_huffman_symbol(reader, dc_table, &symbol) || symbol > 11) {
         reader->error = JpegError::coefficient;
@@ -243,15 +216,11 @@ __forceinline u32 decode_block_local(JpegEntropyReader* reader, const JpegDecode
                 continue;
             }
         }
-        if (!decode_huffman_symbol(reader, ac_table, &symbol)) {
-            return 0;
-        }
+        if (!decode_huffman_symbol(reader, ac_table, &symbol)) return 0;
         const u32 run = symbol >> 4;
         const u32 bits = symbol & 0x0F;
         if (bits == 0) {
-            if (run == 0) {
-                break;
-            }
+            if (run == 0) break;
             if (run != 15 || coefficient + 16 > 64) {
                 reader->error = JpegError::coefficient;
                 return 0;
@@ -299,9 +268,7 @@ __declspec(noinline) bool decode_progressive_dc_initial(JpegEntropyReader* reade
                                    u8 approximation_low, JpegCoefficientBlock* block) noexcept {
     u8 symbol = 0;
     if (!decode_huffman_symbol(reader, table, &symbol) || symbol > 11) {
-        if (reader->error == JpegError::none) {
-            reader->error = JpegError::coefficient;
-        }
+        if (reader->error == JpegError::none) reader->error = JpegError::coefficient;
         return false;
     }
     *predictor += receive_extend(reader, symbol);
@@ -315,9 +282,7 @@ __declspec(noinline) bool decode_progressive_dc_refinement(JpegEntropyReader* re
     const i16 delta = static_cast<i16>(1u << approximation_low);
     // A bit of zero comes also from a read that fails. A new bit keeps the value in the range of a coefficient.
     if (entropy_read_bit(reader) != 0) {
-        if ((block->values[0] & delta) != 0) {
-            reader->error = JpegError::coefficient;
-        }
+        if ((block->values[0] & delta) != 0) reader->error = JpegError::coefficient;
         block->values[0] |= delta;
     }
     return reader->error == JpegError::none;
@@ -351,9 +316,7 @@ __declspec(noinline) bool decode_progressive_ac_initial(JpegEntropyReader* reade
             }
         }
         u8 symbol = 0;
-        if (!decode_huffman_symbol(reader, table, &symbol)) {
-            return false;
-        }
+        if (!decode_huffman_symbol(reader, table, &symbol)) return false;
         const u32 run = symbol >> 4;
         const u32 bits = symbol & 0x0F;
         if (bits == 0) {
@@ -383,9 +346,7 @@ __declspec(noinline) bool decode_progressive_ac_initial(JpegEntropyReader* reade
         i16& destination = block->values[kZigzagToRaster[coefficient]];
         if (reader->error != JpegError::none || destination != 0 || scaled < -32'768 || scaled > 32'767 ||
             !store_coefficient(reader, static_cast<i32>(scaled), &destination)) {
-            if (reader->error == JpegError::none) {
-                reader->error = JpegError::coefficient;
-            }
+            if (reader->error == JpegError::none) reader->error = JpegError::coefficient;
             return false;
         }
         ++coefficient;
@@ -418,9 +379,8 @@ __forceinline u64 nonzero_coefficients(const JpegCoefficientBlock& block) noexce
         return _mm_and_si128(_mm_or_si128(values, _mm_srli_epi16(values, 8)), _mm_set1_epi16(0xFF));
     };
     __m128i zero[4];
-    for (u32 part = 0; part < 4; ++part) {
+    for (u32 part = 0; part < 4; ++part)
         zero[part] = _mm_cmpeq_epi8(_mm_packus_epi16(flags(part * 2), flags(part * 2 + 1)), _mm_setzero_si128());
-    }
     u64 zeroes = 0;
     for (u32 out = 0; out < 4; ++out) {
         __m128i lanes = _mm_setzero_si128();
@@ -449,14 +409,10 @@ __forceinline bool refine_nonzeroes(JpegEntropyReader* reader, JpegCoefficientBl
             zeroes_to_skip -= zeroes;
         }
         *coefficient = next;
-        if (next > spectral_end) {
-            break;
-        }
+        if (next > spectral_end) break;
         pending &= pending - 1;
         const u32 bit = entropy_read_bit(reader);
-        if (reader->error != JpegError::none) {
-            return false;
-        }
+        if (reader->error != JpegError::none) return false;
         if (bit != 0) {
             i16& stored = block->values[kZigzagToRaster[next]];
             i32 value = stored;
@@ -466,9 +422,7 @@ __forceinline bool refine_nonzeroes(JpegEntropyReader* reader, JpegCoefficientBl
                 return false;
             }
             value += value < 0 ? -delta : delta;
-            if (!store_coefficient(reader, value, &stored)) {
-                return false;
-            }
+            if (!store_coefficient(reader, value, &stored)) return false;
         }
         ++*coefficient;
     }
@@ -488,9 +442,7 @@ __declspec(noinline) bool decode_progressive_ac_refinement(JpegEntropyReader* re
     if (*eob_run == 0) {
         while (coefficient <= spectral_end) {
             u8 symbol = 0;
-            if (!decode_huffman_symbol(reader, table, &symbol)) {
-                return false;
-            }
+            if (!decode_huffman_symbol(reader, table, &symbol)) return false;
             const u32 zeroes = symbol >> 4;
             const u32 magnitude = symbol & 0x0F;
             i32 new_value = 0;
@@ -505,21 +457,16 @@ __declspec(noinline) bool decode_progressive_ac_refinement(JpegEntropyReader* re
                 }
             } else if (magnitude == 1) {
                 new_value = entropy_read_bit(reader) != 0 ? delta : -delta;
-                if (reader->error != JpegError::none) {
-                    return false;
-                }
+                if (reader->error != JpegError::none) return false;
             } else {
                 reader->error = JpegError::coefficient;
                 return false;
             }
             // A refinement that fails sets the error. One that stops is at a zero coefficient in the band.
             if (!refine_nonzeroes(reader, block, &coefficient, spectral_end, static_cast<i32>(zeroes), delta,
-                                  nonzero)) {
+                                  nonzero))
                 return false;
-            }
-            if (new_value != 0) {
-                block->values[kZigzagToRaster[coefficient]] = static_cast<i16>(new_value);
-            }
+            if (new_value != 0) block->values[kZigzagToRaster[coefficient]] = static_cast<i16>(new_value);
             ++coefficient;
         }
     }
@@ -592,9 +539,7 @@ bool decode_progressive_scan(ConstSlice<u8> encoded, const JpegImage& image, con
                 return false;
             }
             expected_restart = static_cast<u8>((expected_restart + 1u) & 7u);
-            for (u32 index = 0; index < image.component_count; ++index) {
-                predictor[index] = 0;
-            }
+            for (u32 index = 0; index < image.component_count; ++index) predictor[index] = 0;
             eob_run = 0;
         }
         for (u32 scan_component = 0; scan_component < scan.component_count; ++scan_component) {

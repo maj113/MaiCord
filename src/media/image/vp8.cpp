@@ -14,9 +14,7 @@ namespace {
 // needs a window bit past the end fails (bit_count above 8 records the missing
 // bits), not the shift before it.
 __forceinline u32 bool_read(Vp8BoolReader* reader, u32 probability) noexcept {
-    if (reader->error != Vp8BoolError::none) {
-        return 0;
-    }
+    if (reader->error != Vp8BoolError::none) return 0;
     if (reader->bit_count > 8) {
         reader->error = Vp8BoolError::truncated;
         return 0;
@@ -62,9 +60,7 @@ struct WindowReader {
     u32 range; // 128..255 between reads
     Vp8BoolError error;
 
-    constexpr bool ok() const noexcept {
-        return error == Vp8BoolError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Vp8BoolError::none; }
 };
 
 __forceinline WindowReader to_window(const Vp8BoolReader& reader) noexcept {
@@ -247,9 +243,8 @@ static_assert(sizeof(kDefaultCoefficientProbability) == kVp8CoefficientProbabili
 template <typename Value>
 constexpr u64 probability_sum(const Value* values, u32 count, bool weighted = false) noexcept {
     u64 result = 0;
-    for (u32 index = 0; index < count; ++index) {
+    for (u32 index = 0; index < count; ++index)
         result += static_cast<u64>(weighted ? index + 1u : 1u) * values[index];
-    }
     return result;
 }
 
@@ -377,9 +372,7 @@ struct Vp8DecodedCoefficientBlock {
 static_assert(probability_sum(kVp8DcQuantizer, sizeof(kVp8DcQuantizer)) == 8'168u);
 static_assert(probability_sum(kVp8AcQuantizer, sizeof(kVp8AcQuantizer) / sizeof(kVp8AcQuantizer[0])) == 12'723u);
 
-Vp8ParseResult failure(Vp8Error error) noexcept {
-    return Vp8ParseResult{error};
-}
+Vp8ParseResult failure(Vp8Error error) noexcept { return Vp8ParseResult{error}; }
 
 // Frame-header fields are read once per frame; they share vp8_bool_read's
 // out-of-line decoder instead of inlining bool_read at every field.
@@ -404,9 +397,8 @@ MAICORD_HASWELL __forceinline Vp8SubblockMode read_subblock_mode(WindowReader* r
     const u8* probability = kSubblockModeProbability + probability_offset;
     u32 node = 0;
     i32 next = 0;
-    while ((next = kSubblockModeTree[node + window_read(reader, probability[node >> 1])]) > 0) {
+    while ((next = kSubblockModeTree[node + window_read(reader, probability[node >> 1])]) > 0)
         node = static_cast<u32>(next);
-    }
     return static_cast<Vp8SubblockMode>(-next);
 }
 
@@ -429,16 +421,14 @@ void parse_macroblock_mode(WindowReader* state, const Vp8ControlHeader& header, 
                 static_cast<u8>(2u + window_read(reader, header.segmentation.tree_probability[2]));
         }
     }
-    if (header.use_skip_probability) {
+    if (header.use_skip_probability)
         mode.skip_coefficients = static_cast<u8>(window_read(reader, header.skip_probability));
-    }
     if (window_read(reader, 145) == 0) {
         mode.luma = Vp8IntraMode::subblocks;
         // The mode above each column's next block, then the one to the left of it.
         Vp8SubblockMode above[4];
-        for (u32 block_x = 0; block_x < 4; ++block_x) {
+        for (u32 block_x = 0; block_x < 4; ++block_x)
             above[block_x] = above_modes ? above_modes[block_x] : Vp8SubblockMode::dc;
-        }
 #pragma clang loop unroll(disable)
         for (u32 block_y = 0; block_y < 4; ++block_y) {
             Vp8SubblockMode left = left_mode ? left_mode->luma_subblock[block_y * 4u + 3u] : Vp8SubblockMode::dc;
@@ -456,9 +446,7 @@ void parse_macroblock_mode(WindowReader* state, const Vp8ControlHeader& header, 
             mode.luma = window_read(reader, 163) != 0 ? Vp8IntraMode::vertical : Vp8IntraMode::dc;
         }
         const Vp8SubblockMode context_mode = static_cast<Vp8SubblockMode>(mode.luma);
-        for (u32 block = 0; block < 16; ++block) {
-            mode.luma_subblock[block] = context_mode;
-        }
+        for (u32 block = 0; block < 16; ++block) mode.luma_subblock[block] = context_mode;
     }
     if (window_read(reader, 142) == 0) {
         mode.chroma = Vp8IntraMode::dc;
@@ -478,9 +466,7 @@ inline Vp8QuantMatrix make_quant_matrix(const Vp8ControlHeader& header, u32 segm
     i32 quantizer = header.quantization.base_quantizer;
     if (header.segmentation.enabled) {
         quantizer = header.segmentation.quantizer[segment_id];
-        if (!header.segmentation.absolute_delta) {
-            quantizer += header.quantization.base_quantizer;
-        }
+        if (!header.segmentation.absolute_delta) quantizer += header.quantization.base_quantizer;
     }
     quantizer = clamp_quantizer(quantizer, 127);
     const u16 y1_dc = kVp8DcQuantizer[clamp_quantizer(quantizer + header.quantization.y1_dc_delta, 127)];
@@ -504,15 +490,11 @@ __forceinline const u8* coefficient_probability(const u8* probabilities, u32 coe
 
 MAICORD_HASWELL __forceinline u32 read_large_coefficient(WindowReader* reader, const u8* probability) noexcept {
     if (window_read(reader, probability[3]) == 0) {
-        if (window_read(reader, probability[4]) == 0) {
-            return 2;
-        }
+        if (window_read(reader, probability[4]) == 0) return 2;
         return 3u + window_read(reader, probability[5]);
     }
     if (window_read(reader, probability[6]) == 0) {
-        if (window_read(reader, probability[7]) == 0) {
-            return 5u + window_read(reader, 159);
-        }
+        if (window_read(reader, probability[7]) == 0) return 5u + window_read(reader, 159);
         return 7u + 2u * window_read(reader, 165) + window_read(reader, 145);
     }
     const u32 high_category = window_read(reader, probability[8]);
@@ -527,9 +509,8 @@ MAICORD_HASWELL __forceinline u32 read_large_coefficient(WindowReader* reader, c
     static constexpr u8 kCategoryBitCount[] = {3, 4, 5, 11};
     const u32 category_bits = kCategoryBitCount[category];
     u32 value = 0;
-    for (u32 bit = 0; bit < category_bits; ++bit) {
+    for (u32 bit = 0; bit < category_bits; ++bit)
         value = value * 2u + window_read(reader, category_probability[bit]);
-    }
     return value + 3u + (8u << category);
 }
 
@@ -543,27 +524,21 @@ MAICORD_HASWELL __forceinline Vp8DecodedCoefficientBlock decode_coefficient_bloc
     bool has_nonzero = false;
     while (coefficient < 16) {
         const u8* probability = coefficient_probability(probabilities, coefficient, coefficient_context);
-        if (window_read(reader, probability[0]) == 0) {
-            break;
-        }
+        if (window_read(reader, probability[0]) == 0) break;
         while (window_read(reader, probability[1]) == 0) {
             ++coefficient;
-            if (coefficient == 16) {
-                return Vp8DecodedCoefficientBlock{16, has_nonzero, false};
-            }
+            if (coefficient == 16) return Vp8DecodedCoefficientBlock{16, has_nonzero, false};
             probability = coefficient_probability(probabilities, coefficient, 0);
         }
         u32 magnitude = 1;
-        if (window_read(reader, probability[2]) != 0) {
+        if (window_read(reader, probability[2]) != 0)
             magnitude = read_large_coefficient(reader, probability);
-        }
         coefficient_context = magnitude == 1 ? 1u : 2u;
         const i32 signed_value =
             window_read(reader, 128) != 0 ? -static_cast<i32>(magnitude) : static_cast<i32>(magnitude);
         const i32 dequantized = signed_value * static_cast<i32>(factors[coefficient == 0 ? 0 : 1]);
-        if (dequantized < -32'768 || dequantized > 32'767) {
+        if (dequantized < -32'768 || dequantized > 32'767)
             return Vp8DecodedCoefficientBlock{coefficient + 1u, has_nonzero, true};
-        }
         output[kCoefficientZigzag[coefficient]] = static_cast<i16>(dequantized);
         has_nonzero = true;
         ++coefficient;
@@ -577,7 +552,6 @@ bool inverse_wht(const i16* input, Vp8MacroblockCoefficients* output) noexcept {
     const auto row = [&](u32 index) noexcept {
         return _mm_cvtepi16_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(input + index * 4u)));
     };
-    // The vertical pass: a lane for each column.
     const __m128i a0 = _mm_add_epi32(row(0), row(3)), a1 = _mm_add_epi32(row(1), row(2));
     const __m128i a2 = _mm_sub_epi32(row(1), row(2)), a3 = _mm_sub_epi32(row(0), row(3));
     const __m128i t0 = _mm_add_epi32(a0, a1), t1 = _mm_add_epi32(a3, a2);
@@ -597,17 +571,15 @@ bool inverse_wht(const i16* input, Vp8MacroblockCoefficients* output) noexcept {
     __m128i high = _mm_setzero_si128();
     for (const __m128i& result : results)
         high = _mm_or_si128(high, _mm_add_epi32(result, _mm_set1_epi32(0x8000)));
-    if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_srli_epi32(high, 16), _mm_setzero_si128())) != 0xFFFF) {
+    if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_srli_epi32(high, 16), _mm_setzero_si128())) != 0xFFFF)
         return false;
-    }
     i16 values[16];
     _mm_storeu_si128(reinterpret_cast<__m128i*>(values), _mm_packs_epi32(results[0], results[1]));
     _mm_storeu_si128(reinterpret_cast<__m128i*>(values + 8), _mm_packs_epi32(results[2], results[3]));
     // Block 4 * row + column takes values[4 * column + row].
 #pragma clang loop unroll(disable)
-    for (u32 block = 0; block < 16; ++block) {
+    for (u32 block = 0; block < 16; ++block)
         output->values[block][0] = values[(block & 3u) * 4u + (block >> 2)];
-    }
     return true;
 }
 
@@ -651,7 +623,6 @@ Vp8CoefficientParseResult decode_macroblock_tokens(WindowReader* token_reader, c
     const Vp8QuantMatrix quantizer = make_quant_matrix(header, mode.segment_id);
     u8* const top_flags = reinterpret_cast<u8*>(&top);
     u8* const left_flags = reinterpret_cast<u8*>(&left);
-    // One loop holds the block decoder, so the reader stays in registers for the whole macroblock.
     WindowReader reader = *token_reader;
     Vp8CoefficientError error = Vp8CoefficientError::none;
     i16 y2[16]{};
@@ -675,9 +646,7 @@ Vp8CoefficientParseResult decode_macroblock_tokens(WindowReader* token_reader, c
         }
         top_flag = left_flag = static_cast<u8>(result.has_nonzero);
         has_coefficients |= top_flag;
-        if (slot != 0) {
-            continue;
-        }
+        if (slot != 0) continue;
         if (result.end_position > 1) {
             if (!inverse_wht(y2, &output)) {
                 error = Vp8CoefficientError::coefficient_range;
@@ -686,15 +655,11 @@ Vp8CoefficientParseResult decode_macroblock_tokens(WindowReader* token_reader, c
         } else {
             // A 16-bit DC shifted right by three is in range.
             const i16 dc = static_cast<i16>((static_cast<i32>(y2[0]) + 3) >> 3);
-            for (u32 block = 0; block < 16; ++block) {
-                output.values[block][0] = dc;
-            }
+            for (u32 block = 0; block < 16; ++block) output.values[block][0] = dc;
         }
     }
     *token_reader = reader;
-    if (error == Vp8CoefficientError::none) {
-        output.has_coefficients = has_coefficients;
-    }
+    if (error == Vp8CoefficientError::none) output.has_coefficients = has_coefficients;
     return {error};
 }
 
@@ -715,9 +680,7 @@ bool vp8_bool_reader_initialize(Vp8BoolReader* reader, ConstSlice<u8> bytes) noe
     return true;
 }
 
-u32 vp8_bool_read(Vp8BoolReader* reader, u8 probability) noexcept {
-    return bool_read(reader, probability);
-}
+u32 vp8_bool_read(Vp8BoolReader* reader, u8 probability) noexcept { return bool_read(reader, probability); }
 
 // The frame comes from a successful vp8_parse_keyframe: its first partition holds at least one byte.
 Vp8ControlParseResult vp8_parse_keyframe_control(const Vp8Keyframe& frame, Vp8ControlHeader* header,
@@ -730,9 +693,8 @@ Vp8ControlParseResult vp8_parse_keyframe_control(const Vp8Keyframe& frame, Vp8Co
     header->segmentation.tree_probability[2] = 255;
 
     Vp8BoolReader reader{};
-    if (!vp8_bool_reader_initialize(&reader, frame.first_partition)) {
+    if (!vp8_bool_reader_initialize(&reader, frame.first_partition))
         return {Vp8ControlError::boolean_stream};
-    }
 
     // The colour space and the clamping type (RFC 6386 section 9.2): the reconstruction always clamps.
     vp8_bool_read(&reader, 128);
@@ -744,18 +706,15 @@ Vp8ControlParseResult vp8_parse_keyframe_control(const Vp8Keyframe& frame, Vp8Co
         segment.update_map = static_cast<u8>(vp8_bool_read(&reader, 128));
         if (vp8_bool_read(&reader, 128) != 0) {
             segment.absolute_delta = static_cast<u8>(vp8_bool_read(&reader, 128));
-            for (u32 index = 0; index < 4; ++index) {
+            for (u32 index = 0; index < 4; ++index)
                 segment.quantizer[index] = read_optional_signed_literal(&reader, 7);
-            }
-            for (u32 index = 0; index < 4; ++index) {
+            for (u32 index = 0; index < 4; ++index)
                 segment.filter_strength[index] = read_optional_signed_literal(&reader, 6);
-            }
         }
         if (segment.update_map) {
             for (u32 index = 0; index < 3; ++index) {
-                if (vp8_bool_read(&reader, 128) != 0) {
+                if (vp8_bool_read(&reader, 128) != 0)
                     segment.tree_probability[index] = static_cast<u8>(vp8_bool_read_literal(&reader, 8));
-                }
             }
         }
     }
@@ -768,14 +727,12 @@ Vp8ControlParseResult vp8_parse_keyframe_control(const Vp8Keyframe& frame, Vp8Co
     if (filter.use_delta) {
         if (vp8_bool_read(&reader, 128) != 0) {
             for (u32 index = 0; index < 4; ++index) {
-                if (vp8_bool_read(&reader, 128) != 0) {
+                if (vp8_bool_read(&reader, 128) != 0)
                     filter.reference_delta[index] = read_signed_literal(&reader, 6);
-                }
             }
             for (u32 index = 0; index < 4; ++index) {
-                if (vp8_bool_read(&reader, 128) != 0) {
+                if (vp8_bool_read(&reader, 128) != 0)
                     filter.mode_delta[index] = read_signed_literal(&reader, 6);
-                }
             }
         }
     }
@@ -831,19 +788,15 @@ Vp8ControlParseResult vp8_parse_keyframe_control(const Vp8Keyframe& frame, Vp8Co
             update_probability = kCoefficientUpdateProbabilityExceptions[exception_cursor].probability;
             ++exception_cursor;
         }
-        if (bool_read(&reader, update_probability) != 0) {
+        if (bool_read(&reader, update_probability) != 0)
             probabilities->coefficient[index] = static_cast<u8>(vp8_bool_read_literal(&reader, 8));
-        }
     }
 
     header->use_skip_probability = static_cast<u8>(vp8_bool_read(&reader, 128));
-    if (header->use_skip_probability) {
+    if (header->use_skip_probability)
         header->skip_probability = static_cast<u8>(vp8_bool_read_literal(&reader, 8));
-    }
     header->macroblock_reader = reader;
-    if (!reader.ok()) {
-        return {Vp8ControlError::boolean_stream};
-    }
+    if (!reader.ok()) return {Vp8ControlError::boolean_stream};
     return Vp8ControlParseResult{Vp8ControlError::none};
 }
 
@@ -888,39 +841,26 @@ namespace {
 Vp8ParseResult parse_keyframe(ConstSlice<u8> payload, Vp8Keyframe* frame, u32 maximum_bytes,
                               u32 maximum_dimension, u64 maximum_pixels) noexcept {
     reset_value<Vp8Keyframe>(frame);
-    if (payload.count > maximum_bytes) {
-        return failure(Vp8Error::encoded_limit);
-    }
-    if (payload.count < 10) {
-        return failure(Vp8Error::truncated);
-    }
+    if (payload.count > maximum_bytes) return failure(Vp8Error::encoded_limit);
+    if (payload.count < 10) return failure(Vp8Error::truncated);
     const u32 tag = byte_load_le24(payload.data);
-    if ((tag & 1u) != 0) {
-        return failure(Vp8Error::interframe);
-    }
+    if ((tag & 1u) != 0) return failure(Vp8Error::interframe);
     const u8 version = static_cast<u8>((tag >> 1) & 7u);
-    if (version > 3) {
-        return failure(Vp8Error::unsupported_version);
-    }
-    if ((tag & (1u << 4)) == 0) {
-        return failure(Vp8Error::invisible_frame);
-    }
-    if (payload[3] != 0x9Du || payload[4] != 0x01u || payload[5] != 0x2Au) {
+    if (version > 3) return failure(Vp8Error::unsupported_version);
+    if ((tag & (1u << 4)) == 0) return failure(Vp8Error::invisible_frame);
+    if (payload[3] != 0x9Du || payload[4] != 0x01u || payload[5] != 0x2Au)
         return failure(Vp8Error::signature);
-    }
     const u16 width_and_scale = byte_load_le16(payload.data + 6);
     const u16 height_and_scale = byte_load_le16(payload.data + 8);
     const u32 width = width_and_scale & 0x3FFFu;
     const u32 height = height_and_scale & 0x3FFFu;
     if (width == 0 || height == 0 || width > maximum_dimension || height > maximum_dimension ||
-        static_cast<u64>(width) * height > maximum_pixels) {
+        static_cast<u64>(width) * height > maximum_pixels)
         return failure(Vp8Error::dimensions);
-    }
     const u32 first_partition_bytes = tag >> 5;
     const u64 first_partition_end = 10u + static_cast<u64>(first_partition_bytes);
-    if (first_partition_bytes == 0 || first_partition_end > payload.count) {
+    if (first_partition_bytes == 0 || first_partition_end > payload.count)
         return failure(Vp8Error::first_partition);
-    }
 
     frame->first_partition = ConstSlice<u8>{payload.data + 10, first_partition_bytes};
     frame->remaining_data = ConstSlice<u8>{payload.data + static_cast<u32>(first_partition_end),
@@ -958,8 +898,7 @@ void vp8_row_parser_initialize(Vp8RowParser* parser, const Vp8Keyframe& frame, c
     parser->above_modes = above_modes.data;
     for (u32 column = 0; column < columns; ++column)
         reset_value<Vp8TokenContext>(&parser->top_context[column]);
-    for (u32 index = 0; index < columns * 4u; ++index)
-        parser->above_modes[index] = Vp8SubblockMode::dc;
+    for (u32 index = 0; index < columns * 4u; ++index) parser->above_modes[index] = Vp8SubblockMode::dc;
     parser->columns = columns;
     parser->rows = rows;
     parser->partitions = partitions;

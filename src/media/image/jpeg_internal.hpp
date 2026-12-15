@@ -80,9 +80,7 @@ __forceinline void entropy_refill(JpegEntropyReader* reader) noexcept {
         const u8 value = data[reader->offset];
         if (value == 0xFF) {
             u32 next = reader->offset + 1;
-            while (next < count && data[next] == 0xFF) {
-                ++next;
-            }
+            while (next < count && data[next] == 0xFF) ++next;
             if (next >= count || data[next] != 0) {
                 reader->stop = JpegError::restart;
                 break;
@@ -119,9 +117,7 @@ __forceinline u32 entropy_read_bit(JpegEntropyReader* reader) noexcept {
 
 // count is a nibble of a Huffman symbol (at most 15).
 __forceinline u32 entropy_read_bits(JpegEntropyReader* reader, u32 count) noexcept {
-    if (count == 0 || reader->error != JpegError::none) {
-        return 0;
-    }
+    if (count == 0 || reader->error != JpegError::none) return 0;
     if (reader->bits < count) [[unlikely]] {
         entropy_refill(reader);
         if (reader->bits < count) [[unlikely]] {
@@ -135,9 +131,7 @@ __forceinline u32 entropy_read_bits(JpegEntropyReader* reader, u32 count) noexce
 }
 
 __forceinline bool entropy_align(JpegEntropyReader* reader) noexcept {
-    if (reader->error != JpegError::none) {
-        return false;
-    }
+    if (reader->error != JpegError::none) return false;
     // Bits of a partly consumed byte: every refill adds whole bytes.
     const u32 partial = reader->bits & 7u;
     if (partial != 0) {
@@ -161,14 +155,10 @@ __forceinline bool entropy_consume_restart(JpegEntropyReader* reader, u8 expecte
     // where the marker must start.
     if (!entropy_align(reader) || reader->bits != 0 || reader->offset >= reader->bytes.count ||
         reader->bytes[reader->offset] != 0xFF) {
-        if (reader->error == JpegError::none) {
-            reader->error = JpegError::restart;
-        }
+        if (reader->error == JpegError::none) reader->error = JpegError::restart;
         return false;
     }
-    while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF) {
-        ++reader->offset;
-    }
+    while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF) ++reader->offset;
     if (reader->offset >= reader->bytes.count ||
         reader->bytes[reader->offset++] != static_cast<u8>(0xD0u + expected)) {
         reader->error = JpegError::restart;

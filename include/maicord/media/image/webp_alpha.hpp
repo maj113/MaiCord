@@ -4,12 +4,7 @@
 
 namespace maicord {
 
-enum class WebpAlphaFilter : u8 {
-    none,
-    horizontal,
-    vertical,
-    gradient,
-};
+enum class WebpAlphaFilter : u8 { none, horizontal, vertical, gradient };
 
 enum class WebpAlphaError : u8 {
     none,
@@ -29,9 +24,7 @@ struct WebpAlphaDecodeResult {
     u32 alpha_bytes;
     WebpAlphaError error;
 
-    constexpr bool ok() const noexcept {
-        return error == WebpAlphaError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WebpAlphaError::none; }
 };
 
 // Decodes one ALPH chunk payload, including its one-byte control header.

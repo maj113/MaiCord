@@ -1,7 +1,6 @@
 #include "maicord/media/image/png.hpp"
 #include "maicord/core/memory.hpp"
 
-#include "maicord/core/crc32.hpp"
 #include "png_common.hpp"
 
 #include "maicord/sys/simd.hpp"
@@ -9,13 +8,7 @@
 namespace maicord {
 namespace {
 
-enum class ParseStage : u8 {
-    header,
-    before_idat,
-    idat,
-    after_idat,
-    done,
-};
+enum class ParseStage : u8 { header, before_idat, idat, after_idat, done };
 
 inline PngParseResult parse_failure(PngParseResult result,
                              PngError error) noexcept {
@@ -35,9 +28,7 @@ bool reconstruct_rows(u8* data, u32 rows, u32 row_bytes, u32 bytes_per_pixel) no
     const u64 stride = u64{row_bytes} + 1;
     const u8* previous = nullptr;
     for (const u8* const end = data + rows * stride; data != end; previous = data + 1, data += stride) {
-        if (!png_unfilter_row(data[0], data + 1, previous, row_bytes, bytes_per_pixel)) {
-            return false;
-        }
+        if (!png_unfilter_row(data[0], data + 1, previous, row_bytes, bytes_per_pixel)) return false;
     }
     return true;
 }
@@ -60,9 +51,7 @@ u64 interlaced_bytes(const PngImage& image) noexcept {
     for (const auto& pass : kAdam7) {
         const u32 width = pass_extent(image.width, pass[0], pass[2]);
         const u32 height = pass_extent(image.height, pass[1], pass[3]);
-        if (width && height) {
-            total += u64{height} * (pass_row_bytes(image, width) + 1);
-        }
+        if (width && height) total += u64{height} * (pass_row_bytes(image, width) + 1);
     }
     return total;
 }
@@ -75,9 +64,7 @@ u64 span_table_offset(const PngImage& image) noexcept {
 // Copies width packed pixels of Bytes each to every step-th output pixel.
 template <u32 Bytes> void scatter_pixels(const u8* source, u8* target, u32 width, u64 step) noexcept {
     for (u32 i = 0; i < width; ++i, source += Bytes, target += step) {
-        for (u32 b = 0; b < Bytes; ++b) {
-            target[b] = source[b];
-        }
+        for (u32 b = 0; b < Bytes; ++b) target[b] = source[b];
     }
 }
 
@@ -85,14 +72,11 @@ template <u32 Bytes> void scatter_pixels(const u8* source, u8* target, u32 width
 // into the progressive layout. Packed sub-byte pixels need zeroed rows.
 void deinterlace(const PngImage& image, const u8* passes, u8* output) noexcept {
     const u32 bits = static_cast<u32>(image.channels) * image.bit_depth;
-    if (bits < 8)
-        clear_bytes(output, image.inflated_bytes);
+    if (bits < 8) clear_bytes(output, image.inflated_bytes);
     for (const auto& pass : kAdam7) {
         const u32 width = pass_extent(image.width, pass[0], pass[2]);
         const u32 height = pass_extent(image.height, pass[1], pass[3]);
-        if (!width || !height) {
-            continue;
-        }
+        if (!width || !height) continue;
         const u64 stride = pass_row_bytes(image, width) + 1;
         for (u32 j = 0; j < height; ++j) {
             const u8* source = passes + j * stride + 1;
@@ -126,26 +110,20 @@ void deinterlace(const PngImage& image, const u8* passes, u8* output) noexcept {
 bool validate_palette_indices(const PngImage& image,
                               ConstSlice<u8> scanlines) noexcept {
     // Every index the bit depth can express names a palette entry.
-    if (image.color_type != 3 || image.palette_count >= (1u << image.bit_depth)) {
-        return true;
-    }
+    if (image.color_type != 3 || image.palette_count >= (1u << image.bit_depth)) return true;
     if (image.bit_depth == 8) {
         const __m128i limit = _mm_set1_epi8(static_cast<char>(image.palette_count - 1u));
         for (u32 y = 0; y < image.height; ++y) {
             const u8* row = scanlines.data + y * image.row_stride + 1;
             u32 x = 0;
             __m128i largest = _mm_setzero_si128();
-            for (; x + 16 <= image.width; x += 16) {
+            for (; x + 16 <= image.width; x += 16)
                 largest = _mm_max_epu8(largest, _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x)));
-            }
             // An index above palette_count - 1 leaves max(index, limit) != limit.
-            if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(largest, limit), limit)) != 0xFFFF) {
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(largest, limit), limit)) != 0xFFFF)
                 return false;
-            }
             for (; x < image.width; ++x) {
-                if (row[x] >= image.palette_count) {
-                    return false;
-                }
+                if (row[x] >= image.palette_count) return false;
             }
         }
         return true;
@@ -157,9 +135,7 @@ bool validate_palette_indices(const PngImage& image,
             const u32 bit = x * image.bit_depth;
             const u32 shift = 8u - image.bit_depth - (bit & 7u);
             const u32 index = row[bit >> 3] >> shift & mask;
-            if (index >= image.palette_count) {
-                return false;
-            }
+            if (index >= image.palette_count) return false;
         }
     }
     return true;
@@ -177,15 +153,10 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
     image->transparent_red = ~0u;
     image->transparent_green = ~0u;
     image->transparent_blue = ~0u;
-    if (encoded.count > kPngEncodedMaximumBytes) {
-        return parse_failure(result, PngError::encoded_limit);
-    }
-    if (encoded.count < sizeof(kPngSignature)) {
-        return parse_failure(result, PngError::truncated);
-    }
-    if (!bytes_equal(encoded.data, kPngSignature, sizeof(kPngSignature))) {
+    if (encoded.count > kPngEncodedMaximumBytes) return parse_failure(result, PngError::encoded_limit);
+    if (encoded.count < sizeof(kPngSignature)) return parse_failure(result, PngError::truncated);
+    if (!bytes_equal(encoded.data, kPngSignature, sizeof(kPngSignature)))
         return parse_failure(result, PngError::signature);
-    }
 
     ParseStage stage = ParseStage::header;
     bool palette_seen = false;
@@ -193,30 +164,15 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
     bool idat_seen = false;
     u32 cursor = sizeof(kPngSignature);
     while (cursor < encoded.count) {
-        if (encoded.count - cursor < 12) {
-            return parse_failure(result, PngError::truncated);
-        }
-        const u32 length = byte_load_be32(encoded.data + cursor);
-        const u64 end = static_cast<u64>(cursor) + 12u + length;
-        if (length > 0x7FFFFFFFu || end > encoded.count) {
-            return parse_failure(result, PngError::truncated);
-        }
-        const u8* type_bytes = encoded.data + cursor + 4;
-        if (!png_chunk_type_valid(type_bytes) || (type_bytes[2] & 0x20u) != 0) {
-            return parse_failure(result, PngError::chunk_type);
-        }
-        const u32 type = byte_load_be32(type_bytes);
-        const u8* data = type_bytes + 4;
-        const u32 expected_crc = byte_load_be32(data + length);
-        if (crc32_extend(0, type_bytes, length + 4) != expected_crc) {
-            return parse_failure(result, PngError::chunk_crc);
-        }
-        if (stage == ParseStage::header && type != kChunkIhdr) {
+        PngChunk chunk;
+        if (const PngError error = png_chunk_read(encoded.data, encoded.count, cursor, true, &chunk);
+            error != PngError::none)
+            return parse_failure(result, error);
+        const u32 type = chunk.type, length = chunk.length;
+        const u8* data = chunk.data;
+        if (stage == ParseStage::header && type != kChunkIhdr)
             return parse_failure(result, PngError::chunk_order);
-        }
-        if (stage == ParseStage::idat && type != kChunkIdat) {
-            stage = ParseStage::after_idat;
-        }
+        if (stage == ParseStage::idat && type != kChunkIdat) stage = ParseStage::after_idat;
         if (type == kChunkIhdr) {
             if (stage != ParseStage::header || length != 13) {
                 return parse_failure(result,
@@ -224,9 +180,7 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
                                          ? PngError::unsupported_format
                                          : PngError::duplicate_chunk);
             }
-            if (data[12] > 1) {
-                return parse_failure(result, PngError::unsupported_format);
-            }
+            if (data[12] > 1) return parse_failure(result, PngError::unsupported_format);
             if (!initialize_header(image, data)) {
                 return parse_failure(
                     result,
@@ -244,9 +198,7 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
                                      palette_seen ? PngError::duplicate_chunk
                                                   : PngError::chunk_order);
             }
-            if (!png_apply_palette(image, data, length)) {
-                return parse_failure(result, PngError::palette);
-            }
+            if (!png_apply_palette(image, data, length)) return parse_failure(result, PngError::palette);
             palette_seen = true;
         } else if (type == kChunkTrns) {
             if (stage != ParseStage::before_idat || transparency_seen) {
@@ -255,15 +207,13 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
                                          ? PngError::duplicate_chunk
                                          : PngError::chunk_order);
             }
-            if (!png_apply_transparency(image, data, length)) {
+            if (!png_apply_transparency(image, data, length))
                 return parse_failure(result, PngError::transparency);
-            }
             transparency_seen = true;
         } else if (type == kChunkIdat) {
             if (stage == ParseStage::after_idat ||
-                (image->color_type == 3 && !palette_seen)) {
+                (image->color_type == 3 && !palette_seen))
                 return parse_failure(result, PngError::chunk_order);
-            }
             idat_seen = true;
             stage = ParseStage::idat;
             if (length != 0) {
@@ -283,17 +233,15 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
                 image->compressed_bytes += length;
             }
         } else if (type == kChunkIend) {
-            if (!idat_seen || length != 0 ||
-                end != encoded.count) {
+            if (!idat_seen || length != 0 || chunk.next != encoded.count)
                 return parse_failure(result, PngError::chunk_order);
-            }
             stage = ParseStage::done;
         } else if (type == kChunkActl || type == kChunkFctl ||
                    type == kChunkFdat) {
             return parse_failure(result,
                                  PngError::unsupported_animation);
         } else {
-            const bool ancillary = (type_bytes[0] & 0x20u) != 0;
+            const bool ancillary = (type >> 24 & 0x20u) != 0;
             if (!ancillary) {
                 return parse_failure(
                     result, PngError::unknown_critical_chunk);
@@ -301,16 +249,13 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
             image->has_color_metadata =
                 image->has_color_metadata || png_color_metadata_chunk(type);
         }
-        cursor = static_cast<u32>(end);
-        if (stage == ParseStage::done) {
-            break;
-        }
+        cursor = chunk.next;
+        if (stage == ParseStage::done) break;
     }
     if (stage != ParseStage::done || image->idat_span_count == 0 ||
         image->compressed_bytes < 6 ||
-        (image->color_type == 3 && image->palette_count == 0)) {
+        (image->color_type == 3 && image->palette_count == 0))
         return parse_failure(result, PngError::chunk_order);
-    }
     return result;
 }
 
@@ -329,9 +274,8 @@ inline bool png_geometry(u32 width, u32 height, u8 bit_depth, u8 color_type, Png
     u8 channels = 0;
     if (width == 0 || height == 0 || width > kPngDimensionMaximum ||
         height > kPngDimensionMaximum ||
-        !png_format_channels(color_type, bit_depth, &channels)) {
+        !png_format_channels(color_type, bit_depth, &channels))
         return false;
-    }
     // Valid formats use at most eight bytes per pixel; admitted dimensions
     // already bound every row and the complete image to the configured budget.
     static_assert(u64{kPngDimensionMaximum} * (u64{kPngDimensionMaximum} * 8 + 1) ==
@@ -349,9 +293,7 @@ bool png_image_configure(PngImage* image, u32 width, u32 height,
     image->width = width;
     image->height = height;
     PngGeometry geometry{};
-    if (!png_geometry(width, height, bit_depth, color_type, &geometry)) {
-        return false;
-    }
+    if (!png_geometry(width, height, bit_depth, color_type, &geometry)) return false;
     image->row_bytes = geometry.row_bytes;
     image->row_stride = geometry.row_bytes + 1;
     image->inflated_bytes = geometry.inflated_bytes;
@@ -363,13 +305,10 @@ bool png_image_configure(PngImage* image, u32 width, u32 height,
 }
 
 u32 png_decode_buffer_bytes(const PngImage& image) noexcept {
-    if (image.interlace > 1 || !image.inflated_bytes) {
-        return 0;
-    }
+    if (image.interlace > 1 || !image.inflated_bytes) return 0;
     u64 total = u64{image.inflated_bytes} + (image.interlace ? interlaced_bytes(image) : 0);
-    if (image.idat_span_count > kPngIdatSpanCapacity) {
+    if (image.idat_span_count > kPngIdatSpanCapacity)
         total = span_table_offset(image) + u64{image.idat_span_count} * sizeof(DeflateInputSpan);
-    }
     return total <= kPngDecodeBufferMaximumBytes ? static_cast<u32>(total) : 0;
 }
 
@@ -394,8 +333,7 @@ PngDecodeResult png_decode_parsed_scanlines(
         u32 count = 0;
         while (count != image->idat_span_count) {
             const u32 length = byte_load_be32(chunk);
-            if (length != 0)
-                table[count++] = DeflateInputSpan{chunk + 8, length};
+            if (length != 0) table[count++] = DeflateInputSpan{chunk + 8, length};
             chunk += 12u + u64{length};
         }
         spans = table;
@@ -416,9 +354,7 @@ PngDecodeResult png_decode_parsed_scanlines(
         for (const auto& geometry : kAdam7) {
             const u32 width = pass_extent(image->width, geometry[0], geometry[2]);
             const u32 height = pass_extent(image->height, geometry[1], geometry[3]);
-            if (!width || !height) {
-                continue;
-            }
+            if (!width || !height) continue;
             const u32 row_bytes = static_cast<u32>(pass_row_bytes(*image, width));
             if (!reconstruct_rows(pass, height, row_bytes, image->bytes_per_pixel)) {
                 result.error = PngError::filter;

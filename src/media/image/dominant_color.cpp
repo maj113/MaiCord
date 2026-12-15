@@ -47,8 +47,7 @@ struct Queue {
         return by_volume ? static_cast<i64>(box.count) * box.volume : static_cast<i64>(box.count);
     }
     void push(const Box& box) noexcept {
-        if (size == kQueueCapacity)
-            return;
+        if (size == kQueueCapacity) return;
         boxes[size++] = box;
         sorted = false;
     }
@@ -57,8 +56,7 @@ struct Queue {
             for (u32 i = 1; i < size; ++i) {
                 const Box moving = boxes[i];
                 u32 j = i;
-                for (; j && key(boxes[j - 1]) > key(moving); --j)
-                    boxes[j] = boxes[j - 1];
+                for (; j && key(boxes[j - 1]) > key(moving); --j) boxes[j] = boxes[j - 1];
                 boxes[j] = moving;
             }
             sorted = true;
@@ -72,8 +70,7 @@ struct Queue {
 // for it: the box itself when it holds one pixel, else its two halves (the second may be empty).
 u32 cut(const u32* histogram, const Box& box, Box* out) noexcept {
     i32 width[3];
-    for (u32 c = 0; c < 3; ++c)
-        width[c] = box.high[c] - box.low[c] + 1;
+    for (u32 c = 0; c < 3; ++c) width[c] = box.high[c] - box.low[c] + 1;
     if (box.count == 1) {
         out[0] = box;
         return 1;
@@ -100,16 +97,13 @@ u32 cut(const u32* histogram, const Box& box, Box* out) noexcept {
     }
     const auto running = [&](i32 i) noexcept { return i >= low && i <= high ? partial[i] : 0; };
     for (i32 i = low; i <= high; ++i) {
-        if (2 * partial[i] <= total)
-            continue;
+        if (2 * partial[i] <= total) continue;
         const i32 left = i - low, right = high - i;
         // Truncated toward zero.
         i32 split = left <= right ? minimum(high - 1, (2 * i + right) / 2) : maximum(low, (2 * (i - 1) - left) / 2);
-        while (!running(split))
-            ++split;
+        while (!running(split)) ++split;
         u64 rest = total - partial[split];
-        while (!rest && running(split - 1))
-            rest = total - partial[--split];
+        while (!rest && running(split - 1)) rest = total - partial[--split];
         out[0] = out[1] = box;
         out[0].high[axis] = split;
         out[1].low[axis] = split + 1;
@@ -133,15 +127,13 @@ void split(const u32* histogram, Queue* queue, u32 target) noexcept {
         }
         Box parts[2];
         const u32 made = cut(histogram, box, parts);
-        if (!made)
-            return;
+        if (!made) return;
         queue->push(parts[0]);
         if (made == 2) {
             queue->push(parts[1]);
             ++colors;
         }
-        if (colors >= target || iterations++ > kIterations)
-            return;
+        if (colors >= target || iterations++ > kIterations) return;
     }
 }
 
@@ -168,13 +160,9 @@ inline double floor_of(double x) noexcept {
     const i64 i = static_cast<i64>(x);
     return static_cast<double>(i - (x < static_cast<double>(i)));
 }
-double round_half_up(double x) noexcept {
-    return floor_of(x + .5);
-}
+double round_half_up(double x) noexcept { return floor_of(x + .5); }
 // toFixed(1) read back as a number.
-double one_decimal(double x) noexcept {
-    return round_half_up(x * 10) / 10;
-}
+double one_decimal(double x) noexcept { return round_half_up(x * 10) / 10; }
 } // namespace
 
 u32 image_palette(ConstSlice<u8> rgba, u32 width, u32 height, Slice<u32> histogram, u32* colors) noexcept {
@@ -185,15 +173,12 @@ u32 image_palette(ConstSlice<u8> rgba, u32 width, u32 height, Slice<u32> histogr
     u64 samples = 0;
     for (u64 i = 0; i < pixels; i += kSampleStep) {
         const u8* p = rgba.data + i * 4;
-        if (p[3] < 125 || (p[0] > 250 && p[1] > 250 && p[2] > 250))
-            continue;
+        if (p[3] < 125 || (p[0] > 250 && p[1] > 250 && p[2] > 250)) continue;
         const i32 value[3]{p[0] >> kShift, p[1] >> kShift, p[2] >> kShift};
         ++h[cell(value[0], value[1], value[2])];
         for (u32 c = 0; c < 3; ++c) {
-            if (value[c] < whole.low[c])
-                whole.low[c] = value[c];
-            else if (value[c] > whole.high[c])
-                whole.high[c] = value[c];
+            if (value[c] < whole.low[c]) whole.low[c] = value[c];
+            else if (value[c] > whole.high[c]) whole.high[c] = value[c];
         }
         ++samples;
     }
@@ -207,12 +192,10 @@ u32 image_palette(ConstSlice<u8> rgba, u32 width, u32 height, Slice<u32> histogr
     split(h, &population, kPopulationColors);
     Queue weighted{};
     weighted.by_volume = true;
-    while (population.size)
-        weighted.push(population.pop());
+    while (population.size) weighted.push(population.pop());
     split(h, &weighted, kColors - weighted.size);
     u32 count = 0;
-    while (weighted.size && count < kImagePaletteColors)
-        colors[count++] = mean(h, weighted.pop());
+    while (weighted.size && count < kImagePaletteColors) colors[count++] = mean(h, weighted.pop());
     return count;
 }
 
@@ -223,20 +206,15 @@ u32 image_palette_companion(u32 rgb) noexcept {
     // Hue in whole degrees; saturation and lightness in percent, one decimal.
     double hue = delta == 0 ? 0 : high == r ? (g - b) / delta : high == g ? (b - r) / delta + 2 : (r - g) / delta + 4;
     hue = round_half_up(60 * hue);
-    if (hue < 0)
-        hue += 360;
+    if (hue < 0) hue += 360;
     const double light = (high + low) / 2, span = 1 - (2 * light - 1 < 0 ? 1 - 2 * light : 2 * light - 1);
     double saturation = one_decimal(100 * (delta == 0 ? 0 : delta / span)), lightness = one_decimal(100 * light);
-    if (saturation < 30)
-        saturation += 30;
-    if (lightness > 80)
-        lightness -= 40;
-    if (lightness < 20)
-        lightness += 15;
+    if (saturation < 30) saturation += 30;
+    if (lightness > 80) lightness -= 40;
+    if (lightness < 20) lightness += 15;
     // The first of three hues a quarter turn apart, going back from this one.
     hue -= 90;
-    if (hue < 0)
-        hue += 360;
+    if (hue < 0) hue += 360;
     const double n = lightness / 100, a = saturation * minimum(n, 1 - n) / 100;
     constexpr double kOffsets[3]{0, 8, 4}; // red, green, blue
     u32 out = 0;

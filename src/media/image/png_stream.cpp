@@ -1,7 +1,6 @@
 #include "maicord/media/image/png_stream.hpp"
 
 #include "maicord/core/memory.hpp"
-#include "maicord/core/crc32.hpp"
 #include "png_common.hpp"
 
 namespace maicord {
@@ -60,8 +59,7 @@ bool assemble(void* opaque, ConstSlice<u8> bytes) noexcept {
         copy_bytes(a.current + a.filled, bytes.data + offset, take);
         a.filled += take;
         offset += take;
-        if (a.filled < stride)
-            continue;
+        if (a.filled < stride) continue;
         if (!png_unfilter_row(a.current[0], a.current + 1, a.y ? a.previous + 1 : nullptr,
                               a.image->row_bytes, a.image->bytes_per_pixel)) {
             a.error = PngError::filter;
@@ -86,36 +84,25 @@ bool assemble(void* opaque, ConstSlice<u8> bytes) noexcept {
 __attribute__((minsize))
 PngParseResult png_stream_parse(ConstSlice<u8> encoded, PngImage* image, PngStreamLayout* layout) noexcept {
     PngParseResult result{};
-    if (encoded.count > 0x7FFFFFFFu)
-        return parse_failure(result, PngError::invalid_input);
+    if (encoded.count > 0x7FFFFFFFu) return parse_failure(result, PngError::invalid_input);
     reset_value<PngImage>(image);
     reset_value<PngStreamLayout>(layout);
     image->transparent_gray = image->transparent_red = image->transparent_green = image->transparent_blue = ~0u;
-    if (encoded.count < sizeof(kPngSignature) + 12)
-        return parse_failure(result, PngError::truncated);
+    if (encoded.count < sizeof(kPngSignature) + 12) return parse_failure(result, PngError::truncated);
     if (!bytes_equal(encoded.data, kPngSignature, sizeof(kPngSignature)))
         return parse_failure(result, PngError::signature);
     bool header = false, palette = false, transparency = false, idat = false, after_idat = false, end = false;
     u32 compressed = 0;
     u32 cursor = sizeof(kPngSignature);
     while (cursor < encoded.count && !end) {
-        if (encoded.count - cursor < 12)
-            return parse_failure(result, PngError::truncated);
-        const u32 length = byte_load_be32(encoded.data + cursor);
-        const u64 next = static_cast<u64>(cursor) + 12u + length;
-        if (length > 0x7FFFFFFFu || next > encoded.count)
-            return parse_failure(result, PngError::truncated);
-        const u8* type_bytes = encoded.data + cursor + 4;
-        if (!png_chunk_type_valid(type_bytes))
-            return parse_failure(result, PngError::chunk_type);
-        const u32 type = byte_load_be32(type_bytes);
-        const u8* data = type_bytes + 4;
-        if (crc32_extend(0, type_bytes, length + 4) != byte_load_be32(data + length))
-            return parse_failure(result, PngError::chunk_crc);
-        if (!header && type != kChunkIhdr)
-            return parse_failure(result, PngError::chunk_order);
-        if (idat && type != kChunkIdat)
-            after_idat = true;
+        PngChunk chunk;
+        if (const PngError error = png_chunk_read(encoded.data, encoded.count, cursor, false, &chunk);
+            error != PngError::none)
+            return parse_failure(result, error);
+        const u32 type = chunk.type, length = chunk.length;
+        const u8* data = chunk.data;
+        if (!header && type != kChunkIhdr) return parse_failure(result, PngError::chunk_order);
+        if (idat && type != kChunkIdat) after_idat = true;
         if (type == kChunkIhdr) {
             if (header || length != 13)
                 return parse_failure(result, header ? PngError::duplicate_chunk : PngError::unsupported_format);
@@ -131,8 +118,7 @@ PngParseResult png_stream_parse(ConstSlice<u8> encoded, PngImage* image, PngStre
         } else if (type == kChunkPlte) {
             if (idat || palette || transparency)
                 return parse_failure(result, palette ? PngError::duplicate_chunk : PngError::chunk_order);
-            if (!png_apply_palette(image, data, length))
-                return parse_failure(result, PngError::palette);
+            if (!png_apply_palette(image, data, length)) return parse_failure(result, PngError::palette);
             palette = true;
         } else if (type == kChunkTrns) {
             if (idat || transparency)
@@ -149,14 +135,13 @@ PngParseResult png_stream_parse(ConstSlice<u8> encoded, PngImage* image, PngStre
                 compressed += length;
             }
         } else if (type == kChunkIend) {
-            if (!idat || length)
-                return parse_failure(result, PngError::chunk_order);
+            if (!idat || length) return parse_failure(result, PngError::chunk_order);
             end = true;
-        } else if (!(type_bytes[0] & 0x20u)) {
+        } else if (!(type >> 24 & 0x20u)) {
             // Ancillary chunks, APNG's too (the thumbnail is the default image), are skipped.
             return parse_failure(result, PngError::unknown_critical_chunk);
         }
-        cursor = static_cast<u32>(next);
+        cursor = chunk.next;
     }
     if (!end || !layout->idat_chunks || compressed < 6 || (image->color_type == 3 && !image->palette_count))
         return parse_failure(result, PngError::chunk_order);

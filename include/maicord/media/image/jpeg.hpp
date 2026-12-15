@@ -54,23 +54,11 @@ enum class JpegIccDisposition : u8 {
     unsupported_ignored,
 };
 
-enum class JpegIccCurveKind : u8 {
-    identity,
-    parametric,
-    table,
-};
+enum class JpegIccCurveKind : u8 { identity, parametric, table };
 
-enum class JpegIccTransformKind : u8 {
-    none,
-    matrix_trc,
-    gray_trc,
-    lut,
-};
+enum class JpegIccTransformKind : u8 { none, matrix_trc, gray_trc, lut };
 
-enum class JpegIccPcs : u8 {
-    xyz,
-    lab,
-};
+enum class JpegIccPcs : u8 { xyz, lab };
 
 struct JpegIccCurve {
     // ICC parametric curves are normalized to the skcms-compatible form:
@@ -127,6 +115,21 @@ constexpr bool jpeg_orientation_valid(JpegOrientation orientation) noexcept {
 
 constexpr bool jpeg_orientation_swaps_dimensions(JpegOrientation orientation) noexcept {
     return static_cast<u8>(orientation) >= static_cast<u8>(JpegOrientation::left_top);
+}
+
+// Where the pixel at (x, y) of a stored w x h picture goes in the displayed picture.
+constexpr void jpeg_oriented_position(JpegOrientation orientation, u32 w, u32 h, u32 x, u32 y, u32* dx,
+                                      u32* dy) noexcept {
+    switch (orientation) {
+    case JpegOrientation::top_right: *dx = w - 1 - x; *dy = y; break;
+    case JpegOrientation::bottom_right: *dx = w - 1 - x; *dy = h - 1 - y; break;
+    case JpegOrientation::bottom_left: *dx = x; *dy = h - 1 - y; break;
+    case JpegOrientation::left_top: *dx = y; *dy = x; break;
+    case JpegOrientation::right_top: *dx = h - 1 - y; *dy = x; break;
+    case JpegOrientation::right_bottom: *dx = h - 1 - y; *dy = w - 1 - x; break;
+    case JpegOrientation::left_bottom: *dx = y; *dy = w - 1 - x; break;
+    default: *dx = x; *dy = y; break;
+    }
 }
 
 enum class JpegError : u8 {
@@ -247,9 +250,7 @@ struct JpegCoefficientWorkspace {
     u8 bytes[kJpegCoefficientBlockMaximum * (sizeof(u32) + sizeof(JpegCoefficientBlock))];
 };
 
-constexpr u32 jpeg_coefficient_row_offset(u32 blocks) noexcept {
-    return (blocks * 4u + 15u) & ~15u;
-}
+constexpr u32 jpeg_coefficient_row_offset(u32 blocks) noexcept { return (blocks * 4u + 15u) & ~15u; }
 
 // The bytes of a workspace a decode of `blocks` blocks may write (every row stored).
 constexpr u32 jpeg_coefficient_workspace_bytes(u32 blocks) noexcept {
@@ -279,18 +280,14 @@ struct JpegParseResult {
     u32 scans;
     JpegError error;
 
-    constexpr bool ok() const noexcept {
-        return error == JpegError::none;
-    }
+    constexpr bool ok() const noexcept { return error == JpegError::none; }
 };
 
 struct JpegDecodeResult {
     JpegParseResult parse;
     JpegError error;
 
-    constexpr bool ok() const noexcept {
-        return error == JpegError::none;
-    }
+    constexpr bool ok() const noexcept { return error == JpegError::none; }
 };
 
 JpegParseResult jpeg_parse(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspace* workspace) noexcept;

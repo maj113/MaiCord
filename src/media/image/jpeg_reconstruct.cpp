@@ -36,8 +36,7 @@ template <u32 Samples> constexpr BasisPairs<Samples> basis_pairs() noexcept {
             for (u32 half = 0; half < 2; ++half) {
                 const u32 u = kFrequencies[k][half];
                 double total = 0;
-                for (u32 x = s * step; x < (s + 1) * step; ++x)
-                    total += kIdctBasis[x][u];
+                for (u32 x = s * step; x < (s + 1) * step; ++x) total += kIdctBasis[x][u];
                 const double scaled = total * (32768.0 / step);
                 const i32 value = static_cast<i32>(scaled < 0 ? scaled - .5 : scaled + .5);
                 const u32 pair = static_cast<u32>(static_cast<u16>(value)) << (half * 16);
@@ -137,10 +136,8 @@ MAICORD_HASWELL void reconstruct(const JpegCoefficientBlock& block, const JpegQu
 template <u32 Used>
 void reconstruct_used(const JpegCoefficientBlock& block, const JpegQuantizationTable& table, u32 samples, u8* plane,
                       u32 pitch) noexcept {
-    if (samples == 2)
-        return reconstruct<2, Used>(block, table, plane, pitch);
-    if (samples == 4)
-        return reconstruct<4, Used>(block, table, plane, pitch);
+    if (samples == 2) return reconstruct<2, Used>(block, table, plane, pitch);
+    if (samples == 4) return reconstruct<4, Used>(block, table, plane, pitch);
     reconstruct<8, Used>(block, table, plane, pitch);
 }
 
@@ -186,17 +183,13 @@ void reconstruct_component_block(const JpegImage& image, const JpegThumbnailLayo
         const u8 sample = dc_sample();
         const __m128i fill = _mm_set1_epi8(static_cast<char>(sample));
         for (u32 y = 0; y < samples; ++y, plane += pitch) {
-            if (samples == 8)
-                _mm_storel_epi64(reinterpret_cast<__m128i*>(plane), fill);
-            else if (samples == 4)
-                _mm_storeu_si32(plane, fill);
-            else
-                byte_store_le16(plane, static_cast<u16>(sample * 0x101u));
+            if (samples == 8) _mm_storel_epi64(reinterpret_cast<__m128i*>(plane), fill);
+            else if (samples == 4) _mm_storeu_si32(plane, fill);
+            else byte_store_le16(plane, static_cast<u16>(sample * 0x101u));
         }
         return;
     }
-    if (small)
-        return reconstruct_used<4>(block, table, samples, plane, pitch);
+    if (small) return reconstruct_used<4>(block, table, samples, plane, pitch);
     reconstruct_used<8>(block, table, samples, plane, pitch);
 }
 
@@ -298,7 +291,6 @@ MAICORD_HASWELL bool convert_planes(const JpegImage& image, const JpegThumbnailL
             __m128i samples[kJpegComponentMaximum];
             for (u32 c = 0; c < kJpegComponentMaximum; ++c) {
                 const __m128i* const source = reinterpret_cast<const __m128i*>(sources[c] + (x >> shifts[c]));
-                // A half width sample two times.
                 const __m128i half = _mm_loadl_epi64(source);
                 samples[c] = shifts[c] ? _mm_unpacklo_epi8(half, half) : _mm_loadu_si128(source);
             }
@@ -340,12 +332,10 @@ JpegParseResult jpeg_thumbnail_parse(ConstSlice<u8> encoded, u32 target_extent, 
                                      JpegWorkspace* workspace, JpegThumbnailLayout* layout) noexcept {
     reset_value(layout);
     JpegParseResult result = parse_jpeg(encoded, image, workspace, true);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     const u32 longest = maximum<u32>(image->width, image->height);
     u32 samples = 1;
-    while (samples < 8 && longest * samples / 8u < target_extent)
-        samples *= 2;
+    while (samples < 8 && longest * samples / 8u < target_extent) samples *= 2;
     layout->samples = static_cast<u8>(samples);
     layout->width = (static_cast<u32>(image->width) * samples + 7u) / 8u;
     layout->height = (static_cast<u32>(image->height) * samples + 7u) / 8u;
@@ -380,9 +370,7 @@ JpegDecodeResult jpeg_thumbnail_decode_rows(ConstSlice<u8> encoded, const JpegIm
     u8* planes = scratch.data + layout.coefficient_bytes;
     if (image.progressive) {
         result = decode_progressive_scans(encoded, image, blocks);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         for (u32 c = 0; c < image.component_count; ++c) {
             const JpegComponent& component = image.components[c];
             for (u32 by = 0; by < component.block_rows; ++by)
@@ -408,8 +396,7 @@ JpegDecodeResult jpeg_thumbnail_decode_rows(ConstSlice<u8> encoded, const JpegIm
                     return result;
                 }
                 expected_restart = static_cast<u8>((expected_restart + 1) & 7);
-                for (auto& value : predictor)
-                    value = 0;
+                for (auto& value : predictor) value = 0;
             }
             // mcu_x/mcu_y step with the MCU index instead of dividing it.
             for (u32 scan = 0; scan < image.component_count; ++scan) {

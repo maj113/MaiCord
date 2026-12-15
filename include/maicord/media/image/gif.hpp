@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
@@ -15,11 +16,7 @@ inline constexpr u32 kGifLzwDictionaryCapacity = 4096;
 inline constexpr u64 kGifShortFrameThresholdUs = 10'000;
 inline constexpr u64 kGifShortFrameReplacementUs = 100'000;
 
-enum class GifDispose : u8 {
-    none,
-    background,
-    previous,
-};
+enum class GifDispose : u8 { none, background, previous };
 
 enum GifFrameFlags : u8 {
     gif_frame_interlaced = 1u << 0,
@@ -47,7 +44,7 @@ struct GifFrame {
     u8 flags;
 };
 
-// LZW state lives on the decoding thread's stack (24 KiB per frame decode).
+// LZW state lives on the decoding thread's stack (16 KiB per frame decode).
 struct GifWorkspace {
     GifFrame frames[kGifFrameCapacity];
 };
@@ -95,9 +92,7 @@ enum class GifError : u8 {
 struct GifParseResult {
     GifError error;
 
-    constexpr bool ok() const noexcept {
-        return error == GifError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GifError::none; }
 };
 
 struct GifPalette {
@@ -108,6 +103,11 @@ struct GifPalette {
     bool has_transparency;
 };
 
+// `count` palette indices as straight RGBA8.
+inline void gif_palette_row(const GifPalette& palette, const u8* indices, u32 count, u8* rgba) noexcept {
+    for (u32 x = 0; x < count; ++x) copy_bytes(rgba + x * 4u, &palette.rgba[indices[x]], 4);
+}
+
 struct GifDecodeResult {
     GifParseResult parse;
     GifFrame frame;
@@ -117,9 +117,7 @@ struct GifDecodeResult {
     u32 pixels;
     GifError error;
 
-    constexpr bool ok() const noexcept {
-        return error == GifError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GifError::none; }
 };
 
 GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image,

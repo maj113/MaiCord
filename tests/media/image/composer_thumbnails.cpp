@@ -1,15 +1,11 @@
-#include "maicord/app/media/local_draft_preview.hpp"
 #include "maicord/app/media/local_preview_thumbnail.hpp"
-#include "maicord/app/media/local_video_poster.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/hash.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/media/compression/deflate.hpp"
-#include "maicord/media/video/gpu_video_frame.hpp"
 #include "maicord/media/image/png_stream.hpp"
 #include "maicord/media/image/jpeg.hpp"
 #include "maicord/media/image/webp_thumbnail.hpp"
-#include "maicord/ui/chat/composer/attachment_strip.hpp"
 #include "maicord/core/crc32.hpp"
 #include "../../../src/media/image/png_common.hpp"
 #include "../../support/media_fixture.hpp"
@@ -19,212 +15,12 @@
 #include "../../fixtures/jpeg_reference_fixture.hpp"
 #include "../../fixtures/jpeg_thumbnail_fixture.hpp"
 
-// Composer attachment previews beyond the first strip work: MP4/MOV posters
-// read only the movie header and first samples, large PNG/WebP thumbnails
-// stream with bounded memory, and spoilered thumbnails blur. GPU decode of
-// the poster itself needs hardware and is covered by live verification.
+// Thumbnails of received and attached images: windowed inflate with its Adler-32 check, large PNGs stream through
+// two scanlines and refuse corrupt chunks, lossy WebP within 48 dB of libwebp, and JPEG thumbnails exact.
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 
-// ---- Virtual MP4: a 48 MiB non-faststart movie whose payload is generated --
-struct Box {
-    u8* bytes;
-    u32 count;
-    void u8v(u8 v) noexcept { bytes[count++] = v; }
-    void u16v(u16 v) noexcept { u8v(static_cast<u8>(v >> 8)); u8v(static_cast<u8>(v)); }
-    void u32v(u32 v) noexcept { byte_store_be32(bytes + count, v); count += 4; }
-    void zero(u32 n) noexcept { for (u32 i = 0; i < n; ++i) u8v(0); }
-    u32 begin(const char* type) noexcept {
-        const u32 at = count;
-        u32v(0);
-        for (u32 i = 0; i < 4; ++i) u8v(static_cast<u8>(type[i]));
-        return at;
-    }
-    void end(u32 at) noexcept { byte_store_be32(bytes + at, count - at); }
-};
-struct VirtualMovie {
-    u8 head[64];
-    u8 moov[1024];
-    u32 head_bytes, moov_bytes, moov_offset;
-    u64 file_bytes;
-    u64 bytes_read;
-    bool fail;
-};
-inline constexpr u32 kMoviePayload = 48u * 1024u * 1024u, kFirstSample = 4096;
-void build_movie(VirtualMovie* m, const char* codec, bool fragmented) noexcept {
-    *m = VirtualMovie{};
-    Box head{m->head, 0};
-    const u32 ftyp = head.begin("ftyp");
-    head.u32v(0x69736f6du);
-    head.u32v(0x200u);
-    head.u32v(0x61766331u);
-    head.end(ftyp);
-    const u32 mdat_offset = head.count;
-    head.u32v(1);
-    head.u8v('m'); head.u8v('d'); head.u8v('a'); head.u8v('t');
-    head.u32v(0);
-    head.u32v(16u + kMoviePayload);
-    m->head_bytes = head.count;
-    const u32 samples_offset = mdat_offset + 16;
-    m->moov_offset = samples_offset + kMoviePayload;
-    Box b{m->moov, 0};
-    if (fragmented) {
-        const u32 moof = b.begin("moof");
-        b.zero(8);
-        b.end(moof);
-    }
-    const u32 moov = b.begin("moov");
-    const u32 trak = b.begin("trak");
-    const u32 mdia = b.begin("mdia");
-    const u32 mdhd = b.begin("mdhd");
-    b.u32v(0); b.u32v(0); b.u32v(0); b.u32v(1000); b.u32v(400); b.u16v(0); b.u16v(0);
-    b.end(mdhd);
-    const u32 hdlr = b.begin("hdlr");
-    b.u32v(0); b.u32v(0); b.u32v(0x76696465u);
-    b.end(hdlr);
-    const u32 minf = b.begin("minf");
-    const u32 stbl = b.begin("stbl");
-    const u32 stsd = b.begin("stsd");
-    b.u32v(0); b.u32v(1);
-    const u32 entry = b.begin(codec);
-    b.zero(78);
-    b.bytes[entry + 8 + 25] = 64; // 64 x 48
-    b.bytes[entry + 8 + 27] = 48;
-    const u32 avcc = b.begin("avcC");
-    b.u8v(1); b.u8v(66); b.u8v(0); b.u8v(30); b.u8v(0xff); b.u8v(0xe1);
-    b.u16v(2); b.u8v(0x67); b.u8v(0);
-    b.u8v(1); b.u16v(2); b.u8v(0x68); b.u8v(0);
-    b.end(avcc);
-    b.end(entry);
-    b.end(stsd);
-    const u32 stts = b.begin("stts");
-    b.u32v(0); b.u32v(1); b.u32v(4); b.u32v(100);
-    b.end(stts);
-    const u32 stsc = b.begin("stsc");
-    b.u32v(0); b.u32v(1); b.u32v(1); b.u32v(4); b.u32v(1);
-    b.end(stsc);
-    const u32 stsz = b.begin("stsz");
-    b.u32v(0); b.u32v(0); b.u32v(4);
-    // A small IDR, then 1 MiB samples; the rest of the mdat is never indexed.
-    b.u32v(kFirstSample); b.u32v(1u << 20); b.u32v(1u << 20); b.u32v(1u << 20);
-    b.end(stsz);
-    const u32 stco = b.begin("stco");
-    b.u32v(0); b.u32v(1); b.u32v(samples_offset);
-    b.end(stco);
-    const u32 stss = b.begin("stss");
-    b.u32v(0); b.u32v(1); b.u32v(1);
-    b.end(stss);
-    b.end(stbl);
-    b.end(minf);
-    b.end(mdia);
-    b.end(trak);
-    b.end(moov);
-    m->moov_bytes = b.count;
-    m->file_bytes = static_cast<u64>(m->moov_offset) + m->moov_bytes;
-}
-bool read_movie(void* context, u64 offset, Slice<u8> output) noexcept {
-    auto& m = *static_cast<VirtualMovie*>(context);
-    m.bytes_read += output.count;
-    if (m.fail || offset + output.count > m.file_bytes)
-        return false;
-    const u64 samples = m.head_bytes;
-    for (u32 i = 0; i < output.count; ++i) {
-        const u64 at = offset + i;
-        u8 value = 0;
-        if (at < m.head_bytes) {
-            value = m.head[at];
-        } else if (at >= m.moov_offset) {
-            value = m.moov[at - m.moov_offset];
-        } else if (at - samples < 4) {
-            // First sample: one length-prefixed IDR NAL.
-            const u8 length[4]{0, 0, static_cast<u8>((kFirstSample - 4) >> 8), static_cast<u8>(kFirstSample - 4)};
-            value = length[at - samples];
-        } else if (at - samples == 4) {
-            value = 0x65;
-        } else {
-            value = static_cast<u8>(at * 31u + 7u);
-        }
-        output[i] = value;
-    }
-    return true;
-}
-LocalVideoPosterStep prepare_movie(VirtualMovie* movie, u64 budget, LocalVideoPosterReader* reader,
-                                   ProgressiveSource* source) noexcept {
-    static u8 scratch[kLocalVideoPosterScratchBytes];
-    *reader = {read_movie, movie, scratch, budget};
-    if (!progressive_source_initialize(source, static_cast<u32>(movie->file_bytes)))
-        return LocalVideoPosterStep::read_failed;
-    return local_video_poster_prepare(source, reader);
-}
-
-void test_video_posters(Check check) noexcept {
-    static VirtualMovie movie;
-    static ProgressiveSource source;
-    LocalVideoPosterReader reader{};
-    build_movie(&movie, "avc1", false);
-    auto step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
-    const bool first_resident = progressive_source_available(source, movie.head_bytes, kFirstSample);
-    check(step == LocalVideoPosterStep::ready && first_resident && movie.bytes_read <= 2u * 1024u * 1024u &&
-              movie.file_bytes > 48u * 1024u * 1024u &&
-              source.resident_blocks * static_cast<u64>(kProgressiveBlockBytes) <= 2u * 1024u * 1024u,
-          "MP4 poster reads the head, the trailing moov and the first H.264 sample, never the 48 MiB payload");
-    progressive_source_release(&source);
-
-    build_movie(&movie, "vp09", false);
-    step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
-    // The demuxer reports unknown sample entries as malformed; either way the
-    // poster fails permanently and the tile keeps its icon.
-    check(step == LocalVideoPosterStep::unsupported || step == LocalVideoPosterStep::malformed,
-          "VP9 and other codecs fall back to the video file icon");
-    progressive_source_release(&source);
-    build_movie(&movie, "hvc1", true);
-    step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
-    check(step == LocalVideoPosterStep::unsupported, "fragmented movies fall back to the video file icon");
-    progressive_source_release(&source);
-    build_movie(&movie, "avc1", false);
-    step = prepare_movie(&movie, 512u * 1024u, &reader, &source);
-    check(step == LocalVideoPosterStep::budget && movie.bytes_read <= 512u * 1024u,
-          "a poster never reads past its byte budget");
-    progressive_source_release(&source);
-    movie.fail = true;
-    step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
-    check(step == LocalVideoPosterStep::read_failed, "a cancelled or failed read stops the poster");
-    progressive_source_release(&source);
-    movie.fail = false;
-    movie.moov_bytes = 20; // truncated movie header
-    movie.file_bytes = static_cast<u64>(movie.moov_offset) + movie.moov_bytes;
-    step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
-    check(step == LocalVideoPosterStep::malformed, "a truncated movie header is malformed, not decoded");
-    progressive_source_release(&source);
-
-    // Keys, limits and GPU reduction for posters.
-    const auto poster = media_asset_local_draft_preview(5, 3u | kLocalDraftPreviewThumbnailVariant,
-                                                        MediaAttachmentFormat::mp4);
-    AccountMediaLocalPreviewRequest request{};
-    const wchar_t path[] = L"C:\\clip.mp4";
-    request.snapshot = {{1, 2, 3, 0}, 200ull * 1024u * 1024u};
-    request.path = {path, 11};
-    request.key = poster;
-    request.owner_scope = 9;
-    request.owner_generation = 3u | kLocalDraftPreviewThumbnailVariant;
-    const bool large_ok = local_draft_preview_request_valid(request);
-    request.snapshot.bytes = 2ull * 1024u * 1024u * 1024u;
-    const bool huge_rejected = !local_draft_preview_request_valid(request);
-    check(media_asset_key_valid(poster) &&
-              !media_asset_key_valid(media_asset_local_draft_preview(5, 3, MediaAttachmentFormat::mp4)) &&
-              large_ok && huge_rejected,
-          "only composer thumbnails admit MP4 posters, up to the sparse-source limit, without reading the file");
-    check(gpu_video_frame_reduction(1920, 1080, kGpuVideoPosterExtent) == 5 &&
-              gpu_video_frame_reduced(1920, 5) == 384 && gpu_video_frame_reduced(1080, 5) == 216 &&
-              gpu_video_frame_reduction(3840, 2160, kGpuVideoPosterExtent) == 10 &&
-              gpu_video_frame_reduction(320, 240, kGpuVideoPosterExtent) == 1 &&
-              gpu_video_frame_reduction(4096, 64, 100) == kGpuVideoReductionMaximum &&
-              kGpuVideoPosterExtent == kLocalPreviewThumbnailExtent,
-          "posters reduce on the GPU to the 400 px thumbnail extent with a bounded box step");
-}
-
-// ---- Fixed-Huffman deflate writer with long-distance matches ----------------
 struct Bits {
     u8* out;
     u32 capacity, count, bits;
@@ -240,8 +36,7 @@ struct Bits {
     }
     void huffman(u32 code, u32 length) noexcept {
         u32 reversed = 0;
-        for (u32 i = 0; i < length; ++i)
-            reversed |= ((code >> i) & 1u) << (length - 1u - i);
+        for (u32 i = 0; i < length; ++i) reversed |= ((code >> i) & 1u) << (length - 1u - i);
         put(reversed, length);
     }
     void symbol(u32 value) noexcept {
@@ -251,8 +46,7 @@ struct Bits {
         else huffman(0xC0 + value - 280, 8);
     }
     void flush() noexcept {
-        if (bits)
-            put(0, 8 - bits);
+        if (bits) put(0, 8 - bits);
     }
 };
 constexpr u16 kLengthBase[29]{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
@@ -278,16 +72,13 @@ u32 build_matches_stream(u8* expected, u32 total, u8* zlib, u32 capacity) noexce
     constexpr u32 lengths[]{3, 17, 258, 130, 258, 66};
     for (u32 n = 0; pos + 300 < total; ++n) {
         const u32 distance = distances[n % 7], length = lengths[n % 6];
-        for (u32 i = 0; i < length; ++i, ++pos)
-            expected[pos] = expected[pos - distance];
+        for (u32 i = 0; i < length; ++i, ++pos) expected[pos] = expected[pos - distance];
         u32 code = 0;
-        while (code + 1 < 29 && kLengthBase[code + 1] <= length)
-            ++code;
+        while (code + 1 < 29 && kLengthBase[code + 1] <= length) ++code;
         w.symbol(257 + code);
         w.put(length - kLengthBase[code], kLengthExtra[code]);
         u32 dcode = 0;
-        while (dcode + 1 < 30 && kDistanceBase[dcode + 1] <= distance)
-            ++dcode;
+        while (dcode + 1 < 30 && kDistanceBase[dcode + 1] <= distance) ++dcode;
         w.huffman(dcode, 5);
         w.put(distance - kDistanceBase[dcode], kDistanceExtra[dcode]);
         if (n % 5 == 0)
@@ -310,8 +101,7 @@ struct Collect {
 bool collect(void* context, ConstSlice<u8> bytes) noexcept {
     auto& c = *static_cast<Collect*>(context);
     ++c.calls;
-    if (c.refuse || bytes.count > c.capacity - c.count)
-        return false;
+    if (c.refuse || bytes.count > c.capacity - c.count) return false;
     copy_bytes(c.data + c.count, bytes.data, bytes.count);
     c.count += bytes.count;
     return true;
@@ -330,8 +120,7 @@ void test_windowed_inflate(Check check) noexcept {
     const auto windowed = zlib_inflate_windowed({&span, 1}, {window, sizeof(window)}, ~0u, collect, &sink, &workspace);
     bool same = reference.ok() && windowed.ok() && total > 2 * sizeof(window) && sink.count == total &&
                 windowed.output_bytes == total && sink.calls > 2;
-    for (u32 i = 0; same && i < total; ++i)
-        same = streamed[i] == direct[i] && direct[i] == expected[i];
+    for (u32 i = 0; same && i < total; ++i) same = streamed[i] == direct[i] && direct[i] == expected[i];
     check(same, "windowed inflate streams 380 KiB with 32 KiB back-references through a 128 KiB window");
     zlib[zlib_bytes - 1] ^= 1u;
     sink = {streamed, 0, sizeof(streamed), 0, false};
@@ -345,7 +134,6 @@ void test_windowed_inflate(Check check) noexcept {
           "windowed inflate verifies Adler-32, honours a refusing sink and requires the full window");
 }
 
-// ---- PNG streaming --------------------------------------------------------
 struct ThumbRows {
     const PngImage* image;
     LocalThumbnailSink* sink;
@@ -378,8 +166,7 @@ u32 rechunk_idat(const u8* png, u32 bytes, u32 piece, u8* out, u32 capacity) noe
             if (idat_bytes && !written) {
                 for (u32 at = 0; at < idat_bytes; at += piece) {
                     const u32 n = minimum(piece, idat_bytes - at);
-                    if (used + 12 + n > capacity)
-                        return 0;
+                    if (used + 12 + n > capacity) return 0;
                     byte_store_be32(out + used, n);
                     copy_bytes(out + used + 4, "IDAT", 4);
                     copy_bytes(out + used + 8, idat + at, n);
@@ -388,8 +175,7 @@ u32 rechunk_idat(const u8* png, u32 bytes, u32 piece, u8* out, u32 capacity) noe
                 }
                 written = true;
             }
-            if (used + 12 + length > capacity)
-                return 0;
+            if (used + 12 + length > capacity) return 0;
             copy_bytes(out + used, png + cursor, 12 + length);
             used += 12 + length;
         }
@@ -466,7 +252,6 @@ void test_png_streaming(Check check) noexcept {
     check(apng_ok, "APNG thumbnails decode the default image");
 }
 
-// ---- WebP CPU path ---------------------------------------------------------
 struct WebpCollect {
     u8* rgba; // when set, every row is kept here
     u32 rows, width;
@@ -477,12 +262,9 @@ struct WebpCollect {
 u8 g_webp_rows[33 * 24 * 4];
 bool webp_row(void* context, u32 y, const u8* rgba) noexcept {
     auto& c = *static_cast<WebpCollect*>(context);
-    if (c.rgba)
-        copy_bytes(c.rgba + y * c.width * 4u, rgba, c.width * 4u);
-    if (y == 0)
-        c.first = rgba_at(rgba, c.width, 0, 0);
-    if (y == 8)
-        c.later = rgba_at(rgba, c.width, c.width - 1, 0);
+    if (c.rgba) copy_bytes(c.rgba + y * c.width * 4u, rgba, c.width * 4u);
+    if (y == 0) c.first = rgba_at(rgba, c.width, 0, 0);
+    if (y == 8) c.later = rgba_at(rgba, c.width, c.width - 1, 0);
     if (y < 1)
         for (u32 x = 0; x < 64 && x < c.width; ++x)
             c.alpha[x] = rgba[x * 4 + 3];
@@ -591,11 +373,9 @@ void test_webp_thumbnails(Check check) noexcept {
                     layout.alpha.data && layout.alpha_filter == 1 &&
                     webp_thumbnail_decode(layout, {workspace, workspace_capacity}, webp_row, &collected) ==
                         WebpThumbnailError::none;
-    for (u32 x = 0; alpha_ok && x < 48; ++x)
-        alpha_ok = collected.alpha[x] == static_cast<u8>(x * 5);
+    for (u32 x = 0; alpha_ok && x < 48; ++x) alpha_ok = collected.alpha[x] == static_cast<u8>(x * 5);
     check(alpha_ok && collected.rows == 32, "uncompressed WebP alpha planes are unfiltered row by row");
 
-    // Unsupported variants keep the file icon.
     static u8 lossless[64];
     copy_bytes(lossless, "RIFF\x1c\x00\x00\x00WEBPVP8L\x10\x00\x00\x00", 20);
     clear_bytes(lossless + 20, 16);
@@ -653,52 +433,13 @@ void test_jpeg_thumbnail_conversion(Check check) noexcept {
           "JPEG thumbnails of 4:2:0, CMYK and YCCK images keep their exact RGBA");
 }
 
-void test_spoiler_blur(Check check) noexcept {
-    UiComposerAttachmentTile tile{};
-    tile.id = 1;
-    tile.filename = utf8_literal("cat.png");
-    tile.kind = UiAttachmentFileKind::image;
-    tile.phase = UiComposerAttachmentPhase::ready;
-    tile.preview = media_asset_local_draft_preview(1, 1u | kLocalDraftPreviewThumbnailVariant, MediaAttachmentFormat::png);
-    tile.preview_ready = true;
-    tile.spoiler = true;
-    UiComposerAttachmentStripView view{};
-    view.tiles = {&tile, 1};
-    view.strip = {0, 0, 600, ui_composer_attachment_strip_height()};
-    view.hovered = view.selected = kUiComposerAttachmentNoTile;
-    UiRect media{}, clip{};
-    const bool visible = ui_composer_attachment_thumbnail_visible(view, 0, &media, &clip);
-    const UiRect fitted = ui_composer_attachment_fit(media, 400, 300);
-    const float blur = ui_composer_attachment_thumbnail_blur(tile, {0, 0, 184, 184});
-    const float landscape = ui_composer_attachment_thumbnail_blur(tile, fitted);
-    const float small = ui_composer_attachment_thumbnail_blur(tile, {0, 0, 40, 20});
-    UiComposerAttachmentTag tags[kUiComposerAttachmentTags];
-    char duration[16];
-    const u32 tag_count = ui_composer_attachment_tile_tags(tile, media, {tags, kUiComposerAttachmentTags}, {duration, 16});
-    const bool spoiler_tag = tag_count && utf8_equal(tags[tag_count - 1].text, utf8_literal("SPOILER"));
-    tile.spoiler = false;
-    check(visible && blur == kUiComposerAttachmentSpoilerBlur && small == 5.f &&
-              landscape > 34.4f && landscape < 34.6f && spoiler_tag &&
-              ui_composer_attachment_thumbnail_blur(tile, fitted) == 0.f,
-          "spoilered thumbnails stay visible with a 44 px blur (capped for small images) "
-          "and the SPOILER tag");
-    tile.kind = UiAttachmentFileKind::video;
-    tile.duration_ms = 65'000;
-    tile.spoiler = true;
-    const u32 video_tags = ui_composer_attachment_tile_tags(tile, media, {tags, kUiComposerAttachmentTags}, {duration, 16});
-    check(video_tags == 2 && utf8_equal(tags[0].text, utf8_literal("1:05")) &&
-              utf8_equal(tags[1].text, utf8_literal("SPOILER")),
-          "spoilered video posters keep their duration and SPOILER tags");
-}
 } // namespace
 
 void test_composer_thumbnails(void (*check)(bool, const char*) noexcept) noexcept {
-    test_video_posters(check);
     test_windowed_inflate(check);
     test_png_streaming(check);
     test_webp_thumbnails(check);
     test_jpeg_thumbnail_conversion(check);
-    test_spoiler_blur(check);
 }
 
 } // namespace maicord

@@ -68,9 +68,7 @@ struct AnimatedWebpImage {
 struct AnimatedWebpParseResult {
     AnimatedWebpError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AnimatedWebpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AnimatedWebpError::none; }
 };
 
 struct AnimatedWebpDecodeResult {
@@ -83,9 +81,7 @@ struct AnimatedWebpDecodeResult {
     u32 frame_index;
     AnimatedWebpError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AnimatedWebpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AnimatedWebpError::none; }
 };
 
 AnimatedWebpParseResult animated_webp_parse(
@@ -102,7 +98,7 @@ void animated_webp_frame_payloads(ConstSlice<u8> encoded, const AnimatedWebpFram
                                   ConstSlice<u8>* image_payload, ConstSlice<u8>* alpha_payload) noexcept;
 
 static_assert(sizeof(AnimatedWebpRetainedMetadata) == 40);
-static_assert(sizeof(AnimatedWebpWorkspace) == 5'232);
+static_assert(sizeof(AnimatedWebpWorkspace) == 5'224);
 static_assert(sizeof(AnimatedWebpImage) == 32);
 
 } // namespace maicord

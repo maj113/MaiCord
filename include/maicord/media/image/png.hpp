@@ -65,18 +65,14 @@ enum class PngError : u8 {
 struct PngParseResult {
     PngError error;
 
-    constexpr bool ok() const noexcept {
-        return error == PngError::none;
-    }
+    constexpr bool ok() const noexcept { return error == PngError::none; }
 };
 
 struct PngDecodeResult {
     PngParseResult parse;
     PngError error;
 
-    constexpr bool ok() const noexcept {
-        return error == PngError::none;
-    }
+    constexpr bool ok() const noexcept { return error == PngError::none; }
 };
 
 PngParseResult png_parse(ConstSlice<u8> encoded,

@@ -20,9 +20,7 @@ GifParseResult fail(GifParseResult result, GifError error) noexcept {
     return result;
 }
 
-void decode_fail(GifDecodeResult& result, GifError error) noexcept {
-    result.error = error;
-}
+void decode_fail(GifDecodeResult& result, GifError error) noexcept { result.error = error; }
 
 inline void initialize_image(GifImage* image, GifWorkspace* workspace) noexcept {
     reset_value<GifImage>(image);
@@ -38,19 +36,13 @@ inline bool palette_bounds(ConstSlice<u8> encoded, u32 offset, u32 count) noexce
 bool skip_subblocks(ConstSlice<u8> encoded, u32* cursor, u32* payload_bytes) noexcept {
     u32 total = 0;
     for (;;) {
-        if (*cursor >= encoded.count) {
-            return false;
-        }
+        if (*cursor >= encoded.count) return false;
         const u32 bytes = encoded[(*cursor)++];
         if (bytes == 0) {
-            if (payload_bytes) {
-                *payload_bytes = total;
-            }
+            if (payload_bytes) *payload_bytes = total;
             return true;
         }
-        if (bytes > encoded.count - *cursor) {
-            return false;
-        }
+        if (bytes > encoded.count - *cursor) return false;
         total += bytes;
         *cursor += bytes;
     }
@@ -129,15 +121,16 @@ __forceinline void copy_string(u8* output, u32 position, u32 source, u32 length,
         return;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 index = 0; index < length; ++index) {
-        destination[index] = from[index];
-    }
+    for (u32 index = 0; index < length; ++index) destination[index] = from[index];
 }
 
 GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, Slice<u8> indices, u32 pixels) noexcept {
     GifFastReader reader{encoded, frame.data_offset, frame.data_end, 0, 0, 0, false};
-    u32 positions[kGifLzwDictionaryCapacity];
-    u16 lengths[kGifLzwDictionaryCapacity];
+    // Each code's string starts at positions[code]. Each entry is the previous string plus the first byte of the
+    // next one, which starts where that previous string ends, so an entry's length is positions[code + 1] -
+    // positions[code] + 1. positions[next_code] holds the start of the previous string: the position of the entry
+    // the next code defines, and the end of the last defined entry. After the last entry it is never written again.
+    u32 positions[kGifLzwDictionaryCapacity + 1];
     const u32 clear_code = 1u << frame.minimum_code_size;
     const u32 end_code = clear_code + 1u;
     u32 next_code = end_code + 1u;
@@ -152,16 +145,12 @@ GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, Slice<u8> i
     for (;;) {
         if (reader.bit_count < code_size) {
             fast_refill(&reader);
-            if (reader.bit_count < code_size) {
-                return GifError::lzw_missing_end;
-            }
+            if (reader.bit_count < code_size) return GifError::lzw_missing_end;
         }
         u32 code = static_cast<u32>(reader.bits) & ((1u << code_size) - 1u);
         reader.bits >>= code_size;
         reader.bit_count -= code_size;
-        if (first_code && code != clear_code) {
-            return GifError::lzw_missing_clear;
-        }
+        if (first_code && code != clear_code) return GifError::lzw_missing_clear;
         first_code = false;
         if (code == clear_code) {
             next_code = end_code + 1u;
@@ -169,49 +158,37 @@ GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, Slice<u8> i
             have_old = false;
             continue;
         }
-        if (code == end_code) {
-            return output_count == pixels ? GifError::none : GifError::lzw_pixel_count;
-        }
+        if (code == end_code) return output_count == pixels ? GifError::none : GifError::lzw_pixel_count;
         if (!have_old) {
-            if (code >= clear_code || output_count >= pixels) {
-                return GifError::lzw_invalid_code;
-            }
+            if (code >= clear_code || output_count >= pixels) return GifError::lzw_invalid_code;
             output[output_count] = static_cast<u8>(code);
             old_position = output_count++;
             old_length = 1;
+            positions[next_code] = old_position;
             have_old = true;
             continue;
         }
         u32 length = 1;
         if (code < clear_code) {
-            if (output_count >= pixels) {
-                return GifError::lzw_pixel_count;
-            }
+            if (output_count >= pixels) return GifError::lzw_pixel_count;
             output[output_count] = static_cast<u8>(code);
         } else if (code < next_code) {
-            length = lengths[code];
-            if (length > pixels - output_count) {
-                return GifError::lzw_pixel_count;
-            }
+            length = positions[code + 1] - positions[code] + 1u;
+            if (length > pixels - output_count) return GifError::lzw_pixel_count;
             copy_string(output, output_count, positions[code], length, capacity);
         } else if (code == next_code) {
             // The entry being defined: old's string plus its own first byte.
             length = old_length + 1u;
-            if (length > pixels - output_count) {
-                return GifError::lzw_pixel_count;
-            }
+            if (length > pixels - output_count) return GifError::lzw_pixel_count;
             copy_string(output, output_count, old_position, old_length, capacity);
             output[output_count + old_length] = output[old_position];
         } else {
             return GifError::lzw_invalid_code;
         }
         if (next_code < kGifLzwDictionaryCapacity) {
-            positions[next_code] = old_position;
-            lengths[next_code] = static_cast<u16>(old_length + 1u);
             ++next_code;
-            if (next_code == (1u << code_size) && code_size < 12) {
-                ++code_size;
-            }
+            positions[next_code] = output_count;
+            if (next_code == (1u << code_size) && code_size < 12) ++code_size;
         }
         old_position = output_count;
         old_length = length;
@@ -222,27 +199,21 @@ GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, Slice<u8> i
 // Moves stream rows (pass order) to their image rows in place, following each
 // permutation cycle with one row of scratch.
 void deinterlace_rows(u8* indices, u32 width, u32 height) noexcept {
-    u16 source_of[kGifDimensionMaximum];
-    u32 stream = 0;
-    static constexpr u32 starts[4] = {0, 4, 2, 1};
-    static constexpr u32 steps[4] = {8, 8, 4, 2};
-    for (u32 pass = 0; pass < 4; ++pass) {
-#pragma clang loop unroll(disable)
-        for (u32 row = starts[pass]; row < height; row += steps[pass]) {
-            source_of[row] = static_cast<u16>(stream++);
-        }
-    }
+    // The stream row of image row `row`: passes 1 to 4 hold the rows 8k, 8k + 4, 4k + 2 and 2k + 1 in order.
+    const u32 pass2 = (height + 7) / 8, pass3 = pass2 + (height + 3) / 8, pass4 = pass3 + (height + 1) / 4;
+    const auto source_of = [=](u32 row) noexcept {
+        return (row & 7) == 0 ? row / 8 : (row & 7) == 4 ? pass2 + row / 8 : (row & 3) == 2 ? pass3 + row / 4
+                                                                                            : pass4 + row / 2;
+    };
     u8 carried[kGifDimensionMaximum];
     u8 placed[kGifDimensionMaximum / 8]{};
     for (u32 first = 0; first < height; ++first) {
-        if ((placed[first >> 3] >> (first & 7u) & 1u) != 0 || source_of[first] == first) {
-            continue;
-        }
+        if ((placed[first >> 3] >> (first & 7u) & 1u) != 0 || source_of(first) == first) continue;
         copy_bytes(carried, indices + u64{first} * width, width);
         u32 row = first;
         for (;;) {
             placed[row >> 3] = static_cast<u8>(placed[row >> 3] | 1u << (row & 7u));
-            const u32 source = source_of[row];
+            const u32 source = source_of(row);
             if (source == first) {
                 copy_bytes(indices + u64{row} * width, carried, width);
                 break;
@@ -264,8 +235,7 @@ void read_palette(ConstSlice<u8> encoded, u32 offset, u32 count, GifPalette* pal
         palette->rgba[index] = static_cast<u32>(color[0]) | static_cast<u32>(color[1]) << 8 |
                                static_cast<u32>(color[2]) << 16 | 0xFF000000u;
     }
-    for (u32 index = count; index < 256; ++index)
-        palette->rgba[index] = 0xFF000000u;
+    for (u32 index = count; index < 256; ++index) palette->rgba[index] = 0xFF000000u;
 }
 
 } // namespace
@@ -275,42 +245,29 @@ __attribute__((minsize))
 GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* workspace) noexcept {
     GifParseResult result{};
     initialize_image(image, workspace);
-    if (encoded.count > kGifEncodedMaximumBytes) {
-        return fail(result, GifError::encoded_limit);
-    }
-    if (encoded.count < 13) {
-        return fail(result, GifError::truncated);
-    }
-    if (!bytes_equal(encoded.data, "GIF", 3)) {
-        return fail(result, GifError::signature);
-    }
+    if (encoded.count > kGifEncodedMaximumBytes) return fail(result, GifError::encoded_limit);
+    if (encoded.count < 13) return fail(result, GifError::truncated);
+    if (!bytes_equal(encoded.data, "GIF", 3)) return fail(result, GifError::signature);
     const bool version_87a = bytes_equal(encoded.data + 3, "87a", 3);
     const bool version_89a = bytes_equal(encoded.data + 3, "89a", 3);
-    if (!version_87a && !version_89a) {
-        return fail(result, GifError::version);
-    }
+    if (!version_87a && !version_89a) return fail(result, GifError::version);
 
     image->canvas_width = byte_load_le16(encoded.data + 6);
     image->canvas_height = byte_load_le16(encoded.data + 8);
     if (image->canvas_width == 0 || image->canvas_height == 0 ||
         image->canvas_width > kGifDimensionMaximum || image->canvas_height > kGifDimensionMaximum ||
-        image->canvas_width * image->canvas_height > kGifPixelMaximum) {
+        image->canvas_width * image->canvas_height > kGifPixelMaximum)
         return fail(result, GifError::dimensions);
-    }
     const u8 screen_packed = encoded[10];
     image->background_index = encoded[11];
     u32 cursor = 13;
     if ((screen_packed & 0x80u) != 0) {
         const u32 count = 2u << (screen_packed & 7u);
-        if (!palette_bounds(encoded, cursor, count)) {
-            return fail(result, GifError::palette);
-        }
+        if (!palette_bounds(encoded, cursor, count)) return fail(result, GifError::palette);
         image->has_global_palette = true;
         image->global_palette_offset = cursor;
         image->global_palette_count = static_cast<u16>(count);
-        if (image->background_index >= count) {
-            return fail(result, GifError::palette);
-        }
+        if (image->background_index >= count) return fail(result, GifError::palette);
         const u8* background = encoded.data + cursor + image->background_index * 3u;
         image->background_rgba = static_cast<u32>(background[0]) | static_cast<u32>(background[1]) << 8 |
                                  static_cast<u32>(background[2]) << 16 | 0xFF000000u;
@@ -323,21 +280,18 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
     while (cursor < encoded.count) {
         const u8 block = encoded[cursor++];
         if (block == 0x3Bu) {
-            if (pending.present || image->frame_count == 0 || cursor != encoded.count) {
+            if (pending.present || image->frame_count == 0 || cursor != encoded.count)
                 return fail(result, GifError::block_order);
-            }
             trailer_seen = true;
             break;
         }
         if (block == 0x21u) {
-            if (version_87a || cursor >= encoded.count) {
+            if (version_87a || cursor >= encoded.count)
                 return fail(result, version_87a ? GifError::version : GifError::truncated);
-            }
             const u8 label = encoded[cursor++];
             if (label == 0xF9u) {
-                if (pending.present || encoded.count - cursor < 6 || encoded[cursor] != 4) {
+                if (pending.present || encoded.count - cursor < 6 || encoded[cursor] != 4)
                     return fail(result, GifError::graphic_control);
-                }
                 const u8 packed = encoded[cursor + 1];
                 const u8 disposal = static_cast<u8>((packed >> 2) & 7u);
                 if ((packed & 0xE0u) != 0 || disposal > 4 || encoded[cursor + 5] != 0) {
@@ -353,28 +307,19 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
                 continue;
             }
             if (label == 0xFFu) {
-                if (cursor >= encoded.count) {
-                    return fail(result, GifError::truncated);
-                }
+                if (cursor >= encoded.count) return fail(result, GifError::truncated);
                 const u32 header_bytes = encoded[cursor++];
-                if (header_bytes != 11 || header_bytes > encoded.count - cursor) {
+                if (header_bytes != 11 || header_bytes > encoded.count - cursor)
                     return fail(result, GifError::application_extension);
-                }
                 const bool netscape = bytes_equal(encoded.data + cursor, "NETSCAPE2.0", 11) ||
                                       bytes_equal(encoded.data + cursor, "ANIMEXTS1.0", 11);
                 cursor += header_bytes;
                 if (netscape) {
                     for (;;) {
-                        if (cursor >= encoded.count) {
-                            return fail(result, GifError::truncated);
-                        }
+                        if (cursor >= encoded.count) return fail(result, GifError::truncated);
                         const u32 bytes = encoded[cursor++];
-                        if (bytes == 0) {
-                            break;
-                        }
-                        if (bytes > encoded.count - cursor) {
-                            return fail(result, GifError::truncated);
-                        }
+                        if (bytes == 0) break;
+                        if (bytes > encoded.count - cursor) return fail(result, GifError::truncated);
                         const u8 identifier = encoded[cursor] & 7u;
                         if (identifier == 1) {
                             if (bytes < 3 || loop_seen) {
@@ -395,27 +340,20 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
                 continue;
             }
             if (label == 0xFEu) {
-                if (!skip_subblocks(encoded, &cursor, nullptr)) {
-                    return fail(result, GifError::truncated);
-                }
+                if (!skip_subblocks(encoded, &cursor, nullptr)) return fail(result, GifError::truncated);
                 continue;
             }
             if (label == 0x01u) {
-                if (cursor >= encoded.count || encoded[cursor++] != 12 || encoded.count - cursor < 12) {
+                if (cursor >= encoded.count || encoded[cursor++] != 12 || encoded.count - cursor < 12)
                     return fail(result, GifError::block);
-                }
                 cursor += 12;
-                if (!skip_subblocks(encoded, &cursor, nullptr)) {
-                    return fail(result, GifError::truncated);
-                }
+                if (!skip_subblocks(encoded, &cursor, nullptr)) return fail(result, GifError::truncated);
                 reset_value<PendingControl>(&pending);
                 continue;
             }
             return fail(result, GifError::block);
         }
-        if (block != 0x2Cu) {
-            return fail(result, GifError::block);
-        }
+        if (block != 0x2Cu) return fail(result, GifError::block);
         if (image->frame_count >= image->frame_capacity || encoded.count - cursor < 9) {
             return fail(result, image->frame_count >= image->frame_capacity ? GifError::frame_limit
                                                                             : GifError::truncated);
@@ -428,31 +366,22 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
         frame.height = static_cast<u16>(rectangle >> 48);
         const u8 packed = encoded[cursor + 8];
         cursor += 9;
-        if ((packed & 0x18u) != 0) {
-            return fail(result, GifError::reserved_bits);
-        }
+        if ((packed & 0x18u) != 0) return fail(result, GifError::reserved_bits);
         if (frame.width == 0 || frame.height == 0 || frame.x_offset > image->canvas_width ||
             frame.y_offset > image->canvas_height || frame.width > image->canvas_width - frame.x_offset ||
             frame.height > image->canvas_height - frame.y_offset ||
-            frame.width * frame.height > kGifPixelMaximum) {
+            frame.width * frame.height > kGifPixelMaximum)
             return fail(result, GifError::frame_rectangle);
-        }
-        if ((packed & 0x40u) != 0) {
-            frame.flags |= gif_frame_interlaced;
-        }
+        if ((packed & 0x40u) != 0) frame.flags |= gif_frame_interlaced;
         if ((packed & 0x80u) != 0) {
             const u32 count = 2u << (packed & 7u);
-            if (!palette_bounds(encoded, cursor, count)) {
-                return fail(result, GifError::palette);
-            }
+            if (!palette_bounds(encoded, cursor, count)) return fail(result, GifError::palette);
             frame.flags |= gif_frame_local_palette;
             frame.palette_offset = cursor;
             frame.palette_count = static_cast<u16>(count);
             cursor += count * 3u;
         } else {
-            if (!image->has_global_palette) {
-                return fail(result, GifError::palette);
-            }
+            if (!image->has_global_palette) return fail(result, GifError::palette);
             frame.palette_offset = image->global_palette_offset;
             frame.palette_count = image->global_palette_count;
         }
@@ -466,38 +395,26 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
         frame.dispose = pending.disposal == 2   ? GifDispose::background
                         : pending.disposal == 3 ? GifDispose::previous
                                                 : GifDispose::none;
-        if (image->frame_count == 0 && frame.dispose == GifDispose::previous) {
+        if (image->frame_count == 0 && frame.dispose == GifDispose::previous)
             frame.dispose = GifDispose::background;
-        }
         reset_value<PendingControl>(&pending);
-        if (cursor >= encoded.count) {
-            return fail(result, GifError::truncated);
-        }
+        if (cursor >= encoded.count) return fail(result, GifError::truncated);
         frame.minimum_code_size = encoded[cursor++];
-        if (frame.minimum_code_size < 2 || frame.minimum_code_size > 8) {
+        if (frame.minimum_code_size < 2 || frame.minimum_code_size > 8)
             return fail(result, GifError::lzw_code_size);
-        }
         frame.data_offset = cursor;
-        if (!skip_subblocks(encoded, &cursor, &frame.compressed_bytes)) {
+        if (!skip_subblocks(encoded, &cursor, &frame.compressed_bytes))
             return fail(result, GifError::truncated);
-        }
-        if (frame.compressed_bytes == 0) {
-            return fail(result, GifError::image_data);
-        }
+        if (frame.compressed_bytes == 0) return fail(result, GifError::image_data);
         frame.data_end = cursor;
         image->frames[image->frame_count++] = frame;
     }
-    if (!trailer_seen) {
-        return fail(result, GifError::truncated);
-    }
-    if (!loop_seen) {
-        image->play_count = 1;
-    }
+    if (!trailer_seen) return fail(result, GifError::truncated);
+    if (!loop_seen) image->play_count = 1;
     if (image->has_global_palette && image->frame_count != 0 &&
         (image->frames[0].flags & gif_frame_transparent) != 0 &&
-        image->frames[0].transparent_index == image->background_index) {
+        image->frames[0].transparent_index == image->background_index)
         image->background_rgba = 0;
-    }
     return result;
 }
 
@@ -514,9 +431,7 @@ void gif_decode_parsed_frame(GifDecodeResult* out, ConstSlice<u8> encoded, const
     result.duration_us = delay_us <= kGifShortFrameThresholdUs ? kGifShortFrameReplacementUs : delay_us;
     const u32 pixels = static_cast<u32>(frame.width) * frame.height;
     result.pixels = pixels;
-    if (indices.count < pixels) {
-        return decode_fail(result, GifError::output_capacity);
-    }
+    if (indices.count < pixels) return decode_fail(result, GifError::output_capacity);
     read_palette(encoded, frame.palette_offset, frame.palette_count, &result.palette);
     result.palette.background_rgba = image.background_rgba;
     if ((frame.flags & gif_frame_transparent) != 0) {
@@ -526,14 +441,11 @@ void gif_decode_parsed_frame(GifDecodeResult* out, ConstSlice<u8> encoded, const
     }
 
     const GifError error = decode_lzw_linear(encoded.data, frame, indices, pixels);
-    if (error != GifError::none) {
-        return decode_fail(result, error);
-    }
+    if (error != GifError::none) return decode_fail(result, error);
     // Interlaced rows arrive in pass order (every 8th row from 0, every 8th
     // from 4, every 4th from 2, every 2nd from 1); put them in place last.
-    if ((frame.flags & gif_frame_interlaced) != 0) {
+    if ((frame.flags & gif_frame_interlaced) != 0)
         deinterlace_rows(indices.data, frame.width, frame.height);
-    }
 }
 
 } // namespace maicord

@@ -40,9 +40,8 @@ __forceinline void unfilter_gradient(u8* row, const u8* above, u32 width) noexce
         }
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; x < width; ++x) {
+    for (; x < width; ++x)
         row[x] = static_cast<u8>(row[x] + gradient_predictor(row[x - 1], above[x], above[x - 1]));
-    }
 }
 
 } // namespace
@@ -58,14 +57,10 @@ void webp_alpha_unfilter_row(WebpAlphaFilter filter, u8* row, const u8* above, u
             _mm_storeu_si128(reinterpret_cast<__m128i*>(row + x), sum);
         }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (; x < width; ++x) {
-            row[x] = static_cast<u8>(row[x] + above[x]);
-        }
+        for (; x < width; ++x) row[x] = static_cast<u8>(row[x] + above[x]);
         return;
     }
-    if (above) {
-        row[0] = static_cast<u8>(row[0] + above[0]);
-    }
+    if (above) row[0] = static_cast<u8>(row[0] + above[0]);
     if (!above || filter == WebpAlphaFilter::horizontal) {
         // The Sub filter of PNG for pixels of one byte: 16 bytes for each step.
         png_unfilter_row(1, row, nullptr, width, 1);
@@ -79,24 +74,17 @@ WebpAlphaDecodeResult webp_alpha_decode(
     Vp8lWorkspace* workspace, Slice<u8> rgba_scratch,
     Slice<u8> alpha_output) noexcept {
     WebpAlphaDecodeResult result{};
-    if (payload.count == 0) {
-        return alpha_failure(result, WebpAlphaError::invalid_input);
-    }
+    if (payload.count == 0) return alpha_failure(result, WebpAlphaError::invalid_input);
     if (width == 0 || height == 0 ||
         width > kWebpLosslessDimensionMaximum ||
         height > kWebpLosslessDimensionMaximum ||
-        static_cast<u64>(width) * height > kWebpLosslessPixelMaximum) {
+        static_cast<u64>(width) * height > kWebpLosslessPixelMaximum)
         return alpha_failure(result, WebpAlphaError::dimensions);
-    }
     const u32 pixel_count = width * height;
-    if (alpha_output.count < pixel_count) {
-        return alpha_failure(result, WebpAlphaError::output_capacity);
-    }
+    if (alpha_output.count < pixel_count) return alpha_failure(result, WebpAlphaError::output_capacity);
 
     const u8 control = payload[0];
-    if ((control & 0xC0u) != 0) {
-        return alpha_failure(result, WebpAlphaError::reserved_bits);
-    }
+    if ((control & 0xC0u) != 0) return alpha_failure(result, WebpAlphaError::reserved_bits);
     // Preprocessing 1 (level reduction) only tells how the encoder chose the values: the decode ignores it.
     const u8 preprocessing = (control >> 4) & 3u;
     const auto filter = static_cast<WebpAlphaFilter>((control >> 2) & 3u);
@@ -111,9 +99,7 @@ WebpAlphaDecodeResult webp_alpha_decode(
     }
 
     if (compression == 0) {
-        if (payload.count != pixel_count + 1) {
-            return alpha_failure(result, WebpAlphaError::data_size);
-        }
+        if (payload.count != pixel_count + 1) return alpha_failure(result, WebpAlphaError::data_size);
         copy_bytes(alpha_output.data, payload.data + 1, pixel_count);
     } else {
         const u64 required_scratch =
@@ -124,9 +110,7 @@ WebpAlphaDecodeResult webp_alpha_decode(
             return alpha_failure(result,
                                  WebpAlphaError::scratch_capacity);
         }
-        if (payload.count == 1) {
-            return alpha_failure(result, WebpAlphaError::data_size);
-        }
+        if (payload.count == 1) return alpha_failure(result, WebpAlphaError::data_size);
         WebpImage image{};
         result.lossless = webp_lossless_decode_image_stream_argb32(
             ConstSlice<u8>{payload.data + 1, payload.count - 1},
@@ -143,9 +127,7 @@ WebpAlphaDecodeResult webp_alpha_decode(
             _mm_storeu_si32(alpha_output.data + index, _mm_shuffle_epi8(packed, greens));
         }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (; index < pixel_count; ++index) {
-            alpha_output[index] = rgba_scratch[index * 4 + 1];
-        }
+        for (; index < pixel_count; ++index) alpha_output[index] = rgba_scratch[index * 4 + 1];
     }
 
     for (u32 y = 0; y < height && filter != WebpAlphaFilter::none; ++y) {

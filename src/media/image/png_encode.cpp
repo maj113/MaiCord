@@ -49,22 +49,18 @@ struct Bits {
         buffer |= static_cast<u64>(value) << count;
         count += bits;
         if (count >= 32) {
-            if (at + 4 <= capacity)
-                byte_store_le32(out + at, static_cast<u32>(buffer));
+            if (at + 4 <= capacity) byte_store_le32(out + at, static_cast<u32>(buffer));
             at += 4;
             buffer >>= 32;
             count -= 32;
         }
     }
     // put out of line, for the block headers and the ends of the stream: an inline put costs about 40 bytes.
-    __declspec(noinline) void write(u32 value, u32 bits) noexcept {
-        put(value, bits);
-    }
+    __declspec(noinline) void write(u32 value, u32 bits) noexcept { put(value, bits); }
     // Pads to a byte boundary with zero bits and writes every held byte.
     void align() noexcept {
         for (count = (count + 7) & ~7u; count; count -= 8) {
-            if (at < capacity)
-                out[at] = static_cast<u8>(buffer);
+            if (at < capacity) out[at] = static_cast<u8>(buffer);
             ++at;
             buffer >>= 8;
         }
@@ -81,11 +77,9 @@ void huffman_lengths(const u32* frequency, u32 symbols, u32 limit, u8* lengths) 
     i32 used = 0;
     for (u32 s = 0; s < symbols; ++s) {
         lengths[s] = 0;
-        if (frequency[s])
-            e[used++] = {frequency[s], s};
+        if (frequency[s]) e[used++] = {frequency[s], s};
     }
-    if (!used)
-        return;
+    if (!used) return;
     if (used == 1) {
         lengths[e[0].symbol] = 1;
         return;
@@ -119,8 +113,7 @@ void huffman_lengths(const u32* frequency, u32 symbols, u32 limit, u8* lengths) 
         }
     }
     e[used - 2].key = 0;
-    for (i32 i = used - 3; i >= 0; --i)
-        e[i].key = e[e[i].key].key + 1;
+    for (i32 i = used - 3; i >= 0; --i) e[i].key = e[e[i].key].key + 1;
     i32 available = 1, taken = 0;
     u32 depth = 0;
     root = used - 2;
@@ -139,15 +132,13 @@ void huffman_lengths(const u32* frequency, u32 symbols, u32 limit, u8* lengths) 
         taken = 0;
     }
     u32 count[33]{};
-    for (i32 i = 0; i < used; ++i)
-        ++count[minimum(e[i].key, 32u)];
+    for (i32 i = 0; i < used; ++i) ++count[minimum(e[i].key, 32u)];
     for (u32 i = limit + 1; i <= 32; ++i) {
         count[limit] += count[i];
         count[i] = 0;
     }
     u32 total = 0;
-    for (u32 i = 1; i <= limit; ++i)
-        total += count[i] << (limit - i);
+    for (u32 i = 1; i <= limit; ++i) total += count[i] << (limit - i);
     while (total != 1u << limit) {
         --count[limit];
         for (u32 i = limit - 1; i; --i)
@@ -167,8 +158,7 @@ void huffman_lengths(const u32* frequency, u32 symbols, u32 limit, u8* lengths) 
 // Canonical codes, bit-reversed for the LSB-first packer.
 void canonical(const u8* lengths, u32 symbols, u16* codes) noexcept {
     u32 count[16]{}, next[16]{};
-    for (u32 s = 0; s < symbols; ++s)
-        ++count[lengths[s]];
+    for (u32 s = 0; s < symbols; ++s) ++count[lengths[s]];
     count[0] = 0;
     u32 code = 0;
     for (u32 bits = 1; bits < 16; ++bits) {
@@ -190,10 +180,8 @@ void complete(u32* frequency, u32 symbols) noexcept {
             ++used;
             last = s;
         }
-    if (used == 0)
-        frequency[0] = frequency[1] = 1;
-    else if (used == 1)
-        frequency[last == 0 ? 1 : 0] = 1;
+    if (used == 0) frequency[0] = frequency[1] = 1;
+    else if (used == 1) frequency[last == 0 ? 1 : 0] = 1;
 }
 
 struct Tree {
@@ -229,11 +217,9 @@ void build_dynamic(u32* literal_frequency, u32* distance_frequency, Tree* tree, 
     canonical(tree->literal_lengths, 288, tree->literal_codes);
     canonical(tree->distance_lengths, 32, tree->distance_codes);
     h->hlit = kLiteralSymbols;
-    while (h->hlit > 257 && !tree->literal_lengths[h->hlit - 1])
-        --h->hlit;
+    while (h->hlit > 257 && !tree->literal_lengths[h->hlit - 1]) --h->hlit;
     h->hdist = kDistanceSymbols;
-    while (h->hdist > 1 && !tree->distance_lengths[h->hdist - 1])
-        --h->hdist;
+    while (h->hdist > 1 && !tree->distance_lengths[h->hdist - 1]) --h->hdist;
     u8 sequence[kLiteralSymbols + kDistanceSymbols];
     const u32 total = h->hlit + h->hdist;
     copy_bytes(sequence, tree->literal_lengths, h->hlit);
@@ -243,8 +229,7 @@ void build_dynamic(u32* literal_frequency, u32* distance_frequency, Tree* tree, 
     for (u32 i = 0; i < total;) {
         const u8 value = sequence[i];
         u32 run = 1;
-        while (i + run < total && sequence[i + run] == value)
-            ++run;
+        while (i + run < total && sequence[i + run] == value) ++run;
         i += run;
         if (!value) {
             while (run >= 11) {
@@ -256,8 +241,7 @@ void build_dynamic(u32* literal_frequency, u32* distance_frequency, Tree* tree, 
                 rle_push(h, 17, run - 3);
                 run = 0;
             }
-            while (run--)
-                rle_push(h, 0, 0);
+            while (run--) rle_push(h, 0, 0);
             continue;
         }
         rle_push(h, value, 0);
@@ -267,18 +251,15 @@ void build_dynamic(u32* literal_frequency, u32* distance_frequency, Tree* tree, 
             rle_push(h, 16, r - 3);
             run -= r;
         }
-        while (run--)
-            rle_push(h, value, 0);
+        while (run--) rle_push(h, value, 0);
     }
     u32 cf[19]{};
-    for (u32 i = 0; i < h->rle_count; ++i)
-        ++cf[h->rle[i]];
+    for (u32 i = 0; i < h->rle_count; ++i) ++cf[h->rle[i]];
     complete(cf, 19);
     huffman_lengths(cf, 19, 7, h->code_lengths);
     canonical(h->code_lengths, 19, h->code_codes);
     h->hclen = 19;
-    while (h->hclen > 4 && !h->code_lengths[kDeflateCodeLengthOrder[h->hclen - 1]])
-        --h->hclen;
+    while (h->hclen > 4 && !h->code_lengths[kDeflateCodeLengthOrder[h->hclen - 1]]) --h->hclen;
     h->bits = 3 + 5 + 5 + 4 + 3ull * h->hclen;
     for (u32 i = 0; i < h->rle_count; ++i) {
         const u32 s = h->rle[i];
@@ -303,18 +284,15 @@ struct Matcher {
 // The index of the last entry of kDeflateLengthBase that is not above a match length of 3 to 258.
 constexpr u32 length_code(u32 length) noexcept {
     const u32 m = length - 3;
-    if (m < 8)
-        return m;
-    if (length == kMaxMatch)
-        return 28;
+    if (m < 8) return m;
+    if (length == kMaxMatch) return 28;
     const u32 top = 31 - static_cast<u32>(__builtin_clz(m));
     return 4 * (top - 1) + ((m >> (top - 2)) & 3);
 }
 // The index of the last entry of kDeflateDistanceBase that is not above a distance of 1 to 32768.
 constexpr u32 distance_code(u32 distance) noexcept {
     const u32 m = distance - 1;
-    if (m < 4)
-        return m;
+    if (m < 4) return m;
     const u32 top = 31 - static_cast<u32>(__builtin_clz(m));
     return 2 * top + ((m >> (top - 1)) & 1);
 }
@@ -350,16 +328,14 @@ __forceinline u32 match_length(const u8* a, const u8* b, u32 limit) noexcept {
     for (; length + 8 <= limit; length += 8)
         if (const u64 difference = byte_load_le64(a + length) ^ byte_load_le64(b + length))
             return length + lowest_set_bit(difference) / 8;
-    while (length < limit && a[length] == b[length])
-        ++length;
+    while (length < limit && a[length] == b[length]) ++length;
     return length;
 }
 
 // Longest match for `position` that ends by `end`; zero below kMinMatch.
 __forceinline u32 find_match(const Matcher& m, u32 position, u32 end, u32* distance) noexcept {
     const u32 longest = minimum(kMaxMatch, end - position);
-    if (longest < kMinMatch)
-        return 0;
+    if (longest < kMinMatch) return 0;
     const u8* b = m.in + position;
     const u32 limit = position > kWindow ? position - kWindow : 0;
     u32 candidate = m.head[hash(b, m.shift)], best = kMinMatch - 1, chain = kMaxChain;
@@ -371,13 +347,11 @@ __forceinline u32 find_match(const Matcher& m, u32 position, u32 end, u32* dista
             if (length > best) {
                 best = length;
                 *distance = position - candidate;
-                if (length == longest)
-                    break;
+                if (length == longest) break;
             }
         }
         const u32 next = m.prev[candidate & kWindowMask];
-        if (next >= candidate)
-            break;
+        if (next >= candidate) break;
         candidate = next;
     }
     return best >= kMinMatch ? best : 0;
@@ -389,8 +363,7 @@ void write_sequences(Deflate* d, const u8* at, u32 count, const Tree& tree) noex
         const u32 sequence = d->sequences[i];
         for (u32 run = sequence >> 23; run; --run, ++at)
             d->bits.put(tree.literal_codes[*at], tree.literal_lengths[*at]);
-        if ((sequence >> 15 & 0xFFu) == kNoMatch)
-            continue;
+        if ((sequence >> 15 & 0xFFu) == kNoMatch) continue;
         const u32 length = (sequence >> 15 & 0xFFu) + kMinMatch;
         const u32 distance = (sequence & 0x7FFFu) + 1;
         // A code and its extra bits go out in one put: at most 15 + 5 and 15 + 13 bits.
@@ -437,17 +410,14 @@ void emit_block(Deflate* d, u32 start, u32 end, u32 count, u32* literal_frequenc
         d->bits.align();
         d->bits.write(raw | (raw ^ 0xFFFFu) << 16, 32); // LEN, then NLEN: its one's complement
         Bits& b = d->bits;
-        if (b.at <= b.capacity && raw <= b.capacity - b.at)
-            copy_bytes(b.out + b.at, d->in + start, raw);
+        if (b.at <= b.capacity && raw <= b.capacity - b.at) copy_bytes(b.out + b.at, d->in + start, raw);
         b.at += raw;
         return;
     }
     if (fixed_bits <= dynamic_bits) {
         d->bits.write(final ? 3 : 2, 3);
-        for (u32 s = 0; s < 288; ++s)
-            tree.literal_lengths[s] = static_cast<u8>(fixed_length(s));
-        for (u32 s = 0; s < 32; ++s)
-            tree.distance_lengths[s] = 5;
+        for (u32 s = 0; s < 288; ++s) tree.literal_lengths[s] = static_cast<u8>(fixed_length(s));
+        for (u32 s = 0; s < 32; ++s) tree.distance_lengths[s] = 5;
         canonical(tree.literal_lengths, 288, tree.literal_codes);
         canonical(tree.distance_lengths, 32, tree.distance_codes);
         write_sequences(d, d->in + start, count, tree);
@@ -462,8 +432,7 @@ void emit_block(Deflate* d, u32 start, u32 end, u32 count, u32* literal_frequenc
     for (u32 i = 0; i < header.rle_count; ++i) {
         const u32 s = header.rle[i];
         d->bits.write(header.code_codes[s], header.code_lengths[s]);
-        if (s >= 16)
-            d->bits.write(header.rle_extra[i], s == 16 ? 2 : s == 17 ? 3 : 7);
+        if (s >= 16) d->bits.write(header.rle_extra[i], s == 16 ? 2 : s == 17 ? 3 : 7);
     }
     write_sequences(d, d->in + start, count, tree);
 }
@@ -507,11 +476,9 @@ u32 zlib_compress(ConstSlice<u8> input, Slice<u8> workspace, Slice<u8> output) n
     const u32 n = input.count;
     // A small input gets a small table, about one head for every four bytes: fewer pages to clear and touch.
     u32 bits = 10;
-    while (bits < kHashBits && (4u << bits) < n)
-        ++bits;
+    while (bits < kHashBits && (4u << bits) < n) ++bits;
     Matcher m{in, head, head + kHashSize, n, 0, 32 - bits};
-    for (u32 i = 0; i < 1u << bits; ++i)
-        head[i] = kNone;
+    for (u32 i = 0; i < 1u << bits; ++i) head[i] = kNone;
     Deflate d{in, sequences, {output.data, output.count, 0, 0, 0}};
     // CMF 0x78 (deflate, 32 KiB window), FLG 0x9C (default level, check bits).
     d.bits.write(0x9C78, 16);
@@ -537,8 +504,7 @@ u32 zlib_compress(ConstSlice<u8> input, Slice<u8> workspace, Slice<u8> output) n
             ++distance_frequency[distance_code(distance)];
             position += length;
         }
-        if (run)
-            sequences[count++] = run << 23 | kNoMatch << 15;
+        if (run) sequences[count++] = run << 23 | kNoMatch << 15;
         literal_frequency[kEndOfBlock] = 1;
         emit_block(&d, start, position, count, literal_frequency, distance_frequency, position == n);
     } while (position < n);
@@ -606,8 +572,7 @@ MAICORD_HASWELL void png_filter_row(const u8* row, const u8* above, u32 bytes, u
     }
     u8 best = 0;
     for (u8 f = 1; f < 5; ++f)
-        if (cost[f] < cost[best])
-            best = f;
+        if (cost[f] < cost[best]) best = f;
     out[0] = best;
     copy_bytes(out + 1, candidates + u64{best} * bytes, bytes);
 }
@@ -629,8 +594,7 @@ u8* png_write_end(u8* idat, u32 zlib_bytes) noexcept {
 
 u32 png_encode_filtered(ConstSlice<u8> filtered, u32 width, u32 height, u8 color_type, Slice<u8> workspace,
                         Slice<u8> output) noexcept {
-    if (!output.data || output.count < kPngFrameBytes)
-        return 0;
+    if (!output.data || output.count < kPngFrameBytes) return 0;
     u8* idat = png_write_header(output.data, width, height, color_type);
     const u32 zlib = zlib_compress(filtered, workspace, {idat + 8, output.count - kPngFrameBytes});
     return zlib ? static_cast<u32>(png_write_end(idat, zlib) - output.data) : 0;
@@ -642,8 +606,7 @@ u32 png_encode_rgba8(const u8* rgba, u32 width, u32 height, Slice<u8> workspace,
     if (!rgba || !needed || !workspace.data || workspace.count < needed || (reinterpret_cast<usize>(workspace.data) & 3u))
         return 0;
     bool opaque = true;
-    for (u64 i = 0; i < pixels && opaque; ++i)
-        opaque = rgba[i * 4 + 3] == 255;
+    for (u64 i = 0; i < pixels && opaque; ++i) opaque = rgba[i * 4 + 3] == 255;
     const u32 bpp = opaque ? 3 : 4, row_bytes = width * bpp, room = width * 4 + 32;
     const u32 filtered_bytes = height * (1 + row_bytes);
     u8* filtered = workspace.data + kZlibCompressWorkspaceBytes;
@@ -658,8 +621,7 @@ u32 png_encode_rgba8(const u8* rgba, u32 width, u32 height, Slice<u8> workspace,
             // the fourth byte of the last pixel.
             for (u32 x = 0; x < width; ++x)
                 byte_store_le32(current + x * 3, byte_load_le32(source + x * 4));
-        else
-            copy_bytes(current, source, row_bytes);
+        else copy_bytes(current, source, row_bytes);
         png_filter_row(current, rows + 32 + (~y & 1) * room, row_bytes, bpp, rows + 2 * room,
                        filtered + static_cast<u64>(y) * (1 + row_bytes));
     }

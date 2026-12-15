@@ -12,7 +12,6 @@
 #include "../../support/test_output.hpp"
 #include "maicord/core/virtual_memory.hpp"
 
-
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
@@ -25,16 +24,11 @@ struct Random {
         state ^= state << 5;
         return state;
     }
-    u32 below(u32 limit) noexcept {
-        return next() % limit;
-    }
+    u32 below(u32 limit) noexcept { return next() % limit; }
 };
 
-u8* reserve(usize bytes) noexcept {
-    return static_cast<u8*>(pages_allocate(bytes));
-}
+u8* reserve(usize bytes) noexcept { return static_cast<u8*>(pages_allocate(bytes)); }
 
-// ---- PNG scanline filters ---------------------------------------------------------
 u8 reference_paeth(u8 left, u8 above, u8 upper_left) noexcept {
     const i32 prediction = static_cast<i32>(left) + above - upper_left;
     const i32 a = prediction >= left ? prediction - left : left - prediction;
@@ -44,9 +38,7 @@ u8 reference_paeth(u8 left, u8 above, u8 upper_left) noexcept {
 }
 
 bool reference_unfilter(u8 filter, u8* bytes, const u8* previous, u32 count, u32 bpp) noexcept {
-    if (filter > 4) {
-        return false;
-    }
+    if (filter > 4) return false;
     for (u32 x = 0; x < count; ++x) {
         const u8 left = x >= bpp ? bytes[x - bpp] : 0;
         const u8 above = previous ? previous[x] : 0;
@@ -95,7 +87,6 @@ void test_png_filters(Check check) noexcept {
     check(exact, "png_unfilter_matches_reference_rows");
 }
 
-// ---- GIF LZW -------------------------------------------------------------------------
 struct ReferenceGifReader {
     const u8* bytes;
     u32 cursor;
@@ -107,21 +98,15 @@ struct ReferenceGifReader {
 };
 
 bool reference_gif_byte(ReferenceGifReader* reader, u8* value) noexcept {
-    if (reader->terminated) {
-        return false;
-    }
+    if (reader->terminated) return false;
     if (reader->block_remaining == 0) {
-        if (reader->cursor >= reader->end) {
-            return false;
-        }
+        if (reader->cursor >= reader->end) return false;
         reader->block_remaining = reader->bytes[reader->cursor++];
         if (reader->block_remaining == 0) {
             reader->terminated = true;
             return false;
         }
-        if (reader->block_remaining > reader->end - reader->cursor) {
-            return false;
-        }
+        if (reader->block_remaining > reader->end - reader->cursor) return false;
     }
     *value = reader->bytes[reader->cursor++];
     --reader->block_remaining;
@@ -131,9 +116,7 @@ bool reference_gif_byte(ReferenceGifReader* reader, u8* value) noexcept {
 bool reference_gif_code(ReferenceGifReader* reader, u32 code_size, u32* code) noexcept {
     while (reader->bit_count < code_size) {
         u8 value = 0;
-        if (!reference_gif_byte(reader, &value)) {
-            return false;
-        }
+        if (!reference_gif_byte(reader, &value)) return false;
         reader->bits |= static_cast<u32>(value) << reader->bit_count;
         reader->bit_count += 8;
     }
@@ -156,12 +139,8 @@ GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_siz
     bool have_old = false, first_code = true, end_seen = false;
     for (;;) {
         u32 code = 0;
-        if (!reference_gif_code(&reader, code_size, &code)) {
-            break;
-        }
-        if (first_code && code != clear_code) {
-            return GifError::lzw_missing_clear;
-        }
+        if (!reference_gif_code(&reader, code_size, &code)) break;
+        if (first_code && code != clear_code) return GifError::lzw_missing_clear;
         first_code = false;
         if (code == clear_code) {
             next_code = end_code + 1u;
@@ -174,9 +153,7 @@ GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_siz
             break;
         }
         if (!have_old) {
-            if (code >= clear_code || output_count >= pixels) {
-                return GifError::lzw_invalid_code;
-            }
+            if (code >= clear_code || output_count >= pixels) return GifError::lzw_invalid_code;
             output[output_count++] = static_cast<u8>(code);
             old_code = first = code;
             have_old = true;
@@ -195,37 +172,28 @@ GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_siz
         u32 chain = 0;
         while (code >= clear_code) {
             if (code < end_code + 1u || code >= next_code || stack_count >= kGifLzwDictionaryCapacity ||
-                ++chain > kGifLzwDictionaryCapacity) {
+                ++chain > kGifLzwDictionaryCapacity)
                 return GifError::lzw_invalid_code;
-            }
             stack[stack_count++] = suffix[code];
             code = prefix[code];
         }
         first = code;
-        if (stack_count >= kGifLzwDictionaryCapacity) {
-            return GifError::lzw_invalid_code;
-        }
+        if (stack_count >= kGifLzwDictionaryCapacity) return GifError::lzw_invalid_code;
         stack[stack_count++] = static_cast<u8>(first);
         while (stack_count != 0) {
             const u8 value = stack[--stack_count];
-            if (output_count >= pixels) {
-                return GifError::lzw_pixel_count;
-            }
+            if (output_count >= pixels) return GifError::lzw_pixel_count;
             output[output_count++] = value;
         }
         if (next_code < kGifLzwDictionaryCapacity) {
             prefix[next_code] = static_cast<u16>(old_code);
             suffix[next_code] = static_cast<u8>(first);
             ++next_code;
-            if (next_code == (1u << code_size) && code_size < 12) {
-                ++code_size;
-            }
+            if (next_code == (1u << code_size) && code_size < 12) ++code_size;
         }
         old_code = incoming;
     }
-    if (!end_seen) {
-        return GifError::lzw_missing_end;
-    }
+    if (!end_seen) return GifError::lzw_missing_end;
     return output_count == pixels ? GifError::none : GifError::lzw_pixel_count;
 }
 
@@ -245,9 +213,7 @@ struct CodeWriter {
         }
     }
     void flush() noexcept {
-        if (bit_count && count < capacity) {
-            bytes[count++] = static_cast<u8>(bits);
-        }
+        if (bit_count && count < capacity) bytes[count++] = static_cast<u8>(bits);
         bits = bit_count = 0;
     }
 };
@@ -262,9 +228,7 @@ u32 lzw_encode(const u8* pixels, u32 count, u32 minimum_code_size, bool clear_wh
     const u32 clear_code = 1u << minimum_code_size, end_code = clear_code + 1u;
     u32 next_code = end_code + 1u, code_size = minimum_code_size + 1u;
     const auto reset = [&]() noexcept {
-        for (u32& key : keys) {
-            key = ~0u;
-        }
+        for (u32& key : keys) key = ~0u;
         next_code = end_code + 1u;
         code_size = minimum_code_size + 1u;
     };
@@ -274,9 +238,7 @@ u32 lzw_encode(const u8* pixels, u32 count, u32 minimum_code_size, bool clear_wh
     for (u32 index = 1; index < count; ++index) {
         const u32 key = current << 8 | pixels[index];
         u32 slot = (key * 2654435761u) >> 19;
-        while (keys[slot] != ~0u && keys[slot] != key) {
-            slot = (slot + 1) & 8191u;
-        }
+        while (keys[slot] != ~0u && keys[slot] != key) slot = (slot + 1) & 8191u;
         if (keys[slot] == key) {
             current = keys_code[slot];
             continue;
@@ -286,9 +248,7 @@ u32 lzw_encode(const u8* pixels, u32 count, u32 minimum_code_size, bool clear_wh
             keys[slot] = key;
             keys_code[slot] = static_cast<u16>(next_code++);
             // The decoder widens one code later than the encoder assigns.
-            if (next_code - 1u == (1u << code_size) && code_size < 12) {
-                ++code_size;
-            }
+            if (next_code - 1u == (1u << code_size) && code_size < 12) ++code_size;
         } else if (clear_when_full) {
             writer.put(clear_code, code_size);
             reset();
@@ -297,9 +257,8 @@ u32 lzw_encode(const u8* pixels, u32 count, u32 minimum_code_size, bool clear_wh
     }
     writer.put(current, code_size);
     // The decoder defines one more entry after the last code before it reads the end code.
-    if (next_code < kGifLzwDictionaryCapacity && ++next_code - 1u == (1u << code_size) && code_size < 12) {
+    if (next_code < kGifLzwDictionaryCapacity && ++next_code - 1u == (1u << code_size) && code_size < 12)
         ++code_size;
-    }
     writer.put(end_code, code_size);
     writer.flush();
     return writer.count;
@@ -310,14 +269,11 @@ u32 build_gif(const u8* lzw, u32 lzw_bytes, u32 width, u32 height, u32 palette_b
               bool interlaced, u8* output) noexcept {
     u32 cursor = 0;
     const auto put = [&](u32 value) noexcept { output[cursor++] = static_cast<u8>(value); };
-    for (const char* c = "GIF89a"; *c; ++c) {
-        put(static_cast<u8>(*c));
-    }
+    for (const char* c = "GIF89a"; *c; ++c) put(static_cast<u8>(*c));
     put(width & 255u), put(width >> 8), put(height & 255u), put(height >> 8);
     put(0x80u | (palette_bits - 1u)), put(0), put(0);
-    for (u32 index = 0; index < (1u << palette_bits); ++index) {
+    for (u32 index = 0; index < (1u << palette_bits); ++index)
         put(index * 3u), put(255u - index), put(index * 7u);
-    }
     put(0x2C), put(0), put(0), put(0), put(0);
     put(width & 255u), put(width >> 8), put(height & 255u), put(height >> 8), put(interlaced ? 0x40u : 0u);
     put(minimum_code_size);
@@ -366,9 +322,8 @@ void test_gif_lzw(Check check) noexcept {
         if (mutation == 1 && lzw_bytes > 2) {
             lzw_bytes = 1u + random.below(lzw_bytes - 1u); // truncated stream
         } else if (mutation == 2 || mutation == 3) {
-            for (u32 flip = 0; flip < 1u + random.below(3); ++flip) {
+            for (u32 flip = 0; flip < 1u + random.below(3); ++flip)
                 lzw[random.below(lzw_bytes)] ^= static_cast<u8>(1u << random.below(8));
-            }
         }
         const u32 frame_palette_bits = trial % 13 == 4 && palette_bits > 1 ? palette_bits - 1u : palette_bits;
         // Interlaced frames carry the same rows in pass order.
@@ -412,7 +367,6 @@ void test_gif_lzw(Check check) noexcept {
     pages_release(workspace);
 }
 
-// ---- JPEG entropy decoding -------------------------------------------------------------
 inline constexpr u8 kZigzagToRaster[64] = {
     0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
     41, 34, 27, 20, 13, 6,  7,  14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23,
@@ -435,9 +389,8 @@ bool entropy_load_byte(ReferenceReader* reader) noexcept {
     }
     u8 value = reader->bytes[reader->offset++];
     if (value == 0xFF) {
-        while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF) {
+        while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF)
             ++reader->offset;
-        }
         if (reader->offset >= reader->bytes.count || reader->bytes[reader->offset] != 0) {
             reader->error = JpegError::restart;
             return false;
@@ -451,28 +404,20 @@ bool entropy_load_byte(ReferenceReader* reader) noexcept {
 }
 
 u32 entropy_read_bit(ReferenceReader* reader) noexcept {
-    if (reader->error != JpegError::none) {
-        return 0;
-    }
-    if (reader->bits == 0 && !entropy_load_byte(reader)) {
-        return 0;
-    }
+    if (reader->error != JpegError::none) return 0;
+    if (reader->bits == 0 && !entropy_load_byte(reader)) return 0;
     --reader->bits;
     return reader->value >> reader->bits & 1u;
 }
 
 u32 entropy_read_bits(ReferenceReader* reader, u32 count) noexcept {
     u32 value = 0;
-    for (u32 index = 0; index < count; ++index) {
-        value = value << 1 | entropy_read_bit(reader);
-    }
+    for (u32 index = 0; index < count; ++index) value = value << 1 | entropy_read_bit(reader);
     return value;
 }
 
 bool entropy_align(ReferenceReader* reader) noexcept {
-    if (reader->error != JpegError::none) {
-        return false;
-    }
+    if (reader->error != JpegError::none) return false;
     if (reader->bits != 0) {
         const u32 mask = (1u << reader->bits) - 1u;
         if ((reader->value & mask) != mask) {
@@ -487,14 +432,10 @@ bool entropy_align(ReferenceReader* reader) noexcept {
 bool entropy_consume_restart(ReferenceReader* reader, u8 expected) noexcept {
     if (!entropy_align(reader) || reader->offset >= reader->bytes.count ||
         reader->bytes[reader->offset] != 0xFF) {
-        if (reader->error == JpegError::none) {
-            reader->error = JpegError::restart;
-        }
+        if (reader->error == JpegError::none) reader->error = JpegError::restart;
         return false;
     }
-    while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF) {
-        ++reader->offset;
-    }
+    while (reader->offset < reader->bytes.count && reader->bytes[reader->offset] == 0xFF) ++reader->offset;
     if (reader->offset >= reader->bytes.count ||
         reader->bytes[reader->offset++] != static_cast<u8>(0xD0u + expected)) {
         reader->error = JpegError::restart;
@@ -511,9 +452,7 @@ bool decode_huffman_symbol(ReferenceReader* reader, const JpegHuffmanTable& tabl
     i32 code = 0;
     for (u32 length = 0; length < 16; ++length) {
         code = code << 1 | static_cast<i32>(entropy_read_bit(reader));
-        if (reader->error != JpegError::none) {
-            return false;
-        }
+        if (reader->error != JpegError::none) return false;
         if (table.minimum_code[length] <= table.maximum_code[length] && code >= table.minimum_code[length] &&
             code <= table.maximum_code[length]) {
             // build_huffman_table gives each length's codes their own symbols.
@@ -526,9 +465,7 @@ bool decode_huffman_symbol(ReferenceReader* reader, const JpegHuffmanTable& tabl
 }
 
 i32 receive_extend(ReferenceReader* reader, u32 bits) noexcept {
-    if (bits == 0) {
-        return 0;
-    }
+    if (bits == 0) return 0;
     const u32 value = entropy_read_bits(reader, bits);
     const u32 threshold = 1u << (bits - 1u);
     return value < threshold ? static_cast<i32>(value) - static_cast<i32>((1u << bits) - 1u)
@@ -537,9 +474,7 @@ i32 receive_extend(ReferenceReader* reader, u32 bits) noexcept {
 
 bool decode_block(ReferenceReader* reader, const JpegHuffmanTable& dc_table,
                   const JpegHuffmanTable& ac_table, i32* predictor, JpegCoefficientBlock* block) noexcept {
-    for (u32 index = 0; index < 64; ++index) {
-        block->values[index] = 0;
-    }
+    for (u32 index = 0; index < 64; ++index) block->values[index] = 0;
     u8 symbol = 0;
     if (!decode_huffman_symbol(reader, dc_table, &symbol) || symbol > 11) {
         reader->error = JpegError::coefficient;
@@ -554,15 +489,11 @@ bool decode_block(ReferenceReader* reader, const JpegHuffmanTable& dc_table,
 
     u32 coefficient = 1;
     while (coefficient < 64) {
-        if (!decode_huffman_symbol(reader, ac_table, &symbol)) {
-            return false;
-        }
+        if (!decode_huffman_symbol(reader, ac_table, &symbol)) return false;
         const u32 run = symbol >> 4;
         const u32 bits = symbol & 0x0F;
         if (bits == 0) {
-            if (run == 0) {
-                break;
-            }
+            if (run == 0) break;
             if (run != 15 || coefficient + 16 > 64) {
                 reader->error = JpegError::coefficient;
                 return false;
@@ -586,8 +517,6 @@ bool decode_block(ReferenceReader* reader, const JpegHuffmanTable& dc_table,
     return true;
 }
 
-
-
 // The baseline scan loop of the bit-serial decoder.
 JpegDecodeResult reference_baseline(ConstSlice<u8> encoded, const JpegImage& image,
                                     JpegCoefficientBlock* blocks) noexcept {
@@ -604,9 +533,7 @@ JpegDecodeResult reference_baseline(ConstSlice<u8> encoded, const JpegImage& ima
                 return result;
             }
             expected_restart = static_cast<u8>((expected_restart + 1) & 7);
-            for (u32 index = 0; index < image.component_count; ++index) {
-                predictor[index] = 0;
-            }
+            for (u32 index = 0; index < image.component_count; ++index) predictor[index] = 0;
         }
         const u32 mcu_x = mcu % image.mcu_columns;
         const u32 mcu_y = mcu / image.mcu_columns;
@@ -660,13 +587,9 @@ void test_jpeg_entropy(Check check) noexcept {
     bool exact = true;
     u32 images = 0, cases = 0, failures = 0;
     for (const auto& entry : kImageCorpus) {
-        if (entry.kind != ImageCorpusKind::jpeg || entry.bytes > (1u << 20)) {
-            continue;
-        }
+        if (entry.kind != ImageCorpusKind::jpeg || entry.bytes > (1u << 20)) continue;
         JpegImage image{};
-        if (!jpeg_parse({entry.data, entry.bytes}, &image, workspace).ok() || image.progressive) {
-            continue;
-        }
+        if (!jpeg_parse({entry.data, entry.bytes}, &image, workspace).ok() || image.progressive) continue;
         ++images;
         const u32 blocks = image.coefficient_blocks;
         // Both layouts of JpegCoefficientWorkspace: whole blocks (what these small images get) and stored rows.
@@ -689,9 +612,7 @@ void test_jpeg_entropy(Check check) noexcept {
         exact = exact && compare({entry.data, entry.bytes}, image);
         // Truncated entropy segments at every length near the start and end, sampled between.
         for (u32 length = 0; length < image.entropy_bytes && exact; ++length) {
-            if (length > 64 && length + 64 < image.entropy_bytes && random.below(16) != 0) {
-                continue;
-            }
+            if (length > 64 && length + 64 < image.entropy_bytes && random.below(16) != 0) continue;
             JpegImage truncated = image;
             truncated.entropy_bytes = length;
             exact = compare({entry.data, entry.bytes}, truncated);
@@ -741,9 +662,7 @@ void test_media_decode_reference(Check check) noexcept {
 namespace maicord {
 namespace {
 u32 g_failures;
-void report(bool passed, const char* message) noexcept {
-    test_check(&g_failures, passed, message);
-}
+void report(bool passed, const char* message) noexcept { test_check(&g_failures, passed, message); }
 } // namespace
 } // namespace maicord
 

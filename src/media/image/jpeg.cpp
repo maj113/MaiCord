@@ -22,29 +22,19 @@ JpegParseResult parse_failure(JpegParseResult result, JpegError error) noexcept 
 }
 
 bool read_marker(ConstSlice<u8> encoded, u32* cursor, u8* marker) noexcept {
-    if (*cursor >= encoded.count || encoded[*cursor] != 0xFF) {
-        return false;
-    }
+    if (*cursor >= encoded.count || encoded[*cursor] != 0xFF) return false;
     u32 offset = *cursor;
-    while (offset < encoded.count && encoded[offset] == 0xFF) {
-        ++offset;
-    }
-    if (offset >= encoded.count || encoded[offset] == 0) {
-        return false;
-    }
+    while (offset < encoded.count && encoded[offset] == 0xFF) ++offset;
+    if (offset >= encoded.count || encoded[offset] == 0) return false;
     *marker = encoded[offset++];
     *cursor = offset;
     return true;
 }
 
 bool segment_bounds(ConstSlice<u8> encoded, u32* cursor, u32* payload, u32* payload_bytes) noexcept {
-    if (*cursor + 2u > encoded.count) {
-        return false;
-    }
+    if (*cursor + 2u > encoded.count) return false;
     const u32 length = byte_load_be16(encoded.data + *cursor);
-    if (length < 2 || static_cast<u64>(*cursor) + length > encoded.count) {
-        return false;
-    }
+    if (length < 2 || static_cast<u64>(*cursor) + length > encoded.count) return false;
     *payload = *cursor + 2u;
     *payload_bytes = length - 2u;
     *cursor += length;
@@ -53,20 +43,14 @@ bool segment_bounds(ConstSlice<u8> encoded, u32* cursor, u32* payload, u32* payl
 
 bool parse_exif_orientation(const u8* payload, u32 bytes, JpegOrientation* orientation) noexcept {
     // The sixth identifier byte is a fill byte and is not checked, as in Chromium.
-    if (bytes < 14 || !bytes_equal(payload, "Exif\0", 5)) {
-        return false;
-    }
+    if (bytes < 14 || !bytes_equal(payload, "Exif\0", 5)) return false;
     const u8* tiff = payload + 6;
     const u32 tiff_bytes = bytes - 6;
     const bool little_endian = tiff[0] == 'I' && tiff[1] == 'I';
     const bool big_endian = tiff[0] == 'M' && tiff[1] == 'M';
-    if ((!little_endian && !big_endian) || read_tiff16(tiff + 2, big_endian) != 42) {
-        return false;
-    }
+    if ((!little_endian && !big_endian) || read_tiff16(tiff + 2, big_endian) != 42) return false;
     const u32 directory_offset = read_tiff32(tiff + 4, big_endian);
-    if (directory_offset > tiff_bytes - 2u) {
-        return false;
-    }
+    if (directory_offset > tiff_bytes - 2u) return false;
     const u16 entries = read_tiff16(tiff + directory_offset, big_endian);
     u32 cursor = directory_offset + 2u;
     const u32 available_entries = (tiff_bytes - cursor) / 12u;
@@ -99,9 +83,8 @@ bool build_huffman_table(JpegHuffmanTable* table, const u8* counts, const u8* sy
         const u32 count = counts[length];
         const u32 code_limit = 1u << (length + 1u);
         if (static_cast<u32>(code) + count > code_limit ||
-            (count != 0 && static_cast<u32>(code) + count == code_limit)) {
+            (count != 0 && static_cast<u32>(code) + count == code_limit))
             return false;
-        }
         if (count != 0) {
             table->minimum_code[length] = static_cast<u16>(code);
             table->maximum_code[length] = static_cast<u16>(code + count - 1);
@@ -114,9 +97,7 @@ bool build_huffman_table(JpegHuffmanTable* table, const u8* counts, const u8* sy
         symbol_offset += count;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 index = 0; index < symbol_count; ++index) {
-        table->symbols[index] = symbols[index];
-    }
+    for (u32 index = 0; index < symbol_count; ++index) table->symbols[index] = symbols[index];
     table->present = true;
     return true;
 }
@@ -130,16 +111,13 @@ JpegError parse_quantization(ConstSlice<u8> encoded, u32 payload, u32 bytes, u8 
         const u8 precision = information >> 4;
         const u8 identifier = information & 0x0F;
         if (precision != 0 || identifier >= kJpegTableMaximum ||
-            (locked_tables & (1u << identifier)) != 0 || end - cursor < 64) {
+            (locked_tables & (1u << identifier)) != 0 || end - cursor < 64)
             return JpegError::quantization;
-        }
         JpegQuantizationTable& table = tables->quantization[identifier];
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
         for (u32 index = 0; index < 64; ++index) {
             const u8 value = encoded[cursor++];
-            if (value == 0) {
-                return JpegError::quantization;
-            }
+            if (value == 0) return JpegError::quantization;
             table.values[kZigzagToRaster[index]] = value;
         }
         table.present = true;
@@ -151,36 +129,27 @@ JpegError parse_huffman(ConstSlice<u8> encoded, u32 payload, u32 bytes, JpegTabl
     u32 cursor = payload;
     const u32 end = payload + bytes;
     while (cursor < end) {
-        if (end - cursor < 17) {
-            return JpegError::huffman;
-        }
+        if (end - cursor < 17) return JpegError::huffman;
         const u8 information = encoded[cursor++];
         const u8 table_class = information >> 4;
         const u8 identifier = information & 0x0F;
-        if (table_class > 1 || identifier >= kJpegTableMaximum) {
-            return JpegError::huffman;
-        }
+        if (table_class > 1 || identifier >= kJpegTableMaximum) return JpegError::huffman;
         JpegHuffmanTable* table = table_class == 0 ? &tables->dc[identifier] : &tables->ac[identifier];
         const u8* counts = encoded.data + cursor;
         u32 symbol_count = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 index = 0; index < 16; ++index) {
-            symbol_count += counts[index];
-        }
+        for (u32 index = 0; index < 16; ++index) symbol_count += counts[index];
         cursor += 16;
-        if (symbol_count == 0 || symbol_count > 256 || end - cursor < symbol_count) {
+        if (symbol_count == 0 || symbol_count > 256 || end - cursor < symbol_count)
             return JpegError::huffman;
-        }
         for (u32 index = 0; index < symbol_count; ++index) {
             const u8 symbol = encoded[cursor + index];
             const u8 magnitude = symbol & 0x0F;
-            if ((table_class == 0 && symbol > 11) || (table_class == 1 && magnitude > 10)) {
+            if ((table_class == 0 && symbol > 11) || (table_class == 1 && magnitude > 10))
                 return JpegError::huffman;
-            }
         }
-        if (!build_huffman_table(table, counts, encoded.data + cursor, symbol_count)) {
+        if (!build_huffman_table(table, counts, encoded.data + cursor, symbol_count))
             return JpegError::huffman;
-        }
         cursor += symbol_count;
     }
     return cursor == end ? JpegError::none : JpegError::huffman;
@@ -188,26 +157,18 @@ JpegError parse_huffman(ConstSlice<u8> encoded, u32 payload, u32 bytes, JpegTabl
 
 JpegError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 bytes, JpegImage* image,
                       bool thumbnail) noexcept {
-    if (bytes < 9 || image->component_count != 0) {
+    if (bytes < 9 || image->component_count != 0)
         return image->component_count != 0 ? JpegError::duplicate : JpegError::segment;
-    }
     const u8 precision = encoded[payload];
     const u32 height = byte_load_be16(encoded.data + payload + 1);
     const u32 width = byte_load_be16(encoded.data + payload + 3);
     const u8 components = encoded[payload + 5];
-    if (precision != 8) {
-        return JpegError::unsupported_precision;
-    }
-    if (components != 1 && components != 3 && components != 4) {
-        return JpegError::unsupported_components;
-    }
-    if (bytes != 6u + static_cast<u32>(components) * 3u) {
-        return JpegError::segment;
-    }
+    if (precision != 8) return JpegError::unsupported_precision;
+    if (components != 1 && components != 3 && components != 4) return JpegError::unsupported_components;
+    if (bytes != 6u + static_cast<u32>(components) * 3u) return JpegError::segment;
     const u32 dimension_limit = thumbnail ? kJpegThumbnailDimensionMaximum : kJpegDimensionMaximum;
-    if (width == 0 || height == 0 || width > dimension_limit || height > dimension_limit) {
+    if (width == 0 || height == 0 || width > dimension_limit || height > dimension_limit)
         return JpegError::dimensions;
-    }
 
     u8 maximum_h = 0;
     u8 maximum_v = 0;
@@ -219,13 +180,10 @@ JpegError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 bytes, JpegImage*
         const u8 vertical = sampling & 0x0F;
         const u8 quantization = encoded[offset + 2];
         if (horizontal == 0 || horizontal > 2 || vertical == 0 || vertical > 2 ||
-            quantization >= kJpegTableMaximum) {
+            quantization >= kJpegTableMaximum)
             return JpegError::unsupported_sampling;
-        }
         for (u32 prior = 0; prior < index; ++prior) {
-            if (image->components[prior].identifier == identifier) {
-                return JpegError::duplicate;
-            }
+            if (image->components[prior].identifier == identifier) return JpegError::duplicate;
         }
         JpegComponent& component = image->components[index];
         component.identifier = identifier;
@@ -254,9 +212,8 @@ JpegError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 bytes, JpegImage*
         const u32 columns = mcu_columns * component.horizontal_sampling;
         const u32 rows = mcu_rows * component.vertical_sampling;
         const u32 count = columns * rows;
-        if (!thumbnail && static_cast<u64>(block_offset) + count > kJpegCoefficientBlockMaximum) {
+        if (!thumbnail && static_cast<u64>(block_offset) + count > kJpegCoefficientBlockMaximum)
             return JpegError::dimensions;
-        }
         component.block_offset = block_offset;
         component.block_count = count;
         component.block_columns = static_cast<u16>(columns);
@@ -289,25 +246,20 @@ u32 scan_component_rows(const JpegImage& image, const JpegComponent& component) 
 
 JpegError parse_scan_header(ConstSlice<u8> encoded, u32 payload, u32 bytes, const JpegImage& image,
                             const JpegTables& tables, u16 restart_interval, JpegScan* scan) noexcept {
-    if (image.component_count == 0 || bytes < 6) {
-        return JpegError::order;
-    }
+    if (image.component_count == 0 || bytes < 6) return JpegError::order;
     reset_value<JpegScan>(scan);
     const u8 scan_components = encoded[payload];
     if (scan_components == 0 || scan_components > image.component_count ||
         bytes != 1u + static_cast<u32>(scan_components) * 2u + 3u ||
-        (!image.progressive && scan_components != image.component_count)) {
+        (!image.progressive && scan_components != image.component_count))
         return JpegError::unsupported_process;
-    }
     u32 sampling_sum = 0;
     for (u32 scan_index = 0; scan_index < scan_components; ++scan_index) {
         const u8 identifier = encoded[payload + 1u + scan_index * 2u];
         const u8 selectors = encoded[payload + 2u + scan_index * 2u];
         const u8 dc = selectors >> 4;
         const u8 ac = selectors & 0x0F;
-        if (dc >= kJpegTableMaximum || ac >= kJpegTableMaximum) {
-            return JpegError::huffman;
-        }
+        if (dc >= kJpegTableMaximum || ac >= kJpegTableMaximum) return JpegError::huffman;
         u32 component_index = image.component_count;
         for (u32 index = 0; index < image.component_count; ++index) {
             if (image.components[index].identifier == identifier) {
@@ -315,26 +267,18 @@ JpegError parse_scan_header(ConstSlice<u8> encoded, u32 payload, u32 bytes, cons
                 break;
             }
         }
-        if (component_index == image.component_count) {
-            return JpegError::scan;
-        }
+        if (component_index == image.component_count) return JpegError::scan;
         for (u32 prior = 0; prior < scan_index; ++prior) {
-            if (scan->component_indices[prior] == component_index) {
-                return JpegError::scan;
-            }
+            if (scan->component_indices[prior] == component_index) return JpegError::scan;
         }
         const JpegComponent& component = image.components[component_index];
-        if (!tables.quantization[component.quantization_table].present) {
-            return JpegError::order;
-        }
+        if (!tables.quantization[component.quantization_table].present) return JpegError::order;
         sampling_sum += static_cast<u32>(component.horizontal_sampling) * component.vertical_sampling;
         scan->component_indices[scan_index] = static_cast<u8>(component_index);
         scan->dc_tables[scan_index] = dc;
         scan->ac_tables[scan_index] = ac;
     }
-    if (scan_components > 1 && sampling_sum > 10) {
-        return JpegError::unsupported_sampling;
-    }
+    if (scan_components > 1 && sampling_sum > 10) return JpegError::unsupported_sampling;
     const u32 parameters = payload + 1u + scan_components * 2u;
     const u8 spectral_start = encoded[parameters];
     const u8 spectral_end = encoded[parameters + 1];
@@ -345,23 +289,18 @@ JpegError parse_scan_header(ConstSlice<u8> encoded, u32 payload, u32 bytes, cons
         if (spectral_start > spectral_end || spectral_end >= 64 ||
             (spectral_start == 0 && spectral_end != 0) || (spectral_start != 0 && scan_components != 1) ||
             approximation_high > 13 || approximation_low > 13 ||
-            (approximation_high != 0 && approximation_high != approximation_low + 1u)) {
+            (approximation_high != 0 && approximation_high != approximation_low + 1u))
             return JpegError::scan;
-        }
     } else if (spectral_start != 0 || spectral_end != 63 || approximation != 0) {
         return JpegError::unsupported_process;
     }
     for (u32 index = 0; index < scan_components; ++index) {
-        if (spectral_start == 0 && approximation_high == 0 && !tables.dc[scan->dc_tables[index]].present) {
+        if (spectral_start == 0 && approximation_high == 0 && !tables.dc[scan->dc_tables[index]].present)
             return JpegError::order;
-        }
-        if (spectral_start != 0 && !tables.ac[scan->ac_tables[index]].present) {
-            return JpegError::order;
-        }
+        if (spectral_start != 0 && !tables.ac[scan->ac_tables[index]].present) return JpegError::order;
         if (!image.progressive &&
-            (!tables.dc[scan->dc_tables[index]].present || !tables.ac[scan->ac_tables[index]].present)) {
+            (!tables.dc[scan->dc_tables[index]].present || !tables.ac[scan->ac_tables[index]].present))
             return JpegError::order;
-        }
     }
     scan->component_count = scan_components;
     scan->spectral_start = spectral_start;
@@ -388,12 +327,10 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
     workspace->icc.profile.entries = workspace->icc.entries;
     workspace->tables.icc = &workspace->icc;
     image->tables = &workspace->tables;
-    if (encoded.count > (thumbnail ? kJpegThumbnailEncodedMaximumBytes : kJpegEncodedMaximumBytes)) {
+    if (encoded.count > (thumbnail ? kJpegThumbnailEncodedMaximumBytes : kJpegEncodedMaximumBytes))
         return parse_failure(result, JpegError::encoded_limit);
-    }
-    if (encoded.count < 4 || encoded[0] != 0xFF || encoded[1] != 0xD8) {
+    if (encoded.count < 4 || encoded[0] != 0xFF || encoded[1] != 0xD8)
         return parse_failure(result, JpegError::signature);
-    }
 
     bool adobe_transform_valid = false;
     bool orientation_found = false;
@@ -413,9 +350,7 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
     while (cursor < encoded.count) {
         const bool first_segment = result.segments == 0;
         u8 marker = 0;
-        if (!read_marker(encoded, &cursor, &marker)) {
-            return parse_failure(result, JpegError::marker);
-        }
+        if (!read_marker(encoded, &cursor, &marker)) return parse_failure(result, JpegError::marker);
         if (marker == 0xD9) {
             if (result.scans == 0 || cursor != encoded.count) {
                 return parse_failure(result,
@@ -423,44 +358,36 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
             }
             if (image->progressive) {
                 for (u32 component = 0; component < image->component_count; ++component) {
-                    if (progression[component][0] == 0xFF) {
-                        return parse_failure(result, JpegError::order);
-                    }
+                    if (progression[component][0] == 0xFF) return parse_failure(result, JpegError::order);
                 }
             }
             if (image->component_count == 1) {
                 image->color_transform = JpegColorTransform::grayscale;
             } else if (image->component_count == 3 && adobe_transform_valid) {
-                if (adobe_transform > 1) {
-                    return parse_failure(result, JpegError::unsupported_color);
-                }
+                if (adobe_transform > 1) return parse_failure(result, JpegError::unsupported_color);
                 image->color_transform =
                     adobe_transform == 0 ? JpegColorTransform::rgb : JpegColorTransform::ycbcr;
             } else if (image->component_count == 3) {
                 image->color_transform = JpegColorTransform::ycbcr;
             } else if (adobe_transform_valid) {
-                if (adobe_transform != 0 && adobe_transform != 2) {
+                if (adobe_transform != 0 && adobe_transform != 2)
                     return parse_failure(result, JpegError::unsupported_color);
-                }
                 image->color_transform =
                     adobe_transform == 0 ? JpegColorTransform::cmyk : JpegColorTransform::ycck;
             } else {
                 image->color_transform = JpegColorTransform::cmyk;
             }
-            if (image->has_jfif && image->component_count == 4) {
+            if (image->has_jfif && image->component_count == 4)
                 return parse_failure(result, JpegError::unsupported_color);
-            }
             if (image->has_jfif && image->component_count == 3 &&
                 (image->components[0].identifier != 1 || image->components[1].identifier != 2 ||
-                 image->components[2].identifier != 3)) {
+                 image->components[2].identifier != 3))
                 return parse_failure(result, JpegError::unsupported_color);
-            }
             if (image->color_transform == JpegColorTransform::rgb) {
                 for (u32 index = 0; index < 3; ++index) {
                     if (image->components[index].horizontal_sampling != 1 ||
-                        image->components[index].vertical_sampling != 1) {
+                        image->components[index].vertical_sampling != 1)
                         return parse_failure(result, JpegError::unsupported_sampling);
-                    }
                 }
             }
             image->scan_count = static_cast<u16>(result.scans);
@@ -468,14 +395,12 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
                                  icc_transport_malformed, *image, &workspace->icc);
             return result;
         }
-        if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+        if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01)
             return parse_failure(result, JpegError::order);
-        }
         u32 payload = 0;
         u32 payload_bytes = 0;
-        if (!segment_bounds(encoded, &cursor, &payload, &payload_bytes)) {
+        if (!segment_bounds(encoded, &cursor, &payload, &payload_bytes))
             return parse_failure(result, JpegError::truncated);
-        }
         ++result.segments;
 
         const bool exif_segment =
@@ -484,9 +409,8 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
                                  bytes_equal(encoded.data + payload, "ICC_PROFILE\0", 12);
         JpegError error = JpegError::none;
         if (marker == 0xE0 && payload_bytes >= 5 && bytes_equal(encoded.data + payload, "JFIF\0", 5)) {
-            if ((!first_segment && !jfif_prefix_exif_only) || image->has_jfif || payload_bytes < 14) {
+            if ((!first_segment && !jfif_prefix_exif_only) || image->has_jfif || payload_bytes < 14)
                 return parse_failure(result, JpegError::order);
-            }
             const u8 major = encoded[payload + 5];
             const u8 units = encoded[payload + 7];
             const u16 density_x = byte_load_be16(encoded.data + payload + 8);
@@ -494,15 +418,12 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
             const u32 thumbnail_x = encoded[payload + 12];
             const u32 thumbnail_y = encoded[payload + 13];
             const u64 expected = 14ull + 3ull * thumbnail_x * thumbnail_y;
-            if (major != 1 || units > 2 || density_x == 0 || density_y == 0 || expected != payload_bytes) {
+            if (major != 1 || units > 2 || density_x == 0 || density_y == 0 || expected != payload_bytes)
                 return parse_failure(result, JpegError::segment);
-            }
             image->has_jfif = true;
         } else if (marker == 0xEE && payload_bytes >= 5 &&
                    bytes_equal(encoded.data + payload, "Adobe", 5)) {
-            if (image->has_adobe || payload_bytes < 12) {
-                return parse_failure(result, JpegError::duplicate);
-            }
+            if (image->has_adobe || payload_bytes < 12) return parse_failure(result, JpegError::duplicate);
             image->has_adobe = true;
             adobe_transform = encoded[payload + 11];
             adobe_transform_valid = true;
@@ -523,9 +444,7 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
                     (icc_declared_chunks != 0 && icc_declared_chunks != total)) {
                     icc_transport_malformed = true;
                 } else {
-                    if (icc_declared_chunks == 0) {
-                        icc_declared_chunks = total;
-                    }
+                    if (icc_declared_chunks == 0) icc_declared_chunks = total;
                     const u32 chunk_index = sequence - 1u;
                     const u32 presence_word = chunk_index >> 5u;
                     const u32 presence_mask = 1u << (chunk_index & 31u);
@@ -546,42 +465,29 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
             error = parse_huffman(encoded, payload, payload_bytes, image->tables);
         } else if (marker == 0xC0 || marker == 0xC2) {
             error = parse_frame(encoded, payload, payload_bytes, image, thumbnail);
-            if (error == JpegError::none) {
-                image->progressive = marker == 0xC2;
-            }
+            if (error == JpegError::none) image->progressive = marker == 0xC2;
         } else if (marker >= 0xC1 && marker <= 0xCF) {
             return parse_failure(result, JpegError::unsupported_process);
         } else if (marker == 0xDD) {
-            if (payload_bytes != 2) {
-                return parse_failure(result, JpegError::segment);
-            }
+            if (payload_bytes != 2) return parse_failure(result, JpegError::segment);
             restart_interval = byte_load_be16(encoded.data + payload);
         } else if (marker == 0xDA) {
-            if (result.scans >= kJpegProgressiveScanMaximum || (!image->progressive && result.scans != 0)) {
+            if (result.scans >= kJpegProgressiveScanMaximum || (!image->progressive && result.scans != 0))
                 return parse_failure(result, JpegError::unsupported_process);
-            }
             JpegScan scan;
             error = parse_scan_header(encoded, payload, payload_bytes, *image, *image->tables,
                                       restart_interval, &scan);
-            if (error != JpegError::none) {
-                return parse_failure(result, error);
-            }
+            if (error != JpegError::none) return parse_failure(result, error);
             if (image->progressive) {
                 error = validate_progression(scan, progression);
-                if (error != JpegError::none) {
-                    return parse_failure(result, error);
-                }
+                if (error != JpegError::none) return parse_failure(result, error);
             }
             u32 next_marker = 0;
             error = find_entropy_end(encoded, cursor, &scan, &next_marker);
-            if (error != JpegError::none) {
-                return parse_failure(result, error);
-            }
+            if (error != JpegError::none) return parse_failure(result, error);
             const u32 expected_restarts =
                 scan.restart_interval == 0 ? 0 : (scan.data_units - 1u) / scan.restart_interval;
-            if (scan.restart_markers != expected_restarts) {
-                return parse_failure(result, JpegError::restart);
-            }
+            if (scan.restart_markers != expected_restarts) return parse_failure(result, JpegError::restart);
             if (result.scans == 0) {
                 image->entropy_offset = scan.entropy_offset;
                 image->entropy_bytes = scan.entropy_bytes;
@@ -599,12 +505,8 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
             cursor = next_marker;
             continue;
         }
-        if (error != JpegError::none) {
-            return parse_failure(result, error);
-        }
-        if (!image->has_jfif && !exif_segment) {
-            jfif_prefix_exif_only = false;
-        }
+        if (error != JpegError::none) return parse_failure(result, error);
+        if (!image->has_jfif && !exif_segment) jfif_prefix_exif_only = false;
     }
     return parse_failure(result, JpegError::truncated);
 }
@@ -673,9 +575,8 @@ JpegDecodeResult decode_progressive_scans(ConstSlice<u8> encoded, const JpegImag
             error = find_entropy_end(encoded, cursor, &scan, &next_marker);
             if (error != JpegError::none ||
                 !decode_progressive_scan(encoded, image, tables, scan, blocks, &result)) {
-                if (result.error == JpegError::none) {
+                if (result.error == JpegError::none)
                     result.error = error == JpegError::none ? JpegError::coefficient : error;
-                }
                 return result;
             }
             for (u32 index = 0; index < scan.component_count; ++index) {
@@ -759,11 +660,8 @@ JpegDecodeResult jpeg_detail::decode_baseline_coefficients(ConstSlice<u8> encode
                 return result;
             }
             expected_restart = static_cast<u8>((expected_restart + 1) & 7);
-            for (u32 index = 0; index < image.component_count; ++index) {
-                predictor[index] = 0;
-            }
+            for (u32 index = 0; index < image.component_count; ++index) predictor[index] = 0;
         }
-        // mcu_x/mcu_y step with the MCU index instead of dividing it.
         for (u32 scan = 0; scan < image.component_count; ++scan) {
             const u32 component_index = image.scan_order[scan];
             const JpegComponent& component = image.components[component_index];

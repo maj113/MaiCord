@@ -25,11 +25,7 @@ inline constexpr u32 kVp8lColorCacheCapacity = 2'048;
 inline constexpr u32 kVp8lLookupBits = 8;
 inline constexpr u32 kVp8lLookupCapacity = 16'384;
 
-enum class WebpCodec : u8 {
-    none,
-    vp8_lossy,
-    vp8l_lossless,
-};
+enum class WebpCodec : u8 { none, vp8_lossy, vp8l_lossless };
 
 enum class WebpError : u8 {
     none,
@@ -62,9 +58,7 @@ struct WebpImage {
 struct WebpParseResult {
     WebpError error;
 
-    constexpr bool ok() const noexcept {
-        return error == WebpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WebpError::none; }
 };
 
 struct Vp8lHuffmanCode {
@@ -105,9 +99,7 @@ struct WebpDecodeResult {
     WebpParseResult parse;
     WebpError error;
 
-    constexpr bool ok() const noexcept {
-        return error == WebpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WebpError::none; }
 };
 
 WebpParseResult webp_parse(ConstSlice<u8> encoded,
