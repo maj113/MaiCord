@@ -838,7 +838,7 @@ static void bind_chrome(ApplicationSettings& settings) noexcept {
     if (!note_bytes) {
         constexpr Utf8View head = utf8_literal("MaiCord ");
         // Android: arm64-v8a is the only image the Android build makes.
-        constexpr Utf8View system = MAICORD_OS_TEXT3("\nWindows x64", "\nLinux x64", "\nAndroid arm64");
+        constexpr Utf8View system = MAICORD_OS_TEXT3("\nWindows x64", "\nLinux x64", "\nAndroid arm64 (experimental)");
         copy_bytes(note, head.data, head.bytes);
         const u32 version = application_update_build_version_text({note + head.bytes, 64});
         copy_bytes(note + head.bytes + version, system.data, system.bytes);
