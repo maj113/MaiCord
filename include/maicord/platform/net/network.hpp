@@ -7,11 +7,11 @@
 // The network layer: stream connections, connected datagram sockets, name resolution, cross-thread signals and
 // overlapped file reads and writes, all completed through one NetworkLoop per worker thread.
 //
-// The model is the Windows completion port's, and Linux runs it on io_uring (src/platform/net/linux): an
-// operation is started on a caller-owned object, finishes later as one NetworkCompletion from network_loop_poll
-// (an operation that finishes at once is still delivered by the next poll), and closing an object delivers one
-// completion for every operation it had pending. The members that differ per system are under #if _WIN32; shared
-// code touches only the portable ones and the functions below.
+// The model is the Windows completion port's, Linux runs it on io_uring (src/platform/net/linux) and Android on epoll
+// (src/platform/net/android): an operation is started on a caller-owned object, finishes later as one
+// NetworkCompletion from network_loop_poll (an operation that finishes at once is still delivered by the next poll),
+// and closing an object delivers one completion for every operation it had pending. The members that differ per
+// system are under #if _WIN32; shared code touches only the portable ones and the functions below.
 //
 // Errors are the Win32/Winsock numbers (WSAEINVAL, WSAEMSGSIZE, WSAECONNRESET, ...; on Linux the layer maps
 // errno onto them, maicord/os/linux/error.hpp) in NetworkResult::native_error, NetworkCompletion::native_error
@@ -28,7 +28,8 @@ enum class NetworkError : u8 {
     none,
     invalid_argument,
     winsock_startup,
-    // The completion mechanism of the loop: the completion port on Windows, the io_uring on Linux.
+    // The completion mechanism of the loop: the completion port on Windows, the io_uring on Linux, the epoll
+    // descriptor on Android.
     completion_port_create,
     socket_create,
     completion_port_associate,
@@ -49,9 +50,7 @@ struct NetworkResult {
     i32 native_error;
     NetworkError error;
 
-    constexpr bool ok() const noexcept {
-        return error == NetworkError::none;
-    }
+    constexpr bool ok() const noexcept { return error == NetworkError::none; }
 };
 
 // An IP address and port, whichever system's socket calls take it: the IPv4 address in the first four bytes of `ip`,
@@ -73,14 +72,7 @@ bool network_address_parse(const char* text, u16 port, NetworkAddress* address) 
 // Whether `text` (UTF-16, as shared code holds host names) is an IPv6 address literal.
 bool network_address_is_ipv6_literal(const wchar_t* text) noexcept;
 
-enum class NetworkConnectionState : u8 {
-    empty,
-    connecting,
-    connected,
-    peer_closed,
-    failed,
-    closed,
-};
+enum class NetworkConnectionState : u8 { empty, connecting, connected, peer_closed, failed, closed };
 
 enum class NetworkOperationKind : u8 {
     connect,
@@ -163,8 +155,9 @@ struct NetworkLoop {
     NetworkCompletionEntry batch[kNetworkLoopBatch];
 };
 #else
-// An operation is a submission entry of the loop's ring that the kernel serves; it finishes in the loop's ready list
-// until a poll returns it with the outcome recorded here.
+// An operation is a submission entry of the loop's ring that the kernel serves (Android: a system call the loop makes
+// again when epoll reports its descriptor ready); it finishes in the loop's ready list until a poll returns it with
+// the outcome recorded here.
 struct NetworkOperation {
     // The loop's ready list and post stack.
     NetworkOperation* next;
@@ -178,6 +171,21 @@ struct NetworkOperation {
     i32 native_error;
 };
 
+#if defined(__ANDROID__)
+// One epoll descriptor and one eventfd per loop, used by the loop's thread only. Starting an operation makes its system
+// call at once; one that would block waits in `waiting` (linked through `next`) until epoll reports its descriptor
+// ready, and finishes in `ready`, as do the ones that need no wait. Operations that other threads finish (signals,
+// name lookups) arrive on the `posted` stack and wake the epoll wait through the eventfd.
+struct NetworkLoop {
+    int epoll;
+    int wake;
+    bool ready;
+    NetworkOperation* waiting;
+    NetworkOperation* ready_head;
+    NetworkOperation* ready_tail;
+    NetworkOperation* volatile posted;
+};
+#else
 // One io_uring and one eventfd per loop, used by the loop's thread only. Starting an operation queues an entry that
 // the next poll hands to the kernel (a connect goes at once); its completion comes back through the ring and goes to
 // `ready`, as do the ones that need no kernel (a failed start, a cancelled lookup). Operations that other threads
@@ -208,6 +216,7 @@ struct NetworkLoop {
     NetworkOperation* volatile posted;
 };
 #endif
+#endif
 
 // A cleared operation of `owner`, of the kind and the owner's generation.
 inline void network_operation_initialize(NetworkOperation* operation, void* owner, NetworkOperationKind kind,
@@ -220,13 +229,11 @@ inline void network_operation_initialize(NetworkOperation* operation, void* owne
 
 // Whether network_loop_initialize succeeded and the loop was not released since.
 #if defined(_WIN32)
-inline bool network_loop_ready(const NetworkLoop& loop) noexcept {
-    return loop.completion_port != nullptr;
-}
+inline bool network_loop_ready(const NetworkLoop& loop) noexcept { return loop.completion_port != nullptr; }
+#elif defined(__ANDROID__)
+inline bool network_loop_ready(const NetworkLoop& loop) noexcept { return loop.ready; }
 #else
-inline bool network_loop_ready(const NetworkLoop& loop) noexcept {
-    return loop.ready;
-}
+inline bool network_loop_ready(const NetworkLoop& loop) noexcept { return loop.ready; }
 // Linux: null when a loop's ring can be made on this machine, else why not, as a sentence for the user (the kernel is
 // older than 6.1, the io_uring_disabled sysctl or a sandbox's seccomp profile refuses io_uring, no resources). The
 // client checks it at startup and ends with the sentence: there is no other I/O backend. It makes and drops a ring.
@@ -300,7 +307,6 @@ inline constexpr u32 kNetworkDatagramReceiveSlots = 8;
 struct NetworkDatagram {
 #if defined(_WIN32)
     SOCKET socket;
-    // As in NetworkConnection.
     NetworkLoop* loop;
 #else
     // The descriptor + 1; 0 when there is none.
@@ -334,13 +340,7 @@ bool network_datagram_set_receive_buffer(NetworkDatagram* datagram, u32 bytes) n
 NetworkResult network_datagram_send(NetworkDatagram* datagram, ConstSlice<u8> buffer) noexcept;
 void network_datagram_close(NetworkDatagram* datagram) noexcept;
 
-enum class NetworkResolverState : u8 {
-    empty,
-    resolving,
-    resolved,
-    cancelled,
-    failed,
-};
+enum class NetworkResolverState : u8 { empty, resolving, resolved, cancelled, failed };
 
 // The most addresses one lookup keeps (the first ones the system returns).
 inline constexpr u32 kNetworkResolverMaximumAddresses = 16;
@@ -361,8 +361,7 @@ inline void network_interleave_families(NetworkAddress* addresses, u32 count) no
             }
         }
     }
-    for (u32 i = 0; i < count; ++i)
-        addresses[i] = ordered[i];
+    for (u32 i = 0; i < count; ++i) addresses[i] = ordered[i];
 }
 
 // The hostname and service strings passed to network_resolver_start must remain
@@ -398,24 +397,23 @@ struct NetworkSignal {
     volatile LONG pending;
 };
 
-enum class NetworkPollState : u8 {
-    completion,
-    timeout,
-    error,
-};
+enum class NetworkPollState : u8 { completion, timeout, error };
 
+// The owner of the operation, by `kind`: owners compare it with their own objects, which are distinct objects.
 struct NetworkCompletion {
-    NetworkConnection* connection;
-    NetworkResolver* resolver;
-    NetworkSignal* signal;
-    NetworkFile* file;
+    union {
+        NetworkConnection* connection;
+        NetworkResolver* resolver;
+        NetworkSignal* signal;
+        NetworkFile* file;
+        NetworkDatagram* datagram;
+    };
     u32 transferred;
     u32 signal_value;
     i32 native_error;
     NetworkOperationKind kind;
     bool succeeded;
     bool stale;
-    NetworkDatagram* datagram;
     u8 datagram_slot; // Receive slot of a datagram_receive completion.
 };
 

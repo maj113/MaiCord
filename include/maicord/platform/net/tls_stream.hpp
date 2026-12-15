@@ -54,9 +54,7 @@ struct TlsStreamEvent {
     TlsStreamEventKind kind;
     TlsStreamError error;
 
-    constexpr bool ok() const noexcept {
-        return error == TlsStreamError::none;
-    }
+    constexpr bool ok() const noexcept { return error == TlsStreamError::none; }
 };
 
 struct TlsStreamBuffers {
@@ -67,12 +65,7 @@ struct TlsStreamBuffers {
     bool release_pages = false;
 };
 
-enum class TlsStreamReadAction : u8 {
-    continue_read,
-    complete,
-    reject,
-    pause,
-};
+enum class TlsStreamReadAction : u8 { continue_read, complete, reject, pause };
 
 using TlsStreamCommitHandler = void (*)(void* context, ConstSlice<u8> committed) noexcept;
 using TlsStreamReadHandler = TlsStreamReadAction (*)(void* context, ConstSlice<u8> plaintext,
@@ -97,6 +90,7 @@ struct TlsStream {
     u32 write_span_offset;
     u32 current_plaintext_bytes;
     u32 outstanding_operations;
+    u32 input_written; // The highest end the encrypted input queue reached: no plaintext lies above it.
     i32 tls_status;
     TlsHandshakeState after_tls_send;
     bool resolver_started;

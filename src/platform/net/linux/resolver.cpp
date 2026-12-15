@@ -53,14 +53,28 @@ struct Pool {
 Pool g_pool;
 
 struct Locked {
-    Locked() noexcept {
-        AcquireSRWLockExclusive(&g_pool.lock);
-    }
-    ~Locked() noexcept {
-        ReleaseSRWLockExclusive(&g_pool.lock);
-    }
+    Locked() noexcept { AcquireSRWLockExclusive(&g_pool.lock); }
+    ~Locked() noexcept { ReleaseSRWLockExclusive(&g_pool.lock); }
 };
 
+#if defined(__ANDROID__)
+// Bionic's EAI_* codes (positive, the BSD numbers of its netdb.h) as the Winsock errors a lookup fails with.
+i32 map_lookup_error(int status) noexcept {
+    switch (status) {
+    case 8: // EAI_NONAME
+    case 7: // EAI_NODATA
+        return kWsaHostNotFound;
+    case 2: // EAI_AGAIN
+    case 11: // EAI_SYSTEM
+        return kWsaTryAgain;
+    case 4: // EAI_FAIL
+        return kWsaNoRecovery;
+    case 6: // EAI_MEMORY
+        return ERROR_NOT_ENOUGH_MEMORY;
+    default: return WSAEINVAL;
+    }
+}
+#else
 // glibc's EAI_* codes (negative) as the Winsock errors a lookup fails with.
 i32 map_lookup_error(int status) noexcept {
     switch (status) {
@@ -74,31 +88,25 @@ i32 map_lookup_error(int status) noexcept {
         return kWsaNoRecovery;
     case -10: // EAI_MEMORY
         return ERROR_NOT_ENOUGH_MEMORY;
-    default:
-        return WSAEINVAL;
+    default: return WSAEINVAL;
     }
 }
+#endif
 
 Job* job_of(const NetworkResolver* resolver) noexcept {
-    if (resolver->job >= kJobCapacity) {
-        return nullptr;
-    }
+    if (resolver->job >= kJobCapacity) return nullptr;
     Job* job = &g_pool.jobs[resolver->job];
     return job->used && job->generation == resolver->job_generation ? job : nullptr;
 }
 
 // A job both sides are done with goes back to the table. The lock is held.
 void release_if_finished(Job* job) noexcept {
-    if (job->worker_done && job->consumer_done) {
-        job->used = false;
-    }
+    if (job->worker_done && job->consumer_done) job->used = false;
 }
 
 // Pops the next queued job, or null. The lock is held.
 Job* dequeue() noexcept {
-    if (g_pool.queue_count == 0) {
-        return nullptr;
-    }
+    if (g_pool.queue_count == 0) return nullptr;
     Job* job = &g_pool.jobs[g_pool.queue[g_pool.queue_head]];
     g_pool.queue_head = (g_pool.queue_head + 1) % kJobCapacity;
     --g_pool.queue_count;
@@ -115,9 +123,7 @@ u32 pool_main(void*) noexcept {
             {
                 Locked locked;
                 Job* job = dequeue();
-                if (!job) {
-                    break;
-                }
+                if (!job) break;
                 index = static_cast<u32>(job - g_pool.jobs);
                 if (job->cancelled || !job->loop) {
                     // Abandoned before it started: nothing to look up.
@@ -128,9 +134,7 @@ u32 pool_main(void*) noexcept {
                 copy_bytes(host, job->host, sizeof(host));
                 copy_bytes(service, job->service, sizeof(service));
                 // Another thread of the pool takes the next job while this one blocks in the resolver.
-                if (g_pool.queue_count != 0) {
-                    event_set(g_pool.wake);
-                }
+                if (g_pool.queue_count != 0) event_set(g_pool.wake);
             }
             NetworkAddress addresses[kNetworkResolverMaximumAddresses];
             u32 count = 0;
@@ -155,13 +159,9 @@ u32 pool_main(void*) noexcept {
 
 // Starts the pool's threads on first use. The lock is held. False when they cannot be made.
 bool start_pool() noexcept {
-    if (g_pool.started) {
-        return true;
-    }
+    if (g_pool.started) return true;
     g_pool.wake = event_create(false, false);
-    if (!g_pool.wake) {
-        return false;
-    }
+    if (!g_pool.wake) return false;
     for (u32 index = 0; index < kPoolThreads; ++index) {
         Thread* thread = thread_start(pool_main, nullptr, kPoolStackBytes, nullptr);
         if (!thread) {
@@ -187,9 +187,7 @@ bool narrow_text(const wchar_t* text, char* output, u32 capacity) noexcept {
     u32 length = 0;
     if (text) {
         for (; text[length]; ++length) {
-            if (length + 1 >= capacity || static_cast<u16>(text[length]) >= 0x80) {
-                return false;
-            }
+            if (length + 1 >= capacity || static_cast<u16>(text[length]) >= 0x80) return false;
             output[length] = static_cast<char>(text[length]);
         }
     }
@@ -211,14 +209,10 @@ void lookup(const char* host, const char* service, NetworkAddress* addresses, u3
         return;
     }
     for (const AddrInfo* entry = list; entry && *count < kNetworkResolverMaximumAddresses; entry = entry->next) {
-        if (from_socket_address(entry->address, entry->address_length, &addresses[*count])) {
-            ++*count;
-        }
+        if (from_socket_address(entry->address, entry->address_length, &addresses[*count])) ++*count;
     }
     freeaddrinfo(list);
-    if (*count == 0) {
-        *error = kWsaHostNotFound;
-    }
+    if (*count == 0) *error = kWsaHostNotFound;
 }
 
 void translate_resolver(NetworkOperation* operation, NetworkPollResult* result) noexcept {
@@ -269,14 +263,12 @@ void resolver_forget_loop(NetworkLoop* loop) noexcept {
 
 NetworkResult network_resolver_start(NetworkLoop* loop, NetworkResolver* resolver, const wchar_t* hostname,
                                      const wchar_t* service) noexcept {
-    if (!loop->ready || resolver->pending || resolver->address_count || hostname[0] == 0) {
+    if (!loop->ready || resolver->pending || resolver->address_count || hostname[0] == 0)
         return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
     char host[kHostCapacity];
     char service_name[kServiceCapacity];
-    if (!narrow_text(hostname, host, kHostCapacity) || !narrow_text(service, service_name, kServiceCapacity)) {
+    if (!narrow_text(hostname, host, kHostCapacity) || !narrow_text(service, service_name, kServiceCapacity))
         return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
 
     reset_value<NetworkResolver>(resolver);
     resolver->generation = 1;
@@ -293,9 +285,7 @@ NetworkResult network_resolver_start(NetworkLoop* loop, NetworkResolver* resolve
         if (start_pool()) {
             for (u32 index = 0; index < kJobCapacity && !queued; ++index) {
                 Job& job = g_pool.jobs[index];
-                if (job.used) {
-                    continue;
-                }
+                if (job.used) continue;
                 const u32 generation = ++g_pool.serial;
                 reset_value<Job>(&job);
                 job.used = true;
@@ -322,9 +312,8 @@ NetworkResult network_resolver_start(NetworkLoop* loop, NetworkResolver* resolve
 }
 
 NetworkResult network_resolver_cancel(NetworkResolver* resolver) noexcept {
-    if (!resolver->pending || resolver->state != NetworkResolverState::resolving) {
+    if (!resolver->pending || resolver->state != NetworkResolverState::resolving)
         return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
     {
         Locked locked;
         Job* job = job_of(resolver);
@@ -339,9 +328,7 @@ NetworkResult network_resolver_cancel(NetworkResolver* resolver) noexcept {
 }
 
 bool network_resolver_release(NetworkResolver* resolver) noexcept {
-    if (resolver->pending) {
-        return false;
-    }
+    if (resolver->pending) return false;
     reset_value<NetworkResolver>(resolver);
     return true;
 }

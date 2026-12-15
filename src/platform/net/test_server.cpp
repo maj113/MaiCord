@@ -31,8 +31,7 @@ bool name_character(wchar_t c) noexcept {
 // The offset of `needle` in data[from, bytes), or `bytes` when it is not there.
 u32 find_text(const u8* data, u32 bytes, u32 from, const char* needle, u32 needle_bytes) noexcept {
     for (u32 at = from; at + needle_bytes <= bytes; ++at)
-        if (bytes_equal(data + at, needle, needle_bytes))
-            return at;
+        if (bytes_equal(data + at, needle, needle_bytes)) return at;
     return bytes;
 }
 
@@ -46,8 +45,7 @@ u32 failure_code() noexcept {
 // file cannot be read or is too large.
 u32 read_file(const wchar_t* path, u8* data) noexcept {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return 0;
+    if (file == INVALID_HANDLE_VALUE) return 0;
     DWORD read = 0;
     const bool ok = ReadFile(file, data, kFileCapacity + 1, &read, nullptr) != FALSE && read <= kFileCapacity;
     CloseHandle(file);
@@ -63,13 +61,11 @@ bool add_certificate(HCERTSTORE store, const u8* der, u32 bytes) noexcept {
 // has none. False when one does not decode or there is none.
 bool add_certificates(HCERTSTORE store, const u8* data, u32 bytes) noexcept {
     u32 at = find_text(data, bytes, 0, kBegin, sizeof(kBegin) - 1);
-    if (at == bytes)
-        return add_certificate(store, data, bytes);
+    if (at == bytes) return add_certificate(store, data, bytes);
     u32 added = 0;
     while (at != bytes) {
         const u32 end = find_text(data, bytes, at, kEnd, sizeof(kEnd) - 1);
-        if (end == bytes)
-            return false;
+        if (end == bytes) return false;
         const u32 block_end = end + sizeof(kEnd) - 1;
         BYTE der[kCertificateCapacity];
         DWORD der_bytes = sizeof(der);
@@ -89,53 +85,41 @@ bool test_server_parse(const wchar_t* text, TestServerEndpoint* endpoint) noexce
     u32 length = 0;
     u32 colon = kTestServerTextCapacity;
     while (text[length]) {
-        if (length == kTestServerTextCapacity)
-            return false;
-        if (text[length] == L':')
-            colon = length;
+        if (length == kTestServerTextCapacity) return false;
+        if (text[length] == L':') colon = length;
         ++length;
     }
-    if (colon == kTestServerTextCapacity)
-        return false;
+    if (colon == kTestServerTextCapacity) return false;
     const bool bracketed = colon >= 2 && text[0] == L'[' && text[colon - 1] == L']';
     const u32 host_begin = bracketed ? 1 : 0;
     const u32 host_end = bracketed ? colon - 1 : colon;
-    if (host_end == host_begin || host_end - host_begin >= kTestServerHostCapacity)
-        return false;
+    if (host_end == host_begin || host_end - host_begin >= kTestServerHostCapacity) return false;
     for (u32 i = host_begin; i < host_end; ++i)
-        if (!(bracketed ? hex_or_colon(text[i]) : name_character(text[i])))
-            return false;
+        if (!(bracketed ? hex_or_colon(text[i]) : name_character(text[i]))) return false;
     const u32 port_digits = length - colon - 1;
     u32 port = 0;
-    if (port_digits == 0 || port_digits > 5)
-        return false;
+    if (port_digits == 0 || port_digits > 5) return false;
     for (u32 i = colon + 1; i < length; ++i) {
-        if (text[i] < L'0' || text[i] > L'9')
-            return false;
+        if (text[i] < L'0' || text[i] > L'9') return false;
         port = port * 10 + static_cast<u32>(text[i] - L'0');
     }
-    if (port == 0 || port > 65535)
-        return false;
+    if (port == 0 || port > 65535) return false;
     reset_value<TestServerEndpoint>(endpoint);
-    for (u32 i = host_begin; i < host_end; ++i)
-        endpoint->host[i - host_begin] = text[i];
-    for (u32 i = 0; i < port_digits; ++i)
-        endpoint->service[i] = text[colon + 1 + i];
+    for (u32 i = host_begin; i < host_end; ++i) endpoint->host[i - host_begin] = text[i];
+    for (u32 i = 0; i < port_digits; ++i) endpoint->service[i] = text[colon + 1 + i];
     return true;
 }
 
 TestServerState test_server_endpoint(const TestServerEndpoint** endpoint) noexcept {
     wchar_t text[kTestServerTextCapacity + 1];
     const u32 length = test_hook(L"MAICORD_TEST_SERVER", text, kTestServerTextCapacity + 1);
-    if (length == 0)
-        return TestServerState::unset;
+    if (length == 0) return TestServerState::unset;
     TestServerEndpoint parsed;
     if (length > kTestServerTextCapacity || !test_server_parse(text, &parsed))
         return TestServerState::invalid;
     // A lookup in flight keeps reading the stored strings, so they are only rewritten when the value changed.
     AcquireSRWLockExclusive(&g_endpoint_lock);
-    if (!bytes_equal(&g_endpoint, &parsed, sizeof(parsed)))
-        g_endpoint = parsed;
+    if (!bytes_equal(&g_endpoint, &parsed, sizeof(parsed))) g_endpoint = parsed;
     ReleaseSRWLockExclusive(&g_endpoint_lock);
     *endpoint = &g_endpoint;
     return TestServerState::active;
@@ -153,12 +137,10 @@ TestTrustState test_trust_file(wchar_t (&path)[kTestTrustPathCapacity]) noexcept
 u32 test_trust_verify(const wchar_t* file, PCCERT_CONTEXT certificate, const wchar_t* server_name) noexcept {
     u8 data[kFileCapacity + 1];
     const u32 bytes = read_file(file, data);
-    if (bytes == 0)
-        return ERROR_FILE_NOT_FOUND;
+    if (bytes == 0) return ERROR_FILE_NOT_FOUND;
 
     HCERTSTORE roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
-    if (!roots)
-        return failure_code();
+    if (!roots) return failure_code();
     u32 error = ERROR_INVALID_DATA;
     if (add_certificates(roots, data, bytes)) {
         // The private engine trusts the roots in `roots` and nothing else: not the system's, not the user's.
@@ -202,24 +184,17 @@ const char* test_hooks_startup_refusal() noexcept {
     const TestServerState server = test_server_endpoint(&endpoint);
     wchar_t file[kTestTrustPathCapacity];
     const TestTrustState trust = test_trust_file(file);
-    if (server == TestServerState::invalid)
-        return "MAICORD_TEST_SERVER is not HOST:PORT";
-    if (trust == TestTrustState::invalid)
-        return "MAICORD_TEST_CA_FILE is too long";
-    if (server == TestServerState::unset && trust == TestTrustState::unset)
-        return nullptr;
-    if (trust == TestTrustState::unset)
-        return "MAICORD_TEST_SERVER is set without MAICORD_TEST_CA_FILE";
-    if (server == TestServerState::unset)
-        return "MAICORD_TEST_CA_FILE is set without MAICORD_TEST_SERVER";
+    if (server == TestServerState::invalid) return "MAICORD_TEST_SERVER is not HOST:PORT";
+    if (trust == TestTrustState::invalid) return "MAICORD_TEST_CA_FILE is too long";
+    if (server == TestServerState::unset && trust == TestTrustState::unset) return nullptr;
+    if (trust == TestTrustState::unset) return "MAICORD_TEST_SERVER is set without MAICORD_TEST_CA_FILE";
+    if (server == TestServerState::unset) return "MAICORD_TEST_CA_FILE is set without MAICORD_TEST_SERVER";
     u8 data[kFileCapacity + 1];
     const u32 bytes = read_file(file, data);
-    if (bytes == 0)
-        return "MAICORD_TEST_CA_FILE cannot be read";
+    if (bytes == 0) return "MAICORD_TEST_CA_FILE cannot be read";
     HCERTSTORE roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
     const bool usable = roots && add_certificates(roots, data, bytes);
-    if (roots)
-        CertCloseStore(roots, 0);
+    if (roots) CertCloseStore(roots, 0);
     return usable ? nullptr : "MAICORD_TEST_CA_FILE holds no certificate";
 }
 

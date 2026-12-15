@@ -3,7 +3,7 @@
 #include "maicord/core/base.hpp"
 
 // The two environment switches (include/maicord/core/test_hook.hpp) that point a Windows build with test hooks
-// (tools/build.ps1 -TestHooks) at tools/fake_discord_server.py, as the Linux harness does with a private hosts file and
+// (tools\build.cmd -TestHooks) at tools/fake_discord_server.py, as the Linux harness does with a private hosts file and
 // SSL_CERT_FILE. A shipped client has neither: none of this exists without MAICORD_TEST_HOOKS, and the code that reads
 // the switches (network.cpp, tls_client.cpp) compiles away.
 //
@@ -35,11 +35,7 @@ struct TestServerEndpoint {
 // "HOST:PORT" (the port 1 to 65535) into *endpoint; false, leaving it untouched, for anything else.
 bool test_server_parse(const wchar_t* text, TestServerEndpoint* endpoint) noexcept;
 
-enum class TestServerState : u8 {
-    unset,
-    active,
-    invalid,
-};
+enum class TestServerState : u8 { unset, active, invalid };
 
 // The endpoint MAICORD_TEST_SERVER names. `active` points *endpoint at storage that lives to the end of the process
 // (a lookup keeps its host and service strings until it completes); `invalid` is a value that does not parse.
@@ -47,11 +43,7 @@ TestServerState test_server_endpoint(const TestServerEndpoint** endpoint) noexce
 
 inline constexpr u32 kTestTrustPathCapacity = 520;
 
-enum class TestTrustState : u8 {
-    unset,
-    active,
-    invalid,
-};
+enum class TestTrustState : u8 { unset, active, invalid };
 
 // MAICORD_TEST_CA_FILE into `path` (NUL-terminated); `invalid` when it does not fit.
 TestTrustState test_trust_file(wchar_t (&path)[kTestTrustPathCapacity]) noexcept;

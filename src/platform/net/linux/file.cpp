@@ -14,9 +14,7 @@ namespace {
 
 using namespace net_detail;
 
-NetworkResult fail(i32 error, NetworkError kind) noexcept {
-    return failure(kind, error);
-}
+NetworkResult fail(i32 error, NetworkError kind) noexcept { return failure(kind, error); }
 
 void start_operation(NetworkFile* file, NetworkOperationKind kind, u64 offset, Slice<u8> buffer) noexcept {
     network_operation_initialize(&file->operation, file, kind, file->generation);
@@ -49,14 +47,12 @@ void translate_file(NetworkOperation* operation, NetworkPollResult* result) noex
 
 // The upload and the staged file give their loop, their file member and a nonempty path.
 NetworkResult network_file_open(NetworkLoop* loop, NetworkFile* file, const wchar_t* path) noexcept {
-    if (!loop->ready || file->handle || file->pending) {
+    if (!loop->ready || file->handle || file->pending)
         return fail(ERROR_INVALID_PARAMETER, NetworkError::invalid_argument);
-    }
     const FileHandle handle =
         file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead, kFileSequential | kFileOverlapped});
-    if (handle == INVALID_HANDLE_VALUE) {
+    if (handle == INVALID_HANDLE_VALUE)
         return fail(static_cast<i32>(thread_last_error()), NetworkError::file_open);
-    }
     FileSnapshot information{};
     u32 native_error = 0;
     if (!file_snapshot_read(handle, &information, &native_error)) {
@@ -68,25 +64,20 @@ NetworkResult network_file_open(NetworkLoop* loop, NetworkFile* file, const wcha
     file->identity = information.identity;
     file->loop = loop;
     file->close_when_done = false;
-    if (++file->generation == 0) {
-        ++file->generation;
-    }
+    if (++file->generation == 0) ++file->generation;
     return success();
 }
 
 // The upload reads inside the size it checked; the download writes below 2^63 bytes. Both give nonempty buffers.
 NetworkResult network_file_read(NetworkFile* file, u64 offset, Slice<u8> buffer) noexcept {
-    if (!file->handle || file->pending) {
+    if (!file->handle || file->pending)
         return fail(ERROR_INVALID_PARAMETER, NetworkError::invalid_argument);
-    }
     start_operation(file, NetworkOperationKind::file_read, offset, buffer);
     return success();
 }
 
 void network_file_close(NetworkFile* file) noexcept {
-    if (!file->handle) {
-        return;
-    }
+    if (!file->handle) return;
     if (file->pending) {
         file->close_when_done = true;
         cancel_operation(file->loop, &file->operation);
@@ -97,29 +88,24 @@ void network_file_close(NetworkFile* file) noexcept {
 }
 
 NetworkResult network_file_create(NetworkLoop* loop, NetworkFile* file, const wchar_t* path) noexcept {
-    if (!loop->ready || file->handle || file->pending) {
+    if (!loop->ready || file->handle || file->pending)
         return fail(ERROR_INVALID_PARAMETER, NetworkError::invalid_argument);
-    }
     const FileHandle handle = file_open(path, {FileAccess::write, FileCreate::create_new, 0,
                                                kFileSequential | kFileOverlapped});
-    if (handle == INVALID_HANDLE_VALUE) {
+    if (handle == INVALID_HANDLE_VALUE)
         return fail(static_cast<i32>(thread_last_error()), NetworkError::file_open);
-    }
     file->handle = handle;
     file->bytes = 0;
     reset_value(&file->identity);
     file->loop = loop;
     file->close_when_done = false;
-    if (++file->generation == 0) {
-        ++file->generation;
-    }
+    if (++file->generation == 0) ++file->generation;
     return success();
 }
 
 NetworkResult network_file_write(NetworkFile* file, u64 offset, ConstSlice<u8> buffer) noexcept {
-    if (!file->handle || file->pending) {
+    if (!file->handle || file->pending)
         return fail(ERROR_INVALID_PARAMETER, NetworkError::invalid_argument);
-    }
     start_operation(file, NetworkOperationKind::file_write, offset, Slice<u8>{const_cast<u8*>(buffer.data), buffer.count});
     return success();
 }

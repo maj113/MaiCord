@@ -31,9 +31,7 @@ CtxtHandle* context(TlsClient* client) noexcept {
 
 u32 extra_input_bytes(const SecBuffer (&buffers)[2]) noexcept {
     for (u32 index = 0; index < 2; ++index) {
-        if (buffers[index].BufferType == SECBUFFER_EXTRA) {
-            return buffers[index].cbBuffer;
-        }
+        if (buffers[index].BufferType == SECBUFFER_EXTRA) return buffers[index].cbBuffer;
     }
     return 0;
 }
@@ -79,9 +77,8 @@ TlsResult start_client(TlsClient* client) noexcept {
         // MAICORD_TEST_CA_FILE: Schannel does not validate the server's certificate; tls_client_handshake does, against
         // that file only (platform/net/test_server.hpp).
         wchar_t trust_file[kTestTrustPathCapacity];
-        if (test_trust_file(trust_file) != TestTrustState::unset) {
+        if (test_trust_file(trust_file) != TestTrustState::unset)
             flags = (flags & ~static_cast<DWORD>(SCH_CRED_AUTO_CRED_VALIDATION)) | SCH_CRED_MANUAL_CRED_VALIDATION;
-        }
 #endif
         SCH_CREDENTIALS configuration{};
         configuration.dwVersion = SCH_CREDENTIALS_VERSION;
@@ -90,9 +87,7 @@ TlsResult start_client(TlsClient* client) noexcept {
         const SECURITY_STATUS status =
             AcquireCredentialsHandleW(nullptr, const_cast<wchar_t*>(UNISP_NAME_W), SECPKG_CRED_OUTBOUND, nullptr,
                                       &configuration, nullptr, nullptr, &g_credentials, &expiry);
-        if (status != SEC_E_OK) {
-            return TlsResult{status};
-        }
+        if (status != SEC_E_OK) return TlsResult{status};
         g_credentials_acquired = true;
     }
     *credentials(client) = g_credentials;
@@ -107,9 +102,8 @@ ULONG requested_attributes() noexcept {
                                 ISC_REQ_CONFIDENTIALITY | ISC_REQ_ALLOCATE_MEMORY | ISC_REQ_EXTENDED_ERROR;
 #if defined(MAICORD_TEST_HOOKS)
     wchar_t trust_file[kTestTrustPathCapacity];
-    if (test_trust_file(trust_file) != TestTrustState::unset) {
+    if (test_trust_file(trust_file) != TestTrustState::unset)
         return requested | ISC_REQ_MANUAL_CRED_VALIDATION;
-    }
 #endif
     return requested;
 }
@@ -130,9 +124,7 @@ inline bool take_post_handshake_message(TlsClient* client, u8* message, u32 byte
         credentials(client), context(client), const_cast<wchar_t*>(client->server_name), requested_attributes(), 0,
         SECURITY_NATIVE_DREP, &input_descriptor, 0, context(client), &output_descriptor, &attributes, &expiry);
     const bool answer = output_buffer.cbBuffer != 0;
-    if (output_buffer.pvBuffer) {
-        FreeContextBuffer(output_buffer.pvBuffer);
-    }
+    if (output_buffer.pvBuffer) FreeContextBuffer(output_buffer.pvBuffer);
     *remaining = extra_input_bytes(input_buffers);
     return status == SEC_E_OK && !answer && *remaining < bytes;
 }
@@ -163,9 +155,7 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
     SECURITY_STATUS status = InitializeSecurityContextW(
         credentials(client), previous_context, const_cast<wchar_t*>(client->server_name), context_request, 0,
         SECURITY_NATIVE_DREP, &input_descriptor, 0, context(client), &output_descriptor, &attributes, &expiry);
-    if (SecIsValidHandle(context(client))) {
-        client->context_valid = true;
-    }
+    if (SecIsValidHandle(context(client))) client->context_valid = true;
 
     // ISC_REQ_ALLOCATE_MEMORY: the token is Schannel's, null when the step made none.
     const bool fits = output_buffer.cbBuffer <= outgoing.count;
@@ -174,9 +164,7 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
         copy_bytes(outgoing.data, output_buffer.pvBuffer, produced);
         FreeContextBuffer(output_buffer.pvBuffer);
     }
-    if (!fits) {
-        return handshake_failure(kStatusBufferTooSmall);
-    }
+    if (!fits) return handshake_failure(kStatusBufferTooSmall);
 
     if (status == SEC_E_INCOMPLETE_MESSAGE) {
         return TlsHandshakeStep{0, produced, status,
@@ -189,9 +177,7 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
         return TlsHandshakeStep{consumed, produced, status,
                                 produced != 0 ? TlsHandshakeState::need_send : TlsHandshakeState::need_receive};
     }
-    if (status != SEC_E_OK) {
-        return TlsHandshakeStep{consumed, produced, status, TlsHandshakeState::failed};
-    }
+    if (status != SEC_E_OK) return TlsHandshakeStep{consumed, produced, status, TlsHandshakeState::failed};
 
 #if defined(MAICORD_TEST_HOOKS)
     if (trust != TestTrustState::unset) {
@@ -203,16 +189,14 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
             untrusted = test_trust_verify(trust_file, remote, client->server_name);
             CertFreeCertificateContext(remote);
         }
-        if (untrusted != 0) {
+        if (untrusted != 0)
             return TlsHandshakeStep{consumed, produced, static_cast<SECURITY_STATUS>(untrusted), TlsHandshakeState::failed};
-        }
     }
 #endif
 
     status = QueryContextAttributesW(context(client), SECPKG_ATTR_STREAM_SIZES, &client->stream_sizes);
-    if (status != SEC_E_OK || client->stream_sizes.cbMaximumMessage == 0) {
+    if (status != SEC_E_OK || client->stream_sizes.cbMaximumMessage == 0)
         return TlsHandshakeStep{consumed, produced, status, TlsHandshakeState::failed};
-    }
     client->handshake_complete = true;
     return TlsHandshakeStep{consumed, produced, SEC_E_OK,
                             produced != 0 ? TlsHandshakeState::complete_and_send : TlsHandshakeState::complete};
@@ -246,9 +230,8 @@ TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept
     SecBuffer buffers[4]{{encrypted.count, SECBUFFER_DATA, encrypted.data}};
     SecBufferDesc descriptor{SECBUFFER_VERSION, 4, buffers};
     const SECURITY_STATUS status = DecryptMessage(context(client), &descriptor, 0, nullptr);
-    if (status == SEC_E_INCOMPLETE_MESSAGE) {
+    if (status == SEC_E_INCOMPLETE_MESSAGE)
         return TlsDecryptResult{{nullptr, 0}, 0, status, TlsDecryptState::need_receive};
-    }
 
     Slice<u8> plaintext{nullptr, 0};
     u32 extra = 0;
@@ -260,20 +243,16 @@ TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept
         }
     }
     const u32 consumed = extra <= encrypted.count ? encrypted.count - extra : 0;
-    if (status == SEC_I_CONTEXT_EXPIRED) {
+    if (status == SEC_I_CONTEXT_EXPIRED)
         return TlsDecryptResult{plaintext, consumed, status, TlsDecryptState::peer_closed};
-    }
     // TLS 1.3 reports its post-handshake messages as SEC_I_RENEGOTIATE; taken, the record reads as one without
     // application data, as on Linux. Anything else, a TLS 1.2 renegotiation request too, fails the connection (Schannel
     // then fails each later call of the context with SEC_E_CONTEXT_EXPIRED).
     u32 remaining = 0;
     if (status == SEC_I_RENEGOTIATE && extra != 0 && extra <= encrypted.count &&
-        take_post_handshake_message(client, encrypted.data + encrypted.count - extra, extra, &remaining)) {
+        take_post_handshake_message(client, encrypted.data + encrypted.count - extra, extra, &remaining))
         return TlsDecryptResult{{encrypted.data, 0}, encrypted.count - remaining, SEC_E_OK, TlsDecryptState::plaintext};
-    }
-    if (status != SEC_E_OK) {
-        return decrypt_failure(consumed, status);
-    }
+    if (status != SEC_E_OK) return decrypt_failure(consumed, status);
     return TlsDecryptResult{plaintext, consumed, status, TlsDecryptState::plaintext};
 }
 
@@ -281,9 +260,7 @@ TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept
 
 // Deletes the connection's context; the credential is shared and stays.
 void tls_client_release(TlsClient* client) noexcept {
-    if (client->context_valid) {
-        DeleteSecurityContext(context(client));
-    }
+    if (client->context_valid) DeleteSecurityContext(context(client));
     reset_value<TlsClient>(client);
 }
 

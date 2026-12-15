@@ -32,9 +32,7 @@ inline OVERLAPPED_ENTRY* native(NetworkCompletionEntry* value) noexcept {
     return reinterpret_cast<OVERLAPPED_ENTRY*>(value);
 }
 
-inline WSABUF* native(NetworkBuffer* value) noexcept {
-    return reinterpret_cast<WSABUF*>(value);
-}
+inline WSABUF* native(NetworkBuffer* value) noexcept { return reinterpret_cast<WSABUF*>(value); }
 
 inline ADDRINFOEXW* native(NetworkAddressHints* value) noexcept {
     return reinterpret_cast<ADDRINFOEXW*>(value);
@@ -76,9 +74,7 @@ inline i32 socket_address(const NetworkAddress& address, sockaddr_storage* stora
 // The NetworkAddress of an IPv4 or IPv6 sockaddr; false for anything else.
 inline bool network_address_from_socket(const sockaddr* source, usize bytes, NetworkAddress* address) noexcept {
     clear_bytes(address, sizeof(*address));
-    if (!source || bytes < sizeof(ADDRESS_FAMILY)) {
-        return false;
-    }
+    if (!source || bytes < sizeof(ADDRESS_FAMILY)) return false;
     if (source->sa_family == AF_INET && bytes >= sizeof(sockaddr_in)) {
         const auto* v4 = reinterpret_cast<const sockaddr_in*>(source);
         address->family = 4;

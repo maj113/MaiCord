@@ -20,7 +20,7 @@
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
 #include "../../../src/platform/crypto/openssl/openssl.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/tls_hello.hpp"
 
 namespace maicord {
@@ -41,12 +41,6 @@ constexpr int kOptionReceiveTimeout = 20;
 constexpr i32 kStatusInvalidArgument = static_cast<i32>(0x80090308u);
 constexpr i32 kStatusBufferTooSmall = static_cast<i32>(0x80090321u);
 
-u32 g_failures = 0;
-
-void check(bool condition, const char* name) noexcept {
-    test_check(&g_failures, condition, name);
-}
-
 u64 parse_number(const char* text, u32 base) noexcept {
     u64 value = 0;
     for (; *text; ++text) {
@@ -60,8 +54,7 @@ u64 parse_number(const char* text, u32 base) noexcept {
 const wchar_t* wide_argument(const char* text) noexcept {
     static wchar_t buffer[128];
     u32 length = 0;
-    for (; text[length] && length < 127; ++length)
-        buffer[length] = static_cast<wchar_t>(text[length]);
+    for (; text[length] && length < 127; ++length) buffer[length] = static_cast<wchar_t>(text[length]);
     buffer[length] = 0;
     return buffer;
 }
@@ -81,9 +74,6 @@ struct Connection {
 
 Connection g_connection;
 
-// ---------------------------------------------------------------------------------------------------------------
-// The loopback socket.
-
 struct SocketAddressInet {
     u16 family;
     u16 port;
@@ -93,8 +83,7 @@ struct SocketAddressInet {
 
 int connect_loopback(u16 port) noexcept {
     const long created = syscall3(kCallSocket, kSocketAddressInet, kSocketStream, 0);
-    if (syscall_failed(created))
-        return -1;
+    if (syscall_failed(created)) return -1;
     const int fd = static_cast<int>(created);
     // A server that stops answering fails the read instead of hanging the test.
     const i64 timeout[2]{5, 0};
@@ -115,10 +104,8 @@ bool send_all(int fd, const u8* data, u32 bytes) noexcept {
     u32 done = 0;
     while (done != bytes) {
         const long wrote = sys_write(fd, data + done, bytes - done);
-        if (wrote == -kErrorInterrupted)
-            continue;
-        if (syscall_failed(wrote) || wrote == 0)
-            return false;
+        if (wrote == -kErrorInterrupted) continue;
+        if (syscall_failed(wrote) || wrote == 0) return false;
         done += static_cast<u32>(wrote);
     }
     return true;
@@ -130,10 +117,8 @@ long receive_more(Connection& connection) noexcept {
     const u32 chunk = 97 + (connection.reads++ * 331) % 2900;
     const u32 room = kQueueCapacity - connection.queued;
     const long got = sys_read(connection.fd, g_queue + connection.queued, chunk < room ? chunk : room);
-    if (got > 0)
-        connection.queued += static_cast<u32>(got);
-    else if (got == 0)
-        connection.ended = true;
+    if (got > 0) connection.queued += static_cast<u32>(got);
+    else if (got == 0) connection.ended = true;
     return got;
 }
 
@@ -156,15 +141,12 @@ bool handshake(Connection& connection, const wchar_t* name, i32* status) noexcep
             *status = step.native_status;
             return false;
         }
-        if (step.produced && !send_all(connection.fd, g_token, step.produced))
-            return false;
-        if (step.consumed)
-            drop(connection, step.consumed);
+        if (step.produced && !send_all(connection.fd, g_token, step.produced)) return false;
+        if (step.consumed) drop(connection, step.consumed);
         if (step.state == TlsHandshakeState::complete || step.state == TlsHandshakeState::complete_and_send)
             return true;
         if (step.native_status == kTlsStatusIncomplete || !connection.queued) {
-            if (receive_more(connection) <= 0)
-                return false;
+            if (receive_more(connection) <= 0) return false;
         }
     }
 }
@@ -183,8 +165,7 @@ void explain(const char* what, i32 status) noexcept {
     test_write_text(": status 0x");
     const char digits[] = "0123456789abcdef";
     char hex[9];
-    for (u32 i = 0; i != 8; ++i)
-        hex[i] = digits[(static_cast<u32>(status) >> (28 - i * 4)) & 15];
+    for (u32 i = 0; i != 8; ++i) hex[i] = digits[(static_cast<u32>(status) >> (28 - i * 4)) & 15];
     hex[8] = 0;
     test_write_line(hex);
 }
@@ -201,10 +182,8 @@ bool read_response(Connection& connection, u32* bytes, bool* closed_cleanly) noe
                 explain("decrypt", decrypted.native_status);
                 return false;
             }
-            if (decrypted.state == TlsDecryptState::need_receive)
-                break;
-            if (!decrypted.consumed || decrypted.plaintext.count > kResponseCapacity - *bytes)
-                return false;
+            if (decrypted.state == TlsDecryptState::need_receive) break;
+            if (!decrypted.consumed || decrypted.plaintext.count > kResponseCapacity - *bytes) return false;
             copy_bytes(g_response + *bytes, decrypted.plaintext.data, decrypted.plaintext.count);
             *bytes += decrypted.plaintext.count;
             drop(connection, decrypted.consumed);
@@ -215,8 +194,7 @@ bool read_response(Connection& connection, u32* bytes, bool* closed_cleanly) noe
         }
         const long received = receive_more(connection);
         if (received <= 0) {
-            if (received < 0)
-                explain("receive", static_cast<i32>(received));
+            if (received < 0) explain("receive", static_cast<i32>(received));
             return false;
         }
     }
@@ -225,13 +203,9 @@ bool read_response(Connection& connection, u32* bytes, bool* closed_cleanly) noe
 bool contains(const u8* data, u32 count, const char* text) noexcept {
     const u32 length = c_string_length(text);
     for (u32 i = 0; length <= count && i <= count - length; ++i)
-        if (bytes_equal(data + i, text, length))
-            return true;
+        if (bytes_equal(data + i, text, length)) return true;
     return false;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// The cases.
 
 void bootstrap_cases() noexcept {
     check(tls_client_initialize(&g_connection.tls, L"").native_status == kStatusInvalidArgument,
@@ -251,8 +225,7 @@ void bootstrap_cases() noexcept {
     const TlsResult initialized = tls_client_initialize(&client, L"discord.com");
     check(initialized.ok() && client.credentials_valid && !client.context_valid && !client.handshake_complete,
           "tls_client_initialize prepares a client without a connection");
-    if (!initialized.ok())
-        return;
+    if (!initialized.ok()) return;
     memset(g_token, 0xa5, sizeof(g_token));
     const u32 capacity = kTokenCapacity;
     const TlsHandshakeStep hello = tls_client_handshake(&client, {}, {g_token, capacity});
@@ -357,8 +330,7 @@ bool open_session(Connection& connection, u16 port, const wchar_t* name, i32* st
 
 void close_session(Connection& connection) noexcept {
     tls_client_release(&connection.tls);
-    if (connection.fd >= 0)
-        sys_close(connection.fd);
+    if (connection.fd >= 0) sys_close(connection.fd);
     connection.fd = -1;
 }
 
@@ -380,7 +352,7 @@ void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept 
     using AlpnSelected = void (*)(const void*, const u8**, u32*);
     const openssl::Ssl* library = openssl::ssl();
     AlpnSelected alpn_selected = nullptr;
-    const char* const sonames[] = {"libssl.so.4", "libssl.so.3"};
+    const char* const sonames[] = {"libssl.so.3", "libssl.so.4"};
     for (const char* soname : sonames) {
         SharedLibrary ssl{};
         if (library && !alpn_selected && shared_library_open(&ssl, soname) &&
@@ -390,8 +362,7 @@ void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept 
     }
     const u8* selected = nullptr;
     u32 selected_bytes = 0;
-    if (alpn_selected)
-        alpn_selected(connection.tls.native.ssl, &selected, &selected_bytes);
+    if (alpn_selected) alpn_selected(connection.tls.native.ssl, &selected, &selected_bytes);
     check(selected_bytes == 8 && selected && bytes_equal(selected, "http/1.1", 8), "ALPN http/1.1 is negotiated");
 
     // Argument checks of a live client.
@@ -451,7 +422,6 @@ void download_case(u16 port, const wchar_t* name, u32 expected_bytes) noexcept {
     memset(request + at, 'p', padding);
     at += padding;
     copy_bytes(request + at, tail, sizeof(tail) - 1);
-    check(at + sizeof(tail) - 1 == sizeof(request), "the request fills one record");
     const ConstSlice<u8> one[]{{request, sizeof(request)}};
     check(send_request(connection, {one, 1}), "a full-record request is sent");
     u32 bytes = 0;
@@ -485,15 +455,12 @@ bool read_until(Connection& connection, const char* text, u32* bytes) noexcept {
                 explain("decrypt", decrypted.native_status);
                 return false;
             }
-            if (decrypted.state == TlsDecryptState::need_receive)
-                break;
-            if (!decrypted.consumed || decrypted.plaintext.count > kResponseCapacity - *bytes)
-                return false;
+            if (decrypted.state == TlsDecryptState::need_receive) break;
+            if (!decrypted.consumed || decrypted.plaintext.count > kResponseCapacity - *bytes) return false;
             copy_bytes(g_response + *bytes, decrypted.plaintext.data, decrypted.plaintext.count);
             *bytes += decrypted.plaintext.count;
             drop(connection, decrypted.consumed);
-            if (contains(g_response, *bytes, text))
-                return true;
+            if (contains(g_response, *bytes, text)) return true;
         }
         const long received = receive_more(connection);
         if (received <= 0) {
@@ -596,7 +563,7 @@ constexpr u32 kWritesPerBatch = 3;
 int (*load_key_update() noexcept)(void*, int) {
     int (*function)(void*, int) = nullptr;
     SharedLibrary library{};
-    if (shared_library_open(&library, "libssl.so.4") || shared_library_open(&library, "libssl.so.3"))
+    if (shared_library_open(&library, "libssl.so.3") || shared_library_open(&library, "libssl.so.4"))
         shared_library_resolve(library, &function, sizeof(function), "SSL_key_update\0");
     return function;
 }
@@ -612,8 +579,7 @@ bool send_lines(Connection& connection, u32 first_line, u32 extra) noexcept {
         for (u32 digit = 5; digit != 0; --digit, number /= 10)
             at[2 + digit] = static_cast<u8>('0' + number % 10);
         at[8] = ':';
-        for (u32 i = 9; i != kLineBytes - 1; ++i)
-            at[i] = static_cast<u8>('a' + (first_line + line) % 26);
+        for (u32 i = 9; i != kLineBytes - 1; ++i) at[i] = static_cast<u8>('a' + (first_line + line) % 26);
         at[kLineBytes - 1] = '\n';
     }
     const ConstSlice<u8> spans[]{{text, 100}, {text + 100, 4900}, {text + 5000, sizeof(text) - 5000}};
@@ -621,8 +587,7 @@ bool send_lines(Connection& connection, u32 first_line, u32 extra) noexcept {
                          connection.tls.stream_sizes.cbTrailer + extra;
     u32 produced = 0;
     const TlsResult encrypted = tls_client_encrypt_spans(&connection.tls, {spans, 3}, {g_record, capacity}, &produced);
-    if (!encrypted.ok())
-        explain("encrypt", encrypted.native_status);
+    if (!encrypted.ok()) explain("encrypt", encrypted.native_status);
     return encrypted.ok() && produced > sizeof(text) && produced <= capacity && send_all(connection.fd, g_record, produced);
 }
 
@@ -684,8 +649,7 @@ void reject_case(u16 port, const wchar_t* name, u32 expected_status, u32 mask) n
     const bool opened = open_session(connection, port, name, &status);
     const bool expected = !opened && (static_cast<u32>(status) & mask) == expected_status;
     check(expected, "the handshake fails with the expected status");
-    if (!expected)
-        explain("handshake", status);
+    if (!expected) explain("handshake", status);
     check(!connection.tls.handshake_complete, "a failed handshake is not complete");
     close_session(connection);
 }

@@ -15,7 +15,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/platform/net/tls_stream.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
@@ -26,26 +26,16 @@ constexpr u32 kRecordCapacity = 32 * 1024;
 constexpr u32 kPollMilliseconds = 10'000;
 constexpr u32 kHeadCapacity = 16 * 1024;
 
-u32 g_failures = 0;
-
-void check(bool condition, const char* name) noexcept {
-    test_check(&g_failures, condition, name);
-}
-
 u64 parse_number(const char* text) noexcept {
     u64 value = 0;
-    for (; *text; ++text) {
-        value = value * 10 + static_cast<u32>(*text - '0');
-    }
+    for (; *text; ++text) value = value * 10 + static_cast<u32>(*text - '0');
     return value;
 }
 
 const wchar_t* wide_argument(const char* text) noexcept {
     static wchar_t buffer[128];
     u32 length = 0;
-    for (; text[length] && length < 127; ++length) {
-        buffer[length] = static_cast<wchar_t>(text[length]);
-    }
+    for (; text[length] && length < 127; ++length) buffer[length] = static_cast<wchar_t>(text[length]);
     buffer[length] = 0;
     return buffer;
 }
@@ -69,7 +59,7 @@ struct Session {
     bool check_pattern;
 };
 
-Session g_session;
+Session g_session{};
 
 // The server's payload is "0123456789abcdef\n" repeated.
 constexpr char kPattern[] = "0123456789abcdef\n";
@@ -86,18 +76,12 @@ TlsStreamReadAction on_read(void* context, ConstSlice<u8> plaintext, bool peer_c
     for (u32 index = 0; index < plaintext.count; ++index) {
         const u8 value = plaintext.data[index];
         // The first bytes are kept for the checks; the pattern starts after the blank line of the head.
-        if (session->head_bytes < kHeadCapacity) {
-            session->head[session->head_bytes++] = value;
-        }
+        if (session->head_bytes < kHeadCapacity) session->head[session->head_bytes++] = value;
         if (session->body_start == 0) {
-            if (head_complete(*session)) {
-                session->body_start = session->total + index + 1;
-            }
+            if (head_complete(*session)) session->body_start = session->total + index + 1;
         } else if (session->check_pattern) {
             const u64 offset = session->total + index - session->body_start;
-            if (value != static_cast<u8>(kPattern[offset % 17])) {
-                ++session->mismatches;
-            }
+            if (value != static_cast<u8>(kPattern[offset % 17])) ++session->mismatches;
             ++session->body_checked;
         }
     }
@@ -113,9 +97,8 @@ TlsStreamReadAction on_read(void* context, ConstSlice<u8> plaintext, bool peer_c
 TlsStreamEvent settle(Session* session, TlsStreamEvent event) noexcept {
     while (event.kind == TlsStreamEventKind::waiting) {
         const NetworkPollResult polled = network_loop_poll(&session->loop, kPollMilliseconds);
-        if (polled.state != NetworkPollState::completion) {
+        if (polled.state != NetworkPollState::completion)
             return TlsStreamEvent{0, TlsStreamEventKind::failed, TlsStreamError::receive};
-        }
         event = tls_stream_handle_completion(&session->stream, &session->loop, polled.completion);
     }
     return event;
@@ -135,9 +118,7 @@ bool drain(Session* session) noexcept {
     tls_stream_close(&session->stream);
     for (u32 round = 0; round < 64 && !tls_stream_drained(&session->stream); ++round) {
         const NetworkPollResult polled = network_loop_poll(&session->loop, kPollMilliseconds);
-        if (polled.state != NetworkPollState::completion) {
-            return false;
-        }
+        if (polled.state != NetworkPollState::completion) return false;
         tls_stream_handle_completion(&session->stream, &session->loop, polled.completion);
     }
     return tls_stream_drained(&session->stream);
@@ -152,15 +133,11 @@ void finish(Session* session) noexcept {
 // A request, and the response read to the end of the stream.
 bool request(Session* session, const char* text, bool pattern) noexcept {
     TlsStreamEvent event = settle(session, tls_stream_begin_connect(&session->stream, &session->loop));
-    if (event.kind != TlsStreamEventKind::ready) {
-        return false;
-    }
+    if (event.kind != TlsStreamEventKind::ready) return false;
     const ConstSlice<u8> bytes{reinterpret_cast<const u8*>(text), c_string_length(text)};
     const ConstSlice<u8> spans[1]{bytes};
     event = settle(session, tls_stream_start_write(&session->stream, {spans, 1}));
-    if (event.kind != TlsStreamEventKind::write_complete) {
-        return false;
-    }
+    if (event.kind != TlsStreamEventKind::write_complete) return false;
     session->check_pattern = pattern;
     event = settle(session, tls_stream_start_read(&session->stream, on_read, session));
     return event.kind == TlsStreamEventKind::read_complete;
@@ -169,9 +146,7 @@ bool request(Session* session, const char* text, bool pattern) noexcept {
 bool contains(const Session& session, const char* needle) noexcept {
     const u32 length = c_string_length(needle);
     for (u32 index = 0; index + length <= session.head_bytes; ++index) {
-        if (bytes_equal(session.head + index, needle, length)) {
-            return true;
-        }
+        if (bytes_equal(session.head + index, needle, length)) return true;
     }
     return false;
 }

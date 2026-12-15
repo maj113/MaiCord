@@ -15,8 +15,7 @@ TlsStreamReadAction pause_eof(void* context, ConstSlice<u8> input, bool closed) 
 TlsStreamReadAction finish_read(void*, ConstSlice<u8>, bool) noexcept { return TlsStreamReadAction::complete; }
 bool all_equal(ConstSlice<u8> bytes, u8 value) noexcept {
     for (u32 i = 0; i < bytes.count; ++i) {
-        if (bytes[i] != value)
-            return false;
+        if (bytes[i] != value) return false;
     }
     return true;
 }
@@ -32,8 +31,7 @@ bool local_connect_cancel(bool refused_first) noexcept {
     static u8 encrypted[32 * 1024], token[256 * 1024], output[32 * 1024];
     static NetworkLoop loop{};
     static TlsStream transport{};
-    if (!network_loop_initialize(&loop).ok())
-        return false;
+    if (!network_loop_initialize(&loop).ok()) return false;
     const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     const SOCKET closed = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in address{}, refused{};
@@ -48,8 +46,7 @@ bool local_connect_cancel(bool refused_first) noexcept {
               listen(listener, 1) == 0 && closed != INVALID_SOCKET &&
               bind(closed, reinterpret_cast<const sockaddr*>(&refused), refused_bytes) == 0 &&
               getsockname(closed, reinterpret_cast<sockaddr*>(&refused), &refused_bytes) == 0;
-    if (closed != INVALID_SOCKET)
-        closesocket(closed);
+    if (closed != INVALID_SOCKET) closesocket(closed);
     ok = ok && tls_stream_initialize_endpoint(
                    &transport, L"127.0.0.1", ntohs(address.sin_port),
                    {{encrypted, sizeof(encrypted)}, {token, sizeof(token)}, {output, sizeof(output)}});
@@ -92,15 +89,11 @@ bool local_connect_cancel(bool refused_first) noexcept {
         const auto polled = network_loop_poll(&loop, static_cast<u32>(deadline - now));
         if (polled.state == NetworkPollState::completion)
             ok &= tls_stream_handle_completion(&transport, &loop, polled.completion).ok();
-        else
-            ok = false;
+        else ok = false;
     }
-    ok = ok && tls_stream_drained(&transport) && all_equal({encrypted, sizeof(encrypted)}, 0) &&
-         all_equal({token, sizeof(token)}, 0) && all_equal({output, sizeof(output)}, 0);
-    if (listener != INVALID_SOCKET)
-        closesocket(listener);
-    if (tls_stream_drained(&transport))
-        network_loop_release(&loop);
+    ok = ok && tls_stream_drained(&transport) && all_equal({encrypted, sizeof(encrypted)}, 0);
+    if (listener != INVALID_SOCKET) closesocket(listener);
+    if (tls_stream_drained(&transport)) network_loop_release(&loop);
     return ok;
 }
 } // namespace
@@ -130,8 +123,9 @@ void test_tls_stream_lifecycle(void (*check)(bool, const char*) noexcept) noexce
     stream.state = TlsStreamState::duplex;
     stream.duplex = true;
     stream.outstanding_operations = 2;
-    for (u32 i = 0; i < 64; ++i)
-        input[i] = handshake[i] = record[i] = 0xa5;
+    for (u32 i = 0; i < 64; ++i) input[i] = handshake[i] = record[i] = 0xa5;
+    // The input queue reached 32 bytes: plaintext can lie below that, only ciphertext above it.
+    stream.input_written = 32;
     check(!tls_stream_initialize(&stream, L"example.com", buffers) && stream.duplex,
           "TLS live owner cannot be overwritten by initialization");
     NetworkLoop loop{};
@@ -155,9 +149,9 @@ void test_tls_stream_lifecycle(void (*check)(bool, const char*) noexcept) noexce
     input[63] = 0x7f;
     completion.kind = NetworkOperationKind::send;
     check(tls_stream_handle_completion(&stream, &loop, completion).kind == TlsStreamEventKind::drained &&
-              tls_stream_drained(&stream) && all_equal({input, 64}, 0) && all_equal({handshake, 64}, 0) &&
-              all_equal({record, 64}, 0),
-          "TLS final cancellation drains and erases full receive and send storage");
+              tls_stream_drained(&stream) && all_equal({input, 32}, 0) && all_equal({input + 32, 31}, 0xa5) &&
+              input[63] == 0x7f && all_equal({handshake, 64}, 0xa5) && all_equal({record, 64}, 0xa5),
+          "TLS final cancellation drains and erases the input the queue held, not ciphertext or wire output");
     check(tls_stream_initialize_endpoint(&stream, L"127.0.0.1", 1, buffers) && stream.service[0] == L'1' &&
               !stream.service[1],
           "TLS drained owner can be reused with a different endpoint");
@@ -178,6 +172,17 @@ void test_tls_stream_lifecycle(void (*check)(bool, const char*) noexcept) noexce
     check(tls_stream_resume_read(&stream).error == TlsStreamError::tls,
         "TLS resumed completion refuses an unauthenticated tail instead of silently discarding ciphertext");
     tls_stream_close(&stream);
+    // A completed receive of 10 bytes moves the queue's end (the bytes are then plaintext, decrypted in place): close
+    // erases them and leaves the bytes above, which only a cancelled receive can have written.
+    check(tls_stream_initialize(&stream, L"discord.com", buffers), "TLS received-bytes fixture initializes");
+    for (u32 i = 0; i < 64; ++i) input[i] = 0xa5;
+    stream.state = TlsStreamState::reading; stream.read_handler = finish_read;
+    completion = {}; completion.kind = NetworkOperationKind::receive; completion.connection = &stream.connection;
+    completion.succeeded = true; completion.transferred = 10;
+    tls_stream_handle_completion(&stream, &loop, completion);
+    tls_stream_close(&stream);
+    check(tls_stream_drained(&stream) && all_equal({input, 10}, 0) && all_equal({input + 10, 54}, 0xa5),
+          "TLS close erases every input byte a receive committed, not the rest of the buffer");
     check(local_connect_cancel(false),
           "TLS real nondefault-port connect and pending-handshake cancellation drain");
     check(local_connect_cancel(true), "TLS connect goes on to the next address when the first one fails");

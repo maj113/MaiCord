@@ -1,5 +1,3 @@
-// The Linux side of the network layer's vocabulary: address literals, the mapping of errno onto Winsock error
-// numbers, and the NetworkAddress <-> socket address conversions.
 #include "internal.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/intrinsics.hpp"
@@ -17,26 +15,18 @@ bool parse_ipv4(const char* begin, const char* end, u8 (&bytes)[4]) noexcept {
     u32 count = 0;
     const char* cursor = begin;
     while (cursor < end) {
-        if (count == 4 || *cursor < '0' || *cursor > '9') {
-            return false;
-        }
+        if (count == 4 || *cursor < '0' || *cursor > '9') return false;
         u32 value = 0;
         const char* first = cursor;
         while (cursor < end && *cursor >= '0' && *cursor <= '9') {
             value = value * 10 + static_cast<u32>(*cursor - '0');
-            if (value > 255) {
-                return false;
-            }
+            if (value > 255) return false;
             ++cursor;
         }
-        if (cursor - first > 1 && *first == '0') {
-            return false;
-        }
+        if (cursor - first > 1 && *first == '0') return false;
         bytes[count++] = static_cast<u8>(value);
         if (cursor < end) {
-            if (*cursor != '.' || cursor + 1 == end) {
-                return false;
-            }
+            if (*cursor != '.' || cursor + 1 == end) return false;
             ++cursor;
         }
     }
@@ -46,39 +36,27 @@ bool parse_ipv4(const char* begin, const char* end, u8 (&bytes)[4]) noexcept {
 // An IPv6 address: up to eight groups of one to four hex digits, one "::" for a run of zero groups, and an IPv4
 // address in place of the last two groups.
 bool parse_ipv6(const char* text, u32 length, u8 (&bytes)[16]) noexcept {
-    if (length < 2) {
-        return false;
-    }
+    if (length < 2) return false;
     u16 groups[8]{};
     u32 count = 0;
     i32 gap = -1;
     u32 index = 0;
     if (text[0] == ':') {
-        if (text[1] != ':') {
-            return false;
-        }
+        if (text[1] != ':') return false;
         gap = 0;
         index = 2;
     }
     while (index < length) {
-        if (count == 8) {
-            return false;
-        }
+        if (count == 8) return false;
         // An embedded IPv4 address ends the text.
         u32 scan = index;
-        while (scan < length && text[scan] != ':') {
-            ++scan;
-        }
+        while (scan < length && text[scan] != ':') ++scan;
         const char* dot = text + index;
         bool has_dot = false;
-        for (; dot < text + scan; ++dot) {
-            has_dot |= *dot == '.';
-        }
+        for (; dot < text + scan; ++dot) has_dot |= *dot == '.';
         if (has_dot) {
             u8 v4[4];
-            if (scan != length || count > 6 || !parse_ipv4(text + index, text + scan, v4)) {
-                return false;
-            }
+            if (scan != length || count > 6 || !parse_ipv4(text + index, text + scan, v4)) return false;
             groups[count++] = static_cast<u16>((v4[0] << 8) | v4[1]);
             groups[count++] = static_cast<u16>((v4[2] << 8) | v4[3]);
             index = length;
@@ -88,53 +66,33 @@ bool parse_ipv6(const char* text, u32 length, u8 (&bytes)[16]) noexcept {
         u32 digits = 0;
         i32 digit = 0;
         while (index < length && (digit = ascii_hex_value(text[index])) >= 0) {
-            if (++digits > 4) {
-                return false;
-            }
+            if (++digits > 4) return false;
             value = (value << 4) | static_cast<u32>(digit);
             ++index;
         }
-        if (digits == 0) {
-            return false;
-        }
+        if (digits == 0) return false;
         groups[count++] = static_cast<u16>(value);
-        if (index == length) {
-            break;
-        }
-        if (text[index] != ':') {
-            return false;
-        }
+        if (index == length) break;
+        if (text[index] != ':') return false;
         ++index;
         if (index < length && text[index] == ':') {
-            if (gap >= 0) {
-                return false;
-            }
+            if (gap >= 0) return false;
             gap = static_cast<i32>(count);
             ++index;
-            if (index == length) {
-                break;
-            }
+            if (index == length) break;
         } else if (index == length) {
             // A single trailing colon.
             return false;
         }
     }
-    if (gap < 0 ? count != 8 : count > 7) {
-        return false;
-    }
+    if (gap < 0 ? count != 8 : count > 7) return false;
     u16 full[8]{};
     if (gap < 0) {
-        for (u32 group = 0; group < 8; ++group) {
-            full[group] = groups[group];
-        }
+        for (u32 group = 0; group < 8; ++group) full[group] = groups[group];
     } else {
         const u32 head = static_cast<u32>(gap);
-        for (u32 group = 0; group < head; ++group) {
-            full[group] = groups[group];
-        }
-        for (u32 group = head; group < count; ++group) {
-            full[8 - count + group] = groups[group];
-        }
+        for (u32 group = 0; group < head; ++group) full[group] = groups[group];
+        for (u32 group = head; group < count; ++group) full[8 - count + group] = groups[group];
     }
     for (u32 group = 0; group < 8; ++group) {
         bytes[group * 2] = static_cast<u8>(full[group] >> 8);
@@ -148,12 +106,8 @@ bool parse_ipv6(const char* text, u32 length, u8 (&bytes)[16]) noexcept {
 bool network_address_parse(const char* text, u16 port, NetworkAddress* address) noexcept {
     clear_bytes(address, sizeof(*address));
     u32 length = 0;
-    while (length < kLiteralCapacity && text[length]) {
-        ++length;
-    }
-    if (length == 0 || length >= kLiteralCapacity) {
-        return false;
-    }
+    while (length < kLiteralCapacity && text[length]) ++length;
+    if (length == 0 || length >= kLiteralCapacity) return false;
     u8 v4[4];
     u8 v6[16];
     if (parse_ipv4(text, text + length, v4)) {
@@ -173,9 +127,7 @@ bool network_address_is_ipv6_literal(const wchar_t* text) noexcept {
     char narrow[kLiteralCapacity];
     u32 length = 0;
     for (; text[length]; ++length) {
-        if (length + 1 >= kLiteralCapacity || static_cast<u16>(text[length]) >= 0x80) {
-            return false;
-        }
+        if (length + 1 >= kLiteralCapacity || static_cast<u16>(text[length]) >= 0x80) return false;
         narrow[length] = static_cast<char>(text[length]);
     }
     narrow[length] = 0;
@@ -183,50 +135,31 @@ bool network_address_is_ipv6_literal(const wchar_t* text) noexcept {
     return parse_ipv6(narrow, length, bytes);
 }
 
-i32 network_last_error() noexcept {
-    return static_cast<i32>(thread_last_error());
-}
+i32 network_last_error() noexcept { return static_cast<i32>(thread_last_error()); }
 
 namespace net_detail {
 
 i32 map_errno(int error) noexcept {
     switch (error) {
     case kErrorPermission:
-    case kErrorAccess:
-        return WSAEACCES;
-    case kErrorAgain:
-        return WSAEWOULDBLOCK;
-    case kErrorInvalid:
-        return WSAEINVAL;
-    case kErrorNoMemory:
-        return ERROR_NOT_ENOUGH_MEMORY;
+    case kErrorAccess: return WSAEACCES;
+    case kErrorAgain: return WSAEWOULDBLOCK;
+    case kErrorInvalid: return WSAEINVAL;
+    case kErrorNoMemory: return ERROR_NOT_ENOUGH_MEMORY;
     case kErrorPipe:
-    case kErrorConnectionReset:
-        return WSAECONNRESET;
-    case kErrorMessageSize:
-        return WSAEMSGSIZE;
-    case kErrorAddressFamily:
-        return WSAEAFNOSUPPORT;
-    case kErrorAddressInUse:
-        return WSAEADDRINUSE;
-    case kErrorAddressNotAvailable:
-        return kWsaAddressNotAvailable;
-    case kErrorNetworkUnreachable:
-        return kWsaNetworkUnreachable;
-    case kErrorConnectionAborted:
-        return kWsaConnectionAborted;
-    case kErrorNotConnected:
-        return kWsaNotConnected;
-    case kErrorTimedOut:
-        return kWsaTimedOut;
-    case kErrorConnectionRefused:
-        return kWsaConnectionRefused;
-    case kErrorHostUnreachable:
-        return WSAEHOSTUNREACH;
-    case kErrorCanceled:
-        return ERROR_OPERATION_ABORTED;
-    default:
-        return static_cast<i32>(kErrorNative | static_cast<u32>(error));
+    case kErrorConnectionReset: return WSAECONNRESET;
+    case kErrorMessageSize: return WSAEMSGSIZE;
+    case kErrorAddressFamily: return WSAEAFNOSUPPORT;
+    case kErrorAddressInUse: return WSAEADDRINUSE;
+    case kErrorAddressNotAvailable: return kWsaAddressNotAvailable;
+    case kErrorNetworkUnreachable: return kWsaNetworkUnreachable;
+    case kErrorConnectionAborted: return kWsaConnectionAborted;
+    case kErrorNotConnected: return kWsaNotConnected;
+    case kErrorTimedOut: return kWsaTimedOut;
+    case kErrorConnectionRefused: return kWsaConnectionRefused;
+    case kErrorHostUnreachable: return WSAEHOSTUNREACH;
+    case kErrorCanceled: return ERROR_OPERATION_ABORTED;
+    default: return static_cast<i32>(kErrorNative | static_cast<u32>(error));
     }
 }
 
@@ -236,9 +169,7 @@ i32 map_result(long result) noexcept {
     return error;
 }
 
-void set_error(i32 error) noexcept {
-    set_thread_last_error(static_cast<u32>(error));
-}
+void set_error(i32 error) noexcept { set_thread_last_error(static_cast<u32>(error)); }
 
 u32 to_socket_address(const NetworkAddress& address, SockAddrStorage* storage) noexcept {
     clear_bytes(storage, sizeof(*storage));
@@ -262,9 +193,7 @@ u32 to_socket_address(const NetworkAddress& address, SockAddrStorage* storage) n
 
 bool from_socket_address(const void* socket_address, u32 bytes, NetworkAddress* address) noexcept {
     clear_bytes(address, sizeof(*address));
-    if (!socket_address || bytes < sizeof(u16)) {
-        return false;
-    }
+    if (!socket_address || bytes < sizeof(u16)) return false;
     const u16 family = *static_cast<const u16*>(socket_address);
     if (family == kAfInet && bytes >= sizeof(SockAddrIn)) {
         const auto* v4 = static_cast<const SockAddrIn*>(socket_address);

@@ -27,9 +27,7 @@ __forceinline TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encry
 } // namespace
 
 TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) noexcept {
-    if (!server_name[0]) {
-        return TlsResult{kStatusInvalidArgument};
-    }
+    if (!server_name[0]) return TlsResult{kStatusInvalidArgument};
     reset_value<TlsClient>(client);
     client->server_name = server_name;
     return start_client(client);
@@ -38,12 +36,10 @@ TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) n
 TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
     // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer. Each
     // step refuses a token larger than that buffer (kStatusBufferTooSmall).
-    if (!client->credentials_valid || client->handshake_complete) {
+    if (!client->credentials_valid || client->handshake_complete)
         return handshake_failure(kStatusInvalidArgument);
-    }
-    if (client->context_valid && incoming.count == 0) {
+    if (client->context_valid && incoming.count == 0)
         return TlsHandshakeStep{0, 0, kTlsStatusIncomplete, TlsHandshakeState::need_receive};
-    }
     return handshake_step(client, incoming, outgoing);
 }
 
@@ -52,27 +48,18 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
     // The TLS stream and the Gateway give their client member, a record buffer and at least one byte of plaintext
     // in spans with data.
     *produced = 0;
-    if (!client->handshake_complete) {
-        return TlsResult{kStatusInvalidArgument};
-    }
+    if (!client->handshake_complete) return TlsResult{kStatusInvalidArgument};
     // At most 2^32-1 spans of at most 2^32-1 bytes each: the u64 sum cannot wrap.
     u64 plaintext_bytes = 0;
-    for (u32 span = 0; span < plaintext.count; ++span)
-        plaintext_bytes += plaintext[span].count;
-    if (plaintext_bytes > client->stream_sizes.cbMaximumMessage) {
-        return TlsResult{kStatusInvalidArgument};
-    }
+    for (u32 span = 0; span < plaintext.count; ++span) plaintext_bytes += plaintext[span].count;
+    if (plaintext_bytes > client->stream_sizes.cbMaximumMessage) return TlsResult{kStatusInvalidArgument};
     const u64 required = static_cast<u64>(client->stream_sizes.cbHeader) + plaintext_bytes + client->stream_sizes.cbTrailer;
-    if (required > output.count) {
-        return TlsResult{kStatusBufferTooSmall};
-    }
+    if (required > output.count) return TlsResult{kStatusBufferTooSmall};
     return encrypt_record(client, plaintext, static_cast<u32>(plaintext_bytes), output, produced);
 }
 
 TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noexcept {
     // Every reader gives its client member and the nonempty readable part of its encrypted queue.
-    if (!client->handshake_complete) {
-        return decrypt_failure(0, kStatusInvalidArgument);
-    }
+    if (!client->handshake_complete) return decrypt_failure(0, kStatusInvalidArgument);
     return decrypt_record(client, encrypted);
 }

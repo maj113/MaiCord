@@ -1,7 +1,7 @@
 #include "maicord/platform/net/tls_stream.hpp"
 
 #include "maicord/sys/winsock.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // Dedicated executable: production tls_stream.cpp links to these synthetic
 // Schannel-result boundary fixtures. No certificate exception, live TLS, or
@@ -24,10 +24,6 @@ TlsDecryptResult tls_client_decrypt(TlsClient*, Slice<u8> bytes) noexcept {
     }
 }
 namespace {
-u32 failures;
-void check(bool ok, const char* label) noexcept {
-    test_check(&failures, ok, label);
-}
 struct Reader { u32 calls; bool pause; };
 TlsStreamReadAction reader(void* context, ConstSlice<u8>, bool) noexcept {
     auto* r = static_cast<Reader*>(context);
@@ -145,5 +141,5 @@ void tests() noexcept {
 } // namespace maicord
 extern "C" void maicord_tls_stream_tail_entry() {
     maicord::tests();
-    maicord::test_exit(maicord::failures, "tls stream tail");
+    maicord::test_exit(maicord::g_failures, "tls stream tail");
 }

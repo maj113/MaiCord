@@ -13,9 +13,7 @@ inline constexpr i32 kTlsStatusIncomplete = static_cast<i32>(0x80090318u);
 struct TlsResult {
     i32 native_status;
 
-    constexpr bool ok() const noexcept {
-        return native_status == kTlsStatusOk;
-    }
+    constexpr bool ok() const noexcept { return native_status == kTlsStatusOk; }
 };
 
 // Record sizes of the established connection: a plaintext of at most cbMaximumMessage bytes is sent as one
@@ -42,13 +40,7 @@ struct TlsClient {
     bool handshake_complete;
 };
 
-enum class TlsHandshakeState : u8 {
-    need_send,
-    need_receive,
-    complete,
-    complete_and_send,
-    failed,
-};
+enum class TlsHandshakeState : u8 { need_send, need_receive, complete, complete_and_send, failed };
 
 struct TlsHandshakeStep {
     u32 consumed;
@@ -56,18 +48,11 @@ struct TlsHandshakeStep {
     i32 native_status;
     TlsHandshakeState state;
 
-    constexpr bool ok() const noexcept {
-        return state != TlsHandshakeState::failed;
-    }
+    constexpr bool ok() const noexcept { return state != TlsHandshakeState::failed; }
 };
 
 // failed includes a renegotiation request (TLS 1.2), which ends the connection.
-enum class TlsDecryptState : u8 {
-    plaintext,
-    need_receive,
-    peer_closed,
-    failed,
-};
+enum class TlsDecryptState : u8 { plaintext, need_receive, peer_closed, failed };
 
 struct TlsDecryptResult {
     Slice<u8> plaintext;
@@ -75,9 +60,7 @@ struct TlsDecryptResult {
     i32 native_status;
     TlsDecryptState state;
 
-    constexpr bool ok() const noexcept {
-        return state != TlsDecryptState::failed;
-    }
+    constexpr bool ok() const noexcept { return state != TlsDecryptState::failed; }
 };
 
 TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) noexcept;

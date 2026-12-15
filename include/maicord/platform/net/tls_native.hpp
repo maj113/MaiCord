@@ -3,7 +3,8 @@
 #include "maicord/core/base.hpp"
 
 // The operating system's part of a TlsClient (tls_client.hpp). Windows keeps Schannel's two handles; Linux keeps
-// the OpenSSL connection and the BIO that carries its records (src/platform/net/linux/tls_client.cpp).
+// the OpenSSL connection and the BIO that carries its records (src/platform/net/linux/tls_client.cpp); Android keeps
+// the SSLEngine and the buffers it reads and writes (src/platform/net/android/tls_client.cpp).
 
 namespace maicord {
 
@@ -18,6 +19,17 @@ struct TlsSecurityHandle {
 struct TlsNative {
     TlsSecurityHandle credentials;
     TlsSecurityHandle context;
+};
+
+#elif defined(__ANDROID__)
+
+// Global references to the connection's javax.net.ssl.SSLEngine and to the two direct ByteBuffers over `records`, the
+// connection's own memory: `network` carries one TLS record, `plain` its plaintext.
+struct TlsNative {
+    void* engine;
+    void* network;
+    void* plain;
+    u8* records;
 };
 
 #else

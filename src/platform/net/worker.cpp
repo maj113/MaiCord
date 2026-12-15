@@ -11,18 +11,14 @@ namespace {
 
 inline constexpr u32 kStopSignalValue = 0x53544F50u;
 
-NetworkWorkerResult success() noexcept {
-    return NetworkWorkerResult{0, NetworkWorkerError::none};
-}
+NetworkWorkerResult success() noexcept { return NetworkWorkerResult{0, NetworkWorkerError::none}; }
 
 NetworkWorkerResult failure(NetworkWorkerError error, u32 native_error) noexcept {
     return NetworkWorkerResult{native_error, error};
 }
 
 // The worker keeps its thread and ready event in HANDLE-typed members: the Thread* and Waitable of the os layer.
-Thread* thread_of(const NetworkWorker* worker) noexcept {
-    return static_cast<Thread*>(worker->thread);
-}
+Thread* thread_of(const NetworkWorker* worker) noexcept { return static_cast<Thread*>(worker->thread); }
 
 void close_worker(NetworkWorker* worker) noexcept {
     thread_close(thread_of(worker));
@@ -44,11 +40,14 @@ u32 network_worker_main(void* parameter) noexcept {
         return 1;
     }
 
-    // The started step runs before the ready signal, so a synchronous start returns with it done.
+    // A synchronous start signals ready after the started step, so it returns with the step done. An asynchronous
+    // start signals first: its owner may post to the loop at once, and the step sees a flag the owner raised before it
+    // found the event unset (the set and the owner's check are full barriers).
     worker->started = true;
+    if (worker->asynchronous_start) event_set(worker->ready_event);
     NetworkPollResult empty{};
     NetworkWorkerStep step = dispatch(worker, NetworkWorkerEventKind::started, empty);
-    event_set(worker->ready_event);
+    if (!worker->asynchronous_start) event_set(worker->ready_event);
 
     while (!step.exit) {
         const NetworkPollResult polled = network_loop_poll(&worker->loop, step.wait_milliseconds);
@@ -90,9 +89,7 @@ static NetworkWorkerResult launch_worker(NetworkWorker* worker, NetworkWorkerHan
     worker->context = context;
     worker->asynchronous_start = asynchronous;
     worker->ready_event = event_create(true, false);
-    if (!worker->ready_event) {
-        return failure(NetworkWorkerError::event_create, thread_last_error());
-    }
+    if (!worker->ready_event) return failure(NetworkWorkerError::event_create, thread_last_error());
     constexpr u32 kWorkerStackReserve = 256 * 1024;
     u32 thread_error = 0;
     worker->thread = thread_start(network_worker_main, worker, kWorkerStackReserve, &thread_error);
@@ -132,9 +129,8 @@ NetworkWorkerResult network_worker_start(NetworkWorker* worker, NetworkWorkerHan
         // so establish its outcome, stop a successfully initialized loop,
         // and join before handing ownership back to the caller.
         const u32 initialized = wait_one(worker->ready_event, INFINITE);
-        if (initialized == WAIT_OBJECT_0 && worker->started && !thread_wait(thread_of(worker), 0)) {
+        if (initialized == WAIT_OBJECT_0 && worker->started && !thread_wait(thread_of(worker), 0))
             network_worker_request_stop(worker);
-        }
         thread_wait(thread_of(worker), INFINITE);
         close_worker(worker);
         return failure(NetworkWorkerError::startup_timeout,
@@ -152,9 +148,7 @@ NetworkWorkerResult network_worker_start(NetworkWorker* worker, NetworkWorkerHan
 NetworkWorkerResult network_worker_request_stop(NetworkWorker* worker) noexcept {
     const auto startup = network_worker_startup_status(worker);
     if (!startup.ok()) return startup;
-    if (!worker->started) {
-        return failure(NetworkWorkerError::invalid_input, ERROR_INVALID_PARAMETER);
-    }
+    if (!worker->started) return failure(NetworkWorkerError::invalid_input, ERROR_INVALID_PARAMETER);
     const NetworkResult posted = network_signal_post(&worker->loop, &worker->stop_signal,
                                                      kStopSignalValue);
     return posted.ok() ? success()
@@ -162,12 +156,9 @@ NetworkWorkerResult network_worker_request_stop(NetworkWorker* worker) noexcept 
 }
 
 NetworkWorkerResult network_worker_join(NetworkWorker* worker, u32 timeout_milliseconds) noexcept {
-    if (!worker->thread) {
-        return failure(NetworkWorkerError::invalid_input, ERROR_INVALID_PARAMETER);
-    }
-    if (!thread_wait(thread_of(worker), timeout_milliseconds)) {
+    if (!worker->thread) return failure(NetworkWorkerError::invalid_input, ERROR_INVALID_PARAMETER);
+    if (!thread_wait(thread_of(worker), timeout_milliseconds))
         return failure(NetworkWorkerError::join_timeout, WAIT_TIMEOUT);
-    }
     close_worker(worker);
     return success();
 }

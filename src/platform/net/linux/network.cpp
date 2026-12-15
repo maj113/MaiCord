@@ -34,59 +34,16 @@ constexpr int kErrorBusy = 16;
 constexpr u64 kNoOperation = 0;
 constexpr u64 kWakeRead = 1;
 
-u32 acquire(const u32* counter) noexcept {
-    return __atomic_load_n(counter, __ATOMIC_ACQUIRE);
-}
+u32 acquire(const u32* counter) noexcept { return __atomic_load_n(counter, __ATOMIC_ACQUIRE); }
 
-void ready_append(NetworkLoop* loop, NetworkOperation* operation) noexcept {
-    operation->next = nullptr;
-    if (loop->ready_tail) {
-        loop->ready_tail->next = operation;
-    } else {
-        loop->ready_head = operation;
-    }
-    loop->ready_tail = operation;
-}
-
-NetworkOperation* ready_pop(NetworkLoop* loop) noexcept {
-    NetworkOperation* operation = loop->ready_head;
-    if (operation) {
-        loop->ready_head = operation->next;
-        if (!loop->ready_head) {
-            loop->ready_tail = nullptr;
-        }
-        operation->next = nullptr;
-    }
-    return operation;
-}
-
-// Moves what other threads posted to the ready list, oldest first.
-void drain_posted(NetworkLoop* loop) noexcept {
-    // The exchange is a locked write: a poll with nothing posted only reads.
-    if (!__atomic_load_n(&loop->posted, __ATOMIC_ACQUIRE)) {
-        return;
-    }
-    NetworkOperation* stack = __atomic_exchange_n(&loop->posted, nullptr, __ATOMIC_ACQUIRE);
-    NetworkOperation* reversed = nullptr;
-    while (stack) {
-        NetworkOperation* next = stack->next;
-        stack->next = reversed;
-        reversed = stack;
-        stack = next;
-    }
-    while (reversed) {
-        NetworkOperation* next = reversed->next;
-        ready_append(loop, reversed);
-        reversed = next;
-    }
-}
+// In network_completion_shared.inc, with the ready list it fills.
+void drain_posted(NetworkLoop* loop) noexcept;
 
 // The next free submission entry, zeroed; null when the ring is full and cannot be emptied.
 RingSubmission* take_entry(NetworkLoop* loop) noexcept {
     if (loop->queued_tail - acquire(loop->submission_head) > loop->submission_mask && !submit(loop) &&
-        loop->queued_tail - acquire(loop->submission_head) > loop->submission_mask) {
+        loop->queued_tail - acquire(loop->submission_head) > loop->submission_mask)
         return nullptr;
-    }
     auto* entry = &static_cast<RingSubmission*>(loop->submissions)[loop->queued_tail++ & loop->submission_mask];
     reset_value<RingSubmission>(entry);
     return entry;
@@ -111,8 +68,7 @@ int descriptor_of(const NetworkOperation* operation) noexcept {
     case NetworkOperationKind::file_read:
     case NetworkOperationKind::file_write:
         return static_cast<int>(reinterpret_cast<u64>(static_cast<const NetworkFile*>(operation->owner)->job_handle)) - 1;
-    default:
-        return descriptor(static_cast<const NetworkConnection*>(operation->owner)->socket);
+    default: return descriptor(static_cast<const NetworkConnection*>(operation->owner)->socket);
     }
 }
 
@@ -126,8 +82,7 @@ bool resumable(const NetworkOperation* operation) noexcept {
     case NetworkOperationKind::file_read:
     case NetworkOperationKind::file_write:
         return static_cast<const NetworkFile*>(operation->owner)->handle != nullptr;
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -164,8 +119,7 @@ void finish_result(NetworkLoop* loop, NetworkOperation* operation, i32 result) n
         complete(loop, operation, true, done, 0);
         return;
     }
-    default:
-        break;
+    default: break;
     }
     // Zero from a receive is the peer closing; poll turns it into peer_closed.
     complete(loop, operation, true, bytes, 0);
@@ -173,9 +127,8 @@ void finish_result(NetworkLoop* loop, NetworkOperation* operation, i32 result) n
 
 void finish(NetworkLoop* loop, NetworkOperation* operation, i32 result) noexcept {
     finish_result(loop, operation, result);
-    if (operation->kind == NetworkOperationKind::datagram_receive) {
+    if (operation->kind == NetworkOperationKind::datagram_receive)
         receive_finished(static_cast<NetworkDatagram*>(operation->owner));
-    }
 }
 
 // Reaps the completion entries the kernel has posted; the count.
@@ -196,70 +149,6 @@ u32 reap(NetworkLoop* loop) noexcept {
     return count;
 }
 
-// The completion poll returns for a connection's operation.
-void translate_connection(NetworkOperation* operation, NetworkPollResult* result) noexcept {
-    auto* connection = static_cast<NetworkConnection*>(operation->owner);
-    NetworkCompletion& completion = result->completion;
-    completion.connection = connection;
-    // Windows: the packet's key and the operation's generation both match the owner's current incarnation.
-    completion.stale = !connection || operation->generation != connection->generation;
-    if (completion.stale) {
-        return;
-    }
-    switch (operation->kind) {
-    case NetworkOperationKind::connect:
-        connection->connect_pending = false;
-        connection->state = operation->succeeded ? NetworkConnectionState::connected : NetworkConnectionState::failed;
-        break;
-    case NetworkOperationKind::receive:
-        connection->receive_pending = false;
-        if (!operation->succeeded) {
-            connection->state = NetworkConnectionState::failed;
-        } else if (operation->transferred == 0) {
-            connection->state = NetworkConnectionState::peer_closed;
-        }
-        break;
-    case NetworkOperationKind::send:
-        connection->send_pending = false;
-        if (!operation->succeeded) {
-            connection->state = NetworkConnectionState::failed;
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-// The completion poll returns for `operation`. A signal's owner is never null: network_signal_post is the one
-// function that makes a signal operation, and it sets the owner.
-NetworkPollResult translate(NetworkOperation* operation) noexcept {
-    NetworkPollResult result{};
-    result.state = NetworkPollState::completion;
-    NetworkCompletion& completion = result.completion;
-    const NetworkOperationKind kind = operation->kind;
-    completion.kind = kind;
-    if (kind == NetworkOperationKind::resolve) {
-        translate_resolver(operation, &result);
-        return result;
-    }
-    completion.transferred = operation->transferred;
-    completion.native_error = operation->native_error;
-    completion.succeeded = operation->succeeded;
-    if (kind == NetworkOperationKind::signal) {
-        auto* signal = static_cast<NetworkSignal*>(operation->owner);
-        completion.signal = signal;
-        completion.signal_value = signal->value;
-        InterlockedExchange(&signal->pending, 0);
-    } else if (kind == NetworkOperationKind::file_read || kind == NetworkOperationKind::file_write) {
-        translate_file(operation, &result);
-    } else if (kind == NetworkOperationKind::datagram_receive || kind == NetworkOperationKind::datagram_send) {
-        translate_datagram(operation, &result);
-    } else {
-        translate_connection(operation, &result);
-    }
-    return result;
-}
-
 void* map_ring(int ring, u32 bytes, u64 offset) noexcept {
     const long address = syscall6(kSysMmap, 0, static_cast<long>(bytes), kProtectRead | kProtectWrite,
                                   kMapShared | kMapPopulate, ring, static_cast<long>(offset));
@@ -271,9 +160,7 @@ long open_ring(NetworkLoop* loop) noexcept {
     RingParameters parameters{};
     parameters.flags = kRingFlags;
     const long ring = sys_io_uring_setup(kEntries, &parameters);
-    if (syscall_failed(ring)) {
-        return ring;
-    }
+    if (syscall_failed(ring)) return ring;
     const u32 submission_bytes = parameters.submission.array + parameters.submission_entries * sizeof(u32);
     const u32 completion_bytes = parameters.completion.completions + parameters.completion_entries * sizeof(RingCompletion);
     loop->ring_bytes = maximum(submission_bytes, completion_bytes);
@@ -281,12 +168,8 @@ long open_ring(NetworkLoop* loop) noexcept {
     auto* rings = static_cast<u8*>(map_ring(static_cast<int>(ring), loop->ring_bytes, 0));
     loop->submissions = map_ring(static_cast<int>(ring), loop->entry_bytes, kRingOffsetSubmissionEntries);
     if (!rings || !loop->submissions) {
-        if (rings) {
-            sys_munmap(rings, loop->ring_bytes);
-        }
-        if (loop->submissions) {
-            sys_munmap(loop->submissions, loop->entry_bytes);
-        }
+        if (rings) sys_munmap(rings, loop->ring_bytes);
+        if (loop->submissions) sys_munmap(loop->submissions, loop->entry_bytes);
         sys_close(static_cast<int>(ring));
         return -kErrorNoMemory;
     }
@@ -301,9 +184,7 @@ long open_ring(NetworkLoop* loop) noexcept {
     loop->completion_mask = *reinterpret_cast<u32*>(rings + parameters.completion.mask);
     // Entry number i is slot i: the array indirection of the ring is not used.
     auto* array = reinterpret_cast<u32*>(rings + parameters.submission.array);
-    for (u32 slot = 0; slot < parameters.submission_entries; ++slot) {
-        array[slot] = slot;
-    }
+    for (u32 slot = 0; slot < parameters.submission_entries; ++slot) array[slot] = slot;
     return 0;
 }
 
@@ -321,13 +202,9 @@ bool submit(NetworkLoop* loop) noexcept {
     for (;;) {
         __atomic_store_n(loop->submission_tail, loop->queued_tail, __ATOMIC_RELEASE);
         const u32 pending = loop->queued_tail - acquire(loop->submission_head);
-        if (pending == 0) {
-            return true;
-        }
+        if (pending == 0) return true;
         const long entered = sys_io_uring_enter(loop->ring, pending, 0, 0, nullptr, 0);
-        if (entered != -kErrorInterrupted) {
-            return !syscall_failed(entered);
-        }
+        if (entered != -kErrorInterrupted) return !syscall_failed(entered);
     }
 }
 
@@ -381,34 +258,14 @@ void cancel_operation(NetworkLoop* loop, NetworkOperation* operation) noexcept {
     }
 }
 
-void complete(NetworkLoop* loop, NetworkOperation* operation, bool succeeded, u32 transferred,
-              i32 native_error) noexcept {
-    operation->succeeded = succeeded;
-    operation->transferred = transferred;
-    operation->native_error = native_error;
-    ready_append(loop, operation);
-}
-
-void post(NetworkLoop* loop, NetworkOperation* operation, bool succeeded, u32 transferred, i32 native_error) noexcept {
-    operation->succeeded = succeeded;
-    operation->transferred = transferred;
-    operation->native_error = native_error;
-    NetworkOperation* head = __atomic_load_n(&loop->posted, __ATOMIC_RELAXED);
-    do {
-        operation->next = head;
-    } while (!__atomic_compare_exchange_n(&loop->posted, &head, operation, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
-    const u64 one = 1;
-    sys_write(loop->wake, &one, sizeof(one));
-}
-
 } // namespace net_detail
+
+#include "network_completion_shared.inc"
 
 NetworkResult network_loop_initialize(NetworkLoop* loop) noexcept {
     reset_value<NetworkLoop>(loop);
     const long opened = open_ring(loop);
-    if (opened) {
-        return failure(NetworkError::completion_port_create, map_result(opened));
-    }
+    if (opened) return failure(NetworkError::completion_port_create, map_result(opened));
     // A blocking eventfd: a kernel that cannot poll it for the ring's read serves the read on a worker instead.
     const long wake = sys_eventfd(0, kEventfdCloseOnExec);
     if (syscall_failed(wake)) {
@@ -451,40 +308,13 @@ const char* network_unavailable_reason() noexcept {
         return "this kernel is too old: MaiCord needs Linux 6.1 or newer (io_uring with IORING_SETUP_SINGLE_ISSUER).";
     case kErrorNoMemory:
         return "the kernel has no memory for an io_uring (a locked-memory or cgroup limit).";
-    default:
-        return "the kernel refused to create an io_uring.";
+    default: return "the kernel refused to create an io_uring.";
     }
 }
 
 NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* connection,
                                          const NetworkAddress& address) noexcept {
-    SockAddrStorage target;
-    const u32 address_bytes = to_socket_address(address, &target);
-    if (!loop->ready || address_bytes == 0) {
-        return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
-    reset_value<NetworkConnection>(connection);
-    connection->generation = 1;
-    connection->loop = loop;
-    const int family = address.family == 4 ? kAfInet : kAfInet6;
-    const long opened = sys_socket(family, kSockStream | kSockNonBlock | kSockCloseOnExec, 0);
-    if (syscall_failed(opened)) {
-        return failure(NetworkError::socket_create, map_result(opened));
-    }
-    const int fd = static_cast<int>(opened);
-    connection->socket = token(fd);
-    const int no_delay = 1;
-    const long option = sys_setsockopt(fd, kSolTcp, kTcpNoDelay, &no_delay, sizeof(no_delay));
-    if (syscall_failed(option)) {
-        const i32 native_error = map_result(option);
-        network_connection_close(connection);
-        return failure(NetworkError::socket_create, native_error);
-    }
-    // An address whose packets vanish (an IPv6 route that a VPN drops) fails in 3 s, as on Windows: a SYN, one more
-    // 1 s later, and ETIMEDOUT 2 s after that, where the default of six more SYNs waits 127 s. The owner then has the
-    // time of its budget to try the next address.
-    const int syn_count = 1;
-    sys_setsockopt(fd, kSolTcp, kTcpSynCount, &syn_count, sizeof(syn_count));
+#include "network_connect_shared.inc"
     // The request reads the address when it is submitted, so it lives in the connection. A connect is submitted at
     // once, as a Windows one starts: a peer may accept it before the loop is polled. Other requests wait for the poll.
     copy_bytes(connection->connect_address, &target, address_bytes);
@@ -508,61 +338,7 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
     return success();
 }
 
-// Every caller gives the address of its connection and a buffer with bytes (the TLS stream and the Gateway check the
-// queue space and the send span first).
-NetworkResult network_connection_receive(NetworkConnection* connection, Slice<u8> buffer) noexcept {
-    if (connection->state != NetworkConnectionState::connected || connection->receive_pending) {
-        return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
-    network_operation_initialize(&connection->receive_operation, connection, NetworkOperationKind::receive,
-                                 connection->generation);
-    connection->receive_operation.buffer.buf = reinterpret_cast<char*>(buffer.data);
-    connection->receive_operation.buffer.len = buffer.count;
-    connection->receive_pending = true;
-    start(connection->loop, &connection->receive_operation);
-    return success();
-}
-
-NetworkResult network_connection_send(NetworkConnection* connection, ConstSlice<u8> buffer) noexcept {
-    if (connection->state != NetworkConnectionState::connected || connection->send_pending) {
-        return failure(NetworkError::invalid_argument, WSAEINVAL);
-    }
-    network_operation_initialize(&connection->send_operation, connection, NetworkOperationKind::send,
-                                 connection->generation);
-    connection->send_operation.buffer.buf = reinterpret_cast<char*>(const_cast<u8*>(buffer.data));
-    connection->send_operation.buffer.len = buffer.count;
-    connection->send_pending = true;
-    start(connection->loop, &connection->send_operation);
-    return success();
-}
-
-void network_connection_close(NetworkConnection* connection) noexcept {
-    if (connection->socket != 0) {
-        const int fd = descriptor(connection->socket);
-        // The requests under way are cancelled before the descriptor goes: each finishes once, as a stale completion.
-        if (connection->connect_pending || connection->receive_pending || connection->send_pending) {
-            cancel_socket(connection->loop, fd);
-        }
-        sys_close(fd);
-        connection->socket = 0;
-    }
-    ++connection->generation;
-    connection->state = NetworkConnectionState::closed;
-}
-
-void network_connection_reset(NetworkConnection* connection) noexcept {
-    connection->socket = 0;
-}
-
-NetworkResult network_signal_post(NetworkLoop* loop, NetworkSignal* signal, u32 value) noexcept {
-    if (!loop->ready || InterlockedCompareExchange(&signal->pending, 1, 0) != 0) {
-        return failure(NetworkError::invalid_argument, ERROR_INVALID_PARAMETER);
-    }
-    network_operation_initialize(&signal->operation, signal, NetworkOperationKind::signal, 0);
-    signal->value = value;
-    post(loop, &signal->operation, true, 0, 0);
-    return success();
-}
+#include "network_calls_shared.inc"
 
 NetworkPollResult network_loop_poll(NetworkLoop* loop, u32 timeout_milliseconds) noexcept {
     NetworkPollResult result{};
@@ -576,15 +352,9 @@ NetworkPollResult network_loop_poll(NetworkLoop* loop, u32 timeout_milliseconds)
     i64 remaining = timeout_milliseconds * i64{1'000'000};
     i64 deadline = -1;
     for (;;) {
-        if (!loop->ready_head) {
-            drain_posted(loop);
-        }
-        if (NetworkOperation* operation = ready_pop(loop)) {
-            return translate(operation);
-        }
-        if (reap(loop)) {
-            continue;
-        }
+        if (!loop->ready_head) drain_posted(loop);
+        if (NetworkOperation* operation = ready_pop(loop)) return translate(operation);
+        if (reap(loop)) continue;
         // One call hands over what was queued and waits for the next completion, or for the deadline.
         TimeSpec limit;
         RingEnterArgument argument{};
@@ -607,9 +377,7 @@ NetworkPollResult network_loop_poll(NetworkLoop* loop, u32 timeout_milliseconds)
         const long entered =
             sys_io_uring_enter(loop->ring, loop->queued_tail - acquire(loop->submission_head), 1, flags,
                                finite ? &argument : nullptr, finite ? sizeof(argument) : 0);
-        if (entered == -kErrorInterrupted) {
-            continue;
-        }
+        if (entered == -kErrorInterrupted) continue;
         // A timeout and a busy completion ring (overflowed completions to reap) are not failures.
         if (syscall_failed(entered) && entered != -kErrorTimerExpired && entered != -kErrorBusy &&
             entered != -kErrorAgain) {

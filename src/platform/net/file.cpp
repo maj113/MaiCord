@@ -37,8 +37,7 @@ NetworkResult network_file_open(NetworkLoop* loop, NetworkFile* file, const wcha
 }
 // The upload reads inside the size it checked; the download writes below 2^63 bytes. Both give nonempty buffers.
 NetworkResult network_file_read(NetworkFile* file, u64 offset, Slice<u8> buffer) noexcept {
-    if (!file->handle || file->pending)
-        return {ERROR_INVALID_PARAMETER, NetworkError::invalid_argument};
+    if (!file->handle || file->pending) return {ERROR_INVALID_PARAMETER, NetworkError::invalid_argument};
     start_operation(file, NetworkOperationKind::file_read, offset);
     if (!ReadFile(file->handle, buffer.data, buffer.count, nullptr, native(&file->operation.overlapped))) {
         const i32 error = static_cast<i32>(thread_last_error());
@@ -65,14 +64,12 @@ NetworkResult network_file_create(NetworkLoop* loop, NetworkFile* file, const wc
     if (handle == INVALID_HANDLE_VALUE) return {static_cast<i32>(thread_last_error()), NetworkError::file_open};
     file->handle = handle; file->bytes = 0; reset_value(&file->identity);
     if (++file->generation == 0) ++file->generation;
-    if (!CreateIoCompletionPort(handle, loop->completion_port, reinterpret_cast<ULONG_PTR>(file), 0)) {
+    if (!CreateIoCompletionPort(handle, loop->completion_port, reinterpret_cast<ULONG_PTR>(file), 0))
         return {static_cast<i32>(thread_last_error()), NetworkError::file_open};
-    }
     return {};
 }
 NetworkResult network_file_write(NetworkFile* file, u64 offset, ConstSlice<u8> buffer) noexcept {
-    if (!file->handle || file->pending)
-        return {ERROR_INVALID_PARAMETER, NetworkError::invalid_argument};
+    if (!file->handle || file->pending) return {ERROR_INVALID_PARAMETER, NetworkError::invalid_argument};
     start_operation(file, NetworkOperationKind::file_write, offset);
     if (!WriteFile(file->handle, buffer.data, buffer.count, nullptr, native(&file->operation.overlapped))) {
         const auto error = static_cast<i32>(thread_last_error());

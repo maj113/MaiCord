@@ -45,9 +45,7 @@ struct NetworkWorkerResult {
     u32 native_error;
     NetworkWorkerError error;
 
-    constexpr bool ok() const noexcept {
-        return error == NetworkWorkerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == NetworkWorkerError::none; }
 };
 
 struct NetworkWorker {
@@ -71,8 +69,8 @@ struct NetworkWorker {
 NetworkWorkerResult network_worker_start(NetworkWorker* worker, NetworkWorkerHandler handler,
                                          void* context) noexcept;
 // Returns after thread creation, without waiting for Winsock/IOCP startup.
-// Keep worker/context alive until join. ready_event is signaled with the startup outcome;
-// startup_failed notifies the handler if no initialized loop can be provided.
+// Keep worker/context alive until join. ready_event is signaled with the startup outcome, before the
+// started callback; startup_failed notifies the handler if no initialized loop can be provided.
 NetworkWorkerResult network_worker_start_async(NetworkWorker* worker, NetworkWorkerHandler handler,
                                                void* context) noexcept;
 NetworkWorkerResult network_worker_startup_status(const NetworkWorker* worker) noexcept;

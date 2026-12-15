@@ -2,9 +2,7 @@
 
 namespace maicord {
 namespace {
-NetworkResult fail(NetworkError error, i32 native = WSAEINVAL) noexcept {
-    return {native, error};
-}
+NetworkResult fail(NetworkError error, i32 native = WSAEINVAL) noexcept { return {native, error}; }
 } // namespace
 NetworkResult network_datagram_open(NetworkLoop* loop, NetworkDatagram* datagram,
                                     const NetworkAddress& peer) noexcept {
@@ -15,8 +13,7 @@ NetworkResult network_datagram_open(NetworkLoop* loop, NetworkDatagram* datagram
         return fail(NetworkError::invalid_argument);
     const SOCKET socket = WSASocketW(target.ss_family, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0,
                                      WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
-    if (socket == INVALID_SOCKET)
-        return fail(NetworkError::socket_create, thread_last_error());
+    if (socket == INVALID_SOCKET) return fail(NetworkError::socket_create, thread_last_error());
     if (connect(socket, reinterpret_cast<const sockaddr*>(&target), peer_bytes) != 0) {
         const auto error = thread_last_error();
         closesocket(socket);
@@ -33,19 +30,16 @@ NetworkResult network_datagram_open(NetworkLoop* loop, NetworkDatagram* datagram
     datagram->socket = socket;
     datagram->generation = generation;
     datagram->open = true;
-    if (network_socket_skip_port(socket))
-        datagram->loop = loop;
+    if (network_socket_skip_port(socket)) datagram->loop = loop;
     return {};
 }
 // Callers give their socket member, a slot below kNetworkDatagramReceiveSlots and a nonempty buffer slice.
 NetworkResult network_datagram_receive_slot(NetworkDatagram* datagram, u32 slot, Slice<u8> buffer) noexcept {
-    if (!datagram->open)
-        return fail(NetworkError::invalid_argument);
+    if (!datagram->open) return fail(NetworkError::invalid_argument);
     // Slot 0's flag is receive_pending (a bool: 0 or 1), slot n's is bit n - 1 of extra_receive_pending.
     const u8 bit = static_cast<u8>(slot ? 1u << (slot - 1) : 1u);
     u8* const pending = slot ? &datagram->extra_receive_pending : reinterpret_cast<u8*>(&datagram->receive_pending);
-    if (*pending & bit)
-        return fail(NetworkError::invalid_argument);
+    if (*pending & bit) return fail(NetworkError::invalid_argument);
     auto& receive = slot ? datagram->extra_receive_operations[slot - 1] : datagram->receive_operation;
     network_operation_initialize(&receive, datagram, NetworkOperationKind::datagram_receive, datagram->generation);
     receive.buffer = {buffer.count, reinterpret_cast<char*>(buffer.data)};
@@ -54,15 +48,13 @@ NetworkResult network_datagram_receive_slot(NetworkDatagram* datagram, u32 slot,
     return network_socket_start(datagram->socket, datagram->loop, &receive, pending, bit, earlier_reads);
 }
 bool network_datagram_set_receive_buffer(NetworkDatagram* datagram, u32 bytes) noexcept {
-    if (!datagram->open)
-        return false;
+    if (!datagram->open) return false;
     const int value = static_cast<int>(bytes);
     return setsockopt(datagram->socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&value),
                       sizeof(value)) == 0;
 }
 NetworkResult network_datagram_send(NetworkDatagram* datagram, ConstSlice<u8> buffer) noexcept {
-    if (!datagram->open || datagram->send_pending)
-        return fail(NetworkError::invalid_argument);
+    if (!datagram->open || datagram->send_pending) return fail(NetworkError::invalid_argument);
     auto& send = datagram->send_operation;
     network_operation_initialize(&send, datagram, NetworkOperationKind::datagram_send, datagram->generation);
     send.buffer = {buffer.count, reinterpret_cast<char*>(const_cast<u8*>(buffer.data))};
@@ -70,8 +62,7 @@ NetworkResult network_datagram_send(NetworkDatagram* datagram, ConstSlice<u8> bu
                                 1, false);
 }
 void network_datagram_close(NetworkDatagram* datagram) noexcept {
-    if (!datagram->open)
-        return;
+    if (!datagram->open) return;
     closesocket(datagram->socket);
     datagram->socket = INVALID_SOCKET;
     datagram->open = false;

@@ -28,22 +28,16 @@ i32 map_errno(int error) noexcept;
 i32 map_result(long result) noexcept;
 void set_error(i32 error) noexcept;
 
-inline NetworkResult success() noexcept {
-    return NetworkResult{0, NetworkError::none};
-}
+inline NetworkResult success() noexcept { return NetworkResult{0, NetworkError::none}; }
 
 inline NetworkResult failure(NetworkError error, i32 native_error) noexcept {
     set_error(native_error);
     return NetworkResult{native_error, error};
 }
 
-inline int descriptor(u32 socket) noexcept {
-    return static_cast<int>(socket) - 1;
-}
+inline int descriptor(u32 socket) noexcept { return static_cast<int>(socket) - 1; }
 
-inline u32 token(int fd) noexcept {
-    return static_cast<u32>(fd) + 1;
-}
+inline u32 token(int fd) noexcept { return static_cast<u32>(fd) + 1; }
 
 // Queues the kernel request that `operation` stands for, built from its kind, its buffer, its transferred count and
 // its owner (a connection or datagram socket, or a file and its offset). The next poll hands it to the kernel.
@@ -60,6 +54,12 @@ void cancel_operation(NetworkLoop* loop, NetworkOperation* operation) noexcept;
 void complete(NetworkLoop* loop, NetworkOperation* operation, bool succeeded, u32 transferred, i32 native_error) noexcept;
 // The same from any thread (it goes through the post stack); the operation must not be touched afterwards.
 void post(NetworkLoop* loop, NetworkOperation* operation, bool succeeded, u32 transferred, i32 native_error) noexcept;
+
+#if defined(__ANDROID__)
+// Android's epoll loop (src/platform/net/android): puts a socket in the loop's epoll set for good (closing the descriptor
+// takes it out); 0 or a negated errno.
+long watch_socket(NetworkLoop* loop, int fd) noexcept;
+#endif
 
 // The error of a datagram socket's failed call: a refused connected UDP socket reports the ICMP error on the next
 // call, which Windows calls a connection reset.

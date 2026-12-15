@@ -23,19 +23,13 @@ int descriptor_of(const Socket& socket) noexcept {
     return static_cast<int>(socket.token & 0xffffffffu) - 1;
 }
 
-int watch_of(const Socket& socket) noexcept {
-    return static_cast<int>(socket.token >> 32) - 1;
-}
+int watch_of(const Socket& socket) noexcept { return static_cast<int>(socket.token >> 32) - 1; }
 
-Socket wrap(int fd) noexcept {
-    return Socket{static_cast<u64>(fd) + 1};
-}
+Socket wrap(int fd) noexcept { return Socket{static_cast<u64>(fd) + 1}; }
 
 SocketListenResult listen_failure(int fd, i32 native_error,
                                   SocketListenError error = SocketListenError::failed) noexcept {
-    if (fd >= 0) {
-        sys_close(fd);
-    }
+    if (fd >= 0) sys_close(fd);
     return SocketListenResult{error, native_error, 0};
 }
 
@@ -50,22 +44,16 @@ void rearm(const Socket& socket) noexcept {
 
 } // namespace
 
-i32 socket_startup() noexcept {
-    return 0;
-}
+i32 socket_startup() noexcept { return 0; }
 
 SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 port_count, i32 backlog) noexcept {
     *listener = {};
     const long opened = sys_socket(kAfInet, kSockStream | kSockNonBlock | kSockCloseOnExec, 0);
-    if (syscall_failed(opened)) {
-        return listen_failure(-1, map_result(opened));
-    }
+    if (syscall_failed(opened)) return listen_failure(-1, map_result(opened));
     const int fd = static_cast<int>(opened);
     const int reuse = 1;
     const long option = sys_setsockopt(fd, kSolSocket, kSocketReuseAddress, &reuse, sizeof(reuse));
-    if (syscall_failed(option)) {
-        return listen_failure(fd, map_result(option));
-    }
+    if (syscall_failed(option)) return listen_failure(fd, map_result(option));
     SockAddrIn address{};
     address.family = kAfInet;
     copy_bytes(address.address, kLoopbackAddress, 4);
@@ -75,30 +63,18 @@ SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 
         address.port = byte_swap(static_cast<u16>(first_port + offset));
         const long result = sys_bind(fd, &address, sizeof(address));
         bound = !syscall_failed(result);
-        if (bound) {
-            break;
-        }
+        if (bound) break;
         const i32 error = map_result(result);
-        if (!port_count || (error != WSAEADDRINUSE && error != WSAEACCES)) {
-            return listen_failure(fd, error);
-        }
+        if (!port_count || (error != WSAEADDRINUSE && error != WSAEACCES)) return listen_failure(fd, error);
     }
-    if (!bound) {
-        return listen_failure(fd, WSAEADDRINUSE, SocketListenError::ports_busy);
-    }
+    if (!bound) return listen_failure(fd, WSAEADDRINUSE, SocketListenError::ports_busy);
     u32 address_bytes = sizeof(address);
     const long named = sys_getsockname(fd, &address, &address_bytes);
-    if (syscall_failed(named)) {
-        return listen_failure(fd, map_result(named));
-    }
+    if (syscall_failed(named)) return listen_failure(fd, map_result(named));
     const u16 port = byte_swap(address.port);
-    if (address_bytes != sizeof(address) || port < 1024) {
-        return listen_failure(fd, WSAEINVAL);
-    }
+    if (address_bytes != sizeof(address) || port < 1024) return listen_failure(fd, WSAEINVAL);
     const long listening = sys_listen(fd, backlog);
-    if (syscall_failed(listening)) {
-        return listen_failure(fd, map_result(listening));
-    }
+    if (syscall_failed(listening)) return listen_failure(fd, map_result(listening));
     *listener = wrap(fd);
     return SocketListenResult{SocketListenError::none, 0, port};
 }
@@ -144,9 +120,7 @@ i32 socket_receive(const Socket& socket, void* data, u32 bytes) noexcept {
         return -1;
     }
     // A buffer filled to the brim may have left more behind.
-    if (static_cast<u32>(result) == bytes) {
-        rearm(socket);
-    }
+    if (static_cast<u32>(result) == bytes) rearm(socket);
     return static_cast<i32>(result);
 }
 
@@ -155,9 +129,7 @@ void socket_shutdown_send(const Socket& socket) noexcept {
 }
 
 void socket_close(Socket* socket) noexcept {
-    if (socket_valid(*socket)) {
-        sys_close(descriptor_of(*socket));
-    }
+    if (socket_valid(*socket)) sys_close(descriptor_of(*socket));
     *socket = {};
 }
 
@@ -195,15 +167,9 @@ bool socket_watch_poll(SocketWatch* watch, const Socket&, u32* events) noexcept 
     // Readability is both a read and, on a listener, an accept: the caller acts on the events it asked for.
     for (long index = 0; index < count; ++index) {
         const u32 raised = reported[index].events;
-        if (raised & kEpollIn) {
-            *events |= kSocketRead | kSocketAccept;
-        }
-        if (raised & kEpollOut) {
-            *events |= kSocketWrite;
-        }
-        if (raised & (kEpollReadHangUp | kEpollHangUp | kEpollError)) {
-            *events |= kSocketClose;
-        }
+        if (raised & kEpollIn) *events |= kSocketRead | kSocketAccept;
+        if (raised & kEpollOut) *events |= kSocketWrite;
+        if (raised & (kEpollReadHangUp | kEpollHangUp | kEpollError)) *events |= kSocketClose;
     }
     return true;
 }
