@@ -10,8 +10,7 @@ namespace {
 // decoders cannot take; null without a source, for an oversized one or without memory.
 State* open_movie(H264GpuDecoder* probe, ConstSlice<u8> encoded, Mp4SourceAvailability availability,
                   Mp4FragmentSource* fragmented, usize* allocation) noexcept {
-    if (!encoded.data || !encoded.count)
-        return nullptr;
+    if (!encoded.data || !encoded.count) return nullptr;
     h264_gpu_decoder_release(probe);
     // A progressive source is borrowed in place; its owner outlives release.
     const bool borrowed = availability.available != nullptr;
@@ -54,8 +53,7 @@ State* open_movie(H264GpuDecoder* probe, ConstSlice<u8> encoded, Mp4SourceAvaila
                                  s->demux.sar_width ? s->demux.sar_width : picture.sar_width,
                                  s->demux.sar_height ? s->demux.sar_height : picture.sar_height),
             s->demux.rotation);
-        if (!s->display.width)
-            probe->parse_error = H264Error::unsupported;
+        if (!s->display.width) probe->parse_error = H264Error::unsupported;
     }
     if (probe->parse_error == H264Error::none &&
         (!gpu_video_frame_visible_valid(s->picture.sps.width, s->picture.sps.height) ||
@@ -65,11 +63,59 @@ State* open_movie(H264GpuDecoder* probe, ConstSlice<u8> encoded, Mp4SourceAvaila
     return s;
 }
 
+// Each system's decoder over open_movie: the fragment source is null for an MP4 file.
+bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device,
+                        Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept;
+
 } // namespace
 
+bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device,
+                                 Mp4SourceAvailability availability) noexcept {
+    return initialize_decoder(probe, encoded, device, availability, nullptr);
+}
+
+// A fragment source starts a decoder when it is a valid video source at its initial packet; decoder->demux_error
+// says why the source refused that packet.
+bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source,
+                                            GpuDevice* device) noexcept {
+    if (!mp4_fragment_source_valid(*source) || source->track.audio || source->ended || source->segment.index ||
+        (source->loaded && source->fragment.index))
+        return false;
+    Mp4AccessUnit first{};
+    if (const auto error = mp4_fragment_source_unit(source, &first); error != Mp4DemuxError::none) {
+        decoder->demux_error = error;
+        return false;
+    }
+    const auto availability = source->segments ? Mp4SourceAvailability{h264_fragment_bytes_available, source}
+                                               : progressive_source_reader(source->source, source->reader);
+    return initialize_decoder(decoder, mp4_fragment_source_bytes(*source), device, availability, source);
+}
+
+// A fragment source reports its live horizon and the first presentation recorded at initialization.
 H264GpuMovie h264_gpu_decoder_movie(const H264GpuDecoder& decoder) noexcept {
     const auto* s = static_cast<const State*>(decoder.state);
-    return s ? h264_gpu_movie(s->demux, s->fragmented, s->first_presentation) : H264GpuMovie{};
+    if (!s || !s->demux.ready) return {};
+    const auto& demux = s->demux;
+    H264GpuMovie movie{demux.duration_us, demux.sample_count, demux.has_edit_list};
+    if (const auto* fragmented = s->fragmented) {
+        if (const auto* store = fragmented->segments; store && store->live) {
+            if (!mp4_fragment_source_duration(*fragmented, &movie.duration_us)) return {};
+            movie.live = true;
+            movie.duration_complete = store->ended && store->received_count == store->count;
+        }
+        movie.first_presentation_time_us = s->first_presentation;
+        movie.first_presentation_valid = true;
+        return movie;
+    }
+    Mp4Demuxer first;
+    copy_value(&first, demux);
+    mp4_demux_reset(&first);
+    const auto unit = mp4_demux_next(&first);
+    if (unit.ok()) {
+        movie.first_presentation_time_us = unit.presentation_time_us_signed;
+        movie.first_presentation_valid = true;
+    }
+    return movie;
 }
 
 ConstSlice<u8> h264_gpu_decoder_source(const H264GpuDecoder& decoder) noexcept {
@@ -78,31 +124,25 @@ ConstSlice<u8> h264_gpu_decoder_source(const H264GpuDecoder& decoder) noexcept {
 }
 
 bool h264_gpu_decoder_acknowledge_frame(H264GpuDecoder* decoder) noexcept {
-    if (!decoder->state)
-        return false;
+    if (!decoder->state) return false;
     auto* s = static_cast<State*>(decoder->state);
-    if (!s->demux.ready)
-        return false;
+    if (!s->demux.ready) return false;
     s->output.leased = 255;
     return true;
 }
 
 Mp4DemuxError h264_gpu_decoder_seek(H264GpuDecoder* decoder, i64 target, Mp4SeekPoint* point) noexcept {
-    if (!decoder->state)
-        return Mp4DemuxError::invalid_input;
+    if (!decoder->state) return Mp4DemuxError::invalid_input;
     auto* s = static_cast<State*>(decoder->state);
-    if (!s->demux.ready || s->output.leased != 255)
-        return Mp4DemuxError::invalid_input;
+    if (!s->demux.ready || s->output.leased != 255) return Mp4DemuxError::invalid_input;
     Mp4Demuxer next;
     copy_value(&next, s->demux);
     Mp4SeekPoint selected{};
     const auto result = s->fragmented
                             ? h264_fragment_seek(*s->fragmented, &s->seek, s->picture, target, &selected, false)
                             : mp4_demux_seek_sync(&next, target, &selected);
-    if (result != Mp4DemuxError::none)
-        return result;
-    if (s->fragmented)
-        next.sample_index = selected.sample_index;
+    if (result != Mp4DemuxError::none) return result;
+    if (s->fragmented) next.sample_index = selected.sample_index;
     copy_value(&s->demux, next);
     reset_decoding(s);
     decoder->status = S_OK;
@@ -113,14 +153,12 @@ Mp4DemuxError h264_gpu_decoder_seek(H264GpuDecoder* decoder, i64 target, Mp4Seek
 }
 
 bool h264_gpu_decoder_rewind(H264GpuDecoder* decoder) noexcept {
-    if (!decoder->state)
-        return false;
+    if (!decoder->state) return false;
     auto* s = static_cast<State*>(decoder->state);
     if (s->fragmented) {
         Mp4SeekPoint point{};
         decoder->demux_error = h264_fragment_seek(*s->fragmented, &s->seek, s->picture, 0, &point, true);
-        if (decoder->demux_error != Mp4DemuxError::none)
-            return false;
+        if (decoder->demux_error != Mp4DemuxError::none) return false;
         s->demux.sample_index = 0;
         reset_decoding(s);
         return true;
@@ -128,21 +166,17 @@ bool h264_gpu_decoder_rewind(H264GpuDecoder* decoder) noexcept {
     Mp4Demuxer next;
     copy_value(&next, s->demux);
     mp4_demux_reset(&next);
-    if (!next.ready)
-        return false;
+    if (!next.ready) return false;
     copy_value(&s->demux, next);
     reset_decoding(s);
     return true;
 }
 
 bool h264_gpu_decoder_seek_start(H264GpuDecoder* decoder) noexcept {
-    if (!decoder->state)
-        return false;
+    if (!decoder->state) return false;
     const auto* s = static_cast<const State*>(decoder->state);
-    if (!s->demux.ready || s->output.leased != 255)
-        return false;
-    if (!h264_gpu_decoder_rewind(decoder))
-        return false;
+    if (!s->demux.ready || s->output.leased != 255) return false;
+    if (!h264_gpu_decoder_rewind(decoder)) return false;
     decoder->status = S_OK;
     decoder->parse_error = H264Error::none;
     return true;

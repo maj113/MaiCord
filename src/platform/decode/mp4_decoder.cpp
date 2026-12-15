@@ -19,8 +19,7 @@ bool mp4_decoder_initialize_fragmented(Mp4Decoder* decoder, Mp4FragmentSource* s
 bool mp4_decoder_initialize(Mp4Decoder* decoder, ConstSlice<u8> encoded, u16 requested_width,
                             u16 requested_height, GpuDevice* video_device,
                             Mp4SourceAvailability availability) noexcept {
-    if (!decoder)
-        return false;
+    if (!decoder) return false;
     mp4_decoder_release(decoder);
     // Bound an unreadable oversize source before walking any box metadata.
     if (encoded.count >
@@ -50,9 +49,7 @@ H264GpuMovie mp4_decoder_movie(const Mp4Decoder& decoder) noexcept {
                                          : h264_gpu_decoder_movie(decoder.native))
                          : H264GpuMovie{};
 }
-bool mp4_decoder_busy(const Mp4Decoder& decoder) noexcept {
-    return h264_gpu_decoder_busy(decoder.native);
-}
+bool mp4_decoder_busy(const Mp4Decoder& decoder) noexcept { return h264_gpu_decoder_busy(decoder.native); }
 bool mp4_decoder_wait(Mp4Decoder* decoder, u32 timeout_ms) noexcept {
     return decoder && (decoder->hevc ? hevc_gpu_decoder_wait(&decoder->native, timeout_ms)
                                      : h264_gpu_decoder_wait(&decoder->native, timeout_ms));
@@ -66,12 +63,10 @@ bool mp4_decoder_acknowledge_frame(Mp4Decoder* decoder) noexcept {
     return true;
 }
 Mp4DemuxError mp4_decoder_seek(Mp4Decoder* decoder, i64 target, Mp4SeekPoint* point) noexcept {
-    if (!decoder || !decoder->ready || !point)
-        return Mp4DemuxError::invalid_input;
+    if (!decoder || !decoder->ready || !point) return Mp4DemuxError::invalid_input;
     const auto result = decoder->hevc ? hevc_gpu_decoder_seek(&decoder->native, target, point)
                                       : h264_gpu_decoder_seek(&decoder->native, target, point);
-    if (result == Mp4DemuxError::none)
-        decoder->gpu = nullptr;
+    if (result == Mp4DemuxError::none) decoder->gpu = nullptr;
     return result;
 }
 bool mp4_decoder_seek_start(Mp4Decoder* decoder) noexcept {
@@ -85,20 +80,17 @@ bool mp4_decoder_seek_start(Mp4Decoder* decoder) noexcept {
 Mp4DecodedFrame mp4_decoder_read_selected(Mp4Decoder* decoder) noexcept {
     Mp4DecodedFrame frame{};
     frame.error = Mp4DecodeError::invalid_input;
-    if (!decoder || !decoder->ready || decoder->gpu)
-        return frame;
+    if (!decoder || !decoder->ready || decoder->gpu) return frame;
     frame = decoder->hevc ? hevc_gpu_decoder_read(&decoder->native, 4)
                           : h264_gpu_decoder_read(&decoder->native, 4);
-    if (frame.ok())
-        decoder->gpu = frame.gpu;
+    if (frame.ok()) decoder->gpu = frame.gpu;
     return frame;
 }
 
 Mp4DecodedFrame mp4_decoder_read(Mp4Decoder* decoder, bool loop_at_end) noexcept {
     Mp4DecodedFrame frame{};
     frame.error = Mp4DecodeError::invalid_input;
-    if (!decoder || !decoder->ready)
-        return frame;
+    if (!decoder || !decoder->ready) return frame;
     // Generic reads retain their existing implicit lease handoff. Selected
     // playback uses read_selected and its explicit renderer acknowledgement.
     if (decoder->fragmented && decoder->gpu && !mp4_decoder_acknowledge_frame(decoder)) return frame;
@@ -112,10 +104,8 @@ Mp4DecodedFrame mp4_decoder_read(Mp4Decoder* decoder, bool loop_at_end) noexcept
             for (u32 attempt = 0; attempt < 4; ++attempt) {
                 frame = decoder->hevc ? hevc_gpu_decoder_read(&decoder->native)
                                       : h264_gpu_decoder_read(&decoder->native, decoder->fragmented ? 4u : 0u);
-                if (frame.ok())
-                    break;
-                if (!mp4_decoder_busy(*decoder) || attempt == 3 || !mp4_decoder_wait(decoder, 16))
-                    break;
+                if (frame.ok()) break;
+                if (!mp4_decoder_busy(*decoder) || attempt == 3 || !mp4_decoder_wait(decoder, 16)) break;
             }
         }
         if (frame.ok()) {
@@ -163,12 +153,9 @@ Mp4DecodedFrame mp4_decoder_read(Mp4Decoder* decoder, bool loop_at_end) noexcept
 }
 
 void mp4_decoder_release(Mp4Decoder* decoder) noexcept {
-    if (!decoder)
-        return;
-    if (decoder->hevc)
-        hevc_gpu_decoder_release(&decoder->native);
-    else
-        h264_gpu_decoder_release(&decoder->native);
+    if (!decoder) return;
+    if (decoder->hevc) hevc_gpu_decoder_release(&decoder->native);
+    else h264_gpu_decoder_release(&decoder->native);
     reset_value(decoder);
 }
 } // namespace maicord

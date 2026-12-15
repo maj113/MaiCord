@@ -21,15 +21,13 @@ bool has_entrypoint(const Driver& d, i32 profile, i32 entrypoint) noexcept {
         d.api.vaQueryConfigEntrypoints(d.display, profile, entrypoints, &count) != kStatusSuccess)
         return false;
     for (i32 i = 0; i < count && i < 64; ++i)
-        if (entrypoints[i] == entrypoint)
-            return true;
+        if (entrypoints[i] == entrypoint) return true;
     return false;
 }
 
 void close_objects(const DrmPrimeDescriptor& descriptor) noexcept {
     for (u32 i = 0; i < descriptor.num_objects && i < 4; ++i)
-        if (descriptor.objects[i].fd >= 0)
-            sys_close(descriptor.objects[i].fd);
+        if (descriptor.objects[i].fd >= 0) sys_close(descriptor.objects[i].fd);
 }
 
 namespace {
@@ -39,18 +37,11 @@ SharedLibrary g_libva, g_libva_drm;
 Driver g_driver;
 volatile LONG g_state; // 0 not tried, 1 opening, 2 open, 3 unavailable
 
-void note(const char* message) noexcept {
-    log_write(LogLevel::info, "video", message);
-}
+void note(const char* message) noexcept { log_write(LogLevel::info, "video", message); }
 
 bool env_is(const char* name, const char* value) noexcept {
     const char* have = environment_get(name);
-    if (!have)
-        return false;
-    u32 i = 0;
-    while (have[i] && have[i] == value[i])
-        ++i;
-    return have[i] == value[i];
+    return have && c_string_equal(have, value);
 }
 // The function tables as data, in the order of the Api's members: each name NUL terminated.
 #define MAICORD_VA_NAME(ret, name, args) #name "\0"
@@ -84,11 +75,9 @@ bool load_libraries(Api* api) noexcept {
     return complete;
 }
 
-// Opens `path` and a VA display on it.
 bool open_node(Driver* d, const char* path) noexcept {
     const long fd = sys_open(path, kOpenReadWrite | kOpenCloseOnExec);
-    if (fd < 0)
-        return false;
+    if (fd < 0) return false;
     Display display = d->api.vaGetDisplayDRM(static_cast<i32>(fd));
     i32 major = 0, minor = 0;
     if (!display || d->api.vaInitialize(display, &major, &minor) != kStatusSuccess) {
@@ -101,10 +90,8 @@ bool open_node(Driver* d, const char* path) noexcept {
 }
 
 void close_node(Driver* d) noexcept {
-    if (d->display)
-        d->api.vaTerminate(d->display);
-    if (d->descriptor >= 0)
-        sys_close(d->descriptor);
+    if (d->display) d->api.vaTerminate(d->display);
+    if (d->descriptor >= 0) sys_close(d->descriptor);
     d->display = nullptr;
     d->descriptor = -1;
 }
@@ -112,18 +99,15 @@ void close_node(Driver* d) noexcept {
 bool open_display(Driver* d, GpuDevice* gpu) noexcept {
     char node[96];
     const char* forced = environment_get("MAICORD_VAAPI_DEVICE");
-    if (forced && *forced)
-        return open_node(d, forced);
-    if (gpu && gpu_dmabuf_render_node(gpu, node, sizeof(node)) && open_node(d, node))
-        return true;
+    if (forced && *forced) return open_node(d, forced);
+    if (gpu && gpu_dmabuf_render_node(gpu, node, sizeof(node)) && open_node(d, node)) return true;
     // No node from EGL (a driver without the extension): the first render node a display initializes on.
     char path[] = "/dev/dri/renderD128";
     for (u32 index = 128; index < 192; ++index) {
         path[16] = static_cast<char>('0' + index / 100);
         path[17] = static_cast<char>('0' + index / 10 % 10);
         path[18] = static_cast<char>('0' + index % 10);
-        if (open_node(d, path))
-            return true;
+        if (open_node(d, path)) return true;
     }
     return false;
 }
@@ -135,8 +119,7 @@ constexpr i32 kCandidates[kCodecs][kProfileCandidates]{{kProfileH264High, kProfi
 // What the driver says about one profile's VLD decoder; false when it cannot take 8-bit 4:2:0 streams in normal slice
 // mode. `ten_bit` is whether its surfaces may be 10-bit 4:2:0 too.
 bool profile_usable(const Driver& d, i32 profile, u32* max_width, u32* max_height, bool* ten_bit) noexcept {
-    if (!has_entrypoint(d, profile, kEntrypointVld))
-        return false;
+    if (!has_entrypoint(d, profile, kEntrypointVld)) return false;
     ConfigAttrib attributes[4]{{kConfigAttribRtFormat, 0},
                                {kConfigAttribDecSliceMode, 0},
                                {kConfigAttribMaxPictureWidth, 0},
@@ -174,8 +157,7 @@ bool create_surfaces(const Driver& d, u32 width, u32 height, bool ten_bit, Surfa
 }
 
 bool wait_for(const Driver* d, SurfaceId surface) noexcept {
-    if (!d->timed_sync)
-        return d->api.vaSyncSurface(d->display, surface) == kStatusSuccess;
+    if (!d->timed_sync) return d->api.vaSyncSurface(d->display, surface) == kStatusSuccess;
     const Status status = d->api.vaSyncSurface2(d->display, surface, kSyncTimeoutNanoseconds);
     if (status == kStatusTimedOut)
         log_u64(LogLevel::warning, "video", "vaapi_sync_timeout_ms", kSyncTimeoutNanoseconds / 1'000'000);
@@ -201,8 +183,7 @@ bool import_planes(GpuDevice* gpu, const ExportLayout& layout, ExportedPicture* 
     const bool ok =
         gpu_ok(gpu_video_plane_import(gpu, layout.plane[0], &picture->luma_texture, &picture->luma_view)) &&
         gpu_ok(gpu_video_plane_import(gpu, layout.plane[1], &picture->chroma_texture, &picture->chroma_view));
-    if (!ok)
-        release_picture(picture);
+    if (!ok) release_picture(picture);
     return ok;
 }
 
@@ -229,8 +210,7 @@ bool export_works(Driver* d, GpuDevice* gpu, i32 profile, bool ten_bit) noexcept
             release_picture(&picture);
         }
         close_objects(descriptor);
-        if (ok && !ten_bit)
-            d->timed_sync = d->api.vaSyncSurface2(d->display, surface, 0) == kStatusSuccess;
+        if (ok && !ten_bit) d->timed_sync = d->api.vaSyncSurface2(d->display, surface, 0) == kStatusSuccess;
         d->api.vaDestroySurfaces(d->display, &surface, 1);
     }
     d->api.vaDestroyConfig(d->display, config);
@@ -240,24 +220,20 @@ bool export_works(Driver* d, GpuDevice* gpu, i32 profile, bool ten_bit) noexcept
 void probe(Driver* d, GpuDevice* gpu) noexcept {
     d->codecs = d->ten_bit = 0;
     const char* vendor = d->api.vaQueryVendorString(d->display);
-    if (vendor)
-        note(vendor);
+    if (vendor) note(vendor);
     d->stable_exports = exports_are_stable(vendor);
     const i32 capacity = d->api.vaMaxNumProfiles(d->display);
-    if (capacity <= 0 || capacity > 128)
-        return;
+    if (capacity <= 0 || capacity > 128) return;
     i32 profiles[128];
     i32 count = 0;
-    if (d->api.vaQueryConfigProfiles(d->display, profiles, &count) != kStatusSuccess)
-        return;
+    if (d->api.vaQueryConfigProfiles(d->display, profiles, &count) != kStatusSuccess) return;
     i32 exported_profile = 0;
     bool av1_ten_bit = false;
     for (usize codec = 0; codec < kCodecs; ++codec) {
         u32 found = 0;
         for (const i32 candidate : kCandidates[codec]) {
             bool listed = false;
-            for (i32 i = 0; i < count && i < 128; ++i)
-                listed = listed || profiles[i] == candidate;
+            for (i32 i = 0; i < count && i < 128; ++i) listed = listed || profiles[i] == candidate;
             u32 width = 0, height = 0;
             bool ten_bit = false;
             if (!candidate || !listed || !profile_usable(*d, candidate, &width, &height, &ten_bit))
@@ -265,12 +241,10 @@ void probe(Driver* d, GpuDevice* gpu) noexcept {
             d->profiles[codec][found++] = candidate;
             d->max_width[codec] = width;
             d->max_height[codec] = height;
-            if (!exported_profile)
-                exported_profile = candidate;
+            if (!exported_profile) exported_profile = candidate;
             av1_ten_bit = av1_ten_bit || (candidate == kProfileAv1Profile0 && ten_bit);
         }
-        if (found)
-            d->codecs |= 1u << codec;
+        if (found) d->codecs |= 1u << codec;
     }
     // One real surface proves the export path for every codec of this driver.
     if (d->codecs && !export_works(d, gpu, exported_profile, false)) {
@@ -301,8 +275,7 @@ bool export_layout(const DrmPrimeDescriptor& d, ExportLayout* layout) noexcept {
             !layer.pitch[0])
             return false;
         const auto& object = d.objects[layer.object_index[0]];
-        if (object.fd < 0)
-            return false;
+        if (object.fd < 0) return false;
         GpuDmabufPlane plane{object.fd,
                              expected,
                              i == 0 ? d.width : (d.width + 1) / 2,
@@ -341,10 +314,8 @@ bool inode_of(i32 fd, u64* inode) noexcept {
 bool contains(const char* text, const char* word) noexcept {
     for (u32 at = 0; text[at]; ++at) {
         u32 i = 0;
-        while (word[i] && text[at + i] == word[i])
-            ++i;
-        if (!word[i])
-            return true;
+        while (word[i] && text[at + i] == word[i]) ++i;
+        if (!word[i]) return true;
     }
     return false;
 }
@@ -383,16 +354,13 @@ bool same_export(const ExportIdentity& a, const ExportIdentity& b) noexcept {
 const Driver* driver(GpuDevice* gpu) noexcept {
     for (;;) {
         switch (ReadAcquire(&g_state)) {
-        case 2:
-            return &g_driver;
-        case 3:
-            return nullptr;
+        case 2: return &g_driver;
+        case 3: return nullptr;
         case 1:
             thread_sleep(1);
             continue;
         default:
-            if (InterlockedCompareExchange(&g_state, 1, 0) != 0)
-                continue;
+            if (InterlockedCompareExchange(&g_state, 1, 0) != 0) continue;
             bool open = false;
             if (env_is("MAICORD_VAAPI", "off")) {
                 note("MAICORD_VAAPI=off: no hardware video decode");
@@ -433,24 +401,20 @@ i32 h264_profile_for(const Driver& d, u8 profile_idc) noexcept {
     const u32 first = profile_idc == 66 ? 0 : profile_idc == 77 ? 1 : 2;
     for (u32 i = first; i < 3; ++i)
         for (const i32 have : d.profiles[0])
-            if (have == order[i])
-                return order[i];
+            if (have == order[i]) return order[i];
     return 0;
 }
 
 Session* session_create(const Driver* d, i32 profile, u32 width, u32 height, u32 count, bool ten_bit) noexcept {
-    if (!d || !count || count > kSurfaceLimit || !width || !height)
-        return nullptr;
+    if (!d || !count || count > kSurfaceLimit || !width || !height) return nullptr;
     auto* session = commit_pages<Session>();
-    if (!session)
-        return nullptr;
+    if (!session) return nullptr;
     session->driver = d;
     ConfigAttrib attribute{kConfigAttribRtFormat, ten_bit ? kRtFormatYuv420_10 : kRtFormatYuv420};
     session->config = session->context = kInvalidId;
     bool ok = d->api.vaCreateConfig(d->display, profile, kEntrypointVld, &attribute, 1, &session->config) ==
               kStatusSuccess;
-    if (ok)
-        ok = create_surfaces(*d, width, height, ten_bit, session->surface, count);
+    if (ok) ok = create_surfaces(*d, width, height, ten_bit, session->surface, count);
     if (ok) {
         session->count = count;
         ok = d->api.vaCreateContext(d->display, session->config, static_cast<i32>(width), static_cast<i32>(height),
@@ -465,22 +429,17 @@ Session* session_create(const Driver* d, i32 profile, u32 width, u32 height, u32
 }
 
 void session_destroy(Session* session) noexcept {
-    if (!session)
-        return;
+    if (!session) return;
     const Driver* d = session->driver;
     // A picture that was never waited for may still be decoding into its surface: destroying it then is the driver's
     // to survive, and not every driver does quietly.
-    if (session->unsynced)
-        wait_for(d, session->target);
+    if (session->unsynced) wait_for(d, session->target);
     for (KeptExport& kept : session->kept)
-        if (kept.valid)
-            release_picture(&kept.planes);
-    if (session->context != kInvalidId)
-        d->api.vaDestroyContext(d->display, session->context);
+        if (kept.valid) release_picture(&kept.planes);
+    if (session->context != kInvalidId) d->api.vaDestroyContext(d->display, session->context);
     if (session->count)
         d->api.vaDestroySurfaces(d->display, session->surface, static_cast<i32>(session->count));
-    if (session->config != kInvalidId)
-        d->api.vaDestroyConfig(d->display, session->config);
+    if (session->config != kInvalidId) d->api.vaDestroyConfig(d->display, session->config);
     pages_release(session, sizeof(Session));
 }
 
@@ -497,8 +456,7 @@ BufferId make_buffer(Session* s, i32 type, const void* data, u32 bytes) noexcept
 }
 
 bool flush_slices(Session* s) noexcept {
-    if (!s->pending_count)
-        return true;
+    if (!s->pending_count) return true;
     const bool ok = s->driver->api.vaRenderPicture(s->driver->display, s->context, s->pending,
                                                    static_cast<i32>(s->pending_count)) == kStatusSuccess;
     s->pending_count = 0;
@@ -508,8 +466,7 @@ bool flush_slices(Session* s) noexcept {
 } // namespace
 
 bool picture_begin(Session* s, u32 surface) noexcept {
-    if (!s || surface >= s->count)
-        return false;
+    if (!s || surface >= s->count) return false;
     s->created_count = 0;
     s->pending_count = 0;
     s->failed = false;
@@ -520,8 +477,7 @@ bool picture_begin(Session* s, u32 surface) noexcept {
 }
 
 bool picture_buffer(Session* s, i32 type, const void* data, u32 bytes) noexcept {
-    if (!s->open || s->failed)
-        return false;
+    if (!s->open || s->failed) return false;
     BufferId id = make_buffer(s, type, data, bytes);
     if (id == kInvalidId || s->driver->api.vaRenderPicture(s->driver->display, s->context, &id, 1) != kStatusSuccess)
         s->failed = true;
@@ -531,8 +487,7 @@ bool picture_buffer(Session* s, i32 type, const void* data, u32 bytes) noexcept 
 namespace {
 
 bool pend(Session* s, i32 type, const void* data, u32 bytes) noexcept {
-    if (!s->open || s->failed)
-        return false;
+    if (!s->open || s->failed) return false;
     // A slice's parameter and data buffers go out in the same vaRenderPicture: flush only before a parameter buffer.
     if (type == kSliceParameterBuffer && s->pending_count + 2 > sizeof(s->pending) / sizeof(s->pending[0]) && !flush_slices(s)) {
         s->failed = true;
@@ -558,14 +513,12 @@ bool picture_slice_data(Session* s, const void* data, u32 bytes) noexcept {
 }
 
 bool picture_end(Session* s) noexcept {
-    if (!s->open)
-        return false;
+    if (!s->open) return false;
     const Driver* d = s->driver;
     bool ok = !s->failed && flush_slices(s);
     // vaEndPicture must follow vaBeginPicture whether or not the buffers were accepted.
     ok = d->api.vaEndPicture(d->display, s->context) == kStatusSuccess && ok;
-    for (u32 i = 0; i < s->created_count; ++i)
-        d->api.vaDestroyBuffer(d->display, s->created[i]);
+    for (u32 i = 0; i < s->created_count; ++i) d->api.vaDestroyBuffer(d->display, s->created[i]);
     s->created_count = s->pending_count = 0;
     s->open = false;
     s->unsynced = ok;
@@ -573,17 +526,14 @@ bool picture_end(Session* s) noexcept {
 }
 
 bool session_sync(Session* s, u32 surface) noexcept {
-    if (!s || surface >= s->count)
-        return false;
-    if (s->unsynced && s->surface[surface] == s->target)
-        s->unsynced = false;
+    if (!s || surface >= s->count) return false;
+    if (s->unsynced && s->surface[surface] == s->target) s->unsynced = false;
     return wait_for(s->driver, s->surface[surface]);
 }
 
 bool export_picture(GpuDevice* gpu, Session* s, u32 surface, ExportedPicture* picture) noexcept {
     *picture = {};
-    if (!s || surface >= s->count || !session_sync(s, surface))
-        return false;
+    if (!s || surface >= s->count || !session_sync(s, surface)) return false;
     const Driver* d = s->driver;
     DrmPrimeDescriptor descriptor{};
     if (d->api.vaExportSurfaceHandle(d->display, s->surface[surface], kSurfaceMemoryTypeDrmPrime2,

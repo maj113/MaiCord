@@ -70,10 +70,8 @@ void initial_lists(const H264Sps& sps, const H264Slice& first, const H264Referen
     List& l0 = lists[0];
     if (!bipred) {
         sort_range(shorts, short_count, wrap, true);
-        for (u32 i = 0; i < short_count; ++i)
-            l0.entry[l0.count++] = shorts[i];
-        for (u32 i = 0; i < long_count; ++i)
-            l0.entry[l0.count++] = longs[i];
+        for (u32 i = 0; i < short_count; ++i) l0.entry[l0.count++] = shorts[i];
+        for (u32 i = 0; i < long_count; ++i) l0.entry[l0.count++] = longs[i];
         return;
     }
     u8 before[16], after[16];
@@ -83,14 +81,10 @@ void initial_lists(const H264Sps& sps, const H264Slice& first, const H264Referen
     sort_range(before, before_count, order_of, true);
     sort_range(after, after_count, order_of, false);
     List& l1 = lists[1];
-    for (u32 i = 0; i < before_count; ++i)
-        l0.entry[l0.count++] = before[i];
-    for (u32 i = 0; i < after_count; ++i)
-        l0.entry[l0.count++] = after[i];
-    for (u32 i = 0; i < after_count; ++i)
-        l1.entry[l1.count++] = after[i];
-    for (u32 i = 0; i < before_count; ++i)
-        l1.entry[l1.count++] = before[i];
+    for (u32 i = 0; i < before_count; ++i) l0.entry[l0.count++] = before[i];
+    for (u32 i = 0; i < after_count; ++i) l0.entry[l0.count++] = after[i];
+    for (u32 i = 0; i < after_count; ++i) l1.entry[l1.count++] = after[i];
+    for (u32 i = 0; i < before_count; ++i) l1.entry[l1.count++] = before[i];
     for (u32 i = 0; i < long_count; ++i) {
         l0.entry[l0.count++] = longs[i];
         l1.entry[l1.count++] = longs[i];
@@ -98,8 +92,7 @@ void initial_lists(const H264Sps& sps, const H264Slice& first, const H264Referen
     // More than one entry and the same order in both: the first two of list 1 swap.
     if (l1.count > 1 && l0.count == l1.count) {
         bool same = true;
-        for (u32 i = 0; i < l0.count; ++i)
-            same = same && l0.entry[i] == l1.entry[i];
+        for (u32 i = 0; i < l0.count; ++i) same = same && l0.entry[i] == l1.entry[i];
         if (same) {
             const u8 swap = l1.entry[0];
             l1.entry[0] = l1.entry[1];
@@ -114,24 +107,20 @@ bool apply_changes(const H264Sps& sps, const H264Slice& first, const H264Referen
                    const H264SliceDetail& detail, u32 list, u32 active, List* result) noexcept {
     const i32 modulus = 1 << sps.frame_num_bits;
     u8 working[34];
-    for (u32 i = 0; i <= active; ++i)
-        working[i] = i < result->count && i < active ? result->entry[i] : 255;
+    for (u32 i = 0; i <= active; ++i) working[i] = i < result->count && i < active ? result->entry[i] : 255;
     i32 prediction = first.frame_num;
     u32 index = 0;
     for (u32 c = 0; c < detail.change_count[list]; ++c) {
         const H264ListChange& change = detail.changes[list][c];
-        if (index >= active)
-            return false;
+        if (index >= active) return false;
         u8 picture = 255;
         i32 picture_number = 0;
         const bool is_long = change.operation == 2;
         if (!is_long) {
             const i32 difference = static_cast<i32>(change.value) + 1;
             i32 no_wrap = change.operation == 0 ? prediction - difference : prediction + difference;
-            if (change.operation == 0 && no_wrap < 0)
-                no_wrap += modulus;
-            if (change.operation == 1 && no_wrap >= modulus)
-                no_wrap -= modulus;
+            if (change.operation == 0 && no_wrap < 0) no_wrap += modulus;
+            if (change.operation == 1 && no_wrap >= modulus) no_wrap -= modulus;
             prediction = no_wrap;
             picture_number = no_wrap > first.frame_num ? no_wrap - modulus : no_wrap;
             for (u32 i = 0; i < dpb.count; ++i) {
@@ -139,8 +128,7 @@ bool apply_changes(const H264Sps& sps, const H264Slice& first, const H264Referen
                 const i32 wrapped = static_cast<i32>(reference.frame_num) > first.frame_num
                                         ? static_cast<i32>(reference.frame_num) - modulus
                                         : static_cast<i32>(reference.frame_num);
-                if (!reference.long_term() && wrapped == picture_number)
-                    picture = static_cast<u8>(i);
+                if (!reference.long_term() && wrapped == picture_number) picture = static_cast<u8>(i);
             }
         } else {
             picture_number = static_cast<i32>(change.value);
@@ -148,10 +136,8 @@ bool apply_changes(const H264Sps& sps, const H264Slice& first, const H264Referen
                 if (dpb.pictures[i].long_term() && dpb.pictures[i].long_term_index == change.value)
                     picture = static_cast<u8>(i);
         }
-        if (picture == 255)
-            return false;
-        for (u32 shift = active; shift > index; --shift)
-            working[shift] = working[shift - 1];
+        if (picture == 255) return false;
+        for (u32 shift = active; shift > index; --shift) working[shift] = working[shift - 1];
         working[index++] = picture;
         u32 kept = index;
         for (u32 i = index; i <= active; ++i) {
@@ -161,12 +147,10 @@ bool apply_changes(const H264Sps& sps, const H264Slice& first, const H264Referen
                                        : (static_cast<i32>(dpb.pictures[entry].frame_num) > first.frame_num
                                               ? static_cast<i32>(dpb.pictures[entry].frame_num) - modulus
                                               : static_cast<i32>(dpb.pictures[entry].frame_num)) == picture_number);
-            if (!same)
-                working[kept++] = entry;
+            if (!same) working[kept++] = entry;
         }
     }
-    for (u32 i = 0; i < active; ++i)
-        result->entry[i] = working[i];
+    for (u32 i = 0; i < active; ++i) result->entry[i] = working[i];
     result->count = active;
     return true;
 }
@@ -183,8 +167,7 @@ void h264_picture_parameters(const H264Sps& a, const H264Pps& b, const H264Slice
     p.curr_pic.flags = first.reference ? (first.long_term ? kPictureH264LongTermReference : kPictureH264ShortTermReference) : 0;
     p.curr_pic.top_field_order_cnt = order.top;
     p.curr_pic.bottom_field_order_cnt = order.bottom;
-    for (auto& entry : p.reference_frames)
-        entry = invalid_picture();
+    for (auto& entry : p.reference_frames) entry = invalid_picture();
     if (!first.idr)
         for (u32 i = 0; i < references.count; ++i)
             p.reference_frames[i] = reference_picture(references.pictures[i], surfaces);
@@ -247,10 +230,8 @@ bool h264_slice_parameters(const H264Sps& sps, const H264Slice& first,
     s.disable_deblocking_filter_idc = detail.disable_deblocking_filter_idc;
     s.slice_alpha_c0_offset_div2 = detail.alpha_c0_offset_div2;
     s.slice_beta_offset_div2 = detail.beta_offset_div2;
-    for (auto& entry : s.ref_pic_list0)
-        entry = invalid_picture();
-    for (auto& entry : s.ref_pic_list1)
-        entry = invalid_picture();
+    for (auto& entry : s.ref_pic_list0) entry = invalid_picture();
+    for (auto& entry : s.ref_pic_list1) entry = invalid_picture();
     if (detail.type != H264SliceType::i) {
         const bool bipred = detail.type == H264SliceType::b;
         List lists[2]{};

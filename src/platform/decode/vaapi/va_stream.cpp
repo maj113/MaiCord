@@ -19,9 +19,7 @@ using namespace vaapi;
 // Pictures the GPU decoder may fail in a row before the stream is handed to the software tier.
 constexpr u8 kFailuresBeforeFallback = 3;
 
-Session* session_of(GpuStream* stream) noexcept {
-    return static_cast<Session*>(stream->session);
-}
+Session* session_of(GpuStream* stream) noexcept { return static_cast<Session*>(stream->session); }
 
 void release_hardware(GpuStream* stream) noexcept {
     session_destroy(session_of(stream));
@@ -35,11 +33,9 @@ bool create_hardware(GpuStream* stream, i32 profile, u32 width, u32 height, u32 
                      u32 coded_height, bool ten_bit = false) noexcept {
     release_hardware(stream);
     const Driver* driver_ = driver(stream->device);
-    if (!driver_ || !profile)
-        return false;
+    if (!driver_ || !profile) return false;
     Session* session = session_create(driver_, profile, width, height, count, ten_bit);
-    if (!session)
-        return false;
+    if (!session) return false;
     stream->session = session;
     stream->surfaces.count = count;
     stream->surfaces.width = width;
@@ -52,14 +48,11 @@ bool create_hardware(GpuStream* stream, i32 profile, u32 width, u32 height, u32 
 // A picture the GPU decoder failed: a few in a row give the stream to the software tier (*unsupported).
 void hardware_failure(GpuStream* stream, bool* unsupported) noexcept {
     saturating_increment(stream->stats.gpu_failures);
-    if (++stream->hardware_failures >= kFailuresBeforeFallback)
-        *unsupported = true;
+    if (++stream->hardware_failures >= kFailuresBeforeFallback) *unsupported = true;
 }
 
 // Surfaces are allocated in 64-pixel units (the coding tree block); the picture keeps its coded size.
-u32 hevc_surface_extent(u32 coded) noexcept {
-    return (coded + 63u) & ~63u;
-}
+u32 hevc_surface_extent(u32 coded) noexcept { return (coded + 63u) & ~63u; }
 
 // Hardware decode here is 4:2:0: 8-bit into NV12, and 10-bit into P010 on a driver whose probe decoded and imported
 // one. The conversion shader reads a 10-bit picture's top 8 bits (to the nearest level) and applies the stream's matrix
@@ -93,8 +86,6 @@ bool stream_show(GpuStream* stream, u8 slot, u32 rtp_timestamp, bool keyframe, b
     stream_present(stream, slot, rtp_timestamp, keyframe);
     return true;
 }
-
-// ---- H.264 ------------------------------------------------------------------------------------------------------
 
 bool h264_gpu_stream_create(GpuStream* stream, const H264Sps& sps, u8 surfaces) noexcept {
     const Driver* d = driver(stream->device);
@@ -131,12 +122,9 @@ bool h264_gpu_stream_submit(GpuStream* stream, const H264StreamPicture& picture,
         }
         ok = picture_end(session) && ok;
     }
-    if (!ok)
-        hardware_failure(stream, &state.unsupported);
+    if (!ok) hardware_failure(stream, &state.unsupported);
     return ok;
 }
-
-// ---- HEVC -------------------------------------------------------------------------------------------------------
 
 bool hevc_gpu_stream_create(GpuStream* stream, const HevcSps& sps, u8 surfaces) noexcept {
     const Driver* d = driver(stream->device);
@@ -175,8 +163,7 @@ bool hevc_gpu_stream_submit(GpuStream* stream, const HevcStreamPicture& picture,
                          static_cast<u8>((nal[1] & 7u) - 1u)};
             SliceParameterHevc slice;
             ok = hevc_parse_slice_detail(unit, config, i ? &previous : nullptr, &detail) == HevcError::none;
-            if (!ok)
-                break;
+            if (!ok) break;
             hevc_slice_parameters(detail, references, i + 1 == picture.slice_count, nal.count, &slice);
             ok = picture_slice(session, &slice, sizeof(slice), nal.data, nal.count);
             previous = detail;
@@ -189,8 +176,6 @@ bool hevc_gpu_stream_submit(GpuStream* stream, const HevcStreamPicture& picture,
     }
     return ok;
 }
-
-// ---- AV1 --------------------------------------------------------------------------------------------------------
 
 bool av1_gpu_stream_decodable(const GpuStream& stream, const Av1SequenceHeader& sequence) noexcept {
     const Driver* d = driver(stream.device);
@@ -228,10 +213,8 @@ bool av1_gpu_stream_submit(GpuStream* stream, u8 surface, ConstSlice<u8> unit) n
         u32 start = state.tiles[0].offset, end = start;
         for (u32 i = 0; i < state.tile_count; ++i) {
             const Av1Tile& tile = state.tiles[i];
-            if (tile.offset < start)
-                start = tile.offset;
-            if (tile.offset + tile.size > end)
-                end = tile.offset + tile.size;
+            if (tile.offset < start) start = tile.offset;
+            if (tile.offset + tile.size > end) end = tile.offset + tile.size;
         }
         // One slice data buffer holds every tile; each parameter buffer names its tile's extent within it. The data
         // follows the first parameter buffer, as libva's own users submit it.
@@ -239,17 +222,13 @@ bool av1_gpu_stream_submit(GpuStream* stream, u8 surface, ConstSlice<u8> unit) n
             SliceParameterAv1 slice;
             av1_tile_parameters(state.tiles[i], state.tiles[i].offset - start, 0, state.tile_count - 1, &slice);
             ok = picture_slice_parameters(session, &slice, sizeof(slice));
-            if (ok && i == 0)
-                ok = picture_slice_data(session, unit.data + start, end - start);
+            if (ok && i == 0) ok = picture_slice_data(session, unit.data + start, end - start);
         }
         ok = picture_end(session) && ok;
     }
-    if (!ok)
-        hardware_failure(stream, &state.unsupported);
+    if (!ok) hardware_failure(stream, &state.unsupported);
     return ok;
 }
-
-// ---- The tier ---------------------------------------------------------------------------------------------------
 
 u32 hardware_probe_codecs(GpuDevice* device) noexcept {
     const Driver* d = driver(device);

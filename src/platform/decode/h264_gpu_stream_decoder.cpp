@@ -30,8 +30,7 @@ void h264_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_tim
                             bool resynchronize) noexcept {
     H264StreamState* state = &stream->h264.state;
     H264StreamPicture& picture = stream->h264.picture;
-    if (resynchronize)
-        h264_stream_reset(state);
+    if (resynchronize) h264_stream_reset(state);
 #if defined(_WIN32)
     if (stream->stats.device_lost) // Only DXVA reports a lost device.
         return;
@@ -39,20 +38,17 @@ void h264_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_tim
     auto scanner = h264_stream_scanner(bytes);
     for (;;) {
         const H264ScanStatus scanned = h264_stream_scan(&state->sets, &scanner, &picture);
-        if (scanned == H264ScanStatus::end)
-            break;
+        if (scanned == H264ScanStatus::end) break;
         if (scanned == H264ScanStatus::damaged || !intact) {
             ++state->damaged;
-            if (state->active && !state->waiting)
-                h264_stream_reset(state);
+            if (state->active && !state->waiting) h264_stream_reset(state);
             stream_request_keyframe(stream, state->unsupported);
             continue;
         }
         state->held = stream_held(*stream);
         H264StreamDecode decode;
         const H264StreamAction action = h264_stream_prepare(state, picture, &decode);
-        if (action == H264StreamAction::unsupported)
-            continue;
+        if (action == H264StreamAction::unsupported) continue;
         if (action != H264StreamAction::decode) {
             stream_request_keyframe(stream, state->unsupported);
             continue;
@@ -62,10 +58,7 @@ void h264_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_tim
             const bool created = h264_gpu_stream_create(stream, picture.sps, decode.surfaces_needed);
             h264_stream_set_surfaces(state, stream->surfaces.count);
             if (!created) {
-                if (state->unsupported)
-                    h264_stream_reset(state);
-                else
-                    h264_stream_reset(state);
+                h264_stream_reset(state);
                 continue;
             }
             saturating_increment(stream->stats.reinitializations);

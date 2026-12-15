@@ -1,4 +1,4 @@
-# Video decode on Linux
+# Video decode on Linux and Android
 
 The live stream decoder behind `gpu_stream_decoder.hpp` is shared: `gpu_stream_decoder.cpp` (queue, decode thread, hold
 rules) and the codec backends (`h264_gpu_stream_decoder.cpp`, `hevc_gpu_stream_decoder.cpp`, `av1_gpu_stream.cpp`) build
@@ -70,6 +70,49 @@ the tier; `MAICORD_VAAPI_DEVICE` names the render node. The render node is the o
 - **Failures**: a shown picture that decoded, exported and imported clears the failure streak; three in a row hand the
   stream to the software tier.
 
+## Android
+
+AMediaCodec (`android/`), chosen per codec at run time: a session is `AMediaCodec_createDecoderByType` of `video/avc`,
+`video/hevc` or `video/av01`, the platform's first decoder for the type, which media_codecs.xml orders hardware first.
+`codec_probe` creates one of each at the first call and keeps the answer: a decoder named `c2.android.*` or `OMX.google.*`
+is the platform's software one, and `video_capability.hpp` decides the offer as on Linux (HEVC only in hardware, a
+software-only codec offered last). VP9 has no decoder anywhere in MaiCord (embeds pick H.264), so none here.
+
+- **Output, no copy of a picture**: the decoder renders into an `AImageReader` (`AIMAGE_FORMAT_PRIVATE`, the decoder's own
+  layout, usage `GPU_SAMPLED_IMAGE`). Each picture output is released to the reader at once and taken as an image; its
+  `AHardwareBuffer` becomes a plane (`gpu_video_plane_import_hardware_buffer`: `eglGetNativeClientBufferANDROID`,
+  `EGL_NATIVE_BUFFER_ANDROID`), one `GL_TEXTURE_EXTERNAL_OES` texture that is the frame's texture and both its views. The
+  Android shader pack's `video_frame` is the shader's `EXTERNAL_IMAGE` form: it samples the external texture (the
+  driver converts YUV to RGB with the colour space the decoder gave the buffer) and does the crop, rotation and box
+  reduction as on the other systems. The CPU copies only the bitstream, into the decoder's input buffer.
+- **Buffers and slots**: decoder and reader circulate a fixed set of buffers, so a buffer's plane is made once and kept
+  by `AHardwareBuffer_getId` (24 at most); a new geometry drops the planes of the old buffers. A session keeps three
+  images (slots): the newest shown, one a reader holds (`gpu_stream_decoder_hold`) and the one arriving; a slot's image
+  goes back to the decoder only when a later picture takes the slot, behind the fence of the GPU's last read of it:
+  after each conversion of a picture the renderer makes an EGL native fence (`EGL_ANDROID_native_fence_sync`, flushed),
+  which the plane keeps, and the decoder hands its file descriptor back with the image (`AImage_deleteAsync`). A
+  driver without native fences gets an `EGL_KHR_fence_sync` fence that the decode thread waits for before the release.
+- **Live streams** (`android/stream.cpp` under the shared queue and thread): low-latency, real-time priority, a
+  nominal 1280x720 configuration the decoder adapts from. A unit waits for its picture up to 100 ms; a wait that ends
+  empty teaches the stream one more picture of decoder delay. Loss and refusals behave as on Linux; three failures in a
+  row give the stream up as unsupported.
+- **Movies** (`android/movie.cpp`, H.264 and HEVC Main under the shared demuxer and `../h264_movie_shared.inc`): the units
+  go in as Annex B with the avcC or hvcC parameter sets first after each start and seek, with their presentation times;
+  the decoder reorders, and a picture comes out with its unit's time and duration. HEVC movies play on every device
+  (the platform's software decoder where the hardware has none); a device without the decoder reports
+  `kVideoDecoderMissing`.
+- **Colour**: the GPU driver converts the buffer with the colour space the decoder gave it, which Android derives
+  from the whole VUI colour description (for the H.264 fixtures, matrix BT.709 with unspecified primaries, the
+  platform decoders say BT.601). Certified devices are held to it by CTS (`MediaVulkanGpuTest` decodes into
+  `AIMAGE_FORMAT_PRIVATE` images and checks the colours through the driver's suggested YCbCr conversion). The emulator
+  is not: under ANGLE on gfxstream (mc37) every picture comes out as BT.709 full range, so its colours are not the
+  device's.
+- **Tests**: `maicord_video_stream_software` and `maicord_mp4_decoder_linux` run on Android too
+  (`MaiCordVideoStreamTests`, `MaiCordMp4DecoderTests`). As the driver's conversion is the device's, each picture is
+  held to 40 dB under the closest standard conversion (BT.601 or BT.709, limited or full range) of the reference
+  decoder's picture; another picture of the fixtures stays below 27 dB. A test executable has no binder threads of its
+  own, which the decoders answer through: `tests/support/test_start_android.cpp` starts them.
+
 ## Tests
 
 `maicord_video_software` (exact against libavcodec), `maicord_video_stream_software` (decode, plane import, GLES conversion
@@ -79,8 +122,7 @@ call order, waits and timeouts, surface requests, movie samples; and, over real 
 `maicord_video_capability` (capability policy, dma-buf layouts, the EGL attribute list, export identity, driver stability,
 the plane pool), `maicord_video_dmabuf` (NV12 and P010 dumb buffers imported, converted and compared with the CPU, a rewrite
 of the buffer seen through the same planes, and the per-frame cost of importing again against keeping the images),
-`maicord_mp4_decoder_linux`, `maicord_account_video_playback`, `maicord_local_video_preview`, opt-in
-`maicord_video_playback_audio`. The dma-buf tests use the dumb buffers of `/dev/dri/card0` (`tests/support/dumb_dmabuf.hpp`:
+`maicord_mp4_decoder_linux`. The dma-buf tests use the dumb buffers of `/dev/dri/card0` (`tests/support/dumb_dmabuf.hpp`:
 vgem in a VM or WSL, writable by the `video` group) and skip without it or an EGL that imports. `python
 tools/check_video_abi.py` compares `include/maicord/platform/decode/vaapi/abi.hpp` and `software/abi.hpp` with libva-dev,
 libdav1d-dev and libopenh264-dev. The fixtures are libavcodec's encodes and decodes (libx264, libx265, libaom and the MP4

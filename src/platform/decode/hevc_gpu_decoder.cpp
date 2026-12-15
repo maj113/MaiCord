@@ -50,9 +50,7 @@ struct State {
     VideoDisplayExtent display;
 };
 static_assert(sizeof(State) <= 16384);
-H264Error mapped(HevcError error) noexcept {
-    return static_cast<H264Error>(static_cast<u8>(error));
-}
+H264Error mapped(HevcError error) noexcept { return static_cast<H264Error>(static_cast<u8>(error)); }
 #if defined(_WIN32)
 HRESULT submit(State& s, const Mp4AccessUnit& unit, const HevcPicture& picture,
                const HevcReferencePlan& plan, u8 surface) noexcept {
@@ -72,18 +70,15 @@ HRESULT submit(State& s, const Mp4AccessUnit& unit, const HevcPicture& picture,
                                            &q, sizeof(q), &buffers[1]);
         ++buffer_count;
     }
-    if (FAILED(result))
-        return result;
+    if (FAILED(result)) return result;
     UINT bit_capacity{};
     void* bit_data{};
     DXVA_Slice_HEVC_Short slices[kHevcMaximumSlices]; // Entries below slice_count are written before use.
     result = s.context->GetDecoderBuffer(s.decoder, D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, &bit_capacity, &bit_data);
-    if (FAILED(result))
-        return result;
+    if (FAILED(result)) return result;
     const u64 aligned = hevc_gpu_bitstream_extent(picture.bitstream_bytes);
     const u64 slice_bytes = u64{picture.slice_count} * sizeof(DXVA_Slice_HEVC_Short);
-    if (!bit_data || aligned > bit_capacity)
-        result = E_OUTOFMEMORY;
+    if (!bit_data || aligned > bit_capacity) result = E_OUTOFMEMORY;
     if (SUCCEEDED(result)) {
         // hevc_parse_picture made the spans from NAL units of unit (1 to kHevcMaximumSlices of them) and summed
         // bitstream_bytes from them.
@@ -107,18 +102,15 @@ HRESULT submit(State& s, const Mp4AccessUnit& unit, const HevcPicture& picture,
     // Release the compressed buffer before mapping the separate slice buffer.
     // Drivers may reuse upload memory between decoder buffer types.
     const HRESULT released = s.context->ReleaseDecoderBuffer(s.decoder, D3D11_VIDEO_DECODER_BUFFER_BITSTREAM);
-    if (SUCCEEDED(result))
-        result = released;
+    if (SUCCEEDED(result)) result = released;
     if (SUCCEEDED(result)) {
         result = gpu_decoder_upload_buffer(s.context, s.decoder, D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL,
                                            slices, static_cast<u32>(slice_bytes), &buffers[buffer_count]);
         ++buffer_count;
     }
-    if (SUCCEEDED(result))
-        result = s.context->SubmitDecoderBuffers(s.decoder, buffer_count, buffers);
+    if (SUCCEEDED(result)) result = s.context->SubmitDecoderBuffers(s.decoder, buffer_count, buffers);
     return result;
 }
-// One picture into surface, between Begin/EndFrame.
 inline HRESULT decode_picture(State& s, const Mp4AccessUnit& unit, const HevcPicture& picture,
                               const HevcReferencePlan& plan, u8 surface) noexcept {
     s.guard->Enter();
@@ -126,12 +118,10 @@ inline HRESULT decode_picture(State& s, const Mp4AccessUnit& unit, const HevcPic
     if (SUCCEEDED(result)) {
         result = submit(s, unit, picture, plan, surface);
         const HRESULT end = s.context->DecoderEndFrame(s.decoder);
-        if (SUCCEEDED(result))
-            result = end;
+        if (SUCCEEDED(result)) result = end;
     }
     s.guard->Leave();
-    if (SUCCEEDED(result) && ++s.feedback == 0)
-        ++s.feedback;
+    if (SUCCEEDED(result) && ++s.feedback == 0) ++s.feedback;
     return result;
 }
 Mp4DecodedFrame output_frame(State& s) noexcept {
@@ -150,8 +140,7 @@ bool probe_hardware(State& s, const Mp4AccessUnit& unit, const HevcPicture& pict
         FAILED(decode_picture(s, unit, picture, plan, 0)))
         return false;
     StreamSurface exported{};
-    if (!stream_slot_export(s.device, s.session, 0, &exported))
-        return false;
+    if (!stream_slot_export(s.device, s.session, 0, &exported)) return false;
     stream_slot_release(&exported);
     return true;
 }
@@ -163,8 +152,7 @@ bool reset(H264GpuDecoder& handle) noexcept {
     auto& s = *static_cast<State*>(handle.state);
     auto cursor = s.demux;
     mp4_demux_reset(&cursor);
-    if (!cursor.ready)
-        return false;
+    if (!cursor.ready) return false;
     copy_value(&s.demux, cursor);
     reset_value(&s.references);
     reset_value(&s.output);
@@ -202,13 +190,10 @@ bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded,
                                : HevcError::malformed;
         if (error == HevcError::none)
             error = hevc_select_parameters(hevc_demux_hvcc(s->demux), pps, &s->config);
-        if (error == HevcError::none)
-            error = hevc_parse_picture(unit.bytes, s->config, &picture);
-        if (error == HevcError::none && !picture.irap)
-            error = HevcError::unsupported;
+        if (error == HevcError::none) error = hevc_parse_picture(unit.bytes, s->config, &picture);
+        if (error == HevcError::none && !picture.irap) error = HevcError::unsupported;
         handle->parse_error = mapped(error);
-        if (error != HevcError::none)
-            result = E_INVALIDARG;
+        if (error != HevcError::none) result = E_INVALIDARG;
     }
     const auto& a = s->config.sps;
     const auto surface_extent = hevc_gpu_surface_extent(a.coded_width, a.coded_height);
@@ -242,8 +227,7 @@ bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded,
             s->session = vaapi::session_create(driver, vaapi::kProfileHevcMain, surface_extent.width,
                                                surface_extent.height, count);
             s->slots = s->session ? count : 0;
-            if (!s->session || !probe_hardware(*s, unit, picture))
-                result = DXGI_ERROR_UNSUPPORTED;
+            if (!s->session || !probe_hardware(*s, unit, picture)) result = DXGI_ERROR_UNSUPPORTED;
         }
     }
 #endif
@@ -268,11 +252,9 @@ bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded,
 Mp4DecodedFrame hevc_gpu_decoder_read(H264GpuDecoder* handle, u32 budget) noexcept {
     Mp4DecodedFrame frame{};
     frame.error = Mp4DecodeError::invalid_input;
-    if (!handle->state)
-        return frame;
+    if (!handle->state) return frame;
     auto& s = *static_cast<State*>(handle->state);
-    if (budget && s.output.leased != 255)
-        return frame;
+    if (budget && s.output.leased != 255) return frame;
     s.output.leased = 255;
     u32 submissions{};
     for (;;) {
@@ -282,8 +264,7 @@ Mp4DecodedFrame hevc_gpu_decoder_read(H264GpuDecoder* handle, u32 budget) noexce
         auto next = s.demux;
         const auto unit = mp4_demux_next(&next);
         if (unit.error == Mp4DemuxError::end_of_stream) {
-            if (s.output.count)
-                return output_frame(s);
+            if (s.output.count) return output_frame(s);
             frame.error = Mp4DecodeError::end_of_stream;
             return frame;
         }
@@ -305,10 +286,8 @@ Mp4DecodedFrame hevc_gpu_decoder_read(H264GpuDecoder* handle, u32 budget) noexce
             return frame;
         }
         if (picture.irap && s.output.count) {
-            if (picture.no_output_prior)
-                reset_value(&s.output);
-            else
-                return output_frame(s);
+            if (picture.no_output_prior) reset_value(&s.output);
+            else return output_frame(s);
         }
 #if defined(_WIN32)
         const u8 slots = s.surfaces.count;
@@ -343,41 +322,18 @@ Mp4DecodedFrame hevc_gpu_decoder_read(H264GpuDecoder* handle, u32 budget) noexce
     }
 }
 
-bool hevc_gpu_decoder_acknowledge_frame(H264GpuDecoder* handle) noexcept {
-    if (!handle->state)
-        return false;
-    static_cast<State*>(handle->state)->output.leased = 255;
-    return true;
-}
-ConstSlice<u8> hevc_gpu_decoder_source(const H264GpuDecoder& handle) noexcept {
-    const auto* s = static_cast<const State*>(handle.state);
-    return s ? s->demux.encoded : ConstSlice<u8>{};
-}
-H264GpuMovie hevc_gpu_decoder_movie(const H264GpuDecoder& handle) noexcept {
-    const auto* s = static_cast<const State*>(handle.state);
-    if (!s || !s->demux.ready)
-        return {};
-    Mp4Demuxer cursor; copy_value(&cursor, s->demux);
-    mp4_demux_reset(&cursor);
-    const auto first = mp4_demux_next(&cursor);
-    return {s->demux.duration_us, s->demux.sample_count, s->demux.has_edit_list,
-            first.presentation_time_us_signed, first.ok()};
-}
+#include "hevc_movie_shared.inc"
 Mp4DemuxError hevc_gpu_decoder_seek(H264GpuDecoder* handle, i64 target, Mp4SeekPoint* point) noexcept {
-    if (!handle->state)
-        return Mp4DemuxError::invalid_input;
+    if (!handle->state) return Mp4DemuxError::invalid_input;
     auto& s = *static_cast<State*>(handle->state);
-    if (s.output.leased != 255)
-        return Mp4DemuxError::invalid_input;
+    if (s.output.leased != 255) return Mp4DemuxError::invalid_input;
     auto next = s.demux;
     Mp4SeekPoint selected{};
     const auto result = hevc_demux_seek_sync(&next, target, &selected);
-    if (result != Mp4DemuxError::none)
-        return result;
+    if (result != Mp4DemuxError::none) return result;
     auto probe = next;
     const auto unit = mp4_demux_next_ready(&probe);
-    if (unit.error == Mp4DemuxError::data_pending)
-        return unit.error;
+    if (unit.error == Mp4DemuxError::data_pending) return unit.error;
     HevcPicture picture;
     if (!unit.ok() || hevc_parse_picture(unit.bytes, s.config, &picture) != HevcError::none ||
         !picture.irap)
@@ -391,10 +347,8 @@ Mp4DemuxError hevc_gpu_decoder_seek(H264GpuDecoder* handle, i64 target, Mp4SeekP
     return result;
 }
 bool hevc_gpu_decoder_seek_start(H264GpuDecoder* handle) noexcept {
-    if (!handle->state || static_cast<State*>(handle->state)->output.leased != 255)
-        return false;
-    if (!reset(*handle))
-        return false;
+    if (!handle->state || static_cast<State*>(handle->state)->output.leased != 255) return false;
+    if (!reset(*handle)) return false;
     handle->status = S_OK;
     handle->parse_error = H264Error::none;
     return true;
@@ -417,9 +371,7 @@ bool hevc_gpu_decoder_wait(H264GpuDecoder* handle, u32 timeout) noexcept {
 }
 #else
 // The decoder runs on the calling thread: there is no device backpressure to wait for.
-bool hevc_gpu_decoder_wait(H264GpuDecoder* handle, u32) noexcept {
-    return handle->state != nullptr;
-}
+bool hevc_gpu_decoder_wait(H264GpuDecoder* handle, u32) noexcept { return handle->state != nullptr; }
 #endif
 } // namespace maicord
 #pragma clang attribute pop

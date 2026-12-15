@@ -17,29 +17,22 @@ inline bool hevc_gpu_reference_map(const HevcReferenceState& previous, const Hev
                                    u8 surface, HevcGpuReferences* output) noexcept {
     HevcGpuReferences mapped{};
     u8 indices[15];
-    for (auto& index : mapped.before)
-        index = 255;
-    for (auto& index : mapped.following)
-        index = 255;
-    for (auto& index : mapped.long_term)
-        index = 255;
+    for (auto& index : mapped.before) index = 255;
+    for (auto& index : mapped.following) index = 255;
+    for (auto& index : mapped.long_term) index = 255;
     for (u32 i = 0; i < previous.count; ++i)
         for (u32 j = 0; j < plan.after.count; ++j) {
             const auto& ref = plan.after.pictures[j];
             if (ref.surface != surface && ref.poc == previous.pictures[i].poc &&
                 ref.surface == previous.pictures[i].surface) {
-                if (ref.poc == plan.poc)
-                    return false;
+                if (ref.poc == plan.poc) return false;
                 indices[i] = mapped.count;
                 mapped.pictures[mapped.count++] = ref;
             }
         }
-    for (u32 i = 0; i < plan.before_count; ++i)
-        mapped.before[i] = indices[plan.before[i]];
-    for (u32 i = 0; i < plan.following_count; ++i)
-        mapped.following[i] = indices[plan.following[i]];
-    for (u32 i = 0; i < plan.long_count; ++i)
-        mapped.long_term[i] = indices[plan.long_term[i]];
+    for (u32 i = 0; i < plan.before_count; ++i) mapped.before[i] = indices[plan.before[i]];
+    for (u32 i = 0; i < plan.following_count; ++i) mapped.following[i] = indices[plan.following[i]];
+    for (u32 i = 0; i < plan.long_count; ++i) mapped.long_term[i] = indices[plan.long_term[i]];
     mapped.before_count = plan.before_count;
     mapped.following_count = plan.following_count;
     mapped.long_count = plan.long_count;

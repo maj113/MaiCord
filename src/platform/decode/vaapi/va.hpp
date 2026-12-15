@@ -39,8 +39,6 @@ bool has_entrypoint(const Driver& driver, i32 profile, i32 entrypoint) noexcept;
 // Closes the file descriptors of an export.
 void close_objects(const DrmPrimeDescriptor& descriptor) noexcept;
 
-// ---- Pure helpers (tests) --------------------------------------------------------------------------------------
-
 // The VA profile to decode an H.264 stream of this profile_idc with: the lowest profile of the driver that contains
 // it, 0 when the driver has none.
 i32 h264_profile_for(const Driver& driver, u8 profile_idc) noexcept;
@@ -73,8 +71,6 @@ static_assert(sizeof(ExportIdentity) == 112);
 // False when a descriptor cannot be told apart (statx fails).
 bool export_identity(const ExportLayout& layout, ExportIdentity* identity) noexcept;
 bool same_export(const ExportIdentity& a, const ExportIdentity& b) noexcept;
-
-// ---- One live stream's decoder ------------------------------------------------------------------------------------
 
 // A decoded surface as two textures and views, each handle carrying one reference.
 struct ExportedPicture {
@@ -127,7 +123,6 @@ bool picture_begin(Session* session, u32 surface) noexcept;
 bool picture_buffer(Session* session, i32 type, const void* data, u32 bytes) noexcept;
 bool picture_slice_parameters(Session* session, const void* parameters, u32 bytes) noexcept;
 bool picture_slice_data(Session* session, const void* data, u32 bytes) noexcept;
-// A slice's parameters followed by its data.
 inline bool picture_slice(Session* session, const void* parameters, u32 parameter_bytes, const void* data,
                           u32 data_bytes) noexcept {
     return picture_slice_parameters(session, parameters, parameter_bytes) && picture_slice_data(session, data, data_bytes);

@@ -22,9 +22,7 @@ i64 round2_signed(i64 value, u32 bits) noexcept {
     return value < 0 ? -magnitude : magnitude;
 }
 
-i64 clip16(i64 value) noexcept {
-    return value < -32768 ? -32768 : value > 32767 ? 32767 : value;
-}
+i64 clip16(i64 value) noexcept { return value < -32768 ? -32768 : value > 32767 ? 32767 : value; }
 
 } // namespace
 
@@ -35,11 +33,9 @@ bool av1_warp_valid(const i32 (&p)[6]) noexcept {
     // resolve_divisor(p[2])
     const i64 d = p[2];
     const u64 magnitude = static_cast<u64>(d < 0 ? -d : d);
-    if (!magnitude)
-        return false;
+    if (!magnitude) return false;
     u32 n = 63;
-    while (!(magnitude >> n))
-        --n;
+    while (!(magnitude >> n)) --n;
     const u64 e = magnitude - (u64{1} << n);
     const u64 f = n > 8 ? (e + (u64{1} << (n - 9))) >> (n - 8) : e << (8 - n);
     const u32 shift = n + 14;
@@ -119,8 +115,7 @@ void av1_dxva_picture_parameters(const Av1SequenceHeader& s, const Av1FrameHeade
     for (u32 i = 0; i < kAv1RefsPerFrame; ++i) {
         DXVA_PicEntry_AV1& entry = p.frame_refs[i];
         entry.Index = 0xff;
-        if (intra)
-            continue;
+        if (intra) continue;
         const u8 slot = h.ref_frame_idx[i];
         entry.Index = slot;
         entry.width = references[slot].upscaled_width;
@@ -144,8 +139,7 @@ void av1_dxva_picture_parameters(const Av1SequenceHeader& s, const Av1FrameHeade
     copy_bytes(lf.mode_deltas, h.loop_filter_mode_deltas, sizeof(lf.mode_deltas));
     lf.delta_lf_res = h.delta_lf_res;
     copy_bytes(lf.frame_restoration_type, h.restoration_type, sizeof(lf.frame_restoration_type));
-    for (u32 i = 0; i < 3; ++i)
-        lf.log2_restoration_unit_size[i] = h.log2_restoration_unit_size[i];
+    for (u32 i = 0; i < 3; ++i) lf.log2_restoration_unit_size[i] = h.log2_restoration_unit_size[i];
     auto& q = p.quantization;
     q.delta_q_present = h.delta_q_present;
     q.delta_q_res = h.delta_q_res;

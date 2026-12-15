@@ -9,8 +9,7 @@ namespace maicord::vaapi {
 bool submit_h264_sample(Session* session, const H264Sps& sps, const H264Pps& pps, const H264Picture& picture,
                         ConstSlice<u8> sample, u8 length_bytes, const H264ReferenceState& references,
                         const H264PictureOrder& order, u8 surface) noexcept {
-    if (!picture_begin(session, surface))
-        return false;
+    if (!picture_begin(session, surface)) return false;
     PictureParameterH264 parameters;
     h264_picture_parameters(sps, pps, picture.first, references, order, surface, session->surface, &parameters);
     IqMatrixH264 matrix;
@@ -21,14 +20,12 @@ bool submit_h264_sample(Session* session, const H264Sps& sps, const H264Pps& pps
     u32 slices = 0;
     while (ok) {
         const H264Nal nal = h264_next_nal(&cursor);
-        if (nal.error == H264Error::end)
-            break;
+        if (nal.error == H264Error::end) break;
         if (nal.error != H264Error::none) {
             ok = false;
             break;
         }
-        if (nal.type != 1 && nal.type != 5)
-            continue;
+        if (nal.type != 1 && nal.type != 5) continue;
         H264SliceDetail detail;
         SliceParameterH264 slice;
         ok = slices++ < picture.slice_count &&
@@ -66,8 +63,7 @@ bool submit_hevc_sample(Session* session, const HevcConfiguration& configuration
         HevcNal header{nal, HevcError::none, static_cast<u8>((nal[0] >> 1) & 63u), static_cast<u8>((nal[1] & 7u) - 1u)};
         SliceParameterHevc slice;
         ok = hevc_parse_slice_detail(header, configuration, i ? &previous : nullptr, &detail) == HevcError::none;
-        if (!ok)
-            break;
+        if (!ok) break;
         hevc_slice_parameters(detail, mapped, i + 1 == picture.slice_count, nal.count, &slice);
         ok = picture_slice(session, &slice, sizeof(slice), nal.data, nal.count);
         previous = detail;

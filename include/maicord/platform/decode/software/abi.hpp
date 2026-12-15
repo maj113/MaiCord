@@ -10,9 +10,6 @@
 // headers).
 
 namespace maicord::software {
-
-// ---- libdav1d (AV1) ----------------------------------------------------------------------------------------------
-
 struct Dav1dContext;
 
 // Dav1dSettings: the leading fields (stable since 1.0); the library's own dav1d_default_settings fills all of it.
@@ -76,8 +73,6 @@ struct Dav1dApi {
     MAICORD_DAV1D_FUNCTIONS(MAICORD_DAV1D_MEMBER)
 #undef MAICORD_DAV1D_MEMBER
 };
-
-// ---- libopenh264 (H.264) ----------------------------------------------------------------------------------------
 
 // ISVCDecoder of the C API is a pointer to a table of functions (the layout of the C++ class's virtual table); a decoder
 // handle is a pointer to that pointer.

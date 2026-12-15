@@ -1,6 +1,7 @@
 #include "maicord/platform/decode/h264_gpu_decoder.hpp"
 
 #include "../h264_gpu_configuration.hpp"
+#include "../page_buffer.hpp"
 #include "../software/software_decoder.hpp"
 #include "../vaapi/va.hpp"
 #include "../vaapi/va_file.hpp"
@@ -37,16 +38,14 @@
 namespace maicord {
 
 void stream_slots_release(StreamSurface (&slots)[kStreamSurfaceLimit], u32* count) noexcept {
-    for (u32 i = 0; i < *count; ++i)
-        stream_slot_release(&slots[i]);
+    for (u32 i = 0; i < *count; ++i) stream_slot_release(&slots[i]);
     clear_bytes(slots, sizeof(slots));
     *count = 0;
 }
 
 bool stream_slots_create_cpu(GpuDevice* device, StreamSurface (&slots)[kStreamSurfaceLimit], u32* count, u32 wanted,
                              u32 width, u32 height) noexcept {
-    if (!wanted || wanted > kStreamSurfaceLimit)
-        return false;
+    if (!wanted || wanted > kStreamSurfaceLimit) return false;
     for (u32 i = 0; i < wanted; ++i) {
         StreamSurface& slot = slots[i];
         const GpuStatus luma = gpu_video_plane_create(device, GpuVideoPlaneFormat::r8, width, height,
@@ -130,26 +129,10 @@ struct State {
     i32 order;
 };
 
-// ---- Tiers -------------------------------------------------------------------------------------------------------
-
 bool decode_hardware(State* s, const H264ReferencePlan& plan, u8 surface) noexcept {
     const H264GpuPicture& picture = s->picture;
     return vaapi::submit_h264_sample(s->session, picture.sps, picture.pps, picture.header, picture.unit.bytes,
                                      picture.length_bytes, s->references, plan.decode_order, surface);
-}
-
-bool reserve_annexb(State* s, u32 bytes) noexcept {
-    if (s->annexb_capacity >= bytes)
-        return true;
-    const u32 capacity = (bytes + 0xFFFFu) & ~0xFFFFu;
-    auto* data = commit_pages<u8>(capacity);
-    if (!data)
-        return false;
-    if (s->annexb)
-        pages_release(s->annexb, s->annexb_capacity);
-    s->annexb = data;
-    s->annexb_capacity = capacity;
-    return true;
 }
 
 void put_start_code(u8* out, u32* at) noexcept {
@@ -159,25 +142,26 @@ void put_start_code(u8* out, u32* at) noexcept {
     out[(*at)++] = 1;
 }
 
-// The avcC parameter sets as Annex B NAL units; false when the record is not one.
+// The avcC parameter sets as Annex B NAL units at out + *at, *at advanced past them (with a null out only *at
+// advances); false when the record is not one.
 bool put_parameter_sets(ConstSlice<u8> avcc, u8* out, u32* at) noexcept {
-    if (avcc.count < 7 || avcc.data[0] != 1)
-        return false;
+    if (avcc.count < 7 || avcc.data[0] != 1) return false;
     u32 offset = 5;
     for (u32 pass = 0; pass < 2; ++pass) {
-        if (offset >= avcc.count)
-            return false;
+        if (offset >= avcc.count) return false;
         const u32 count = pass ? avcc.data[offset] : (avcc.data[offset] & 31u);
         ++offset;
         for (u32 i = 0; i < count; ++i) {
-            if (avcc.count - offset < 2)
-                return false;
+            if (avcc.count - offset < 2) return false;
             const u32 length = (u32{avcc.data[offset]} << 8) | avcc.data[offset + 1];
             offset += 2;
-            if (length > avcc.count - offset)
-                return false;
-            put_start_code(out, at);
-            copy_bytes(out + *at, avcc.data + offset, length);
+            if (length > avcc.count - offset) return false;
+            if (out) {
+                put_start_code(out, at);
+                copy_bytes(out + *at, avcc.data + offset, length);
+            } else {
+                *at += 4;
+            }
             *at += length;
             offset += length;
         }
@@ -190,19 +174,26 @@ bool put_parameter_sets(ConstSlice<u8> avcc, u8* out, u32* at) noexcept {
 bool annexb_unit(State* s, u32* bytes) noexcept {
     const H264GpuPicture& picture = s->picture;
     const ConstSlice<u8> avcc = mp4_demux_avcc(s->demux);
-    // Each NAL unit trades a length prefix of 1 to 4 bytes for a start code of 4: at most twice the sample.
-    if (!reserve_annexb(s, 2u * picture.unit.bytes.count + 2u * avcc.count + 64u))
-        return false;
-    u32 at = 0;
-    if (picture.header.first.idr && !put_parameter_sets(avcc, s->annexb, &at))
-        return false;
+    // The size of the copy: each NAL unit trades its length prefix of 1 to 4 bytes for a start code of 4, so one of
+    // 1-byte NAL units with 1-byte lengths grows 2.5 times.
+    u32 parameter_bytes = 0, units = 0;
+    if (picture.header.first.idr && !put_parameter_sets(avcc, nullptr, &parameter_bytes)) return false;
     H264NalCursor cursor{picture.unit.bytes, 0, picture.length_bytes};
     for (;;) {
         const H264Nal nal = h264_next_nal(&cursor);
-        if (nal.error == H264Error::end)
-            break;
-        if (nal.error != H264Error::none)
-            return false;
+        if (nal.error == H264Error::end) break;
+        if (nal.error != H264Error::none) return false;
+        ++units;
+    }
+    const u64 total = u64{parameter_bytes} + picture.unit.bytes.count + u64{units} * (4u - picture.length_bytes);
+    if (total > ~0u || !page_buffer_reserve(&s->annexb, &s->annexb_capacity, static_cast<u32>(total))) return false;
+    u32 at = 0;
+    if (picture.header.first.idr && !put_parameter_sets(avcc, s->annexb, &at)) return false;
+    cursor.offset = 0;
+    for (;;) {
+        const H264Nal nal = h264_next_nal(&cursor);
+        if (nal.error == H264Error::end) break;
+        if (nal.error != H264Error::none) return false;
         put_start_code(s->annexb, &at);
         copy_bytes(s->annexb + at, nal.bytes.data, nal.bytes.count);
         at += nal.bytes.count;
@@ -231,8 +222,7 @@ bool drain_software(State* s) noexcept {
     const u32 first = s->output.count;
     SoftwarePicture picture{};
     for (u32 held = 0; held < 40 && software_decoder_drain(s->software, &picture); ++held)
-        if (!queue_software_picture(s, picture))
-            return false;
+        if (!queue_software_picture(s, picture)) return false;
     const i32 base = s->order - static_cast<i32>(s->output.count - first);
     for (u32 i = first; i < s->output.count; ++i) {
         i32 rank = 0;
@@ -254,8 +244,7 @@ bool decode_software(H264GpuDecoder* probe, State* s, const Mp4AccessUnit& unit)
     const u32 ordinal = s->unit_ordinal++;
     s->meta[ordinal % kUnitMetaCount] = {unit.presentation_time_us_signed, unit.duration_us};
     const SoftwareStatus status = software_decoder_push(s->software, {s->annexb, bytes}, ordinal);
-    if (status == SoftwareStatus::unsupported)
-        probe->parse_error = H264Error::unsupported;
+    if (status == SoftwareStatus::unsupported) probe->parse_error = H264Error::unsupported;
     SoftwarePicture picture{};
     return status == SoftwareStatus::ok && (!software_decoder_pop(s->software, &picture) || queue_software_picture(s, picture));
 }
@@ -271,8 +260,7 @@ void release_tiers(State* s) noexcept {
     software_decoder_destroy(s->software);
     s->software = nullptr;
     stream_slots_release(s->slot, &s->slots);
-    if (s->annexb)
-        pages_release(s->annexb, s->annexb_capacity);
+    if (s->annexb) pages_release(s->annexb, s->annexb_capacity);
     s->annexb = nullptr;
     s->annexb_capacity = 0;
 }
@@ -280,8 +268,7 @@ void release_tiers(State* s) noexcept {
 bool create_software(State* s) noexcept {
     const H264Sps& a = s->picture.sps;
     s->software = software_decoder_create(GpuStreamCodec::h264, true);
-    if (!s->software)
-        return false;
+    if (!s->software) return false;
     if (!stream_slots_create_cpu(s->device, s->slot, &s->slots, surface_count(a), (a.width + 1u) & ~1u,
                                  (a.height + 1u) & ~1u)) {
         release_tiers(s);
@@ -297,8 +284,7 @@ bool probe_hardware(State* s) noexcept {
         !decode_hardware(s, plan, 0))
         return false;
     StreamSurface exported{};
-    if (!stream_slot_export(s->device, s->session, 0, &exported))
-        return false;
+    if (!stream_slot_export(s->device, s->session, 0, &exported)) return false;
     stream_slot_release(&exported);
     return true;
 }
@@ -311,11 +297,9 @@ bool create_hardware(State* s) noexcept {
         return false;
     const i32 profile = vaapi::h264_profile_for(*driver, a.profile);
     const u32 count = surface_count(a);
-    if (!profile || count > vaapi::kSurfaceLimit)
-        return false;
+    if (!profile || count > vaapi::kSurfaceLimit) return false;
     s->session = vaapi::session_create(driver, profile, a.coded_width, a.coded_height, count);
-    if (!s->session)
-        return false;
+    if (!s->session) return false;
     s->slots = count; // the planes are made when a picture is output
     if (!probe_hardware(s)) {
         release_tiers(s);
@@ -330,8 +314,7 @@ Mp4DecodedFrame output_frame(State* s) noexcept {
 
 u32 reference_mask(const State& s) noexcept {
     u32 mask = 0;
-    for (u32 i = 0; i < s.references.count; ++i)
-        mask |= 1u << s.references.pictures[i].surface;
+    for (u32 i = 0; i < s.references.count; ++i) mask |= 1u << s.references.pictures[i].surface;
     return mask;
 }
 
@@ -351,8 +334,7 @@ bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice
                         Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept {
     usize allocation = 0;
     State* s = open_movie(probe, encoded, availability, fragmented, &allocation);
-    if (!s)
-        return false;
+    if (!s) return false;
     s->allocation = allocation;
     s->device = device;
     bool created = false;
@@ -393,28 +375,13 @@ bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice
 
 } // namespace
 
-bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device,
-                                 Mp4SourceAvailability availability) noexcept {
-    return initialize_decoder(probe, encoded, device, availability, nullptr);
-}
-
-bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source,
-                                            GpuDevice* device) noexcept {
-    Mp4SourceAvailability availability{};
-    if (!h264_fragment_availability(source, &decoder->demux_error, &availability))
-        return false;
-    return initialize_decoder(decoder, mp4_fragment_source_bytes(*source), device, availability, source);
-}
-
 Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions) noexcept {
     Mp4DecodedFrame frame{};
     frame.error = Mp4DecodeError::invalid_input;
-    if (!probe->state)
-        return frame;
+    if (!probe->state) return frame;
     auto* s = static_cast<State*>(probe->state);
     s->seek.pending = false;
-    if (max_submissions && s->output.leased != 255)
-        return frame;
+    if (max_submissions && s->output.leased != 255) return frame;
     // The caller has enqueued its copy before requesting another frame.
     s->output.leased = 255;
     u32 submissions{};
@@ -423,8 +390,7 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
         const bool ready = s->session ? h264_output_ready(s->output, reference_mask(*s), h264_sps_output_reorder(a),
                                                           h264_sps_dpb_frames(a))
                                       : h264_output_ready(s->output, 0, 0, 1); // libopenh264 reordered already
-        if (s->output.count && ready)
-            return output_frame(s);
+        if (s->output.count && ready) return output_frame(s);
         // The unit is read only when it is ok, and the cursor copy only for a plain MP4.
         Mp4Demuxer next;
         Mp4AccessUnit unit;
@@ -445,8 +411,7 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
                 frame.error = Mp4DecodeError::sample;
                 return frame;
             }
-            if (s->output.count)
-                return output_frame(s);
+            if (s->output.count) return output_frame(s);
             frame.error = Mp4DecodeError::end_of_stream;
             return frame;
         }
@@ -475,10 +440,8 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
         const bool discard = header.first.idr && header.first.discard_prior;
         // (libopenh264 outputs the pictures before an IDR picture itself, in order; draining it there leaks its buffers.)
         if (reset && s->output.count) {
-            if (discard)
-                reset_value(&s->output);
-            else
-                return output_frame(s);
+            if (discard) reset_value(&s->output);
+            else return output_frame(s);
         }
         s->picture.unit = unit;
         s->picture.header = header;
@@ -494,15 +457,13 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
                 return frame;
             }
             decoded = decode_hardware(s, plan, surface);
-        } else
-            decoded = decode_software(probe, s, unit);
+        } else decoded = decode_software(probe, s, unit);
         probe->status = decoded ? S_OK : E_FAIL;
         if (!decoded) {
             frame.error = Mp4DecodeError::sample;
             return frame;
         }
-        if (s->session)
-            copy_value(&s->references, plan.after);
+        if (s->session) copy_value(&s->references, plan.after);
         if (s->fragmented) {
             if (!mp4_fragment_source_commit(s->fragmented)) {
                 probe->status = E_UNEXPECTED;
@@ -510,8 +471,7 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
                 return frame;
             }
             ++s->demux.sample_index;
-        } else
-            copy_value(&s->demux, next);
+        } else copy_value(&s->demux, next);
         ++submissions;
         if (s->session) {
             const auto order = plan.retained_order;
@@ -534,12 +494,8 @@ void h264_gpu_decoder_release(H264GpuDecoder* probe) noexcept {
 }
 
 // Both tiers decode on the calling thread: there is no device backpressure to wait for.
-bool h264_gpu_decoder_busy(const H264GpuDecoder&) noexcept {
-    return false;
-}
+bool h264_gpu_decoder_busy(const H264GpuDecoder&) noexcept { return false; }
 
-bool h264_gpu_decoder_wait(H264GpuDecoder*, u32) noexcept {
-    return true;
-}
+bool h264_gpu_decoder_wait(H264GpuDecoder*, u32) noexcept { return true; }
 
 } // namespace maicord

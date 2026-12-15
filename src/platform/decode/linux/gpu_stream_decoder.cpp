@@ -23,8 +23,6 @@ void stream_fall_back_to_software(GpuStream* stream) noexcept {
     stream_request_keyframe(stream, false);
 }
 
-// ---- Backend services -------------------------------------------------------------------------------------------
-
 void stream_slot_release(StreamSurface* slot) noexcept {
     gpu_release(slot->chroma_view);
     gpu_release(slot->chroma_texture);
@@ -33,8 +31,7 @@ void stream_slot_release(StreamSurface* slot) noexcept {
 }
 
 void stream_surfaces_release(GpuStream* stream) noexcept {
-    for (u32 i = 0; i < stream->surfaces.count; ++i)
-        stream_slot_release(&stream->surfaces.slot[i]);
+    for (u32 i = 0; i < stream->surfaces.count; ++i) stream_slot_release(&stream->surfaces.slot[i]);
     reset_value(&stream->surfaces);
     reset_value(&stream->frame);
     stream->presented = 255;
@@ -43,8 +40,7 @@ void stream_surfaces_release(GpuStream* stream) noexcept {
 
 bool stream_slot_export(GpuDevice* device, vaapi::Session* session, u32 surface, StreamSurface* slot) noexcept {
     vaapi::ExportedPicture picture{};
-    if (!vaapi::export_picture(device, session, surface, &picture))
-        return false;
+    if (!vaapi::export_picture(device, session, surface, &picture)) return false;
     stream_slot_release(slot);
     slot->luma_texture = picture.luma_texture;
     slot->luma_view = picture.luma_view;
@@ -71,35 +67,30 @@ bool stream_unit_is_keyframe(GpuStreamCodec codec, ConstSlice<u8> bytes) noexcep
         u32 offset = 0;
         Av1Obu obu;
         while (offset < bytes.count && av1_next_obu(bytes, &offset, &obu) == Av1Status::ok)
-            if (obu.type == kAv1ObuSequenceHeader)
-                return true;
+            if (obu.type == kAv1ObuSequenceHeader) return true;
         return false;
     }
     H264AnnexBCursor cursor{bytes, 0};
     for (;;) {
         const H264Nal nal = h264_annexb_next(&cursor);
-        if (nal.error == H264Error::end)
-            return false;
+        if (nal.error == H264Error::end) return false;
         if (nal.error == H264Error::none && (codec == GpuStreamCodec::h264 ? nal.type == 5 : false))
             return true;
     }
 }
 
 // ---- gpu_stream_decoder.hpp -------------------------------------------------------------------------------------
-
 u32 gpu_stream_decoder_codecs(GpuDevice* device) noexcept {
     VideoDecodeProbe probe{};
     probe.hardware = device ? hardware_probe_codecs(device) : 0;
     for (u8 codec = 0; codec <= static_cast<u8>(GpuStreamCodec::av1); ++codec)
-        if (software_codec_available(static_cast<GpuStreamCodec>(codec)))
-            probe.software |= 1u << codec;
+        if (software_codec_available(static_cast<GpuStreamCodec>(codec))) probe.software |= 1u << codec;
     return video_decode_codecs_word(probe);
 }
 
 const StreamBackend* stream_backend(GpuDevice* device, GpuStreamCodec codec) noexcept {
     if (hardware_probe_codecs(device) & gpu_stream_codec_bit(codec))
-        if (const StreamBackend* hardware = hardware_stream_backend(codec))
-            return hardware;
+        if (const StreamBackend* hardware = hardware_stream_backend(codec)) return hardware;
     if ((kVideoDecodeSoftwareCapable & gpu_stream_codec_bit(codec)) && software_codec_available(codec))
         return &kSoftwareStreamBackend;
     return nullptr;

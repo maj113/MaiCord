@@ -93,8 +93,7 @@ void present_pictures(GpuStream* stream, u32 rtp_timestamp, bool keyframe) noexc
             saturating_increment(stream->stats.reinitializations);
         }
         u32 slot = 0;
-        if (!free_slot(stream, &slot))
-            continue;
+        if (!free_slot(stream, &slot)) continue;
         stream->stats.uploaded_bytes += stream_copy_picture(stream->surfaces.slot[slot], picture);
         stream_set_format(stream, 0, 0, picture.width, picture.height, picture.matrix, picture.full_range,
                           picture.sar_width, picture.sar_height);
@@ -106,8 +105,7 @@ void present_pictures(GpuStream* stream, u32 rtp_timestamp, bool keyframe) noexc
 
 void software_reset(GpuStream* stream) noexcept {
     auto& state = stream->software;
-    if (state.decoder)
-        software_decoder_reset(state.decoder);
+    if (state.decoder) software_decoder_reset(state.decoder);
     state.waiting = true;
 }
 
@@ -118,16 +116,12 @@ void software_drain(GpuStream*) noexcept {
 void software_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_timestamp, bool intact,
                      bool resynchronize) noexcept {
     auto& state = stream->software;
-    if (state.decoder && resynchronize)
-        lose(stream);
-    else if (resynchronize)
-        state.waiting = true;
-    if (state.unsupported)
-        return;
+    if (state.decoder && resynchronize) lose(stream);
+    else if (resynchronize) state.waiting = true;
+    if (state.unsupported) return;
     if (!intact) {
         ++state.damaged;
-        if (state.decoder)
-            lose(stream);
+        if (state.decoder) lose(stream);
         state.waiting = true;
         request_keyframe(stream);
         return;

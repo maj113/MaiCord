@@ -38,8 +38,7 @@ void av1_picture_parameters(const Av1SequenceHeader& s, const Av1FrameHeader& h,
     p.frame_height_minus1 = static_cast<u16>(h.frame_height - 1u);
     for (u32 i = 0; i < kAv1RefFrames; ++i)
         p.ref_frame_map[i] = slot_surface[i] == 255 ? kInvalidId : surfaces[slot_surface[i]];
-    for (u32 i = 0; i < kAv1RefsPerFrame; ++i)
-        p.ref_frame_idx[i] = h.ref_frame_idx[i];
+    for (u32 i = 0; i < kAv1RefsPerFrame; ++i) p.ref_frame_idx[i] = h.ref_frame_idx[i];
     p.primary_ref_frame = h.primary_ref_frame;
     p.order_hint = h.order_hint;
     auto& segmentation = p.seg_info;
@@ -128,11 +127,9 @@ void av1_picture_parameters(const Av1SequenceHeader& s, const Av1FrameHeader& h,
     const bool intra = av1_frame_is_intra(h);
     for (u32 k = 0; k < kAv1RefsPerFrame; ++k) {
         WarpedMotionAv1& warp = p.wm[k];
-        if (intra)
-            continue;
+        if (intra) continue;
         warp.wmtype = h.gm_type[k];
-        for (u32 j = 0; j < 6; ++j)
-            warp.wmmat[j] = h.gm_params[k][j];
+        for (u32 j = 0; j < 6; ++j) warp.wmmat[j] = h.gm_params[k][j];
         warp.invalid = !av1_warp_valid(h.gm_params[k]);
     }
 }

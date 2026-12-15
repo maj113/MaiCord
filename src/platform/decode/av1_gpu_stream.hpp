@@ -38,20 +38,15 @@ inline void av1_stream_lose(Av1GpuStreamState* state) noexcept {
     state->frame_open = false;
 }
 
-// No reference slot holds a picture.
 inline void av1_stream_clear_references(Av1GpuStreamState* state) noexcept {
-    for (auto& reference : state->references)
-        reference.valid = false;
-    for (auto& surface : state->slot_surface)
-        surface = kAv1NoSurface;
+    for (auto& reference : state->references) reference.valid = false;
+    for (auto& surface : state->slot_surface) surface = kAv1NoSurface;
 }
 
-// The slots the header refreshes now hold surface.
 inline void av1_stream_refresh_slots(Av1GpuStreamState* state, u8 surface) noexcept {
     av1_update_references(state->references, state->header);
     for (u32 i = 0; i < kAv1RefFrames; ++i)
-        if (state->header.refresh_frame_flags >> i & 1)
-            state->slot_surface[i] = surface;
+        if (state->header.refresh_frame_flags >> i & 1) state->slot_surface[i] = surface;
 }
 
 // The sequence and pool size survive an idle release; references and the open frame do not.
@@ -73,11 +68,9 @@ inline bool av1_stream_same_geometry(const Av1SequenceHeader& a, const Av1Sequen
 // The first of `count` surfaces that is neither in `used` nor a reference slot's; kAv1NoSurface when none is.
 inline u8 av1_stream_free_surface(const Av1GpuStreamState& state, u32 used, u32 count) noexcept {
     for (const u8 surface : state.slot_surface)
-        if (surface != kAv1NoSurface)
-            used |= 1u << surface;
+        if (surface != kAv1NoSurface) used |= 1u << surface;
     for (u32 i = 0; i < count; ++i)
-        if (!(used >> i & 1))
-            return static_cast<u8>(i);
+        if (!(used >> i & 1)) return static_cast<u8>(i);
     return kAv1NoSurface;
 }
 
@@ -92,13 +85,10 @@ inline bool av1_stream_gather_tiles(Av1GpuStreamState* state, ConstSlice<u8> uni
     u32 start = 0, end = 0;
     const Av1Status status = av1_parse_tile_group(
         state->header, group, {state->tiles + state->tile_count, kAv1StreamTiles - state->tile_count}, &start, &end);
-    if (status == Av1Status::unsupported)
-        state->unsupported = true;
-    if (status != Av1Status::ok || start != state->tile_count)
-        return false;
+    if (status == Av1Status::unsupported) state->unsupported = true;
+    if (status != Av1Status::ok || start != state->tile_count) return false;
     const u32 base = static_cast<u32>(group.data - unit.data);
-    for (u32 i = start; i <= end; ++i)
-        state->tiles[i].offset += base;
+    for (u32 i = start; i <= end; ++i) state->tiles[i].offset += base;
     state->tile_count = end + 1;
     *complete = state->tile_count == u32{state->header.tile_columns} * state->header.tile_rows;
     return true;

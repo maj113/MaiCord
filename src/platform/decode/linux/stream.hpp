@@ -47,8 +47,6 @@ Mp4DecodedFrame stream_movie_frame(H264OutputQueue* output, GpuDevice* device, v
                                    StreamSurface* slots, GpuVideoFrame* frame,
                                    const VideoDisplayExtent& display) noexcept;
 
-// ---- Backends ----------------------------------------------------------------------------------------------------
-
 extern const StreamBackend kSoftwareStreamBackend;
 // The hardware backend of a codec (VA-API), null when this build or machine has none.
 const StreamBackend* hardware_stream_backend(GpuStreamCodec codec) noexcept;

@@ -51,9 +51,7 @@ struct Mp4DecodedFrame {
     // visible interval used by animation callers; the PTS is not clipped.
     u64 source_duration_us;
 
-    constexpr bool ok() const noexcept {
-        return error == Mp4DecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Mp4DecodeError::none; }
 };
 
 // One native GPU decoder per media worker. No CPU pixel buffer, MFT, source

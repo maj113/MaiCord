@@ -101,12 +101,12 @@ inline void reset_decoding(State* s) noexcept {
 
 #include "h264_movie_shared.inc"
 
-static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID3D11Device* device,
-                               Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept {
+namespace {
+bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device,
+                        Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept {
     usize allocation = 0;
     State* s = open_movie(probe, encoded, availability, fragmented, &allocation);
-    if (!s)
-        return false;
+    if (!s) return false;
     HRESULT status = probe->parse_error == H264Error::none ? S_OK : E_INVALIDARG;
     const auto& a = s->picture.sps;
     // DPB plus the renderer lease and current decode. References and
@@ -131,18 +131,7 @@ static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID
         video_matrix_bt709(a.matrix, a.height), a.full_range, s->demux.rotation, {}};
     return true;
 }
-bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID3D11Device* device,
-                                 Mp4SourceAvailability availability) noexcept {
-    return initialize_decoder(probe, encoded, device, availability, nullptr);
-}
-bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source,
-                                            ID3D11Device* device) noexcept {
-    Mp4SourceAvailability availability{};
-    if (!h264_fragment_availability(source, &decoder->demux_error, &availability)) return false;
-    return initialize_decoder(decoder, mp4_fragment_source_bytes(*source), device, availability, source);
-}
 
-namespace {
 u32 reference_mask(const State& s) noexcept {
     u32 mask = 0;
     for (u32 i = 0; i < s.references.count; ++i) mask |= 1u << s.references.pictures[i].surface;
@@ -167,9 +156,8 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
     for (;;) {
         const auto& a = s->picture.sps;
         if (s->output.count && h264_output_ready(s->output, reference_mask(*s),
-            h264_sps_output_reorder(a), h264_sps_dpb_frames(a))) {
+            h264_sps_output_reorder(a), h264_sps_dpb_frames(a)))
             return output_frame(s);
-        }
         // The unit is read only when it is ok, and the cursor copy only for a plain MP4.
         Mp4Demuxer next;
         Mp4AccessUnit unit;
@@ -205,8 +193,7 @@ Mp4DecodedFrame h264_gpu_decoder_read(H264GpuDecoder* probe, u32 max_submissions
         for (u32 i = 0; i < header.first.marking_count; ++i)
             reset |= header.first.marking[i].operation == 5;
         if (reset && s->output.count) {
-            if (header.first.idr && header.first.discard_prior)
-                reset_value(&s->output);
+            if (header.first.idr && header.first.discard_prior) reset_value(&s->output);
             else return output_frame(s);
         }
         const u8 surface = h264_free_surface(s->output, header.first.idr ? 0 : reference_mask(*s),

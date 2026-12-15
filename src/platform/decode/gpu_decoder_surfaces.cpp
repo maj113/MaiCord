@@ -40,14 +40,11 @@ HRESULT gpu_decoder_upload_buffer(ID3D11VideoContext* context, ID3D11VideoDecode
     UINT capacity = 0;
     void* destination = nullptr;
     HRESULT status = context->GetDecoderBuffer(decoder, type, &capacity, &destination);
-    if (FAILED(status))
-        return status;
+    if (FAILED(status)) return status;
     const bool fits = destination && bytes <= capacity;
-    if (fits)
-        copy_bytes(destination, data, bytes);
+    if (fits) copy_bytes(destination, data, bytes);
     status = context->ReleaseDecoderBuffer(decoder, type);
-    if (!fits)
-        return E_OUTOFMEMORY;
+    if (!fits) return E_OUTOFMEMORY;
     description->BufferType = type;
     description->DataSize = bytes;
     return status;
@@ -80,13 +77,10 @@ HRESULT gpu_decoder_create(ID3D11Device* device, ID3D11VideoDevice* video, const
                            GpuDecoderSurfaces* surfaces) noexcept {
     D3D11_VIDEO_DECODER_CONFIG selected{};
     HRESULT status = gpu_decoder_select_config(video, description, bitstream_raw, &selected);
-    if (SUCCEEDED(status))
-        status = video->CreateVideoDecoder(&description, &selected, decoder);
-    if (FAILED(status))
-        return status;
+    if (SUCCEEDED(status)) status = video->CreateVideoDecoder(&description, &selected, decoder);
+    if (FAILED(status)) return status;
     const u32 count = maximum<u32>(selected.ConfigMinRenderTargetBuffCount, surfaces_wanted);
-    if (count > kGpuDecoderSurfaceCapacity)
-        return DXGI_ERROR_UNSUPPORTED;
+    if (count > kGpuDecoderSurfaceCapacity) return DXGI_ERROR_UNSUPPORTED;
     D3D11_TEXTURE2D_DESC texture{};
     texture.Width = width;
     texture.Height = height;
@@ -162,16 +156,14 @@ void gpu_movie_decoder_release(GpuMovieDecoder* movie) noexcept {
     com_release(movie->decoder);
     com_release(movie->fence);
     com_release(movie->fence_context);
-    if (movie->wake)
-        CloseHandle(movie->wake);
+    if (movie->wake) CloseHandle(movie->wake);
     com_release(movie->guard);
     com_release(movie->context);
     com_release(movie->device);
 }
 
 bool gpu_movie_decoder_wait(H264GpuDecoder* handle, GpuMovieDecoder* movie, u32 timeout_ms) noexcept {
-    if (!movie || !timeout_ms || timeout_ms > 16)
-        return false;
+    if (!movie || !timeout_ms || timeout_ms > 16) return false;
     // The video context is the device's immediate context; its fence interfaces are the Windows 10 1703 runtime's,
     // and device creation refused a driver without fences, so only the fence itself can fail.
     HRESULT status = S_OK;
@@ -196,8 +188,7 @@ bool gpu_movie_decoder_wait(H264GpuDecoder* handle, GpuMovieDecoder* movie, u32 
     if (SUCCEEDED(status)) {
         movie->guard->Enter();
         status = movie->fence_context->Signal(movie->fence, ++movie->signal);
-        if (SUCCEEDED(status))
-            status = movie->fence->SetEventOnCompletion(movie->signal, movie->wake);
+        if (SUCCEEDED(status)) status = movie->fence->SetEventOnCompletion(movie->signal, movie->wake);
         movie->fence_context->Flush();
         movie->guard->Leave();
         if (SUCCEEDED(status)) {
@@ -206,8 +197,7 @@ bool gpu_movie_decoder_wait(H264GpuDecoder* handle, GpuMovieDecoder* movie, u32 
                 status = HRESULT_FROM_WIN32(waited == WAIT_TIMEOUT ? ERROR_TIMEOUT : thread_last_error());
         }
     }
-    if (FAILED(status))
-        handle->status = status;
+    if (FAILED(status)) handle->status = status;
     return SUCCEEDED(status);
 }
 

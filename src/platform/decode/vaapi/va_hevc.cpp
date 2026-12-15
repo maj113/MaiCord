@@ -126,8 +126,7 @@ void hevc_slice_parameters(const HevcSliceDetail& d, const HevcGpuReferences& re
     // count and the number of current pictures; the entries are then picked in order or by list_entry.
     const u32 total = u32{references.before_count} + references.following_count + references.long_count;
     for (u32 list = 0; list < 2; ++list) {
-        if (!d.active[list] || !total || d.slice_type == 2)
-            continue;
+        if (!d.active[list] || !total || d.slice_type == 2) continue;
         u8 temporary[32];
         const u32 length = d.active[list] > total ? d.active[list] : total;
         const u8* const first_set = list == 0 ? references.before : references.following;
@@ -136,10 +135,8 @@ void hevc_slice_parameters(const HevcSliceDetail& d, const HevcGpuReferences& re
         const u32 second_count = list == 0 ? references.following_count : references.before_count;
         u32 at = 0;
         while (at < length && at < 32) {
-            for (u32 i = 0; i < first_count && at < length; ++i)
-                temporary[at++] = first_set[i];
-            for (u32 i = 0; i < second_count && at < length; ++i)
-                temporary[at++] = second_set[i];
+            for (u32 i = 0; i < first_count && at < length; ++i) temporary[at++] = first_set[i];
+            for (u32 i = 0; i < second_count && at < length; ++i) temporary[at++] = second_set[i];
             for (u32 i = 0; i < references.long_count && at < length; ++i)
                 temporary[at++] = references.long_term[i];
         }

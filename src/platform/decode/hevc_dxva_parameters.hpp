@@ -20,8 +20,7 @@ inline bool hevc_dxva_picture_parameters(const HevcSps& a, const HevcPps& b,
                                          u8 surface, u32 feedback, DXVA_PicParams_HEVC* output,
                                          DXVA_Qmatrix_HEVC* matrix) noexcept {
     HevcGpuReferences references{};
-    if (!hevc_gpu_reference_map(previous, plan, surface, &references))
-        return false;
+    if (!hevc_gpu_reference_map(previous, plan, surface, &references)) return false;
     DXVA_PicParams_HEVC& p = *output;
     reset_value(&p);
     p.PicWidthInMinCbsY = static_cast<USHORT>(a.coded_width >> (a.log2_min_cb_minus3 + 3));
@@ -94,8 +93,7 @@ inline bool hevc_dxva_picture_parameters(const HevcSps& a, const HevcPps& b,
     p.log2_parallel_merge_level_minus2 = b.log2_parallel_merge_minus2;
     p.CurrPicOrderCntVal = plan.poc;
     p.StatusReportFeedbackNumber = feedback == ~u32{0} ? 1 : feedback + 1;
-    for (auto& ref : p.RefPicList)
-        ref.bPicEntry = 0xff;
+    for (auto& ref : p.RefPicList) ref.bPicEntry = 0xff;
     for (u32 i = 0; i < 8; ++i)
         p.RefPicSetStCurrBefore[i] = p.RefPicSetStCurrAfter[i] = p.RefPicSetLtCurr[i] = 0xff;
     for (u32 i = 0; i < references.count; ++i) {

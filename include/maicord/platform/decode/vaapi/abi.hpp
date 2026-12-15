@@ -160,7 +160,6 @@ struct DrmPrimeDescriptor {
 };
 
 // ---- H.264 (va.h) -----------------------------------------------------------------------------------------------
-
 struct PictureH264 {
     SurfaceId picture_id;
     u32 frame_idx;
@@ -258,7 +257,6 @@ struct SliceParameterH264 {
 };
 
 // ---- HEVC (va.h, va_dec_hevc.h) ---------------------------------------------------------------------------------
-
 struct PictureHevc {
     SurfaceId picture_id;
     i32 pic_order_cnt;
@@ -409,7 +407,6 @@ struct IqMatrixHevc {
 };
 
 // ---- AV1 (va_dec_av1.h) -----------------------------------------------------------------------------------------
-
 struct SegmentationAv1 {
     union {
         struct {
@@ -615,7 +612,6 @@ struct SliceParameterAv1 {
 };
 
 // ---- Encoding and video processing (va.h, va_enc_h264.h, va_enc_hevc.h, va_vpp.h) --------------------------------
-
 struct EncSequenceParameterH264 {
     u8 seq_parameter_set_id;
     u8 level_idc;
@@ -1008,7 +1004,6 @@ struct ProcPipelineParameter {
 };
 
 // ---- AV1 encoding (va_enc_av1.h) --------------------------------------------------------------------------------
-
 struct EncPackedHeaderParameter {
     u32 type;
     u32 bit_length;
@@ -1239,8 +1234,6 @@ struct EncTileGroupAv1 {
     u8 tg_end;
     u32 va_reserved[kPaddingLow];
 };
-
-// ---- The functions ----------------------------------------------------------------------------------------------
 
 // libva.so.2 (VAProfile, VAEntrypoint and VABufferType are int-sized enumerations).
 #define MAICORD_VA_FUNCTIONS(F)                                                                                        \

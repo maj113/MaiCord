@@ -32,11 +32,9 @@ Library<Dav1dApi> g_dav1d;
 Library<OpenH264Api> g_openh264;
 
 bool open_first(SharedLibrary* library, const char* override_name, const char* const* names, u32 count) noexcept {
-    if (override_name && *override_name)
-        return shared_library_open(library, override_name);
+    if (override_name && *override_name) return shared_library_open(library, override_name);
     for (u32 i = 0; i < count; ++i)
-        if (shared_library_open(library, names[i]))
-            return true;
+        if (shared_library_open(library, names[i])) return true;
     return false;
 }
 
@@ -83,39 +81,30 @@ void quiet_log(void*, const char*, void*) noexcept {}
 template <typename Api, typename Loader> const Api* library_api(Library<Api>& slot, Loader load) noexcept {
     for (;;) {
         switch (ReadAcquire(&slot.state)) {
-        case 2:
-            return &slot.api;
-        case 3:
-            return nullptr;
+        case 2: return &slot.api;
+        case 3: return nullptr;
         case 1:
             thread_sleep(1);
             continue;
         default:
-            if (InterlockedCompareExchange(&slot.state, 1, 0) != 0)
-                continue;
+            if (InterlockedCompareExchange(&slot.state, 1, 0) != 0) continue;
             InterlockedExchange(&slot.state, load() ? 2 : 3);
         }
     }
 }
 
-const Dav1dApi* dav1d() noexcept {
-    return library_api(g_dav1d, load_dav1d);
-}
-const OpenH264Api* openh264() noexcept {
-    return library_api(g_openh264, load_openh264);
-}
+const Dav1dApi* dav1d() noexcept { return library_api(g_dav1d, load_dav1d); }
+const OpenH264Api* openh264() noexcept { return library_api(g_openh264, load_openh264); }
 
 } // namespace
 
 struct SoftwareDecoder {
     GpuStreamCodec codec;
-    // AV1
     Dav1dContext* av1;
     Dav1dPicture queue[kAv1Queue]; // pictures dav1d completed, oldest first
     Dav1dPicture shown;            // the picture software_decoder_pop returned last
     u32 queued;
     bool has_shown;
-    // H.264
     IsvcDecoder* h264;
     SBufferInfo info;
     u8* planes[3];
@@ -139,8 +128,7 @@ void av1_release_shown(SoftwareDecoder* d) noexcept {
 
 void av1_clear(SoftwareDecoder* d) noexcept {
     av1_release_shown(d);
-    for (u32 i = 0; i < d->queued; ++i)
-        dav1d()->dav1d_picture_unref(&d->queue[i]);
+    for (u32 i = 0; i < d->queued; ++i) dav1d()->dav1d_picture_unref(&d->queue[i]);
     d->queued = 0;
 }
 
@@ -150,10 +138,8 @@ SoftwareStatus av1_drain(SoftwareDecoder* d, bool* any) noexcept {
     for (;;) {
         Dav1dPicture picture{};
         const i32 result = api.dav1d_get_picture(d->av1, &picture);
-        if (result == -kDav1dEagain)
-            return SoftwareStatus::ok;
-        if (result < 0)
-            return result == -kErrorNoMemory ? SoftwareStatus::failed : SoftwareStatus::lost;
+        if (result == -kDav1dEagain) return SoftwareStatus::ok;
+        if (result < 0) return result == -kErrorNoMemory ? SoftwareStatus::failed : SoftwareStatus::lost;
         if (picture.bits_per_component != 8 || picture.layout != kDav1dLayoutI420 || picture.width <= 0 ||
             picture.height <= 0 || !gpu_video_frame_visible_valid(static_cast<u32>(picture.width),
                                                                   static_cast<u32>(picture.height))) {
@@ -162,8 +148,7 @@ SoftwareStatus av1_drain(SoftwareDecoder* d, bool* any) noexcept {
         }
         if (d->queued == kAv1Queue) {
             api.dav1d_picture_unref(&d->queue[0]);
-            for (u32 i = 1; i < kAv1Queue; ++i)
-                d->queue[i - 1] = d->queue[i];
+            for (u32 i = 1; i < kAv1Queue; ++i) d->queue[i - 1] = d->queue[i];
             --d->queued;
         }
         d->queue[d->queued++] = picture;
@@ -175,8 +160,7 @@ SoftwareStatus av1_push(SoftwareDecoder* d, ConstSlice<u8> unit) noexcept {
     const Dav1dApi& api = *dav1d();
     Dav1dData data{};
     u8* buffer = api.dav1d_data_create(&data, unit.count);
-    if (!buffer)
-        return SoftwareStatus::failed;
+    if (!buffer) return SoftwareStatus::failed;
     copy_bytes(buffer, unit.data, unit.count);
     SoftwareStatus status = SoftwareStatus::ok;
     bool any = false;
@@ -191,27 +175,21 @@ SoftwareStatus av1_push(SoftwareDecoder* d, ConstSlice<u8> unit) noexcept {
         const bool before = any;
         status = av1_drain(d, &any);
         // dav1d wants its pictures taken before it accepts more; no progress would spin forever.
-        if (result == -kDav1dEagain && any == before && status == SoftwareStatus::ok) {
+        if (result == -kDav1dEagain && any == before && status == SoftwareStatus::ok)
             status = SoftwareStatus::lost;
-        }
     }
-    if (data.size)
-        api.dav1d_data_unref(&data);
-    if (status == SoftwareStatus::ok)
-        status = av1_drain(d, &any);
-    if (status == SoftwareStatus::lost || status == SoftwareStatus::unsupported)
-        api.dav1d_flush(d->av1);
+    if (data.size) api.dav1d_data_unref(&data);
+    if (status == SoftwareStatus::ok) status = av1_drain(d, &any);
+    if (status == SoftwareStatus::lost || status == SoftwareStatus::unsupported) api.dav1d_flush(d->av1);
     return status;
 }
 
 bool av1_pop(SoftwareDecoder* d, SoftwarePicture* out) noexcept {
-    if (!d->queued)
-        return false;
+    if (!d->queued) return false;
     av1_release_shown(d);
     d->shown = d->queue[0];
     d->has_shown = true;
-    for (u32 i = 1; i < d->queued; ++i)
-        d->queue[i - 1] = d->queue[i];
+    for (u32 i = 1; i < d->queued; ++i) d->queue[i - 1] = d->queue[i];
     --d->queued;
     const Dav1dPicture& p = d->shown;
     out->plane[0] = static_cast<const u8*>(p.data[0]);
@@ -233,10 +211,8 @@ void h264_inspect(SoftwareDecoder* d, ConstSlice<u8> unit) noexcept {
     H264AnnexBCursor cursor{unit, 0};
     for (;;) {
         const H264Nal nal = h264_annexb_next(&cursor);
-        if (nal.error == H264Error::end)
-            return;
-        if (nal.error != H264Error::none)
-            continue;
+        if (nal.error == H264Error::end) return;
+        if (nal.error != H264Error::none) continue;
         if (nal.type == 7) {
             H264Sps sps{};
             if (h264_parse_sps(nal.bytes, &sps) == H264Error::none) {
@@ -250,8 +226,7 @@ void h264_inspect(SoftwareDecoder* d, ConstSlice<u8> unit) noexcept {
             H264Bits bits{{nal.bytes.data + 1, nal.bytes.count - 1}};
             bits.ue();
             const u32 type = bits.ue(9);
-            if (bits.error == H264Error::none && type % 5u == 1)
-                d->has_b_slices = true;
+            if (bits.error == H264Error::none && type % 5u == 1) d->has_b_slices = true;
         }
     }
 }
@@ -270,8 +245,7 @@ SoftwareStatus h264_take_picture(SoftwareDecoder* d) noexcept {
 SoftwareStatus h264_push(SoftwareDecoder* d, ConstSlice<u8> unit, u64 timestamp) noexcept {
     h264_inspect(d, unit);
     // libopenh264 shows pictures in decoding order: a stream that reorders (B pictures) would be shown out of order.
-    if (d->has_b_slices && !d->reordering)
-        return SoftwareStatus::unsupported;
+    if (d->has_b_slices && !d->reordering) return SoftwareStatus::unsupported;
     d->ready = false;
     clear_bytes(&d->info, sizeof(d->info));
     d->info.in_timestamp = timestamp;
@@ -283,8 +257,7 @@ SoftwareStatus h264_push(SoftwareDecoder* d, ConstSlice<u8> unit, u64 timestamp)
                           ? (*decoder)->DecodeFrame2(decoder, unit.data, static_cast<i32>(unit.count), d->planes, &d->info)
                           : (*decoder)->DecodeFrameNoDelay(decoder, unit.data, static_cast<i32>(unit.count), d->planes,
                                                            &d->info);
-    if (state & (kDsInvalidArgument | kDsOutOfMemory))
-        return SoftwareStatus::failed;
+    if (state & (kDsInvalidArgument | kDsOutOfMemory)) return SoftwareStatus::failed;
     // A picture with a lost reference or a concealed error is not shown: the stream waits for a keyframe.
     if (state & (kDsRefLost | kDsBitstreamError | kDsDepLayerLost | kDsNoParamSets | kDsDataErrorConcealed))
         return SoftwareStatus::lost;
@@ -299,8 +272,7 @@ SoftwareStatus h264_push(SoftwareDecoder* d, ConstSlice<u8> unit, u64 timestamp)
 }
 
 bool h264_pop(SoftwareDecoder* d, SoftwarePicture* out) noexcept {
-    if (!d->ready)
-        return false;
+    if (!d->ready) return false;
     d->ready = false;
     const u8* const* planes = d->info.planes[0] ? d->info.planes : d->planes;
     out->plane[0] = planes[0];
@@ -326,10 +298,8 @@ bool h264_drain(SoftwareDecoder* d, SoftwarePicture* out) noexcept {
         d->ready = false;
         clear_bytes(&d->info, sizeof(d->info));
         d->planes[0] = d->planes[1] = d->planes[2] = nullptr;
-        if (attempt == 0)
-            (*decoder)->DecodeFrame2(decoder, nullptr, 0, d->planes, &d->info);
-        else
-            (*decoder)->FlushFrame(decoder, d->planes, &d->info);
+        if (attempt == 0) (*decoder)->DecodeFrame2(decoder, nullptr, 0, d->planes, &d->info);
+        else (*decoder)->FlushFrame(decoder, d->planes, &d->info);
         if (d->info.buffer_status == 1)
             return h264_take_picture(d) == SoftwareStatus::ok && h264_pop(d, out);
     }
@@ -356,21 +326,16 @@ bool h264_reopen(SoftwareDecoder* d) noexcept {
 
 bool software_codec_available(GpuStreamCodec codec) noexcept {
     switch (codec) {
-    case GpuStreamCodec::h264:
-        return openh264() != nullptr;
-    case GpuStreamCodec::av1:
-        return dav1d() != nullptr;
-    default:
-        return false;
+    case GpuStreamCodec::h264: return openh264() != nullptr;
+    case GpuStreamCodec::av1: return dav1d() != nullptr;
+    default: return false;
     }
 }
 
 SoftwareDecoder* software_decoder_create(GpuStreamCodec codec, bool reordering) noexcept {
-    if (!software_codec_available(codec))
-        return nullptr;
+    if (!software_codec_available(codec)) return nullptr;
     auto* d = commit_pages<SoftwareDecoder>();
-    if (!d)
-        return nullptr;
+    if (!d) return nullptr;
     d->codec = codec;
     d->reordering = reordering;
     d->matrix = 2;
@@ -407,8 +372,7 @@ SoftwareDecoder* software_decoder_create(GpuStreamCodec codec, bool reordering) 
 }
 
 void software_decoder_destroy(SoftwareDecoder* d) noexcept {
-    if (!d)
-        return;
+    if (!d) return;
     if (d->av1) {
         av1_clear(d);
         dav1d()->dav1d_close(&d->av1);
@@ -421,33 +385,26 @@ void software_decoder_destroy(SoftwareDecoder* d) noexcept {
 }
 
 SoftwareStatus software_decoder_push(SoftwareDecoder* d, ConstSlice<u8> unit, u64 timestamp) noexcept {
-    if (!d || !unit.data || !unit.count || unit.count > 0x7fffffffu)
-        return SoftwareStatus::failed;
+    if (!d || !unit.data || !unit.count || unit.count > 0x7fffffffu) return SoftwareStatus::failed;
     return d->codec == GpuStreamCodec::av1 ? av1_push(d, unit) : h264_push(d, unit, timestamp);
 }
 
 bool software_decoder_pop(SoftwareDecoder* d, SoftwarePicture* picture) noexcept {
-    if (!d || !picture)
-        return false;
-    return d->codec == GpuStreamCodec::av1 ? av1_pop(d, picture) : h264_pop(d, picture);
+    return d && picture && (d->codec == GpuStreamCodec::av1 ? av1_pop(d, picture) : h264_pop(d, picture));
 }
 
 bool software_decoder_drain(SoftwareDecoder* d, SoftwarePicture* picture) noexcept {
-    if (!d || !picture || !d->reordering || !d->h264)
-        return false;
-    return h264_drain(d, picture);
+    return d && picture && d->reordering && d->h264 && h264_drain(d, picture);
 }
 
 void software_decoder_reset(SoftwareDecoder* d) noexcept {
-    if (!d)
-        return;
+    if (!d) return;
     if (d->av1) {
         av1_clear(d);
         dav1d()->dav1d_flush(d->av1);
     }
     // A reordering decoder holds pictures back: whatever it still has belongs to the position left.
-    if (d->h264 && d->reordering)
-        h264_reopen(d);
+    if (d->h264 && d->reordering) h264_reopen(d);
     d->ready = false;
 }
 

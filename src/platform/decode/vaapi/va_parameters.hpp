@@ -18,8 +18,6 @@ namespace maicord::vaapi {
 // it needs an entry for every index a picture may name. Reference lists name pictures through the same mapping and
 // mark the entries a slice does not use as invalid, as the specification of each buffer asks.
 
-// ---- H.264 ------------------------------------------------------------------------------------------------------
-
 // Picture parameters. `references` is the DPB before the picture's own marking; `order` its picture order counts.
 void h264_picture_parameters(const H264Sps& sps, const H264Pps& pps, const H264Slice& first,
                              const H264ReferenceState& references, const H264PictureOrder& order, u8 surface,
@@ -34,8 +32,6 @@ bool h264_slice_parameters(const H264Sps& sps, const H264Slice& first,
                            const H264PictureOrder& order, const SurfaceId* surfaces, u32 data_bytes,
                            SliceParameterH264* output) noexcept;
 
-// ---- HEVC -------------------------------------------------------------------------------------------------------
-
 // Picture parameters from the references mapped as the DXVA builder maps them (hevc_gpu_reference_map). `intra`: no
 // slice of the picture is inter coded.
 void hevc_picture_parameters(const HevcSps& sps, const HevcPps& pps, const HevcPictureHeader& picture, bool intra,
@@ -46,8 +42,6 @@ void hevc_iq_matrix(const HevcPps& pps, IqMatrixHevc* output) noexcept;
 // One slice segment's parameters. `last` marks the picture's last slice segment.
 void hevc_slice_parameters(const HevcSliceDetail& detail, const HevcGpuReferences& references, bool last,
                            u32 data_bytes, SliceParameterHevc* output) noexcept;
-
-// ---- AV1 --------------------------------------------------------------------------------------------------------
 
 // `slot_surface` names the surface of each reference slot (255: none).
 void av1_picture_parameters(const Av1SequenceHeader& sequence, const Av1FrameHeader& header,
