@@ -3,6 +3,9 @@
 #include "maicord/app/settings/client_theme_document.hpp"
 #include "maicord/app/settings/client_preferences.hpp"
 #include "maicord/platform/desktop/file_identity.hpp"
+#if defined(__ANDROID__)
+#include "maicord/platform/desktop/upload_source.hpp"
+#endif
 
 #include "maicord/core/win32_types.hpp"
 
@@ -117,6 +120,14 @@ bool client_theme_io_load(ClientThemeIo*, u64* generation) noexcept;
 // appended when missing), unless it is already there.
 bool client_theme_io_submit_import(ClientThemeIo*, ConstSlice<wchar_t> path, const FileSnapshot&,
                                    const ClientThemeStorageSnapshot& baseline, bool install, u64* generation) noexcept;
+#if defined(__ANDROID__)
+// The import of an Android choice, which has no path: the worker reads `content`, the picker's upload source, and
+// `name`, its display name, names the installed copy. The request holds the source until it ends, is cancelled or a
+// newer request takes its place.
+bool client_theme_io_submit_import_source(ClientThemeIo*, UploadSource content, ConstSlice<wchar_t> name,
+                                          const ClientThemeStorageSnapshot& baseline, bool install,
+                                          u64* generation) noexcept;
+#endif
 // export_document: the snapshot's custom document is also written into the installed theme directory as
 // "<name>.json" (characters a file name can't hold become '-').
 bool client_theme_io_submit_save(ClientThemeIo*, const ClientThemeStorageSnapshot&, bool export_document,

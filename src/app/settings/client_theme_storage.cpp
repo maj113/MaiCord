@@ -210,6 +210,37 @@ ClientThemeStorageResult import_file(const wchar_t* path, const FileSnapshot& ex
     pages_release(workspace);
     return result;
 }
+#if defined(__ANDROID__)
+// The import of an Android choice, as import_file's: its contents from its source, and its display name `name` for
+// the installed copy.
+ClientThemeStorageResult import_source(UploadSource content, const wchar_t* name,
+                                       const ClientThemeStorageSnapshot& baseline, const wchar_t* install_directory,
+                                       ClientThemeStorageSnapshot* output) noexcept {
+    auto* workspace = commit_pages<Workspace>();
+    if (!workspace) return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
+    const u32 bytes = static_cast<u32>(content.bytes);
+    if (!upload_source_read_all(content, {workspace->record, bytes})) {
+        pages_release(workspace);
+        return failure(ClientThemeStorageError::read);
+    }
+    auto candidate = baseline;
+    const auto parsed = client_theme_document_parse({reinterpret_cast<const char*>(workspace->record), bytes},
+                                                    client_theme_document_defaults(),
+                                                    {workspace->structurals, kClientThemeImportMaximumBytes},
+                                                    &candidate.custom);
+    ClientThemeStorageResult result{};
+    if (parsed.ok() && install_directory) result = install_copy(install_directory, name, {workspace->record, bytes});
+    if (!parsed.ok()) result = document_failure(parsed);
+    else if (result.ok()) {
+        candidate.custom_present = true;
+        candidate.custom_active = false;
+        *output = candidate;
+        result.unsupported_fields = parsed.unsupported_fields;
+    }
+    pages_release(workspace);
+    return result;
+}
+#endif
 bool snapshot_valid(ClientTheme builtin_theme, const BackgroundTheme& gradient,
                     const BackgroundEffectSettings* effect_profiles, const ClientThemeDocument& custom, bool present,
                     bool active) noexcept {
@@ -505,6 +536,10 @@ struct ClientThemeIoRequest {
     ClientThemeStorageSnapshot snapshot;
     FileSnapshot expected;
     wchar_t path[kClientThemeIoMaximumPathUnits];
+#if defined(__ANDROID__)
+    // An Android choice's import: its upload source, read in place of the file, `path` holding its display name.
+    UploadSource content;
+#endif
     u64 generation;
     ClientThemeIoOperation operation;
     bool install; // import: copy into the installed directory; save: export the custom document there
@@ -541,6 +576,9 @@ u32 io_work(void* opaque) noexcept {
         }
         const ClientThemeIoRequest request = io->pending;
         ClientThemeCatalog* const catalog = io->catalog;
+#if defined(__ANDROID__)
+        io->pending.content = {}; // the request holds the source now
+#endif
         io->pending_ready = false;
         io->active_generation = request.generation;
         io->active_cancelled = false;
@@ -560,7 +598,14 @@ u32 io_work(void* opaque) noexcept {
                 completed.result = failure(ClientThemeStorageError::path, ERROR_BAD_PATHNAME);
         }
         if (completed.result.ok()) {
+#if defined(__ANDROID__)
+            if (import && request.content.context)
+                completed.result = import_source(request.content, request.path, request.snapshot,
+                                                 request.install ? directory : nullptr, &completed.snapshot);
+            else if (import)
+#else
             if (import)
+#endif
                 completed.result = import_file(request.path, request.expected, request.snapshot,
                                                request.install ? directory : nullptr, &completed.snapshot);
             else if (request.operation == ClientThemeIoOperation::catalog)
@@ -572,6 +617,9 @@ u32 io_work(void* opaque) noexcept {
                     completed.result = export_document(directory, request.snapshot.custom);
             } else completed.result = client_theme_storage_load_file(path, &completed.snapshot);
         }
+#if defined(__ANDROID__)
+        upload_source_release(request.content);
+#endif
         AcquireSRWLockExclusive(&io->lock);
         if (!io->active_cancelled) {
             io->completion = completed;
@@ -586,9 +634,16 @@ u32 io_work(void* opaque) noexcept {
 // Queues an operation in place of a queued one. Only an import reads the path and the expected file, and only an
 // import (its baseline) and a save read the snapshot; the others pass none. With run_here, no worker starts: when none
 // runs, *run_here tells the caller to run io_work itself.
+#if defined(__ANDROID__)
+// An Android choice's import also passes its source, which the queued request holds.
+bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThemeStorageSnapshot* snapshot,
+            bool install, u64* generation, ConstSlice<wchar_t> path = {},
+            const FileSnapshot* expected = nullptr, bool* run_here = nullptr, UploadSource content = {}) noexcept {
+#else
 bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThemeStorageSnapshot* snapshot,
             bool install, u64* generation, ConstSlice<wchar_t> path = {},
             const FileSnapshot* expected = nullptr, bool* run_here = nullptr) noexcept {
+#endif
     AcquireSRWLockExclusive(&io->lock);
     if (io->stopping) {
         ReleaseSRWLockExclusive(&io->lock);
@@ -615,6 +670,12 @@ bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThe
     pending.path[path.count] = 0;
     pending.operation = operation;
     pending.install = install;
+#if defined(__ANDROID__)
+    // A queued request that this one replaces lets its source go.
+    if (io->pending_ready) upload_source_release(pending.content);
+    upload_source_retain(content);
+    pending.content = content;
+#endif
     io->pending.generation = ++io->next_generation;
     io->pending_ready = true;
     *generation = io->next_generation;
@@ -650,6 +711,22 @@ bool client_theme_io_submit_import(ClientThemeIo* io, ConstSlice<wchar_t> path,
         return reject(ERROR_INVALID_PARAMETER);
     return submit(io, ClientThemeIoOperation::import_document, &baseline, install, generation, path, &expected);
 }
+#if defined(__ANDROID__)
+bool client_theme_io_submit_import_source(ClientThemeIo* io, UploadSource content, ConstSlice<wchar_t> name,
+                                          const ClientThemeStorageSnapshot& baseline, bool install,
+                                          u64* generation) noexcept {
+    // The name becomes the installed copy's file name: one name, without a folder.
+    if (!upload_source_valid(content) || content.bytes > kClientThemeImportMaximumBytes || !name.data || !name.count ||
+        name.count >= kClientThemeCatalogFileUnits)
+        return reject(ERROR_INVALID_PARAMETER);
+    for (u32 i = 0; i < name.count; ++i)
+        if (name[i] < 32 || name[i] == L'/' || name[i] == L'\\') return reject(ERROR_INVALID_PARAMETER);
+    FileSnapshot expected{};
+    expected.bytes = content.bytes;
+    return submit(io, ClientThemeIoOperation::import_document, &baseline, install, generation, name, &expected,
+                  nullptr, content);
+}
+#endif
 bool client_theme_io_submit_save(ClientThemeIo* io, const ClientThemeStorageSnapshot& snapshot, bool export_document,
                                  u64* generation) noexcept {
     return submit(io, ClientThemeIoOperation::save, &snapshot, export_document, generation);
@@ -682,6 +759,12 @@ bool client_theme_io_completion_pending(ClientThemeIo* io) noexcept {
 }
 void client_theme_io_cancel(ClientThemeIo* io, u64 generation) noexcept {
     AcquireSRWLockExclusive(&io->lock);
+#if defined(__ANDROID__)
+    if (io->pending_ready && io->pending.generation == generation) {
+        upload_source_release(io->pending.content);
+        io->pending.content = {};
+    }
+#endif
     if (io->pending_ready && io->pending.generation == generation) io->pending_ready = false;
     if (io->active_generation == generation) io->active_cancelled = true;
     if (io->completion_ready && io->completion.generation == generation) {

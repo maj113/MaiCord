@@ -21,6 +21,11 @@ struct CustomThemeOwner {
     FileSnapshot import_identity;
     wchar_t import_path[kClientThemeIoMaximumPathUnits];
     u32 import_units;
+#if defined(__ANDROID__)
+    // A picked Android choice, which has no path: its upload source, held for a retry; `import_path` holds its display
+    // name. None for an installed theme, which has a path.
+    UploadSource import_content;
+#endif
     u64 revision, load_generation, import_generation, save_generation;
     u64 settings_lifetime, account_scope, profile;
     Utf8View status;
@@ -234,11 +239,28 @@ void saved_theme_resource_failure(CustomThemeOwner& o) noexcept {
     o.status = utf8_literal("Couldn't load your saved theme. Using your current theme.");
     changed(o);
 }
+#if defined(__ANDROID__)
+void hold_import_content(CustomThemeOwner& o, UploadSource content) noexcept {
+    upload_source_retain(content);
+    upload_source_release(o.import_content);
+    o.import_content = content;
+}
+#endif
 bool start_import(CustomThemeOwner& o) noexcept {
     displace_catalog(o);
+#if defined(__ANDROID__)
+    // An Android choice imports its source; an installed theme its path.
+    if (!interaction_current(o) || !o.import_units || !io_ready(o) ||
+        !(o.import_content.context
+              ? client_theme_io_submit_import_source(o.io, o.import_content, {o.import_path, o.import_units},
+                                                     o.applied, o.import_install, &o.import_generation)
+              : client_theme_io_submit_import(o.io, {o.import_path, o.import_units}, o.import_identity, o.applied,
+                                              o.import_install, &o.import_generation))) {
+#else
     if (!interaction_current(o) || !o.import_units || !io_ready(o) ||
         !client_theme_io_submit_import(o.io, {o.import_path, o.import_units}, o.import_identity, o.applied,
                                        o.import_install, &o.import_generation)) {
+#endif
         o.read_failed = true;
         o.status = utf8_literal("Couldn't read the theme file. Try again or choose another file.");
         changed(o);
@@ -285,6 +307,9 @@ void cancel(CustomThemeOwner& o) noexcept {
     o.candidate_ready = false;
     o.read_failed = false;
     o.import_units = 0;
+#if defined(__ANDROID__)
+    hold_import_content(o, {});
+#endif
     o.status = utf8_literal("Your applied theme is unchanged.");
     changed(o);
 }
@@ -393,6 +418,9 @@ bool application_custom_theme_apply_installed(u32 index, bool preview) noexcept 
         return false;
     o->import_units = units;
     o->import_identity = o->catalog.entries[index].identity;
+#if defined(__ANDROID__)
+    hold_import_content(*o, {});
+#endif
     o->import_apply = !preview;
     o->import_preview = preview;
     o->import_install = false;
@@ -559,9 +587,17 @@ void application_custom_theme_poll() noexcept {
         const auto selected = native_file_picker_status(&o->picker);
         if (selected.phase == NativeFilePickerPhase::complete && !o->picker_consumed) {
             if (o->selecting && interaction_current(*o) && selected.ok() && selected.count == 1) {
+#if defined(__ANDROID__)
+                // An Android choice has no path: the import reads its source, and its display name stands in.
+                const auto path = native_file_picker_filename(&o->picker, 0);
+                const UploadSource content = native_file_picker_source(&o->picker, 0);
+                if (path.count && path.count < kClientThemeIoMaximumPathUnits && upload_source_valid(content)) {
+                    hold_import_content(*o, content);
+#else
                 const auto path = native_file_picker_path(&o->picker, 0);
                 if (path.count && path.count < kClientThemeIoMaximumPathUnits &&
                     native_file_picker_snapshot(&o->picker, 0, &o->import_identity)) {
+#endif
                     copy_bytes(o->import_path, path.data, path.count * sizeof(wchar_t));
                     o->import_path[path.count] = 0;
                     o->import_units = path.count;
@@ -609,6 +645,9 @@ bool application_custom_theme_release(u32 timeout_ms) noexcept {
     native_file_picker_cancel(&o->picker);
     if (!native_file_picker_release(&o->picker, timeout_ms)) return false;
     if (!client_theme_io_stop(&o->io, timeout_ms)) return false;
+#if defined(__ANDROID__)
+    hold_import_content(*o, {});
+#endif
     owner = nullptr;
     if (o->scan) pages_release(o->scan);
     pages_release(o);
