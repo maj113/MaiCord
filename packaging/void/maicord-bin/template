@@ -6,7 +6,7 @@
 #
 # Per release: set version and the two checksums (the .sha256 files of the release's tarballs).
 pkgname=maicord-bin
-version=0.8.5
+version=0.9.0
 revision=1
 only_for_archs="x86_64 x86_64-musl"
 short_desc="Lightweight, native Discord client (unofficial), release build"
@@ -29,12 +29,12 @@ provides="maicord-${version}_${revision}"
 case "$XBPS_TARGET_MACHINE" in
 	x86_64)
 		distfiles="https://github.com/maj113/MaiCord/releases/download/v${version}/maicord-${version}-linux-x86_64.tar.gz"
-		checksum=8ad3d2c92ae10c91a46a9f6bf70c5aa770b4eff7b2d3b05a9fd005a3b51a855e
+		checksum=77aee0079b5179e3a27db0872353fe746ffee062113bd5d08f6713088999e518
 		wrksrc="maicord-${version}-linux-x86_64"
 		;;
 	x86_64-musl)
 		distfiles="https://github.com/maj113/MaiCord/releases/download/v${version}/maicord-${version}-linux-x86_64-musl.tar.gz"
-		checksum=05ed043c5b03950cfa71feefadc66ec289a381d42de29da595e1107c8e0e9283
+		checksum=edd4543e4e220fff50558e190c5636e8bc303774f7cc1575d1df5f6cc714c871
 		wrksrc="maicord-${version}-linux-x86_64-musl"
 		;;
 esac

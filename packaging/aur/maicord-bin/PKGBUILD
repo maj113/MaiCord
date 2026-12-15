@@ -8,7 +8,7 @@
 # Per release: set pkgver, run `updpkgsums` (the tarball's SHA-256 is also in its .sha256 asset), `makepkg --printsrcinfo >
 # .SRCINFO`, and push both to the AUR repository of maicord-bin (docs: packaging/README.md).
 pkgname=maicord-bin
-pkgver=0.8.5
+pkgver=0.9.0
 pkgrel=1
 pkgdesc='A lightweight, native Discord client (unofficial), from the release tarball'
 arch=('x86_64')
@@ -41,7 +41,7 @@ conflicts=('maicord')
 # The program is a hardened, stripped, size-optimized image: leave its bytes as released.
 options=('!strip' '!debug')
 source_x86_64=("$pkgname-$pkgver-x86_64.tar.gz::https://github.com/maj113/MaiCord/releases/download/v$pkgver/maicord-$pkgver-linux-x86_64.tar.gz")
-sha256sums_x86_64=('8ad3d2c92ae10c91a46a9f6bf70c5aa770b4eff7b2d3b05a9fd005a3b51a855e') # updpkgsums
+sha256sums_x86_64=('77aee0079b5179e3a27db0872353fe746ffee062113bd5d08f6713088999e518') # updpkgsums
 
 package() {
     cd "maicord-$pkgver-linux-x86_64"
