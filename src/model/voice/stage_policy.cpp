@@ -4,8 +4,7 @@ namespace maicord {
 StageRole stage_role_flags(u32 flags) noexcept {
     const bool suppressed = (flags & voice_suppress) != 0;
     const bool hand = (flags & voice_request_to_speak) != 0;
-    if (suppressed)
-        return hand ? StageRole::requested : StageRole::audience;
+    if (suppressed) return hand ? StageRole::requested : StageRole::audience;
     return hand ? StageRole::invited : StageRole::speaker;
 }
 
@@ -22,15 +21,13 @@ u32 stage_self_actions(StageRole role, PermissionSet permissions, bool live) noe
     }
     switch (role) {
     case StageRole::audience:
-        if (moderator)
-            actions |= stage_action_become_speaker;
+        if (moderator) actions |= stage_action_become_speaker;
         else if (live && permission_has(permissions, kPermissionRequestToSpeak))
             actions |= stage_action_raise_hand;
         break;
     case StageRole::requested:
         actions |= stage_action_lower_hand;
-        if (moderator)
-            actions |= stage_action_become_speaker;
+        if (moderator) actions |= stage_action_become_speaker;
         break;
     case StageRole::invited:
         actions |= stage_action_accept_invite | stage_action_decline_invite;
@@ -54,25 +51,20 @@ StageRoster stage_roster(const VoiceStateStore& store, u64 channel_id, Slice<con
         const auto* state = &states[i];
         const auto role = stage_role(state);
         if (role == StageRole::speaker) {
-            if (roster.speakers < speakers.count)
-                speakers[roster.speakers] = state;
+            if (roster.speakers < speakers.count) speakers[roster.speakers] = state;
             ++roster.speakers;
             continue;
         }
-        if (roster.audience < audience.count)
-            audience[roster.audience] = state;
+        if (roster.audience < audience.count) audience[roster.audience] = state;
         ++roster.audience;
-        if (role != StageRole::requested)
-            continue;
+        if (role != StageRole::requested) continue;
         // Insertion keeps hand raises ordered by time (join order on ties).
         u32 at = minimum(roster.requests, requests.count);
         if (requests.count) {
-            while (at > 0 && requests[at - 1]->request_to_speak_s > state->request_to_speak_s)
-                --at;
+            while (at > 0 && requests[at - 1]->request_to_speak_s > state->request_to_speak_s) --at;
             if (at < requests.count) {
                 const u32 last = minimum(roster.requests, requests.count - 1);
-                for (u32 k = last; k > at; --k)
-                    requests[k] = requests[k - 1];
+                for (u32 k = last; k > at; --k) requests[k] = requests[k - 1];
                 requests[at] = state;
             }
         }

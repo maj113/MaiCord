@@ -55,8 +55,7 @@ RelationshipStoreResult relationship_store_remove(RelationshipStore* store, u64 
 RelationshipStoreResult relationship_store_replace(RelationshipStore* store, ConstSlice<RelationshipRecord> sorted) noexcept {
     if (sorted.count > store->records.count) return result(RelationshipStoreError::capacity);
     bool unchanged = sorted.count == store->count;
-    for (u32 i = 0; unchanged && i < sorted.count; ++i)
-        unchanged = equal(sorted[i], store->records[i]);
+    for (u32 i = 0; unchanged && i < sorted.count; ++i) unchanged = equal(sorted[i], store->records[i]);
     if (unchanged) return result(RelationshipStoreError::none);
     const u32 previous = store->count;
     copy_bytes(store->records.data, sorted.data, sorted.count * static_cast<u32>(sizeof(*sorted.data)));

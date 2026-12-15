@@ -8,8 +8,9 @@ enum MessageNotificationField : u16 {
     notification_level = 1, notification_muted = 2, notification_mute_end = 4,
     notification_suppress_everyone = 8, notification_suppress_roles = 16,
     notification_mobile_push = 32, notification_flags = 64,
-    // Guild rows only: "Hide muted channels" (hide_muted_channels).
-    notification_hide_muted = 128,
+    // Guild rows only: "Hide muted channels" (hide_muted_channels); on the touch shell also the highlight level
+    // (notify_highlights) and "Mute New Events" (mute_scheduled_events), which its Notification Settings page shows.
+    notification_hide_muted = 128, notification_highlights = 256, notification_mute_events = 512,
 };
 inline constexpr u16 kMessageNotificationChannelFields = 127;
 // end_ms == 0 means indefinite/reset when the end field is present. Missing
@@ -20,6 +21,11 @@ struct MessageNotificationSetting {
     u16 fields;
     MessageNotificationLevel level;
     bool muted, suppress_everyone, suppress_roles, mobile_push, hide_muted_channels;
+#if defined(MAICORD_TOUCH_SHELL)
+    bool mute_scheduled_events;
+    // Userdoccers' highlight level: 0 DEFAULT (as ENABLED), 1 DISABLED ("Suppress Highlights"), 2 ENABLED.
+    u8 notify_highlights;
+#endif
 };
 struct MessageNotificationGuildSetting { u64 guild_id; MessageNotificationSetting setting; bool incomplete; };
 struct MessageNotificationOverride { u64 guild_id, channel_id; MessageNotificationSetting setting; };
@@ -66,11 +72,19 @@ u64 message_notifications_next_mute_expiry(const MessageNotificationStore&, u64 
 enum class MessageNotificationStatus : u8 { unknown, online, idle, dnd, invisible, offline };
 enum MessageNotificationGlobalField : u8 { notification_quiet = 1, notification_focus_expiry = 2,
     notification_status = 4, notification_status_expiry = 8 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The account's Reaction Notifications (PreloadedUserSettings notifications.reaction_notifications) plus one, for
+// Android's reaction notifications; unknown until the notifications group arrives.
+enum class MessageNotificationReactions : u8 { unknown, all, direct_only, never };
+#endif
 struct MessageNotificationGlobal {
     u64 focus_expires_ms, status_expires_ms;
     u8 fields;
     bool quiet;
     MessageNotificationStatus status;
+#if defined(MAICORD_TOUCH_SHELL)
+    MessageNotificationReactions reactions;
+#endif
 };
 void message_notifications_apply_global(MessageNotificationGlobal*, const MessageNotificationGlobal&, bool partial) noexcept;
 

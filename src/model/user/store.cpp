@@ -9,19 +9,8 @@ namespace maicord {
 namespace {
 
 u32 find_order(const UserStore& store, u64 id, bool* found) noexcept {
-    u32 first = 0;
-    u32 count = store.count;
-    while (count != 0) {
-        const u32 step = count / 2;
-        const u32 current = first + step;
-        const u64 current_id = store.records[store.order[current]].id;
-        if (current_id < id) {
-            first = current + 1;
-            count -= step + 1;
-        } else {
-            count = step;
-        }
-    }
+    const u32 first =
+        sorted_lower_bound(store.count, [&](u32 at) noexcept { return store.records[store.order[at]].id < id; });
     *found = first < store.count && store.records[store.order[first]].id == id;
     return first;
 }
@@ -46,12 +35,8 @@ bool compact_names(UserStore* store, u32 skipped_slot) noexcept {
     for (u32 order = 0; order < store->count; ++order) {
         const u32 slot = store->order[order];
         UserRecord& record = store->records[slot];
-        if (slot == skipped_slot) {
-            continue;
-        }
-        if (name_size(record) > store->name_bank_bytes - used) {
-            return false;
-        }
+        if (slot == skipped_slot) continue;
+        if (name_size(record) > store->name_bank_bytes - used) return false;
         copy_bytes(store->names + target_base + used, store->names + record.name_offset, name_size(record));
         record.name_offset = target_base + used;
         used += name_size(record);
@@ -68,10 +53,7 @@ bool compact_names(UserStore* store, u32 skipped_slot) noexcept {
     return true;
 }
 
-usize page_round(usize bytes) noexcept {
-    const usize page = pages_page_size();
-    return (bytes + page - 1) & ~(page - 1);
-}
+usize page_round(usize bytes) noexcept { return align_up(bytes, pages_page_size()); }
 
 // Commits owned records through `required` slots, in steps of kUserStoreCommitUsers, and the order entries in steps
 // of 16 KiB (4,096 users), so a step costs one system call. Caller storage never asks: all of it is committed.
@@ -94,10 +76,8 @@ bool commit_slots(UserStore* store, u32 required) noexcept {
 // when the system refuses.
 bool commit_names(UserStore* store, u32 bank, u32 required) noexcept {
     u32& committed = store->name_committed[bank];
-    if (required <= committed)
-        return true;
-    if (!store->reservation || required > store->name_bank_bytes)
-        return false;
+    if (required <= committed) return true;
+    if (!store->reservation || required > store->name_bank_bytes) return false;
     const u32 to = minimum(store->name_bank_bytes, (required + kUserStoreCommitNameBytes - 1) /
                                                        kUserStoreCommitNameBytes * kUserStoreCommitNameBytes);
     if (!pages_commit_at(store->names + usize{bank} * store->name_bank_bytes + committed, to - committed))
@@ -117,9 +97,7 @@ void release_names(UserStore* store, u32 bank) noexcept {
 // Slots at and above slot_extent are free.
 u32 empty_slot(const UserStore& store) noexcept {
     for (u32 slot = store.free_hint; slot < store.slot_extent; ++slot) {
-        if (!store.records[slot].occupied) {
-            return slot;
-        }
+        if (!store.records[slot].occupied) return slot;
     }
     return store.slot_extent;
 }
@@ -139,14 +117,10 @@ u32 least_recent_slot(const UserStore& store, u32 skipped = ~0u) noexcept {
 }
 
 bool remove_slot(UserStore* store, u32 slot) noexcept {
-    if (slot >= store->capacity || !store->records[slot].occupied) {
-        return false;
-    }
+    if (slot >= store->capacity || !store->records[slot].occupied) return false;
     bool found = false;
     const u32 order = find_order(*store, store->records[slot].id, &found);
-    if (!found || store->order[order] != slot) {
-        return false;
-    }
+    if (!found || store->order[order] != slot) return false;
     store->name_wasted += name_size(store->records[slot]);
     const u16 generation = next_generation(store->records[slot].generation);
     reset_value<UserRecord>(&store->records[slot]);
@@ -156,11 +130,6 @@ bool remove_slot(UserStore* store, u32 slot) noexcept {
     --store->count;
     store->order[store->count] = ~0u;
     return true;
-}
-
-UserStoreResult store_error(UserStore* store, UserStoreError error) noexcept {
-    if (store) saturating_increment(store->rejected);
-    return UserStoreResult{error, false};
 }
 
 #include "../chat/asset_hash_validation.inc"
@@ -176,8 +145,7 @@ bool user_store_initialize_owned(UserStore* store, u32 capacity, u32 name_bank_b
     const usize order_at = page_round(usize{capacity} * sizeof(UserRecord));
     const usize names_at = order_at + page_round(usize{capacity} * sizeof(u32));
     auto* const base = static_cast<u8*>(pages_reserve(names_at + 2 * bank));
-    if (!base)
-        return false;
+    if (!base) return false;
     reset_value<UserStore>(store);
     store->pin_mark = 1;
     store->records = reinterpret_cast<UserRecord*>(base);
@@ -192,8 +160,7 @@ bool user_store_initialize_owned(UserStore* store, u32 capacity, u32 name_bank_b
 void user_store_release(UserStore* store) noexcept {
     user_appearance_release(&store->appearance);
     user_activity_release(&store->activities);
-    if (store->reservation)
-        pages_release(store->reservation);
+    if (store->reservation) pages_release(store->reservation);
     reset_value<UserStore>(store);
 }
 #pragma clang attribute pop
@@ -201,13 +168,11 @@ void user_store_release(UserStore* store) noexcept {
 // The next mark matches no record. Once each 255 clears the marks start again at 1, so the marks of the last
 // 255 clears go first: only occupied records hold one (removal resets a record), and they lie below slot_extent.
 void user_store_clear_pins(UserStore* store) noexcept {
-    if (!store)
-        return;
+    if (!store) return;
     ++store->pin_epoch;
     if (++store->pin_mark == 0) {
         store->pin_mark = 1;
-        for (u32 slot = 0; slot < store->slot_extent; ++slot)
-            store->records[slot].pin_mark = 0;
+        for (u32 slot = 0; slot < store->slot_extent; ++slot) store->records[slot].pin_mark = 0;
     }
 }
 bool user_store_pin(UserStore* store, u64 id) noexcept {
@@ -222,9 +187,8 @@ bool user_store_pin(UserStore* store, u64 id) noexcept {
 UserStoreResult user_store_upsert(UserStore* store, u64 id,
                                                  const Utf8View& display_name_view, const Utf8View& username_view) noexcept {
     Utf8View display_name = display_name_view, username = username_view; // the store is written below
-    if (!store || id == 0 || !display_name.data || display_name.bytes == 0) {
-        return store_error(store, UserStoreError::invalid_input);
-    }
+    if (!store || id == 0 || !display_name.data || display_name.bytes == 0)
+        return {UserStoreError::invalid_input};
     bool found = false;
     u32 order_index = find_order(*store, id, &found);
     if (found) {
@@ -241,12 +205,10 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
             return UserStoreResult{UserStoreError::none, false};
         }
     }
-    if (display_name.bytes > kUserDisplayNameMaximumBytes || username.bytes > kUserDisplayNameMaximumBytes) {
-        return store_error(store, UserStoreError::name_too_large);
-    }
-    if (!utf8_validate(display_name).valid || !utf8_validate(username).valid) {
-        return store_error(store, UserStoreError::invalid_utf8);
-    }
+    if (display_name.bytes > kUserDisplayNameMaximumBytes || username.bytes > kUserDisplayNameMaximumBytes)
+        return {UserStoreError::name_too_large};
+    if (!utf8_validate(display_name).valid || !utf8_validate(username).valid)
+        return {UserStoreError::invalid_utf8};
     if (found && !username.bytes)
         username = user_store_username(*store, store->records[store->order[order_index]]);
     // A user without a global name sends the username as the display name too: the bank holds it once.
@@ -259,7 +221,7 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
     const u32 stored_username_bytes = shared ? 0 : username.bytes;
     copy_bytes(names + display_name.bytes, username.data, stored_username_bytes);
     display_name = {names, display_name.bytes + stored_username_bytes};
-    if (display_name.bytes > store->name_bank_bytes) return store_error(store, UserStoreError::name_capacity);
+    if (display_name.bytes > store->name_bank_bytes) return {UserStoreError::name_capacity};
     // Reject pressure that cannot be relieved before touching any identity or
     // byte-bank backing. Protected visible users must survive both record and
     // name-capacity exhaustion, including an oversized replacement name.
@@ -268,7 +230,7 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
     // Owned storage commits records as the first free slot reaches the committed end.
     if (available_slot >= store->committed && available_slot != store->capacity &&
         !commit_slots(store, available_slot + 1))
-        return store_error(store, UserStoreError::memory);
+        return {UserStoreError::memory};
     // If all live names plus this replacement fit, every protected subset
     // also fits. Inspect protected records only when names require eviction.
     const u32 capacity_live_bytes = store->name_used - store->name_wasted;
@@ -282,13 +244,12 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
                 protected_bytes += name_size(protected_record);
         }
         if (protected_bytes > store->name_bank_bytes || display_name.bytes > store->name_bank_bytes - protected_bytes)
-            return store_error(store, UserStoreError::name_capacity);
+            return {UserStoreError::name_capacity};
     }
     u32 first_victim = store->capacity;
     if (!found && available_slot == store->capacity) {
         first_victim = least_recent_slot(*store);
-        if (first_victim == store->capacity)
-            return store_error(store, UserStoreError::name_capacity);
+        if (first_victim == store->capacity) return {UserStoreError::name_capacity};
     }
     saturating_increment(store->clock);
     bool evicted = false;
@@ -298,9 +259,7 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
         // Only the store clock changed since preflight. Record ages and pins
         // still select the same first victim.
         slot = first_victim;
-        if (!remove_slot(store, slot)) {
-            return store_error(store, UserStoreError::name_capacity);
-        }
+        if (!remove_slot(store, slot)) return {UserStoreError::name_capacity};
         evicted = true;
         ++eviction_count;
         order_index = find_order(*store, id, &found);
@@ -312,7 +271,7 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
         (store->name_used - store->name_wasted - (found ? name_size(store->records[slot]) : 0))) {
         const u32 victim = least_recent_slot(*store, found ? slot : ~0u);
         if (victim == store->capacity || !remove_slot(store, victim))
-            return store_error(store, UserStoreError::name_capacity);
+            return {UserStoreError::name_capacity};
         ++eviction_count;
         evicted = true;
         // The eviction moved the order entries after the victim.
@@ -327,16 +286,16 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
             const u32 replaced_bytes = found ? name_size(store->records[slot]) : 0;
             if (replaced_bytes > live_bytes ||
                 display_name.bytes > store->name_bank_bytes - (live_bytes - replaced_bytes))
-                return store_error(store, UserStoreError::name_capacity);
+                return {UserStoreError::name_capacity};
             const u8 left = store->active_name_bank;
             if (!commit_names(store, left ^ 1u, live_bytes - replaced_bytes + display_name.bytes))
-                return store_error(store, UserStoreError::memory);
+                return {UserStoreError::memory};
             if (!compact_names(store, found ? slot : store->capacity))
-                return store_error(store, UserStoreError::name_capacity);
+                return {UserStoreError::name_capacity};
             release_names(store, left);
         }
         if (!commit_names(store, store->active_name_bank, store->name_used + display_name.bytes))
-            return store_error(store, UserStoreError::memory);
+            return {UserStoreError::memory};
     }
     const u32 name_offset = active_name_base(*store) + store->name_used;
     copy_bytes(store->names + name_offset, reinterpret_cast<const u8*>(display_name.data),
@@ -353,8 +312,7 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
         record.id = id;
         record.generation = generation;
         record.occupied = true;
-        if (slot == store->free_hint)
-            ++store->free_hint;
+        if (slot == store->free_hint) ++store->free_hint;
         store->slot_extent = maximum(store->slot_extent, slot + 1);
     } else {
         store->name_wasted += name_size(record);
@@ -373,26 +331,18 @@ UserStoreResult user_store_upsert(UserStore* store, u64 id,
 
 bool user_store_set_avatar(UserStore* store, u64 id, const Utf8View& avatar_view) noexcept {
     const Utf8View avatar_hash = avatar_view; // the store is written below
-    if (!store || id == 0 || !asset_hash_valid(avatar_hash)) {
-        return false;
-    }
+    if (!store || id == 0 || !asset_hash_valid(avatar_hash)) return false;
     bool found = false;
     const u32 order = find_order(*store, id, &found);
-    if (!found) {
-        return false;
-    }
+    if (!found) return false;
     UserRecord& record = store->records[store->order[order]];
     bool equal = record.avatar_hash_bytes == avatar_hash.bytes;
-    for (u32 index = 0; equal && index < avatar_hash.bytes; ++index) {
+    for (u32 index = 0; equal && index < avatar_hash.bytes; ++index)
         equal = record.avatar_hash[index] == avatar_hash.data[index];
-    }
-    if (equal) {
-        return true;
-    }
+    if (equal) return true;
     copy_bytes(record.avatar_hash, avatar_hash.data, avatar_hash.bytes);
-    for (u32 index = avatar_hash.bytes; index < kUserAvatarHashMaximumBytes; ++index) {
+    for (u32 index = avatar_hash.bytes; index < kUserAvatarHashMaximumBytes; ++index)
         record.avatar_hash[index] = 0;
-    }
     record.avatar_hash_bytes = static_cast<u8>(avatar_hash.bytes);
     saturating_increment(record.revision);
     saturating_increment(store->revision);
@@ -430,9 +380,7 @@ bool user_store_clear_client_status(UserStore* store) noexcept {
 }
 
 const UserRecord* user_store_find(const UserStore& store, u64 id) noexcept {
-    if (id == 0) {
-        return nullptr;
-    }
+    if (id == 0) return nullptr;
     bool found = false;
     const u32 order = find_order(store, id, &found);
     return found ? &store.records[store.order[order]] : nullptr;
@@ -457,9 +405,7 @@ Utf8View user_store_avatar_hash(const UserRecord& record) noexcept {
 }
 
 u32 user_avatar_variant(const Utf8View& avatar_hash) noexcept {
-    if (!asset_hash_valid(avatar_hash) || avatar_hash.bytes == 0) {
-        return 0;
-    }
+    if (!asset_hash_valid(avatar_hash) || avatar_hash.bytes == 0) return 0;
     return asset_hash_variant(avatar_hash);
 }
 

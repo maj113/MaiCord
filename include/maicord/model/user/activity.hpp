@@ -68,7 +68,6 @@ struct UserActivity {
 };
 struct UserActivitySet {
     u64 user_id;
-    u32 last_seen;
     u8 count;
     UserActivity items[kUserActivityMaximum];
 };
@@ -90,11 +89,18 @@ u32 user_activity_status_text(const UserActivity&, Slice<char> output) noexcept;
 // Card heading: "Playing", "Playing on Xbox", "Streaming Twitch", "Listening
 // to Spotify" (with details, else "Listening to"), "Watching X", ...
 u32 user_activity_heading(const UserActivity&, Slice<char> output) noexcept;
-// Image URL for an asset key, requested at 160 px: numeric application assets
-// (PNG), mp: media proxy paths (WebP) and spotify: album art (JPEG on
-// i.scdn.co). Twitch and YouTube previews and unknown prefixes return 0.
+// Image URL for an asset key, requested at 160 px (Userdoccers, Activity Asset Image): numeric application assets
+// (PNG), mp: media proxy paths (WebP), spotify: album art (JPEG on i.scdn.co), twitch: stream previews (JPEG on
+// static-cdn.jtvnw.net) and youtube: live previews (JPEG on i.ytimg.com). Unknown prefixes return 0.
 u32 user_activity_image_url(const UserActivity&, bool large, Slice<char> output,
                             MediaAttachmentFormat* format) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The same at `size` px (128, 256 or 512: a power of two, as the CDN takes it, of three digits): the touch Active Now
+// card's art at its pixel size; 0 for another size.
+// Userdoccers, Activity Asset Image: https://docs.discord.food/resources/presence#activity-asset-image
+u32 user_activity_image_url_sized(const UserActivity&, bool large, u32 size, Slice<char> output,
+                                  MediaAttachmentFormat* format) noexcept;
+#endif
 // An application's icon (GET /applications/public), as PNG at 160 px.
 u32 user_activity_application_icon_url(u64 application_id, Utf8View icon, Slice<char> output) noexcept;
 // Card artwork, in the official fallback order: the large asset, the
@@ -123,25 +129,17 @@ u32 user_activity_button_url(Utf8View body, Slice<u32> structurals, u32 index, S
 // show's); 0 when absent or not a plain ID.
 u32 user_activity_album_url(Utf8View body, Slice<u32> structurals, Slice<char> output) noexcept;
 
-// Decodes presence.activities into non-custom activities (at most
-// kUserActivityMaximum). *present reports whether the presence carried an
-// activities member; when false the output is cleared and the caller keeps
-// what it had. Oversized fields are truncated, never fatal.
-bool user_activities_decode(const JsonIndexedDocument& doc, JsonValue presence, u64 user_id,
-                            UserActivitySet* output, bool* present) noexcept;
-
-// Mailbox wire form (validated on read). An empty set writes a marker only.
+// Mailbox wire form. An empty set writes its two header bytes only.
 u32 user_activities_write(const UserActivitySet&, Slice<u8> output) noexcept;
-// Decodes straight into *output: on false it is unspecified, and on success
-// items past count and text past each field's length keep their old bytes.
-bool user_activities_read(ConstSlice<u8> input, u64 user_id, UserActivitySet* output) noexcept;
+// Whether `record` is a whole user_activities_write record whose text is valid UTF-8.
+bool user_activities_check(ConstSlice<u8> record) noexcept;
 
-// Users' activities in their wire form: a sorted index over one compacting
+// Users' activities in their wire form: rows found through a hash index (2 to 4 entries a user), over one compacting
 // byte bank, so a user costs its record (typically 100-250 bytes) instead of
 // a whole UserActivitySet. Past kUserCacheMaximumUsers users or the bank budget the least
 // recently updated users are evicted, guild-scoped records before friends'.
 struct UserActivityStore {
-    StableStorage records, order, bank;
+    StableStorage records, index, bank;
     u32 count, clock, revision;
     u32 bank_used, bank_dead; // bank end and reclaimable bytes (headers included)
 };
@@ -149,12 +147,13 @@ struct UserActivityStore {
 bool user_activity_find(const UserActivityStore&, u64 user_id, UserActivitySet* output) noexcept;
 // The first activity's type without decoding the record; false when none.
 bool user_activity_first_type(const UserActivityStore&, u64 user_id, UserActivityType* output) noexcept;
-// One presence's activities from guild `scope` (0: a friend or DM presence).
-// The store keeps one set per user, so scopes merge as the official client's
+// One presence's activities from guild `scope` (0: a friend or DM presence), as a record that user_activities_check
+// accepted; an empty slice or a record of no activities clears. The store keeps the record as it is and find reads it
+// unchecked. The store keeps one set per user, so scopes merge as the official client's
 // guild-less lookup does: a set with activities replaces the record; an empty
 // set clears it only from the scope that wrote it or from scope 0, so a
 // server that hides the activity cannot erase the friend presence's. Offline
-// clears every scope. The text must be valid UTF-8 (user_activities_read checks it): find reads it unchecked.
-bool user_activity_apply(UserActivityStore*, const UserActivitySet&, u64 scope, bool offline) noexcept;
+// clears every scope.
+bool user_activity_apply(UserActivityStore*, u64 user_id, ConstSlice<u8> record, u64 scope, bool offline) noexcept;
 void user_activity_release(UserActivityStore*) noexcept;
 } // namespace maicord

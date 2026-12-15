@@ -6,10 +6,17 @@
 #include "maicord/model/chat/sorted_search.hpp"
 namespace maicord {
 namespace {
+#if defined(MAICORD_TOUCH_SHELL)
+constexpr u16 all_fields = 1023;
+bool valid(const MessageNotificationSetting& s) noexcept {
+    return !(s.fields & ~all_fields) && static_cast<u8>(s.level) <= 3 && s.notify_highlights <= 2;
+}
+#else
 constexpr u16 all_fields = 255;
 bool valid(const MessageNotificationSetting& s) noexcept {
     return !(s.fields & ~all_fields) && static_cast<u8>(s.level) <= 3;
 }
+#endif
 MessageNotificationSetting baseline() noexcept {
     MessageNotificationSetting s{}; s.fields=all_fields; s.level=MessageNotificationLevel::inherit;
     s.mobile_push=true; return s;
@@ -23,6 +30,10 @@ MessageNotificationSetting merge(MessageNotificationSetting a, const MessageNoti
     if(b.fields&notification_mobile_push)a.mobile_push=b.mobile_push;
     if(b.fields&notification_flags)a.flags=b.flags;
     if(b.fields&notification_hide_muted)a.hide_muted_channels=b.hide_muted_channels;
+#if defined(MAICORD_TOUCH_SHELL)
+    if(b.fields&notification_highlights)a.notify_highlights=b.notify_highlights;
+    if(b.fields&notification_mute_events)a.mute_scheduled_events=b.mute_scheduled_events;
+#endif
     a.fields|=b.fields; return a;
 }
 bool has_guild(ConstSlice<MessageNotificationGuildSetting> s,u64 id) noexcept {
@@ -128,6 +139,9 @@ void message_notifications_apply_global(MessageNotificationGlobal*a,const Messag
     if(b.fields&notification_focus_expiry)a->focus_expires_ms=b.focus_expires_ms;
     if(b.fields&notification_status)a->status=b.status;
     if(b.fields&notification_status_expiry)a->status_expires_ms=b.status_expires_ms;a->fields|=b.fields;
+#if defined(MAICORD_TOUCH_SHELL)
+    if(b.reactions!=MessageNotificationReactions::unknown)a->reactions=b.reactions;
+#endif
 }
 MessageNotificationGlobal message_notification_effective_global(const MessageNotificationGlobal& value,u64 now,bool connected) noexcept {
     auto g=value;

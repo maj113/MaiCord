@@ -5,8 +5,7 @@ namespace maicord {
 namespace {
 u32 index_of(const StageInstanceStore& store, u64 channel_id) noexcept {
     for (u32 i = 0; i < store.count; ++i)
-        if (store.records[i].channel_id == channel_id)
-            return i;
+        if (store.records[i].channel_id == channel_id) return i;
     return ~0u;
 }
 void remove_at(StageInstanceStore* store, u32 index) noexcept {
@@ -23,21 +22,16 @@ void stage_instance_store_reset(StageInstanceStore* store) noexcept {
 
 bool stage_instance_store_apply(StageInstanceStore* store, u64 id, u64 guild_id, u64 channel_id, u8 privacy_level,
                                 Utf8View topic) noexcept {
-    if (!channel_id)
-        return false;
+    if (!channel_id) return false;
     const u32 existing = index_of(*store, channel_id);
     if (!id) {
-        if (existing != ~0u)
-            remove_at(store, existing);
+        if (existing != ~0u) remove_at(store, existing);
         return true;
     }
-    if (!guild_id)
-        return false;
-    if (existing == ~0u && store->count == kStageInstanceCapacity)
-        return false;
+    if (!guild_id) return false;
+    if (existing == ~0u && store->count == kStageInstanceCapacity) return false;
     u32 bytes = minimum(topic.bytes, kStageInstanceTopicBytes);
-    while (bytes && bytes < topic.bytes && (static_cast<u8>(topic.data[bytes]) & 0xc0) == 0x80)
-        --bytes;
+    while (bytes && bytes < topic.bytes && (static_cast<u8>(topic.data[bytes]) & 0xc0) == 0x80) --bytes;
     StageInstance next{};
     next.id = id;
     next.guild_id = guild_id;
@@ -57,8 +51,7 @@ bool stage_instance_store_apply(StageInstanceStore* store, u64 id, u64 guild_id,
 
 bool stage_instance_store_remove(StageInstanceStore* store, u64 channel_id) noexcept {
     const u32 index = index_of(*store, channel_id);
-    if (index == ~0u)
-        return false;
+    if (index == ~0u) return false;
     remove_at(store, index);
     return true;
 }

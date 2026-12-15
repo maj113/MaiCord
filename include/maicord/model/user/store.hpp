@@ -42,10 +42,11 @@ struct UserStore {
     u32 capacity;
     // The records and order entries that are writable.
     u32 committed;
-    u32 count;
     u32 name_bank_bytes;
     // The writable bytes at the start of each name bank.
     u32 name_committed[2];
+    // From here on: the content an account image restores (account_image.cpp adopt).
+    u32 count;
     u32 name_used;
     u32 name_wasted;
     u32 clock;
@@ -53,7 +54,6 @@ struct UserStore {
     u32 mutations;
     u32 evictions;
     u32 compactions;
-    u32 rejected;
     // Every slot below free_hint is occupied, so the search for a free slot starts there. Every occupied slot
     // lies below slot_extent, so scans of all records stop there.
     u32 free_hint;
@@ -85,9 +85,7 @@ struct UserStoreResult {
     UserStoreError error;
     bool evicted;
 
-    constexpr bool ok() const noexcept {
-        return error == UserStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UserStoreError::none; }
 };
 
 // Reserves address space for `capacity` users and two name banks of `name_bank_bytes` (rounded up to whole pages), and

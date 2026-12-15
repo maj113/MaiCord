@@ -1,6 +1,5 @@
 #include "maicord/model/user/activity.hpp"
-#include "maicord/core/memory.hpp"
-#include "maicord/model/chat/sorted_search.hpp"
+#include "maicord/core/record_writer.hpp"
 #include "maicord/core/utf.hpp"
 
 namespace maicord {
@@ -24,46 +23,15 @@ struct Entry {
     u16 slot;
 };
 static_assert(kRecordMaximumBytes < kDeadEntry && kMaximumUsers < kDeadEntry);
-struct Out {
-    Slice<u8> output;
-    u32 used = 0;
-    bool ok = true;
-    void put(const void* data, u32 bytes) noexcept {
-        if (!ok || bytes > output.count - used) {
-            ok = false;
-            return;
-        }
-        copy_bytes(output.data + used, data, bytes);
-        used += bytes;
-    }
-    template <typename T> void scalar(const T& value) noexcept {
-        put(&value, sizeof(value));
-    }
-};
-struct In {
-    ConstSlice<u8> input;
-    u32 used = 0;
-    bool ok = true;
-    void get(void* data, u32 bytes) noexcept {
-        if (!ok || bytes > input.count - used) {
-            ok = false;
-            return;
-        }
-        copy_bytes(data, input.data + used, bytes);
-        used += bytes;
-    }
-    template <typename T> void scalar(T& value) noexcept {
-        get(&value, sizeof(value));
-    }
-};
-u8* bank(const UserActivityStore& s) noexcept {
-    return const_cast<u8*>(stable_storage_data<u8>(s.bank));
-}
+u8* bank(const UserActivityStore& s) noexcept { return const_cast<u8*>(stable_storage_data<u8>(s.bank)); }
 Row* rows(const UserActivityStore& s) noexcept {
     return const_cast<Row*>(stable_storage_data<Row>(s.records));
 }
-u16* order(const UserActivityStore& s) noexcept {
-    return const_cast<u16*>(stable_storage_data<u16>(s.order));
+// The index: an open-addressed table of row slots plus one (zero: free), with linear probing and at most half full;
+// its capacity (s.index.capacity) is a power of two. Knuth, TAOCP vol. 3, 6.4: multiplicative (Fibonacci) hashing,
+// and Algorithm R for a deletion without tombstones.
+u16* slots(const UserActivityStore& s) noexcept {
+    return const_cast<u16*>(stable_storage_data<u16>(s.index));
 }
 Entry entry(const UserActivityStore& s, u32 offset) noexcept {
     Entry e;
@@ -73,17 +41,37 @@ Entry entry(const UserActivityStore& s, u32 offset) noexcept {
 void set_entry(const UserActivityStore& s, u32 offset, Entry e) noexcept {
     copy_bytes(bank(s) + offset, &e, sizeof(e));
 }
+u32 home(const UserActivityStore& s, u64 user) noexcept {
+    return static_cast<u32>((user * 0x9E3779B97F4A7C15ull) >> 40) & (s.index.capacity - 1);
+}
+// The table position of the user, or the free position that ends its probe sequence. The table exists.
 u32 locate(const UserActivityStore& s, u64 user) noexcept {
     const Row* r = rows(s);
-    const u16* o = order(s);
-    return sorted_lower_bound(s.count, [&](u32 at) noexcept { return r[o[at]].user_id < user; });
+    const u16* t = slots(s);
+    const u32 mask = s.index.capacity - 1;
+    u32 i = home(s, user);
+    while (t[i] && r[t[i] - 1].user_id != user) i = (i + 1) & mask;
+    return i;
 }
 const Row* find_row(const UserActivityStore& s, u64 user) noexcept {
-    const u32 at = user ? locate(s, user) : s.count;
-    if (at >= s.count)
-        return nullptr;
-    const Row& row = rows(s)[order(s)[at]];
-    return row.user_id == user ? &row : nullptr;
+    if (!user || !s.count) return nullptr;
+    const u16 slot = slots(s)[locate(s, user)];
+    return slot ? &rows(s)[slot - 1] : nullptr;
+}
+// Frees table position i: each later entry of the probe run moves into the hole unless its home lies cyclically in
+// (hole, entry].
+void erase_position(UserActivityStore* s, u32 i) noexcept {
+    u16* t = slots(*s);
+    const Row* r = rows(*s);
+    const u32 mask = s->index.capacity - 1;
+    for (u32 j = (i + 1) & mask; t[j]; j = (j + 1) & mask) {
+        const u32 k = home(*s, r[t[j] - 1].user_id);
+        if (((j - k) & mask) >= ((j - i) & mask)) {
+            t[i] = t[j];
+            i = j;
+        }
+    }
+    t[i] = 0;
 }
 void release_entry(UserActivityStore* s, u32 offset) noexcept {
     Entry e = entry(*s, offset);
@@ -91,26 +79,35 @@ void release_entry(UserActivityStore* s, u32 offset) noexcept {
     e.slot = kDeadEntry;
     set_entry(*s, offset, e);
 }
-// Removes the user at order position `at`; the last row moves into its slot.
+// Removes the user at table position `at`; the last row moves into its slot.
 void remove(UserActivityStore* s, u32 at) noexcept {
     Row* r = rows(*s);
-    u16* o = order(*s);
-    const u32 slot = o[at];
+    u16* t = slots(*s);
+    const u32 slot = t[at] - 1u;
     release_entry(s, r[slot].offset);
-    for (u32 i = at; i + 1 < s->count; ++i)
-        o[i] = o[i + 1];
+    erase_position(s, at);
     --s->count;
-    if (slot == s->count)
-        return;
+    if (slot == s->count) return;
     r[slot] = r[s->count];
     Entry moved = entry(*s, r[slot].offset);
     moved.slot = static_cast<u16>(slot);
     set_entry(*s, r[slot].offset, moved);
-    for (u32 i = 0; i < s->count; ++i)
-        if (o[i] == s->count) {
-            o[i] = static_cast<u16>(slot);
-            break;
-        }
+    // The moved user's entry still names the last slot, whose row keeps the user's ID.
+    t[locate(*s, r[slot].user_id)] = static_cast<u16>(slot + 1);
+}
+// Doubles the table (64 entries first) and enters every row again.
+bool grow_index(UserActivityStore* s) noexcept {
+    const u32 capacity = s->index.capacity ? s->index.capacity * 2 : 64;
+    if (!stable_storage_reserve(&s->index, capacity)) return false;
+    u16* t = slots(*s);
+    clear_bytes(t, capacity * u32{sizeof(u16)});
+    const Row* r = rows(*s);
+    for (u32 slot = 0; slot < s->count; ++slot) {
+        u32 i = home(*s, r[slot].user_id);
+        while (t[i]) i = (i + 1) & (capacity - 1);
+        t[i] = static_cast<u16>(slot + 1);
+    }
+    return true;
 }
 // Evicts the least recently updated user other than `keep`; guild-scoped
 // records go first, so busy servers cannot push friends out.
@@ -121,10 +118,8 @@ bool evict_oldest(UserActivityStore* s, u64 keep) noexcept {
         return (r[i].scope != 0) != (r[slot].scope != 0) ? r[i].scope != 0 : r[i].last_seen < r[slot].last_seen;
     };
     for (u32 i = 0; i < s->count; ++i)
-        if (r[i].user_id != keep && (slot == s->count || older(i)))
-            slot = i;
-    if (slot == s->count)
-        return false;
+        if (r[i].user_id != keep && (slot == s->count || older(i))) slot = i;
+    if (slot == s->count) return false;
     remove(s, locate(*s, r[slot].user_id));
     return true;
 }
@@ -149,8 +144,7 @@ void compact(UserActivityStore* s) noexcept {
 // the budget evict the least recently updated users (never `keep`).
 bool make_room(UserActivityStore* s, u32 bytes, u64 keep) noexcept {
     while (s->bank_used + bytes > s->bank.capacity) {
-        if (s->bank_dead)
-            compact(s);
+        if (s->bank_dead) compact(s);
         else if (!stable_storage_reserve(&s->bank, s->bank_used + bytes) && !evict_oldest(s, keep))
             return false;
     }
@@ -165,18 +159,15 @@ void append(UserActivityStore* s, u32 slot, ConstSlice<u8> encoded) noexcept {
 } // namespace
 
 u32 user_activities_write(const UserActivitySet& set, Slice<u8> output) noexcept {
-    if (set.count > kUserActivityMaximum)
-        return 0;
-    Out w{output};
+    if (set.count > kUserActivityMaximum) return 0;
+    RecordWriter w{output};
     w.scalar(kWireMarker);
     w.scalar(set.count);
     for (u32 i = 0; i < set.count; ++i) {
         const auto& a = set.items[i];
         u32 bytes = 0;
-        for (u32 k = 0; k < kUserActivityFieldCount; ++k)
-            bytes += a.lengths[k];
-        if (bytes > kUserActivityTextBytes)
-            return 0;
+        for (u32 k = 0; k < kUserActivityFieldCount; ++k) bytes += a.lengths[k];
+        if (bytes > kUserActivityTextBytes) return 0;
         const u8 type = static_cast<u8>(a.type), platform = static_cast<u8>(a.platform);
         w.scalar(type);
         w.scalar(a.button_count);
@@ -195,27 +186,22 @@ u32 user_activities_write(const UserActivitySet& set, Slice<u8> output) noexcept
     return w.ok ? w.used : 0;
 }
 namespace {
-// Reads a user_activities_write record without a UTF-8 check of its text.
-bool decode(ConstSlice<u8> input, u64 user, UserActivitySet* output) noexcept {
-    if (!output || !user || !input.data || input.count < 2)
-        return false;
-    In r{input};
-    u8 marker = 0, count = 0;
-    r.scalar(marker);
-    r.scalar(count);
-    if (marker != kWireMarker || count > kUserActivityMaximum)
-        return false;
+// One activity's fixed bytes in a record: type, button count, detail and platform, the application ID and three times
+// (8 bytes each), party size, party maximum and flags (4 bytes each), then the field lengths.
+constexpr u32 kHeadBytes = 4 + 4 * 8 + 3 * 4 + 2 * kUserActivityFieldCount;
+static_assert(kRecordMaximumBytes == 2 + kUserActivityMaximum * (kHeadBytes + kUserActivityTextBytes));
+// Reads a record that user_activities_check accepted: the store keeps no other.
+void decode(ConstSlice<u8> input, u64 user, UserActivitySet* output) noexcept {
+    RecordReader r{input, 1}; // past the marker
     UserActivitySet& set = *output;
+    r.scalar(set.count);
     set.user_id = user;
-    set.last_seen = 0;
-    set.count = count;
-    for (u32 i = 0; i < count && r.ok; ++i) {
+    for (u32 i = 0; i < set.count; ++i) {
         auto& a = set.items[i];
-        u8 type = 0, platform = 0;
-        r.scalar(type);
+        r.scalar(a.type);
         r.scalar(a.button_count);
         r.scalar(a.detail);
-        r.scalar(platform);
+        r.scalar(a.platform);
         r.scalar(a.application_id);
         r.scalar(a.start_ms);
         r.scalar(a.end_ms);
@@ -224,116 +210,108 @@ bool decode(ConstSlice<u8> input, u64 user, UserActivitySet* output) noexcept {
         r.scalar(a.party_max);
         r.scalar(a.flags);
         r.get(a.lengths, sizeof(a.lengths));
-        if (!r.ok || type > 5 || type == 4 || a.button_count > 2 || a.detail > 15 ||
-            platform > static_cast<u8>(UserActivityPlatform::meta_quest))
-            return false;
-        a.type = static_cast<UserActivityType>(type);
-        a.platform = static_cast<UserActivityPlatform>(platform);
         u32 bytes = 0;
-        for (u32 k = 0; k < kUserActivityFieldCount; ++k) {
-            if (a.lengths[k] > kUserActivityFieldBudget[k])
-                return false;
-            bytes += a.lengths[k];
-        }
-        if (bytes > kUserActivityTextBytes || !a.lengths[0])
-            return false;
+        for (u32 k = 0; k < kUserActivityFieldCount; ++k) bytes += a.lengths[k];
         r.get(a.text, bytes);
     }
-    return r.ok && r.used == input.count;
 }
 } // namespace
 
-bool user_activities_read(ConstSlice<u8> input, u64 user, UserActivitySet* output) noexcept {
-    if (!decode(input, user, output))
+bool user_activities_check(ConstSlice<u8> record) noexcept {
+    if (!record.data || record.count < 2 || record.data[0] != kWireMarker || record.data[1] > kUserActivityMaximum)
         return false;
-    for (u32 i = 0; i < output->count; ++i)
-        for (u32 k = 0; k < kUserActivityFieldCount; ++k)
-            if (!utf8_validate(user_activity_text(output->items[i], static_cast<UserActivityField>(k))).valid)
-                return false;
-    return true;
+    u32 at = 2;
+    for (u32 i = 0; i < record.data[1]; ++i) {
+        if (record.count - at < kHeadBytes) return false;
+        const u8* head = record.data + at;
+        if (head[0] > 5 || head[0] == 4 || head[1] > 2 || head[2] > 15 ||
+            head[3] > static_cast<u8>(UserActivityPlatform::meta_quest))
+            return false;
+        u16 lengths[kUserActivityFieldCount];
+        copy_bytes(lengths, head + kHeadBytes - sizeof(lengths), sizeof(lengths));
+        u32 bytes = 0;
+        for (u32 k = 0; k < kUserActivityFieldCount; ++k) {
+            if (lengths[k] > kUserActivityFieldBudget[k]) return false;
+            bytes += lengths[k];
+        }
+        at += kHeadBytes;
+        if (bytes > kUserActivityTextBytes || !lengths[0] || record.count - at < bytes) return false;
+        for (u32 k = 0; k < kUserActivityFieldCount; at += lengths[k++])
+            if (!utf8_validate({reinterpret_cast<const char*>(record.data + at), lengths[k]}).valid) return false;
+    }
+    return at == record.count;
 }
 
-// user_activity_apply stores only text that user_activities_read checked, so the stored record needs no UTF-8 check.
 bool user_activity_find(const UserActivityStore& s, u64 user, UserActivitySet* output) noexcept {
     const Row* row = output ? find_row(s, user) : nullptr;
-    return row && decode({bank(s) + row->offset + sizeof(Entry), entry(s, row->offset).bytes}, user, output);
+    if (!row) return false;
+    decode({bank(s) + row->offset + sizeof(Entry), entry(s, row->offset).bytes}, user, output);
+    return true;
 }
 bool user_activity_first_type(const UserActivityStore& s, u64 user, UserActivityType* output) noexcept {
     const Row* row = output ? find_row(s, user) : nullptr;
     const u8* record = row ? bank(s) + row->offset + sizeof(Entry) : nullptr;
-    if (!record || !record[1])
-        return false;
+    if (!record || !record[1]) return false;
     *output = static_cast<UserActivityType>(record[2]);
     return true;
 }
-bool user_activity_apply(UserActivityStore* s, const UserActivitySet& value, u64 scope, bool offline) noexcept {
-    if (!value.user_id || value.count > kUserActivityMaximum)
-        return false;
-    const u32 at = locate(*s, value.user_id);
-    const bool exists = at < s->count && rows(*s)[order(*s)[at]].user_id == value.user_id;
-    if (!value.count || offline) {
-        const u64 owner = exists ? rows(*s)[order(*s)[at]].scope : 0;
+bool user_activity_apply(UserActivityStore* s, u64 user, ConstSlice<u8> record, u64 scope, bool offline) noexcept {
+    if (!user) return false;
+    const u32 at = s->count ? locate(*s, user) : 0;
+    const bool exists = s->count && slots(*s)[at];
+    // A checked record of no activities is its two header bytes.
+    if (record.count <= 2 || offline) {
+        const u64 owner = exists ? rows(*s)[slots(*s)[at] - 1].scope : 0;
         if (exists && (offline || !scope || owner == scope)) {
             remove(s, at);
             ++s->revision;
         }
         return true;
     }
-    u8 encoded[kRecordMaximumBytes];
-    const u32 bytes = user_activities_write(value, {encoded, sizeof(encoded)});
-    if (!bytes)
-        return false;
+    const u32 bytes = record.count;
     if (exists) {
-        Row& row = rows(*s)[order(*s)[at]];
+        Row& row = rows(*s)[slots(*s)[at] - 1];
         row.last_seen = ++s->clock;
         row.scope = scope;
         const Entry old = entry(*s, row.offset);
         u8* stored = bank(*s) + row.offset + sizeof(Entry);
-        if (old.bytes == bytes && bytes_equal(stored, encoded, bytes))
-            return true;
+        if (old.bytes == bytes && bytes_equal(stored, record.data, bytes)) return true;
         if (old.bytes == bytes) {
-            copy_bytes(stored, encoded, bytes);
+            copy_bytes(stored, record.data, bytes);
         } else {
             // Evictions may move this user's row; find it again afterwards.
-            if (!make_room(s, sizeof(Entry) + bytes, value.user_id))
-                return false;
-            const u32 slot = order(*s)[locate(*s, value.user_id)];
+            if (!make_room(s, sizeof(Entry) + bytes, user)) return false;
+            const u32 slot = slots(*s)[locate(*s, user)] - 1u;
             rows(*s)[slot].scope = scope;
             release_entry(s, rows(*s)[slot].offset);
-            append(s, slot, {encoded, bytes});
+            append(s, slot, record);
         }
         ++s->revision;
         return true;
     }
     if (!s->records.arena.base &&
-        (!stable_storage_initialize(&s->records, kMaximumUsers, 0, sizeof(Row), alignof(Row)) ||
-         !stable_storage_initialize(&s->order, kMaximumUsers, 0, sizeof(u16), alignof(u16)) ||
-         !stable_storage_initialize(&s->bank, kBankBytes, 0, 1, 1))) {
+        (!stable_storage_initialize(&s->records, kMaximumUsers, 0, sizeof(Row)) ||
+         !stable_storage_initialize(&s->index, 2 * kMaximumUsers, 0, sizeof(u16)) ||
+         !stable_storage_initialize(&s->bank, kBankBytes, 0, 1))) {
         user_activity_release(s);
         return false;
     }
-    if (s->count == kMaximumUsers)
-        evict_oldest(s, 0);
+    if (s->count == kMaximumUsers) evict_oldest(s, 0);
     if (!make_room(s, sizeof(Entry) + bytes, 0) || !stable_storage_reserve(&s->records, s->count + 1) ||
-        !stable_storage_reserve(&s->order, s->count + 1))
+        ((s->count + 1) * 2 > s->index.capacity && !grow_index(s)))
         return false;
     const u32 slot = s->count;
-    rows(*s)[slot] = {value.user_id, scope, 0, ++s->clock};
-    append(s, slot, {encoded, bytes});
-    const u32 insert = locate(*s, value.user_id);
-    u16* o = order(*s);
-    for (u32 i = s->count; i > insert; --i)
-        o[i] = o[i - 1];
-    o[insert] = static_cast<u16>(slot);
+    rows(*s)[slot] = {user, scope, 0, ++s->clock};
+    append(s, slot, record);
+    slots(*s)[locate(*s, user)] = static_cast<u16>(slot + 1);
     ++s->count;
     ++s->revision;
     return true;
 }
 void user_activity_release(UserActivityStore* s) noexcept {
-    if (!s)
-        return;
+    if (!s) return;
     stable_storage_release(&s->records);
-    stable_storage_release(&s->order);
+    stable_storage_release(&s->index);
     stable_storage_release(&s->bank);
     reset_value(s);
 }

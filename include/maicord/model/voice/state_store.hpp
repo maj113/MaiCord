@@ -34,12 +34,7 @@ struct VoiceState {
     u32 request_to_speak_s; // Unix seconds of the raised hand (stage), else zero.
 };
 
-enum class VoiceStateResult : u8 {
-    unchanged,
-    changed,
-    invalid_input,
-    capacity,
-};
+enum class VoiceStateResult : u8 { unchanged, changed, invalid_input, capacity };
 
 // Records are sorted by channel and keep join order within one; a move to
 // another channel re-joins at its end. Channel lookups are binary searches.

@@ -27,7 +27,6 @@ MessageNotificationReason notification_sound_ordinary_admit(const MessageNotific
 MessageNotificationReason notification_sound_selected_admit(const NotificationSoundAdmissionInput&) noexcept;
 NotificationSoundAdmissions notification_sound_admissions(const NotificationSoundAdmissionInput&) noexcept;
 
-// Device preferences that shape one message's outputs.
 struct MessageNotificationDevice {
     bool desktop_enabled;  // desktop notifications on (the official client's desktop type ALL)
     bool message_sounds;   // message1 enabled; also gates the selected-channel message3

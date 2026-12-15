@@ -3,14 +3,13 @@
 #include "maicord/core/json_reader.hpp"
 
 namespace maicord {
+struct UserActivitySet;
 inline constexpr u32 kProfileBioMaximumCodepoints = 300;
 inline constexpr u32 kProfileBioMaximumUtf8Bytes = kProfileBioMaximumCodepoints * 4;
 template <u32 N> struct ProfileString {
     char data[N];
     u16 bytes;
-    Utf8View view() const noexcept {
-        return {data, bytes};
-    }
+    Utf8View view() const noexcept { return {data, bytes}; }
 };
 struct NameStyle {
     u32 colors[8];
@@ -37,7 +36,7 @@ inline constexpr u32 kAppearanceStatusEmojiBytes = 64;
 struct UserAppearance {
     u64 user_id, guild_id;
     u64 public_flags, primary_guild_id, status_emoji_id, nameplate_sku;
-    u32 fields, last_seen;
+    u32 fields;
     NameStyle name;
     ProfileString<64> decoration;
     ProfileString<128> nameplate;
@@ -52,9 +51,7 @@ struct UserAppearance {
 // field, so a record is one contiguous allocation whose strings follow it.
 struct AppearanceText {
     u16 offset, bytes;
-    Utf8View view() const noexcept {
-        return {reinterpret_cast<const char*>(this) + offset, bytes};
-    }
+    Utf8View view() const noexcept { return {reinterpret_cast<const char*>(this) + offset, bytes}; }
 };
 // The cached form of a UserAppearance: fixed fields, then only the string
 // bytes in use (a typical record is about a fifth of the decoded size).
@@ -97,8 +94,9 @@ void user_appearance_release(UserAppearanceStore* store) noexcept;
 // All strings are copied into bounded owned fields before the Gateway/REST buffer is reused.
 bool user_appearance_decode(const JsonIndexedDocument& doc, JsonValue user, u64 user_id, u64 guild_id,
                                UserAppearance* output) noexcept;
-bool activity_decode(const JsonIndexedDocument& doc, JsonValue presence,
-                             UserAppearance* output) noexcept;
+// The `activities` member of a presence object: presence_activities_decode (protocol/user/appearance_members.hpp).
+bool activity_decode(const JsonIndexedDocument& doc, JsonValue presence, UserAppearance* output,
+                     UserActivitySet* rich = nullptr, bool* rich_decoded = nullptr) noexcept;
 
 // A profile badge: the tooltip and accessible name (description), the
 // /badge-icons/ hash and the https link a click opens (empty when none).
@@ -210,7 +208,6 @@ struct UserProfile {
     // most used commands (at most five), most popular first.
     u64 application_id, popular_commands[5];
     u8 popular_command_count;
-    // The profile's game widgets in order, and their games.
     ProfileWidget widgets[kProfileWidgetMaximum];
     ProfileWidgetGame widget_games[kProfileWidgetGameMaximum];
     u8 widget_count, widget_game_count;

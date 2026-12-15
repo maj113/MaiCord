@@ -9,8 +9,7 @@ u32 lower_bound(const VoiceChannelInfoStore& s, u64 channel_id) noexcept {
     return sorted_lower_bound(s.count, [&](u32 at) noexcept { return s.records[at].channel_id < channel_id; });
 }
 void drop_text(VoiceChannelInfoStore* s, VoiceChannelInfo* info) noexcept {
-    if (!info->status_bytes)
-        return;
+    if (!info->status_bytes) return;
     const u32 offset = info->status_offset, bytes = info->status_bytes;
     copy_bytes(s->text + offset, s->text + offset + bytes, s->text_used - offset - bytes);
     s->text_used -= bytes;
@@ -42,8 +41,7 @@ VoiceChannelInfo* slot(VoiceChannelInfoStore* s, u64 guild_id, u64 channel_id) n
         return &s->records[index];
     }
     if (s->count == kVoiceChannelInfoCapacity) {
-        if (!evict(s, guild_id, false))
-            return nullptr;
+        if (!evict(s, guild_id, false)) return nullptr;
         index = lower_bound(*s, channel_id);
     }
     copy_bytes(&s->records[index + 1], &s->records[index], (s->count - index) * sizeof(VoiceChannelInfo));
@@ -63,22 +61,18 @@ bool settle(VoiceChannelInfoStore* s, u64 channel_id) noexcept {
 
 bool voice_channel_info_store_set_start(VoiceChannelInfoStore* s, u64 guild_id, u64 channel_id,
                                         u64 start_s) noexcept {
-    if (!guild_id || !channel_id || start_s > ~0u)
-        return false;
+    if (!guild_id || !channel_id || start_s > ~0u) return false;
     const auto* current = voice_channel_info_store_find(*s, channel_id);
-    if (current ? current->start_s == start_s && current->guild_id == guild_id : !start_s)
-        return true;
+    if (current ? current->start_s == start_s && current->guild_id == guild_id : !start_s) return true;
     auto* info = slot(s, guild_id, channel_id);
-    if (!info)
-        return false;
+    if (!info) return false;
     info->start_s = static_cast<u32>(start_s);
     return settle(s, channel_id);
 }
 
 bool voice_channel_info_store_set_status(VoiceChannelInfoStore* s, u64 guild_id, u64 channel_id,
                                          Utf8View status) noexcept {
-    if (!guild_id || !channel_id || status.bytes > kVoiceChannelInfoTextBytes)
-        return false;
+    if (!guild_id || !channel_id || status.bytes > kVoiceChannelInfoTextBytes) return false;
     if (const auto* current = voice_channel_info_store_find(*s, channel_id)) {
         if (current->guild_id == guild_id && utf8_equal(voice_channel_info_status(*s, *current), status))
             return true;
@@ -86,8 +80,7 @@ bool voice_channel_info_store_set_status(VoiceChannelInfoStore* s, u64 guild_id,
         return true;
     }
     auto* info = slot(s, guild_id, channel_id);
-    if (!info)
-        return false;
+    if (!info) return false;
     drop_text(s, info);
     while (s->text_used + status.bytes > kVoiceChannelInfoTextBytes) {
         if (!evict(s, guild_id, true)) {
@@ -106,8 +99,7 @@ bool voice_channel_info_store_set_status(VoiceChannelInfoStore* s, u64 guild_id,
 }
 
 bool voice_channel_info_store_clear_guild(VoiceChannelInfoStore* s, u64 guild_id) noexcept {
-    if (!guild_id)
-        return false;
+    if (!guild_id) return false;
     bool changed = false;
     for (u32 i = s->count; i-- > 0;)
         if (s->records[i].guild_id == guild_id) {
@@ -119,11 +111,9 @@ bool voice_channel_info_store_clear_guild(VoiceChannelInfoStore* s, u64 guild_id
 }
 
 bool voice_channel_info_store_remove(VoiceChannelInfoStore* s, u64 channel_id) noexcept {
-    if (!channel_id)
-        return false;
+    if (!channel_id) return false;
     const u32 index = lower_bound(*s, channel_id);
-    if (index >= s->count || s->records[index].channel_id != channel_id)
-        return false;
+    if (index >= s->count || s->records[index].channel_id != channel_id) return false;
     erase(s, index);
     ++s->revision;
     return true;

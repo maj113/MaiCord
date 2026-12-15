@@ -14,16 +14,9 @@ struct PrivateNicknameRecord {
 };
 struct PrivateNicknameInput { u64 user_id; Utf8View name; };
 // Message request state of a DM (is_message_request / is_spam).
-enum PrivateChannelRequestFlag : u8 {
-    private_request_pending = 1u << 0,
-    private_request_spam = 1u << 1,
-};
+enum PrivateChannelRequestFlag : u8 { private_request_pending = 1u << 0, private_request_spam = 1u << 1 };
 // DM safety warning types (channel safety_warnings[].type).
-enum class PrivateSafetyWarning : u8 {
-    none,
-    stranger_danger = 1,
-    likely_account_takeover = 4,
-};
+enum class PrivateSafetyWarning : u8 { none, stranger_danger = 1, likely_account_takeover = 4 };
 struct PrivateChannelRecord {
     u64 id;
     u64 owner_id;

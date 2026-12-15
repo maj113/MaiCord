@@ -2,9 +2,7 @@
 
 namespace maicord {
 namespace {
-bool sideways(u16 rotation) noexcept {
-    return rotation % 180 != 0;
-}
+bool sideways(u16 rotation) noexcept { return rotation % 180 != 0; }
 // Layout at zoom 1: the image at the editor's height, a banner fitted to 17:6,
 // and the mask the laid-out image covers.
 void layout(ImageCropState* s) noexcept {
@@ -63,8 +61,6 @@ float image_crop_bound_y(const ImageCropState& s) noexcept {
 }
 
 void image_crop_clamp(ImageCropState* s) noexcept {
-    if (!s)
-        return;
     s->zoom = clamp_value(s->zoom, kImageCropMinimumZoom, kImageCropMaximumZoom);
     const float bx = image_crop_bound_x(*s), by = image_crop_bound_y(*s);
     s->offset_x = clamp_value(s->offset_x, -bx, bx);
@@ -72,8 +68,7 @@ void image_crop_clamp(ImageCropState* s) noexcept {
 }
 
 void image_crop_resize(ImageCropState* s, float editor_width, float editor_height) noexcept {
-    if (s->editor_width == editor_width && s->editor_height == editor_height)
-        return;
+    if (s->editor_width == editor_width && s->editor_height == editor_height) return;
     const float bx = image_crop_bound_x(*s), by = image_crop_bound_y(*s);
     const float rx = bx > 0 ? s->offset_x / bx : 0, ry = by > 0 ? s->offset_y / by : 0;
     s->editor_width = editor_width;
@@ -134,8 +129,7 @@ ImageCropOutput image_crop_output(const ImageCropState& s) noexcept {
     // The laid-out element keeps the unrotated orientation (CSS size).
     const float css_w = (turned ? s.base_height : s.base_width) * s.zoom;
     const float css_h = (turned ? s.base_width : s.base_height) * s.zoom;
-    if (!(css_w > 0) || !(css_h > 0))
-        return out;
+    if (!(css_w > 0) || !(css_h > 0)) return out;
     const float c = static_cast<float>(s.image_width) / css_w;
     float dx = s.offset_x, dy = s.offset_y;
     switch (s.rotation) {

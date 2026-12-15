@@ -8,10 +8,7 @@ namespace maicord {
 // allows; zoom (1-2) is about the image centre and the offset is clamped so the
 // mask stays covered. Rotation is 90 degrees clockwise per step. Lengths are
 // DIPs except the source rectangle (image pixels).
-enum class ImageCropUse : u8 {
-    avatar,
-    banner,
-};
+enum class ImageCropUse : u8 { avatar, banner };
 inline constexpr float kImageCropMinimumZoom = 1.0f;
 inline constexpr float kImageCropMaximumZoom = 2.0f;
 // Widest mask (DIP) and the profile banner aspect (17:6).

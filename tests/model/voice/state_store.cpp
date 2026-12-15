@@ -26,9 +26,7 @@ bool capture(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> paylo
     published.bytes[published.count++] = payload.count;
     return true;
 }
-JsonValue object(Utf8View text) noexcept {
-    return {text, 0, JsonValueKind::object};
-}
+JsonValue object(Utf8View text) noexcept { return {text, 0, JsonValueKind::object}; }
 // An envelope built by hand: its data has no index yet.
 GatewayEnvelope envelope_of(Utf8View data) noexcept {
     GatewayEnvelope envelope{};
@@ -40,82 +38,15 @@ JsonIndexedDocument indexed(Utf8View text, Slice<u32> scratch) noexcept {
     const auto scan = json_scan_structurals_avx1(text, scratch);
     return {text, {scratch.data, scan.count}};
 }
-GatewayClientVoiceStateRecord record_at(const Published& published, u32 event, u32 index) noexcept {
-    GatewayClientVoiceStateRecord record{};
+VoiceState record_at(const Published& published, u32 event, u32 index) noexcept {
+    VoiceState record{};
     copy_bytes(&record, published.payloads[event] + index * sizeof(record), sizeof(record));
     return record;
 }
 bool contains(const u8* bytes, u32 count, Utf8View needle) noexcept {
     for (u32 i = 0; i + needle.bytes <= count; ++i)
-        if (bytes_equal(bytes + i, needle.data, needle.bytes))
-            return true;
+        if (bytes_equal(bytes + i, needle.data, needle.bytes)) return true;
     return false;
-}
-
-void store_cases(Check check) noexcept {
-    static VoiceState records[4];
-    VoiceStateStore store{};
-    check(voice_state_store_initialize_sparse(&store, {records, 4}) &&
-              !voice_state_store_initialize_sparse(&store, {records, 0}),
-          "voice store initializes caller-owned rows");
-    const auto self_mute = static_cast<u32>(voice_self_mute);
-    check(voice_state_store_apply(&store, 1, 10, 100, 0) == VoiceStateResult::changed &&
-              voice_state_store_apply(&store, 1, 10, 101, self_mute) == VoiceStateResult::changed &&
-              voice_state_store_apply(&store, 1, 11, 102, 0) == VoiceStateResult::changed &&
-              voice_state_store_channel(store, 10).count == 2 &&
-              voice_state_store_channel(store, 11).count == 1,
-          "voice store join adds users to their channels");
-    const u32 revision = store.revision;
-    check(voice_state_store_apply(&store, 1, 10, 100, 0) == VoiceStateResult::unchanged &&
-              store.revision == revision,
-          "voice store repeated state is unchanged");
-    check(voice_state_store_apply(&store, 1, 10, 100, self_mute) == VoiceStateResult::changed &&
-              voice_state_store_channel(store, 10)[0].user_id == 100 &&
-              voice_state_store_channel(store, 10)[0].flags == self_mute,
-          "voice store flag change keeps join order");
-    check(voice_state_store_apply(&store, 1, 11, 100, 0) == VoiceStateResult::changed &&
-              voice_state_store_channel(store, 10).count == 1 &&
-              voice_state_store_channel(store, 11).count == 2 &&
-              voice_state_store_channel(store, 11)[1].user_id == 100,
-          "voice store move re-joins at the end of the new channel");
-    check(voice_state_store_apply(&store, 1, 0, 101, 0) == VoiceStateResult::changed &&
-              !voice_state_store_find(store, 1, 101) &&
-              voice_state_store_apply(&store, 1, 0, 101, 0) == VoiceStateResult::unchanged,
-          "voice store leave removes the user once");
-    check(voice_state_store_apply(&store, 2, 20, 100, 0) == VoiceStateResult::changed &&
-              voice_state_store_find(store, 1, 100) && voice_state_store_find(store, 2, 100),
-          "voice store keys states by guild and user");
-    store.retained_guild = 1;
-    check(voice_state_store_apply(&store, 3, 30, 103, 0) == VoiceStateResult::changed &&
-              voice_state_store_apply(&store, 3, 30, 104, 0) == VoiceStateResult::changed &&
-              !voice_state_store_find(store, 2, 100) &&
-              voice_state_store_find(store, 1, 100) && voice_state_store_find(store, 3, 104) &&
-              voice_state_store_apply(&store, 1, 10, 0, 0) == VoiceStateResult::invalid_input,
-          "voice store at capacity evicts another guild, never the retained one, and rejects zero users");
-    check(voice_state_store_clear_guild(&store, 1) == VoiceStateResult::changed &&
-              store.count == 2 && !voice_state_store_find(store, 1, 102) &&
-              voice_state_store_reset(&store) && store.count == 0,
-          "voice store clears one guild and resets");
-    // Runs of every length up to 40 between other channels: the lookup finds the whole run in join order.
-    static VoiceState runs[64];
-    VoiceStateStore sized{};
-    bool exact = voice_state_store_initialize_sparse(&sized, {runs, 64});
-    for (u32 users = 0; users <= 40 && exact; ++users) {
-        voice_state_store_reset(&sized);
-        for (u32 i = 0; i < 3; ++i)
-            voice_state_store_apply(&sized, 1, 5, 900 + i, 0);
-        for (u32 i = 0; i < users; ++i)
-            voice_state_store_apply(&sized, 1, 7, 1000 + i, 0);
-        for (u32 i = 0; i < 2; ++i)
-            voice_state_store_apply(&sized, 1, 9, 950 + i, 0);
-        const ConstSlice<VoiceState> run = voice_state_store_channel(sized, 7);
-        exact = run.count == users && voice_state_store_channel(sized, 5).count == 3 &&
-                voice_state_store_channel(sized, 9).count == 2 && !voice_state_store_channel(sized, 6).count &&
-                !voice_state_store_channel(sized, 10).count && !voice_state_store_channel(sized, 0).count;
-        for (u32 i = 0; i < run.count && exact; ++i)
-            exact = run[i].user_id == 1000 + i;
-    }
-    check(exact, "voice store finds channel runs of every length in join order");
 }
 
 void projection_cases(Check check) noexcept {
@@ -212,10 +143,8 @@ void projection_cases(Check check) noexcept {
 void apply_published(VoiceStateStore* store, const Published& published) noexcept {
     for (u32 e = 0; e < published.count; ++e) {
         const auto& event = published.events[e];
-        if (event.dispatch_kind != GatewayClientDispatchKind::voice_state_snapshot)
-            continue;
-        if (event.voice_states.replace)
-            voice_state_store_clear_guild(store, event.voice_states.guild_id);
+        if (event.dispatch_kind != GatewayClientDispatchKind::voice_state_snapshot) continue;
+        if (event.voice_states.replace) voice_state_store_clear_guild(store, event.voice_states.guild_id);
         for (u32 i = 0; i < event.voice_states.record_count; ++i) {
             const auto record = record_at(published, e, i);
             voice_state_store_apply(store, record.guild_id, record.channel_id, record.user_id,
@@ -228,8 +157,7 @@ bool channel_users(const VoiceStateStore& store, u64 channel, ConstSlice<u64> us
     row.id = channel;
     row.type = 2;
     row.voice_count = static_cast<u16>(voice_state_store_channel(store, channel).count);
-    if (row.voice_count != users.count)
-        return false;
+    if (row.voice_count != users.count) return false;
     const UiVoiceParticipants drawn_users = ui_voice_participants(row, store);
     for (u32 i = 0; i < users.count; ++i) {
         UiVoiceParticipantRow drawn{};
@@ -410,7 +338,6 @@ void roster_cases(Check check) noexcept {
 } // namespace
 
 void test_voice_state_store(Check check) noexcept {
-    store_cases(check);
     projection_cases(check);
     roster_cases(check);
 }

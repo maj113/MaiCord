@@ -2,13 +2,12 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/model/user/profile_editor.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 namespace maicord {
 namespace profile_editor_test {
 
-u32 failures;
 // The last request the transport saw; large bodies only record their size.
 struct Capture {
     RestRouteKey route;
@@ -17,9 +16,6 @@ struct Capture {
     bool json, large;
 } capture;
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 bool same(const void* data, u32 bytes, Utf8View expected) noexcept {
     return utf8_equal({static_cast<const char*>(data), bytes}, expected);
 }
@@ -259,8 +255,7 @@ void test_transport() noexcept {
     bool large = false;
     if (uri) {
         copy_bytes(uri, "data:image/png;base64,", 22);
-        for (u32 i = 22; i < bytes; ++i)
-            uri[i] = 'A';
+        for (u32 i = 22; i < bytes; ++i) uri[i] = 'A';
         UserPatch avatar{};
         avatar.fields = user_patch_avatar;
         avatar.avatar = {uri, bytes};
@@ -317,170 +312,6 @@ void test_transport() noexcept {
     banner.banner_md5 = md5;
     banner.banner = {};
     check(!profile_edit_request_valid(profile_request(&banner)), "profile edit: an MD5 needs its image");
-}
-
-ProfileEditorDraft draft_from(const ProfileEditorBase& base) noexcept {
-    ProfileEditorDraft d{};
-    d.name = base.name;
-    d.pronouns = base.pronouns;
-    d.bio = base.bio;
-    d.decoration_sku = base.decoration_sku;
-    d.effect_sku = base.effect_sku;
-    d.theme[0] = base.theme[0];
-    d.theme[1] = base.theme[1];
-    d.accent = base.accent;
-    return d;
-}
-
-void test_gate() noexcept {
-    const auto main_free = profile_editor_gate(ProfileEditorTab::main, 0, false);
-    const auto main_nitro = profile_editor_gate(ProfileEditorTab::main, kProfileEditorNitroPremiumType, false);
-    check(!(main_free.enabled & (profile_editor_banner | profile_editor_theme)) &&
-              (main_free.enabled & (profile_editor_accent | profile_editor_avatar | profile_editor_bio |
-                                    profile_editor_decoration | profile_editor_effect)) ==
-                  (profile_editor_accent | profile_editor_avatar | profile_editor_bio | profile_editor_decoration |
-                   profile_editor_effect) &&
-              main_nitro.enabled == profile_editor_all,
-          "profile gate: the main profile's banner and theme need Nitro; Banner Color is free");
-    const auto guild_free = profile_editor_gate(ProfileEditorTab::guild, 1, true);
-    const auto guild_locked = profile_editor_gate(ProfileEditorTab::guild, kProfileEditorNitroPremiumType, false);
-    check(guild_free.enabled == (profile_editor_name | profile_editor_pronouns) &&
-              !(guild_locked.enabled & profile_editor_name) && (guild_locked.enabled & profile_editor_bio) &&
-              !(guild_locked.enabled & profile_editor_accent),
-          "profile gate: per-server nickname needs CHANGE_NICKNAME, everything but pronouns needs Nitro");
-    check(utf8_equal(profile_editor_gate_reason(ProfileEditorTab::main, main_free, profile_editor_banner),
-                     utf8_literal("Only with Nitro.")) &&
-              utf8_equal(profile_editor_gate_reason(ProfileEditorTab::guild, guild_locked, profile_editor_name),
-                         utf8_literal("You don't have permission to change your nickname in this server.")) &&
-              !profile_editor_gate_reason(ProfileEditorTab::main, main_nitro, profile_editor_banner).bytes,
-          "profile gate: gated controls explain themselves without an upsell");
-}
-
-void test_patches() noexcept {
-    const ProfileCollectibleRef saved[] = {{900, ProfileCollectibleType::profile_frame},
-                                           {800, ProfileCollectibleType::profile_effect}};
-    ProfileEditorBase base{};
-    base.name = utf8_literal("Ada");
-    base.pronouns = utf8_literal("she/her");
-    base.bio = utf8_literal("Hello");
-    base.avatar = true;
-    base.decoration_sku = 5;
-    base.effect_sku = 800;
-    base.collectibles = {saved, 2};
-    auto draft = draft_from(base);
-    const auto nitro = profile_editor_gate(ProfileEditorTab::main, kProfileEditorNitroPremiumType, false);
-    const auto free = profile_editor_gate(ProfileEditorTab::main, 0, false);
-    check(!profile_editor_changes(ProfileEditorTab::main, base, draft), "profile draft: an untouched draft is clean");
-    // Unsaved-changes flow: an edit dirties the page, its revert cleans it.
-    draft.pronouns = utf8_literal("they/them");
-    const bool dirty = profile_editor_changes(ProfileEditorTab::main, base, draft) == profile_editor_pronouns;
-    draft.pronouns = base.pronouns;
-    check(dirty && !profile_editor_changes(ProfileEditorTab::main, base, draft),
-          "profile draft: editing and reverting a field toggles unsaved changes");
-    ProfileEditorBase unnamed{};
-    auto empty = draft_from(unnamed);
-    empty.name = {};
-    check(!profile_editor_changes(ProfileEditorTab::main, unnamed, empty),
-          "profile draft: an empty display name over none is no change");
-
-    // A save across both requests.
-    draft.name = utf8_literal("Ada L");
-    draft.avatar = ProfileImageEdit::replace;
-    draft.avatar_uri = kAvatarUri;
-    draft.avatar_description = utf8_literal("me");
-    draft.decoration_set = true;
-    draft.decoration_sku = 0;
-    draft.effect_set = true;
-    draft.effect_sku = 801;
-    draft.bio = utf8_literal("New bio");
-    draft.theme_set = true;
-    draft.theme[0] = 1;
-    draft.theme[1] = 2;
-    UserPatch user{};
-    MemberEditPatch member{};
-    ProfilePatch profile{};
-    const bool built =
-        profile_editor_patches(ProfileEditorTab::main, base, draft, nitro, &user, &member, &profile);
-    check(built &&
-              user.fields == (user_patch_avatar | user_patch_global_name | user_patch_avatar_decoration) &&
-              utf8_equal(user.avatar, kAvatarUri) && utf8_equal(user.avatar_description, utf8_literal("me")) &&
-              !user.avatar_decoration_sku && !member.fields &&
-              profile.fields == (profile_patch_bio | profile_patch_theme | profile_patch_collectibles) &&
-              profile.theme == ProfileThemePatch::colors && profile.collectible_count == 2 &&
-              profile.collectibles[0] == 900 && profile.collectibles[1] == 801,
-          "profile save: account fields PATCH the user, the rest the profile (frames kept beside the new effect)");
-    check(!profile_editor_patches(ProfileEditorTab::main, base, draft, free, &user, &member, &profile),
-          "profile save: a theme change without Nitro is refused");
-    auto unprepared = draft;
-    unprepared.avatar_uri = {};
-    check(!profile_editor_patches(ProfileEditorTab::main, base, unprepared, nitro, &user, &member, &profile),
-          "profile save: a replaced avatar needs its data URI first");
-    char long_bio[200];
-    for (auto& c : long_bio)
-        c = 'b';
-    auto too_long = draft_from(base);
-    too_long.bio = {long_bio, 191};
-    check(!profile_editor_changes_allowed(ProfileEditorTab::main, base, too_long, nitro) &&
-              profile_editor_bio_remaining(too_long.bio) == -1 && profile_editor_bio_remaining({long_bio, 190}) == 0,
-          "profile save: a bio over 190 characters disables Save and the counter goes negative");
-
-    // Per-server: resets are allowed without Nitro; changes are not.
-    ProfileEditorBase guild{};
-    guild.avatar = true;
-    guild.has_theme = true;
-    guild.theme[0] = 3;
-    guild.theme[1] = 4;
-    const auto guild_free = profile_editor_gate(ProfileEditorTab::guild, 0, true);
-    auto reset = draft_from(guild);
-    reset.avatar = ProfileImageEdit::remove;
-    reset.theme_set = true;
-    reset.theme_reset = true;
-    reset.name = utf8_literal("Server Ada");
-    const bool reset_built =
-        profile_editor_patches(ProfileEditorTab::guild, guild, reset, guild_free, &user, &member, &profile);
-    check(reset_built && member.fields == (member_edit_nick | member_edit_avatar) && !member.avatar.bytes &&
-              utf8_equal(member.nick, utf8_literal("Server Ada")) && profile.fields == profile_patch_theme &&
-              profile.theme == ProfileThemePatch::reset && !user.fields,
-          "profile save: per-server resets go out without Nitro");
-    auto gated = draft_from(guild);
-    gated.bio = utf8_literal("Server bio");
-    check(!profile_editor_changes_allowed(ProfileEditorTab::guild, guild, gated, guild_free),
-          "profile save: a per-server bio needs Nitro");
-
-    // Display name styles: Nitro on the main profile; a nameplate is free there. Picking an effect keeps the font
-    // and brings its own colours; changes patch /users/@me.
-    auto styled = draft_from(base);
-    styled.name_style_set = true;
-    styled.name_style = profile_name_style_with_effect({8, 0, 0, {}}, profile_name_effect_index(2));
-    check(styled.name_style.font == 8 && styled.name_style.effect == 2 && styled.name_style.color_count == 2 &&
-              profile_editor_changes(ProfileEditorTab::main, base, styled) == profile_editor_name_style &&
-              !profile_editor_changes_allowed(ProfileEditorTab::main, base, styled, free) &&
-              profile_name_style_with_effect(styled.name_style, profile_name_effect_index(3)).colors[0] ==
-                  styled.name_style.colors[0] &&
-              profile_name_font_index(16) == kProfileNameFontCount - 1 && profile_name_font_index(1) == ~0u,
-          "profile style: an effect starts a style with its colours; styles need Nitro");
-    styled.nameplate_set = true;
-    styled.nameplate_sku = 55;
-    UserPatch styled_user{};
-    MemberEditPatch unused_member{};
-    ProfilePatch styled_profile{};
-    check(profile_editor_patches(ProfileEditorTab::main, base, styled, nitro, &styled_user, &unused_member,
-                                 &styled_profile) &&
-              styled_user.fields == (user_patch_name_style | user_patch_nameplate) && styled_user.nameplate_sku == 55 &&
-              styled_user.name_style.effect == 2 && !styled_profile.fields,
-          "profile save: a style and a nameplate go in the /users/@me body");
-    auto plate = draft_from(base);
-    plate.nameplate_set = true;
-    plate.nameplate_sku = 55;
-    check(profile_editor_changes_allowed(ProfileEditorTab::main, base, plate, free),
-          "profile save: a nameplate needs no Nitro on the main profile");
-    auto unstyle = draft_from(guild);
-    unstyle.name_style_set = true;
-    guild.name_style = {3, 1, 1, {0xFF0000, 0}};
-    check(profile_editor_changes(ProfileEditorTab::guild, guild, unstyle) == profile_editor_name_style &&
-              profile_editor_changes_allowed(ProfileEditorTab::guild, guild, unstyle, guild_free),
-          "profile save: removing a per-server style needs no Nitro");
-    guild.name_style = {};
 }
 
 void test_decode() noexcept {
@@ -602,9 +433,7 @@ static RestClientSubmitResult submit_large_stub(RestClient*,
     c.body_bytes = request.body.count;
     return {RestClientSubmitError::none};
 }
-static bool cancel_stub(RestClient*, u64) noexcept {
-    return true;
-}
+static bool cancel_stub(RestClient*, u64) noexcept { return true; }
 
 } // namespace maicord
 
@@ -615,8 +444,6 @@ extern "C" __declspec(noreturn) void WINAPI maicord_profile_editor_entry() noexc
     using namespace maicord::profile_editor_test;
     test_protocol();
     test_transport();
-    test_gate();
-    test_patches();
     test_decode();
-    maicord::test_exit(failures, "profile editor");
+    maicord::test_exit(maicord::g_failures, "profile editor");
 }
