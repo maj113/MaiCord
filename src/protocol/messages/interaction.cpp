@@ -24,8 +24,7 @@ bool decode_string(JsonValue value, Pool* pool, Utf8View* output, u32 maximum = 
         reset_value(output);
         return true;
     }
-    if (!json_value_as_string(value, &text))
-        return false;
+    if (!json_value_as_string(value, &text)) return false;
     const auto size = json_string_decode_utf8(text, {nullptr, 0});
     const u32 bytes = size.bytes;
     if ((size.error != JsonStringDecodeError::output_too_small && !size.ok()) || bytes > maximum ||
@@ -36,8 +35,7 @@ bool decode_string(JsonValue value, Pool* pool, Utf8View* output, u32 maximum = 
         return true;
     }
     const auto decoded = json_string_decode_utf8(text, {pool->bytes.data + pool->used, bytes});
-    if (!decoded.ok())
-        return false;
+    if (!decoded.ok()) return false;
     *output = {pool->bytes.data + pool->used, decoded.bytes};
     pool->used += decoded.bytes;
     return true;
@@ -54,8 +52,7 @@ bool visit_event(void* opaque, JsonString name, JsonValue value) noexcept {
     case 0: return (context->id_seen = json_value_to_u64_or_string(value, &context->event.id));
     case 1:
         // Other clients may use opaque nonces; only numeric ones can match ours.
-        if (!json_value_to_u64_or_string(value, &context->event.nonce))
-            context->event.nonce = 0;
+        if (!json_value_to_u64_or_string(value, &context->event.nonce)) context->event.nonce = 0;
         break;
     default: break;
     }
@@ -93,8 +90,7 @@ bool visit_input(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member) {
     case 0: return json_value_to_u64(value, &context->type);
     case 1:
-        if (json_value_to_u64(value, &number) && number <= 0xFFFFFFFFu)
-            field.id = static_cast<u32>(number);
+        if (json_value_to_u64(value, &number) && number <= 0xFFFFFFFFu) field.id = static_cast<u32>(number);
         break;
     case 2: return decode_string(value, pool, &field.custom_id, kMessageInteractionCustomIdMaximumBytes);
     case 3: return decode_string(value, pool, &field.label, 512);
@@ -103,16 +99,13 @@ bool visit_input(void* opaque, JsonString name, JsonValue value) noexcept {
     case 6: return decode_string(value, pool, &field.value, kMessageModalValueMaximumBytes);
     case 7: return decode_string(value, pool, &context->content, 4096);
     case 8:
-        if (!json_value_to_u64(value, &number))
-            return false;
+        if (!json_value_to_u64(value, &number)) return false;
         field.style = number == 2 ? MessageModalInputStyle::paragraph : MessageModalInputStyle::short_text;
         break;
     case 9:
     case 10:
-        if (value.kind == JsonValueKind::null_value)
-            return true;
-        if (!json_value_to_u64(value, &number) || number > 4000)
-            return false;
+        if (value.kind == JsonValueKind::null_value) return true;
+        if (!json_value_to_u64(value, &number) || number > 4000) return false;
         (member == 9 ? field.min_length : field.max_length) = static_cast<u16>(number);
         break;
     case 11: return value.kind == JsonValueKind::null_value || json_value_to_bool(value, &field.required);
@@ -135,8 +128,7 @@ bool visit_input(void* opaque, JsonString name, JsonValue value) noexcept {
 
 bool add_field(ModalContext* context, const MessageModalField& field) noexcept {
     MessageModal& modal = *context->modal;
-    if (modal.field_count >= kMessageModalMaximumFields || !field.custom_id.bytes)
-        return false;
+    if (modal.field_count >= kMessageModalMaximumFields || !field.custom_id.bytes) return false;
     modal.fields[modal.field_count++] = field;
     return true;
 }
@@ -152,8 +144,7 @@ bool parse_input(ModalContext* context, JsonValue value, InputContext* output) n
 bool visit_row_child(void* opaque, u32, JsonValue value) noexcept {
     auto* context = static_cast<ModalContext*>(opaque);
     InputContext input{};
-    if (!parse_input(context, value, &input))
-        return false;
+    if (!parse_input(context, value, &input)) return false;
     if (input.type != 4) {
         context->modal->unsupported = true;
         return true;
@@ -164,8 +155,7 @@ bool visit_row_child(void* opaque, u32, JsonValue value) noexcept {
 bool visit_root_component(void* opaque, u32, JsonValue value) noexcept {
     auto* context = static_cast<ModalContext*>(opaque);
     InputContext outer{};
-    if (!parse_input(context, value, &outer))
-        return false;
+    if (!parse_input(context, value, &outer)) return false;
     MessageModal& modal = *context->modal;
     switch (outer.type) {
     case 1: // action row of inputs
@@ -176,11 +166,9 @@ bool visit_root_component(void* opaque, u32, JsonValue value) noexcept {
             modal.paragraphs[modal.paragraph_count++] = outer.content;
         return true;
     case 18: { // label wrapping one input
-        if (!outer.inner_seen)
-            return false;
+        if (!outer.inner_seen) return false;
         InputContext inner{};
-        if (!parse_input(context, outer.inner, &inner))
-            return false;
+        if (!parse_input(context, outer.inner, &inner)) return false;
         if (inner.type != 4) {
             modal.unsupported = true;
             return true;
@@ -211,15 +199,13 @@ bool visit_modal(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member_index<"id", "nonce", "channel_id", "custom_id", "title", "components", "application">(name)) {
     case 0: return json_value_to_u64_or_string(value, &modal.interaction_id);
     case 1:
-        if (!json_value_to_u64_or_string(value, &modal.nonce))
-            modal.nonce = 0;
+        if (!json_value_to_u64_or_string(value, &modal.nonce)) modal.nonce = 0;
         return true;
     case 2: return json_value_to_u64_or_string(value, &modal.channel_id);
     case 3: return decode_string(value, &context->pool, &modal.custom_id, kMessageInteractionCustomIdMaximumBytes);
     case 4: return decode_string(value, &context->pool, &modal.title, 256);
     case 5:
-        if (value.kind != JsonValueKind::array)
-            return false;
+        if (value.kind != JsonValueKind::array) return false;
         context->components = value;
         context->components_seen = true;
         break;
@@ -242,17 +228,14 @@ bool message_interaction_request_valid(const MessageInteractionRequest& request)
         request.data[request.data_bytes - 1u] != '}' || !utf8_validate({request.data, request.data_bytes}).valid)
         return false;
     for (u8 byte : request.reserved)
-        if (byte)
-            return false;
-    if (request.type == MessageInteractionType::message_component)
-        return request.message_id != 0;
+        if (byte) return false;
+    if (request.type == MessageInteractionType::message_component) return request.message_id != 0;
     return request.type == MessageInteractionType::modal_submit;
 }
 
 bool message_interaction_write_body(const MessageInteractionRequest& request, Utf8View session_id,
                                     ProtocolWriter* output) noexcept {
-    if (!session_id.bytes)
-        return false;
+    if (!session_id.bytes) return false;
     const bool component = request.type == MessageInteractionType::message_component;
     bool ok = protocol_write(output, "{\"type\":", static_cast<u64>(request.type), ",\"nonce\":",
                              snowflake_text(request.nonce)) &&
@@ -286,11 +269,9 @@ bool message_interaction_write_component_data(u16 component_type, Utf8View custo
 
 bool message_interaction_event_decode(const Utf8View& json, const Slice<u32>& structurals,
                                       MessageInteractionEvent* output) noexcept {
-    if (!json.bytes)
-        return false;
+    if (!json.bytes) return false;
     const auto scan = json_scan_structurals_avx1(json, structurals);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     EventContext context{};
     if (!json_visit_root_object(json, {structurals.data, scan.count}, kDepth, visit_event, &context).ok() ||
         !context.id_seen)
@@ -301,11 +282,9 @@ bool message_interaction_event_decode(const Utf8View& json, const Slice<u32>& st
 
 bool message_modal_decode(Utf8View json, Slice<u32> structurals, Slice<char> pool,
                           MessageModal* output) noexcept {
-    if (!json.bytes)
-        return false;
+    if (!json.bytes) return false;
     const auto scan = json_scan_structurals_avx1(json, structurals);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     MessageModal modal{};
     ModalContext context{{json, {structurals.data, scan.count}}, {pool, 0}, &modal, {}, {}, false, false};
     if (!json_visit_root_object(json, context.document.structurals, kDepth, visit_modal, &context).ok() ||
@@ -325,8 +304,7 @@ bool message_modal_decode(Utf8View json, Slice<u32> structurals, Slice<char> poo
 bool message_modal_value_valid(const MessageModalField& field, Utf8View value, Utf8View* reason) noexcept {
     const auto validated = utf8_validate(value);
     if (!validated.valid) {
-        if (reason)
-            *reason = utf8_literal("Text contains invalid characters");
+        if (reason) *reason = utf8_literal("Text contains invalid characters");
         return false;
     }
     // Lengths count characters (UTF-16 code units server-side); scalars are a
@@ -334,20 +312,17 @@ bool message_modal_value_valid(const MessageModalField& field, Utf8View value, U
     const u32 characters = validated.codepoints;
     if (!characters) {
         if (field.required) {
-            if (reason)
-                *reason = utf8_literal("This field is required");
+            if (reason) *reason = utf8_literal("This field is required");
             return false;
         }
         return true;
     }
     if (field.min_length && characters < field.min_length) {
-        if (reason)
-            *reason = utf8_literal("Too short");
+        if (reason) *reason = utf8_literal("Too short");
         return false;
     }
     if (field.max_length && characters > field.max_length) {
-        if (reason)
-            *reason = utf8_literal("Too long");
+        if (reason) *reason = utf8_literal("Too long");
         return false;
     }
     return true;

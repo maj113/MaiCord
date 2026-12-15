@@ -60,7 +60,6 @@ bool entity_id(const JsonValue& value, u64* id) noexcept {
     return json_value_to_u64_or_string(value, id) && *id != 0;
 }
 
-// A value printed raw: a string's text, else its JSON text.
 void put_raw(State& state, const JsonValue& value) noexcept {
     if (value.kind != JsonValueKind::string) {
         state.out.put_line(value.source);
@@ -68,10 +67,8 @@ void put_raw(State& state, const JsonValue& value) noexcept {
     }
     char text[kValueBytes];
     Utf8View decoded{};
-    if (command_json_text(value, {text, sizeof(text)}, &decoded))
-        state.out.put_line(decoded);
-    else
-        state.out.add("\xE2\x80\xA6");
+    if (command_json_text(value, {text, sizeof(text)}, &decoded)) state.out.put_line(decoded);
+    else state.out.add("\xE2\x80\xA6");
 }
 
 void put_entity(State& state, const JsonValue& value, InteractionDataEntity entity, const char* prefix) noexcept {
@@ -87,34 +84,27 @@ void put_entity(State& state, const JsonValue& value, InteractionDataEntity enti
 
 void put_value(State& state, u32 type, const JsonValue& value) noexcept {
     switch (type) {
-    case kUser:
-        return put_entity(state, value, InteractionDataEntity::user, "@");
-    case kChannel:
-        return put_entity(state, value, InteractionDataEntity::channel, "#");
-    case kRole:
-        return put_entity(state, value, InteractionDataEntity::role, "@");
+    case kUser: return put_entity(state, value, InteractionDataEntity::user, "@");
+    case kChannel: return put_entity(state, value, InteractionDataEntity::channel, "#");
+    case kRole: return put_entity(state, value, InteractionDataEntity::role, "@");
     case kMentionable: {
         u64 id = 0;
         const bool role = entity_id(value, &id) && state.names && state.names->resolve &&
                           state.names->resolve(state.names->context, InteractionDataEntity::role, id).bytes;
         return put_entity(state, value, role ? InteractionDataEntity::role : InteractionDataEntity::user, "@");
     }
-    case kAttachment:
-        return state.out.add("[attachment]");
-    default:
-        return put_raw(state, value);
+    case kAttachment: return state.out.add("[attachment]");
+    default: return put_raw(state, value);
     }
 }
 
 bool visit_option(void* opaque, u32, JsonValue value) noexcept;
 
 void put_option(State& state, const JsonValue& object, u32 depth) noexcept {
-    if (object.kind != JsonValueKind::object || depth > kDepthLimit)
-        return;
+    if (object.kind != JsonValueKind::object || depth > kDepthLimit) return;
     Option option{};
     json_visit_indexed_object(*state.document, object, kDepthLimit, visit_option_member, &option);
-    if (!option.name_bytes)
-        return;
+    if (!option.name_bytes) return;
     state.out.add(" ");
     state.out.add(option.name, option.name_bytes);
     if (option.type == kSubCommand || option.type == kSubCommandGroup) {
@@ -122,8 +112,7 @@ void put_option(State& state, const JsonValue& object, u32 depth) noexcept {
             json_visit_indexed_array(*state.document, option.options, kDepthLimit, visit_option, &state);
         return;
     }
-    if (!option.value.source.bytes || option.value.kind == JsonValueKind::null_value)
-        return;
+    if (!option.value.source.bytes || option.value.kind == JsonValueKind::null_value) return;
     state.out.add(": ");
     put_value(state, option.type, option.value);
 }
@@ -135,8 +124,7 @@ bool visit_option(void* opaque, u32, JsonValue value) noexcept {
 } // namespace
 
 u32 interaction_data_write_target(u64 channel_id, u64 message_id, Slice<u8> output) noexcept {
-    if (!channel_id || !message_id)
-        return 0;
+    if (!channel_id || !message_id) return 0;
     ProtocolWriter writer{output, 0};
     const bool ok = protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id,
                                    "/interaction-data");
@@ -151,11 +139,9 @@ u32 interaction_data_text(Utf8View body, const InteractionDataNames& names, Slic
                           Slice<char> output) noexcept {
     // Room for the ellipsis a cut line ends with.
     constexpr u32 kEllipsisBytes = 3;
-    if (!body.bytes || !output.data || output.count <= kEllipsisBytes + 2 || !scratch.data)
-        return 0;
+    if (!body.bytes || !output.data || output.count <= kEllipsisBytes + 2 || !scratch.data) return 0;
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return 0;
+    if (!scan.ok()) return 0;
     const JsonIndexedDocument document{body, {scratch.data, scan.count}};
     const JsonValue root{body, 0, JsonValueKind::object};
     // The root command's own name; "name" alone covers a body without the definition.
@@ -169,12 +155,9 @@ u32 interaction_data_text(Utf8View body, const InteractionDataNames& names, Slic
     };
     const JsonValue definition = command_member(document, root, utf8_literal("application_command"));
     Utf8View name = member_name(definition, "name_localized");
-    if (!name.bytes)
-        name = member_name(definition, "name");
-    if (!name.bytes)
-        name = member_name(root, "name");
-    if (!name.bytes)
-        return 0;
+    if (!name.bytes) name = member_name(definition, "name");
+    if (!name.bytes) name = member_name(root, "name");
+    if (!name.bytes) return 0;
     State state{&document, &names, {{{output.data, output.count - kEllipsisBytes}}}};
     state.out.add("/");
     state.out.put_line(name);

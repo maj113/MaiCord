@@ -19,12 +19,9 @@ MessageReactionWriteResult write_message_reaction_target(
     if (channel_id == 0 || message_id == 0 || !output.data ||
         !emoji_name.data || emoji_name.bytes == 0 ||
         emoji_name.bytes > kMessageReactionMaximumEmojiNameBytes ||
-        type_value > static_cast<u8>(MessageReactionType::vote)) {
+        type_value > static_cast<u8>(MessageReactionType::vote))
         return error(MessageReactionWriteError::invalid_input);
-    }
-    if (!utf8_validate(emoji_name).valid) {
-        return error(MessageReactionWriteError::invalid_utf8);
-    }
+    if (!utf8_validate(emoji_name).valid) return error(MessageReactionWriteError::invalid_utf8);
     ProtocolWriter writer{output, 0};
     const char type_digit = static_cast<char>('0' + type_value);
     if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",

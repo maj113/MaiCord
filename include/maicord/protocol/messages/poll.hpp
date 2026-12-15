@@ -34,11 +34,7 @@ PollWriteResult write_poll_request(const PollRequest&,
     Slice<u8> target, Slice<u8> body) noexcept;
 enum class PollDecodeError : u8 { none, invalid_input, scan, json, identity, poll, users };
 struct PollMessageDecodeResult {
-    GatewayEventDecodeResult poll;
-    u32 text_bytes, error_offset;
     PollDecodeError error;
-    JsonScanError scan_error;
-    JsonReadError read_error;
     bool ok() const noexcept { return error==PollDecodeError::none; }
 };
 // Validates a complete single-message identity and decodes only its poll. It
@@ -50,10 +46,7 @@ PollMessageDecodeResult decode_poll_message(Utf8View input,
     GatewayMessagePoll* output) noexcept;
 struct PollVotersDecodeResult {
     ReactionUsersDecodeResult users;
-    u32 error_offset;
     PollDecodeError error;
-    JsonScanError scan_error;
-    JsonReadError read_error;
     bool ok() const noexcept { return error==PollDecodeError::none; }
 };
 // Poll voter responses are an object with a required users array, unlike the

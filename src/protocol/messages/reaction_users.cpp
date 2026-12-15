@@ -84,16 +84,11 @@ bool visit_user_member(void* opaque, JsonString name,
         break;
     default: break;
     }
-    if (!valid)
-        user->error = ReactionUsersDecodeError::invalid_user;
+    if (!valid) user->error = ReactionUsersDecodeError::invalid_user;
     return valid;
 }
 
-enum class DecodeStringResult : u8 {
-    ok,
-    invalid,
-    capacity,
-};
+enum class DecodeStringResult : u8 { ok, invalid, capacity };
 
 DecodeStringResult decode_string(JsonString source, u32 maximum_bytes,
                                  Slice<char> output, u32* used,
@@ -102,21 +97,16 @@ DecodeStringResult decode_string(JsonString source, u32 maximum_bytes,
         json_string_decode_utf8(source, Slice<char>{nullptr, 0});
     if (!(measured.ok() ||
           measured.error == JsonStringDecodeError::output_too_small) ||
-        measured.bytes > maximum_bytes || (required && measured.bytes == 0)) {
+        measured.bytes > maximum_bytes || (required && measured.bytes == 0))
         return DecodeStringResult::invalid;
-    }
-    if (measured.bytes > output.count - *used) {
-        return DecodeStringResult::capacity;
-    }
+    if (measured.bytes > output.count - *used) return DecodeStringResult::capacity;
     if (measured.bytes == 0) {
         reset_value<Utf8View>(result);
         return DecodeStringResult::ok;
     }
     const JsonStringDecodeResult decoded = json_string_decode_utf8(
         source, Slice<char>{output.data + *used, output.count - *used});
-    if (!decoded.ok()) {
-        return DecodeStringResult::invalid;
-    }
+    if (!decoded.ok()) return DecodeStringResult::invalid;
     *result = Utf8View{output.data + *used, decoded.bytes};
     *used += decoded.bytes;
     return DecodeStringResult::ok;
@@ -163,8 +153,7 @@ bool visit_user(void* opaque, u32, JsonValue value) noexcept {
         }
         return status == DecodeStringResult::ok;
     };
-    if (!decode(user.username, kReactionUserMaximumNameBytes, &decoded.username, true))
-        return false;
+    if (!decode(user.username, kReactionUserMaximumNameBytes, &decoded.username, true)) return false;
     if (user.global_name_seen && !user.global_name_null) {
         if (!decode(user.global_name, kReactionUserMaximumNameBytes, &decoded.display_name, true))
             return false;
@@ -189,12 +178,9 @@ ReactionUsersWriteResult write_reaction_users_target(
         emoji_name.bytes == 0 ||
         emoji_name.bytes > kMessageReactionMaximumEmojiNameBytes ||
         type_value > static_cast<u8>(MessageReactionType::burst) ||
-        limit == 0 || limit > kReactionUsersMaximumPage) {
+        limit == 0 || limit > kReactionUsersMaximumPage)
         return write_error(ReactionUsersWriteError::invalid_input);
-    }
-    if (!utf8_validate(emoji_name).valid) {
-        return write_error(ReactionUsersWriteError::invalid_utf8);
-    }
+    if (!utf8_validate(emoji_name).valid) return write_error(ReactionUsersWriteError::invalid_utf8);
     ProtocolWriter writer{output, 0};
     if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",
                         percent_text(emoji_name)) ||

@@ -35,8 +35,7 @@ bool visit_member(void* opaque, JsonString name, JsonValue value) noexcept {
         valid = json_value_to_u64(value, &flags) && flags <= 0xffffffffull;
         if (valid) parse.value.flags = static_cast<u32>(flags);
     }
-    if (!valid && parse.error == ThreadActionError::none)
-        parse.error = ThreadActionError::field;
+    if (!valid && parse.error == ThreadActionError::none) parse.error = ThreadActionError::field;
     return valid;
 }
 } // namespace

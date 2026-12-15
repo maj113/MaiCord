@@ -1,12 +1,8 @@
 #include "maicord/protocol/messages/thread_creation.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord::thread_creation_test {
-u32 failures;
-void check(bool ok, const char* label) noexcept {
-    test_check(&failures, ok, label);
-}
 constexpr auto receipt = utf8_literal(R"({"id":"20","parent_id":"10","guild_id":"40","type":11,"name":"A\u00e9","last_message_id":"22","thread_metadata":{"archived":false,"locked":false,"auto_archive_duration":4320,"archive_timestamp":"2026-10-05T12:34:56.123456+00:00","create_timestamp":null},"member":{"id":"20","user_id":"30","join_timestamp":"2026-10-05T12:34:56Z","flags":4},"future":{"ignored":[1,true,null]}})");
 char changed[4096];
 Utf8View replace(Utf8View source, Utf8View needle, Utf8View replacement) noexcept {
@@ -163,5 +159,5 @@ void run() noexcept {
 }
 MAICORD_TEST_ENTRY(maicord_thread_creation_protocol_test_entry) {
     maicord::thread_creation_test::run();
-    ::maicord::test_process_exit(maicord::thread_creation_test::failures ? 1 : 0);
+    ::maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

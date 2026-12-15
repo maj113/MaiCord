@@ -10,12 +10,7 @@ inline constexpr u32 kReactionUsersMaximumTargetBytes = 512;
 inline constexpr u32 kReactionUserMaximumNameBytes = 128;
 inline constexpr u32 kReactionUserMaximumAvatarHashBytes = 34;
 
-enum class ReactionUsersWriteError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    output_too_small,
-};
+enum class ReactionUsersWriteError : u8 { none, invalid_input, invalid_utf8, output_too_small };
 
 using ReactionUsersWriteResult = ByteResult<ReactionUsersWriteError>;
 
@@ -43,9 +38,7 @@ struct ReactionUsersDecodeResult {
     u32 error_offset;
     ReactionUsersDecodeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ReactionUsersDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ReactionUsersDecodeError::none; }
 };
 
 ReactionUsersWriteResult write_reaction_users_target(

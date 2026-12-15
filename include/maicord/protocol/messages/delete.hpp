@@ -6,10 +6,7 @@ namespace maicord {
 
 inline constexpr u64 kMessageDeleteRouteId = 0x4d534744454c4554ull;
 
-enum class MessageDeleteWriteError : u8 {
-    none,
-    output_too_small,
-};
+enum class MessageDeleteWriteError : u8 { none, output_too_small };
 
 using MessageDeleteWriteResult = ByteResult<MessageDeleteWriteError>;
 

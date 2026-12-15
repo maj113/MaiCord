@@ -7,10 +7,7 @@ namespace maicord {
 inline constexpr u64 kMessageEditRouteId = 0x4d53474544495431ull;
 inline constexpr u32 kMessageEditMaximumBodyBytes = 64 * 1024;
 
-enum class MessageEditWriteError : u8 {
-    none,
-    output_too_small,
-};
+enum class MessageEditWriteError : u8 { none, output_too_small };
 
 using MessageEditWriteResult = ByteResult<MessageEditWriteError>;
 

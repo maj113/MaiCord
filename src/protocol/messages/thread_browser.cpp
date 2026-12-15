@@ -458,8 +458,7 @@ ThreadBrowserResult decode(
     // Search does not expose pagination even if an unknown future server adds
     // has_more. The name-search action consumes one complete result.
     const bool paged = page.request.mode != ThreadBrowserMode::search;
-    if (paged && page.has_more && !page.count)
-        return {0, ThreadBrowserError::field};
+    if (paged && page.has_more && !page.count) return {0, ThreadBrowserError::field};
     // The last reachable page still contains usable rows when the server has
     // more than 10,000 results. Stop local offset pagination without losing it.
     const bool continuation_reachable = paged &&

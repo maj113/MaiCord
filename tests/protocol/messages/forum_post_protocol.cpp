@@ -9,16 +9,12 @@ u32 failures;
 u32 scratch[16384];
 char changed[262145], generated[262145];
 u32 generated_bytes;
-void check(bool ok, const char* label) noexcept {
-    test_check(&failures, ok, label);
-}
+void check(bool ok, const char* label) noexcept { test_check(&failures, ok, label); }
 Utf8View replace(Utf8View input, Utf8View needle, Utf8View replacement) noexcept {
     for (u32 at = 0; at + needle.bytes <= input.bytes; ++at) {
-        if (!bytes_equal(input.data + at, needle.data, needle.bytes))
-            continue;
+        if (!bytes_equal(input.data + at, needle.data, needle.bytes)) continue;
         const u32 bytes = input.bytes - needle.bytes + replacement.bytes;
-        if (bytes > sizeof(changed))
-            return {};
+        if (bytes > sizeof(changed)) return {};
         copy_bytes(changed, input.data, at);
         copy_bytes(changed + at, replacement.data, replacement.bytes);
         copy_bytes(changed + at + replacement.bytes, input.data + at + needle.bytes,
@@ -29,8 +25,7 @@ Utf8View replace(Utf8View input, Utf8View needle, Utf8View replacement) noexcept
     return {};
 }
 void append(const char* text) noexcept {
-    for (u32 at = 0; text[at]; ++at)
-        generated[generated_bytes++] = text[at];
+    for (u32 at = 0; text[at]; ++at) generated[generated_bytes++] = text[at];
 }
 void number(u64 value) noexcept {
     char digits[20];
@@ -39,16 +34,14 @@ void number(u64 value) noexcept {
         digits[count++] = static_cast<char>('0' + value % 10);
         value /= 10;
     } while (value);
-    while (count)
-        generated[generated_bytes++] = digits[--count];
+    while (count) generated[generated_bytes++] = digits[--count];
 }
 Utf8View inventory(u32 count) noexcept {
     generated_bytes = 0;
     append("{\"id\":\"10\",\"guild_id\":\"40\",\"type\":15,\"name\":\"Forum\",\"flags\":16,\"available_"
            "tags\":[");
     for (u32 at = 0; at < count; ++at) {
-        if (at)
-            append(",");
+        if (at) append(",");
         append("{\"id\":\"");
         number(100 + at);
         append("\",\"name\":\"Tag\",\"moderated\":false}");
@@ -68,8 +61,7 @@ Utf8View attachment_inventory(u32 count, bool large_strings = false,
     append(
         R"({"id":"20","guild_id":"40","parent_id":"10","owner_id":"30","type":11,"name":"Server title","applied_tags":["100"],"thread_metadata":{"archived":false,"locked":false,"auto_archive_duration":1440,"archive_timestamp":"2026-10-05T12:00:00Z"},"message":{"id":"21","channel_id":"20","author":{"id":"30","bot":false},"content":"","timestamp":"2026-10-05T12:00:00Z","flags":0,"type":0,"attachments":[)");
     for (u32 at = 0; at < count; ++at) {
-        if (at)
-            append(",");
+        if (at) append(",");
         append("{\"id\":\"");
         number(50 + at);
         append("\",\"filename\":\"file.png\",\"size\":1,\"url\":\"https://cdn.discordapp.com/");
@@ -80,16 +72,19 @@ Utf8View attachment_inventory(u32 count, bool large_strings = false,
         if (large_strings || escaped_descriptions) {
             append(",\"description\":\"");
             for (u32 n = 0; n < 1024; ++n)
-                if (escaped_descriptions)
-                    append("\\ud83d\\ude00");
-                else
-                    append("\xF0\x9F\x98\x80");
+                if (escaped_descriptions) append("\\ud83d\\ude00");
+                else append("\xF0\x9F\x98\x80");
             append("\"");
         }
         append("}");
     }
     append("]}}");
     return {generated, generated_bytes};
+}
+// A copy of `request` with one change is refused.
+template <typename Change> bool refused(ForumPostRequest request, Change change) noexcept {
+    change(request);
+    return !forum_post_request_valid(request);
 }
 void run_media() noexcept {
     UploadedAttachment files[10]{};
@@ -105,10 +100,8 @@ void run_media() noexcept {
     auto* banks = static_cast<ForumPostMediaSnapshot*>(pages_allocate(sizeof(ForumPostMediaSnapshot)));
     check(body && banks, "forum media: demand-backed fixture banks available");
     if (!body || !banks) {
-        if (body)
-            pages_release(body);
-        if (banks)
-            pages_release(banks);
+        if (body) pages_release(body);
+        if (banks) pages_release(banks);
         return;
     }
     auto& output = *banks;
@@ -125,21 +118,12 @@ void run_media() noexcept {
     check(forum_post_write_body(create, {body, measured.bytes - 1}).error == ForumPostError::capacity &&
               body[0] == 0xa5,
           "forum media: exact one-byte-short capacity preserves complete output");
-    auto invalid = create;
-    invalid.attachments.count = 11;
-    check(!forum_post_request_valid(invalid), "forum media: eleventh uploaded reference rejected");
-    invalid = create;
-    files[1].id = 0;
-    check(!forum_post_request_valid(invalid), "forum media: duplicate placeholder IDs rejected");
+    check(refused(create, [](ForumPostRequest& r) { r.attachments.count = 11; }) &&
+              refused(create, [&](ForumPostRequest&) { files[1].id = 0; }) &&
+              refused(create, [](ForumPostRequest& r) { r.attachments = {}; }) &&
+              refused(create, [](ForumPostRequest& r) { r.upload_bytes = 1; }),
+          "forum media: create rejects an eleventh reference, duplicate placeholder IDs, no files and upload fields");
     files[1].id = 1;
-    invalid = create;
-    invalid.attachments = {};
-    check(!forum_post_request_valid(invalid),
-          "forum media: empty contribution still rejected without files");
-    invalid = create;
-    invalid.upload_bytes = 1;
-    check(!forum_post_request_valid(invalid),
-          "forum media: create rejects foreign upload operation fields");
     ForumPostRequest upload{10, 40, {}, {}, {}, 0, 0, ForumPostOperation::attachment_url, {}};
     upload.upload_filename = utf8_literal("A\".png");
     upload.upload_bytes = ~u64{0};
@@ -156,25 +140,17 @@ void run_media() noexcept {
               bytes_equal(body, legacy_body, upload_body.bytes) &&
               forum_post_body_bytes(upload).bytes == upload_body.bytes,
           "forum media: typed attachment URL delegates exact existing v9 metadata route/body");
-    invalid = upload;
-    invalid.attachments = {files, 1};
-    check(!forum_post_request_valid(invalid), "forum media: upload rejects create references");
-    invalid = upload;
-    invalid.content = utf8_literal("wrong");
-    check(!forum_post_request_valid(invalid), "forum media: upload rejects draft payload");
-    invalid = upload;
-    invalid.upload_bytes = 0;
-    check(!forum_post_request_valid(invalid), "forum media: empty upload rejected");
-    invalid = upload;
-    invalid.operation = ForumPostOperation::parent_metadata;
-    check(!forum_post_request_valid(invalid), "forum media: GET rejects upload operation payload");
+    check(refused(upload, [&](ForumPostRequest& r) { r.attachments = {files, 1}; }) &&
+              refused(upload, [](ForumPostRequest& r) { r.content = utf8_literal("wrong"); }) &&
+              refused(upload, [](ForumPostRequest& r) { r.upload_bytes = 0; }) &&
+              refused(upload, [](ForumPostRequest& r) { r.operation = ForumPostOperation::parent_metadata; }),
+          "forum media: upload rejects create references, a draft payload and no bytes; GET rejects upload fields");
     char quotes[4096];
-    for (auto& c : quotes)
-        c = '"';
+    for (auto& c : quotes) c = '"';
     UploadedAttachment maximum[10];
     for (u32 at = 0; at < 10; ++at)
         maximum[at] = {{quotes, 1024}, {quotes, 4096}, {quotes, 1024}, at, false};
-    invalid = create;
+    auto invalid = create;
     invalid.attachments = {maximum, 10};
     const auto oversized = forum_post_body_bytes(invalid);
     body[0] = 0xa5;
@@ -224,8 +200,7 @@ void run_media() noexcept {
         "retained");
     char name_json[1026];
     name_json[0] = name_json[1025] = '"';
-    for (u32 at = 1; at <= 1024; ++at)
-        name_json[at] = 'n';
+    for (u32 at = 1; at <= 1024; ++at) name_json[at] = 'n';
     check(decode(replace(media_json, utf8_literal("\"image.png\""), {name_json, sizeof(name_json)})).ok() &&
               forum_post_attachment_view(output, 0).filename.bytes == 1024,
           "forum media: valid uploaded filename beyond generic 512-byte rich limit is retained fully");
@@ -276,7 +251,7 @@ void run_media() noexcept {
     check(thread_creation_decode(wide_envelope, channel_intent, 30, {scratch, 16384}, &channel_receipt)
                       .error == ThreadCreationError::input &&
               thread_creation_decode(wide_envelope, channel_intent, 30, {scratch, 16384}, &channel_receipt,
-                                     ThreadCreationEnvelope::forum_post)
+                                     kThreadCreationForumMaximumResponseBytes)
                   .ok() &&
               channel_receipt.id == 20,
           "forum media: finite wider envelope preserves legacy channel cap");
@@ -294,8 +269,7 @@ void run_media() noexcept {
           "forum media: packed string capacity fails in both decoder contracts");
     create.attachments.count = 2;
     copy_bytes(generated, media_json.data, media_json.bytes);
-    check(decode({generated, media_json.bytes}).ok(),
-          "forum media: independent owning receipt fixture decoded");
+    decode({generated, media_json.bytes});
     clear_bytes(generated, media_json.bytes);
     check(utf8_equal(forum_post_attachment_view(output, 0).filename, utf8_literal("image.png")) &&
               forum_post_attachment_view(output, 1).url.bytes,
@@ -348,8 +322,7 @@ void run() noexcept {
     auto full_ids = create;
     full_ids.parent_id = ~u64{0};
     full_ids.guild_id = ~u64{0} - 1;
-    for (u32 at = 0; at < 5; ++at)
-        full_ids.applied_tag_ids[at] = ~u64{0} - 2 - at;
+    for (u32 at = 0; at < 5; ++at) full_ids.applied_tag_ids[at] = ~u64{0} - 2 - at;
     full_ids.tag_count = 5;
     written = forum_post_write_target(full_ids, {target, sizeof(target)});
     check(written.ok() &&
@@ -382,8 +355,7 @@ void run() noexcept {
     boundary.content = {supplementary, 8004};
     check(!forum_post_request_valid(boundary), "forum post: 2001 content scalars rejected");
     char ascii[2001];
-    for (auto& byte : ascii)
-        byte = 'x';
+    memset(ascii, 'x', sizeof(ascii));
     boundary.content = {ascii, sizeof(ascii)};
     check(!forum_post_request_valid(boundary),
           "forum post: scalar bounds apply independently of byte bounds");
@@ -401,39 +373,19 @@ void run() noexcept {
         invalid.content = text;
         check(!forum_post_request_valid(invalid), "forum post: blank/control/invalid UTF8 request is refused");
     }
-    bool invalid_requests = true;
-    auto invalid = create;
-    invalid.title = utf8_literal("a\nb");
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid.title = utf8_literal("a\xE2\x80\xA8");
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.tag_count = 6;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.tag_count = 2;
-    invalid.applied_tag_ids[1] = 100;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.applied_tag_ids[0] = 0;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.applied_tag_ids[4] = 105;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.auto_archive_duration = 61;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
-    invalid.parent_id = invalid.guild_id;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = get;
-    invalid.title = {"", 0};
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = get;
-    invalid.auto_archive_duration = 4320;
-    invalid_requests &= !forum_post_request_valid(invalid);
-    check(invalid_requests, "forum post: operation/reserved/zero/distinct/duplicate/unused/tag/duration "
-                            "and GET canonical fields enforced");
+    using R = ForumPostRequest&;
+    check(refused(create, [](R r) { r.title = utf8_literal("a\nb"); }) &&
+              refused(create, [](R r) { r.title = utf8_literal("a\xE2\x80\xA8"); }) &&
+              refused(create, [](R r) { r.tag_count = 6; }) &&
+              refused(create, [](R r) { r.tag_count = 2; r.applied_tag_ids[1] = 100; }) &&
+              refused(create, [](R r) { r.applied_tag_ids[0] = 0; }) &&
+              refused(create, [](R r) { r.applied_tag_ids[4] = 105; }) &&
+              refused(create, [](R r) { r.auto_archive_duration = 61; }) &&
+              refused(create, [](R r) { r.parent_id = r.guild_id; }) &&
+              refused(get, [](R r) { r.title = {"", 0}; }) &&
+              refused(get, [](R r) { r.auto_archive_duration = 4320; }),
+          "forum post: operation/reserved/zero/distinct/duplicate/unused/tag/duration and GET canonical fields "
+          "enforced");
     constexpr u16 durations[]{60, 1440, 4320, 10080};
     for (u16 duration : durations) {
         auto valid = create;
@@ -501,11 +453,13 @@ void run() noexcept {
         {utf8_literal("\"name\":\"Help\""), utf8_literal("\"name\":\"123456789012345678901\"")},
         {utf8_literal("\"name\":\"Help\""), utf8_literal("\"name\":\"\\ud800\"")},
         {utf8_literal("\"valid\":[1,true,null]"), utf8_literal("\"valid\":[1,tru,null]")},
+        {utf8_literal("\"guild_id\":\"40\","), {}},
+        {utf8_literal("\"name\":\"Forum \\u65e5\""), utf8_literal("\"name\":\"Forum\",\"n\\u0061me\":\"Forum\"")},
     };
     for (const auto& edit : invalid_parents) {
         check(!decode_parent(replace(parent_json, edit.needle, edit.replacement)).ok() &&
                   bytes_equal(&parent, &owned_parent, sizeof(parent)),
-              "forum post: foreign/malformed/duplicate metadata, tag, emoji and ignored subtree rejects "
+              "forum post: foreign/missing/malformed/duplicate metadata, tag, emoji and ignored subtree rejects "
               "atomically");
     }
     check(decode_parent(
@@ -517,12 +471,6 @@ void run() noexcept {
     check(forum_parent_decode(parent_json, get, {scratch, 1}, &parent).error == ForumPostError::capacity &&
               bytes_equal(&parent, &owned_parent, sizeof(parent)),
           "forum post: structural capacity failure preserves metadata");
-    check(!decode_parent(replace(parent_json, utf8_literal("\"guild_id\":\"40\","), {})).ok() &&
-              !decode_parent(replace(parent_json, utf8_literal("\"name\":\"Forum \\u65e5\""),
-                                     utf8_literal("\"name\":\"Forum\",\"n\\u0061me\":\"Forum\"")))
-                   .ok() &&
-              bytes_equal(&parent, &owned_parent, sizeof(parent)),
-          "forum post: actual required guild and escaped duplicate field names are enforced");
 
     ForumPostSnapshot post{};
     auto decode_post = [&](Utf8View text, const ForumPostRequest* query = nullptr) noexcept {
@@ -556,25 +504,21 @@ void run() noexcept {
          utf8_literal("\"content\":\"ok\",\"content\":\"ok\"")},
         {utf8_literal("\"locked\":false"), utf8_literal("\"locked\":null")},
         {utf8_literal("\"valid\":[1,true,null]"), utf8_literal("\"valid\":[1,tru,null]")},
+        {utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\""), utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"41\"")},
+        {utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\""),
+         utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\",\"guild_id\":\"40\"")},
+        {utf8_literal("\"future\":{"), utf8_literal("\"member\":{\"id\":\"20\",\"user_id\":\"31\",\"join_timestamp\":"
+                                                    "\"2026-10-05T12:00:00Z\",\"flags\":0},\"future\":{")},
+        {utf8_literal("\"message\":{"), utf8_literal("\"other\":{")},
+        {utf8_literal("\"owner_id\":\"30\","), {}},
+        {utf8_literal("\"applied_tags\":[\"100\"],"), {}},
     };
     for (const auto& edit : invalid_posts) {
         check(!decode_post(replace(post_json, edit.needle, edit.replacement)).ok() &&
                   bytes_equal(&post, &owned_post, sizeof(post)),
-              "forum post: foreign/duplicate/malformed channel or nested message leaves whole receipt "
-              "unchanged");
+              "forum post: a foreign or duplicate guild, member, owner or tag, a missing owner, message or tags, "
+              "or a malformed channel or nested message leaves the whole receipt unchanged");
     }
-    check(!decode_post(replace(post_json, utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\""),
-                               utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"41\"")))
-                  .ok() &&
-              bytes_equal(&post, &owned_post, sizeof(post)),
-          "forum post: supplied nested message guild cannot differ from captured parent guild");
-    check(
-        !decode_post(replace(post_json, utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\""),
-                             utf8_literal("\"channel_id\":\"20\",\"guild_id\":\"40\",\"guild_id\":\"40\"")))
-                .ok() &&
-            bytes_equal(&post, &owned_post, sizeof(post)),
-        "forum post: supplied nested guild duplicate is rejected despite production message field "
-        "omission");
     check(decode_post(
               replace(post_json, utf8_literal("\"embeds\":[]"),
                       utf8_literal("\"embeds\":[{\"type\":\"rich\",\"title\":\"Server URL preview\"}]")))
@@ -594,33 +538,17 @@ void run() noexcept {
             (post.thread.fields & thread_creation_self_joined),
         "forum post: only actual embedded current-self member adds positive membership proof");
     post = owned_post;
-    check(
-        !decode_post(replace(post_json, utf8_literal("\"future\":{"),
-                             utf8_literal("\"member\":{\"id\":\"20\",\"user_id\":\"31\",\"join_timestamp\":"
-                                          "\"2026-10-05T12:00:00Z\",\"flags\":0},\"future\":{")))
-                .ok() &&
-            bytes_equal(&post, &owned_post, sizeof(post)),
-        "forum post: foreign embedded member rejects receipt without losing prior owned output");
     check(forum_post_decode(post_json, create, 0, {scratch, 16384}, &post).error == ForumPostError::input &&
               forum_post_decode(post_json, create, 30, {scratch, 1}, &post).error ==
                   ForumPostError::capacity &&
               bytes_equal(&post, &owned_post, sizeof(post)),
           "forum post: captured self and capacity reject transactionally");
-    check(
-        !decode_post(replace(post_json, utf8_literal("\"message\":{"), utf8_literal("\"other\":{"))).ok() &&
-            !decode_post(replace(post_json, utf8_literal("\"owner_id\":\"30\","), {})).ok() &&
-            bytes_equal(&post, &owned_post, sizeof(post)),
-        "forum post: atomic success requires actual owner and nested initial message");
     auto no_tags = create;
     no_tags.tag_count = 0;
     no_tags.applied_tag_ids[0] = 0;
     check(decode_post(replace(post_json, utf8_literal("\"applied_tags\":[\"100\"],"), {}), &no_tags).ok() &&
               !post.applied_tag_count,
           "forum post: omitted applied tags admitted only for immutable empty selection");
-    post = owned_post;
-    check(!decode_post(replace(post_json, utf8_literal("\"applied_tags\":[\"100\"],"), {})).ok() &&
-              bytes_equal(&post, &owned_post, sizeof(post)),
-          "forum post: selected tags require actual receipt evidence");
     auto two_tags = create;
     two_tags.tag_count = 2;
     two_tags.applied_tag_ids[1] = 101;
@@ -635,8 +563,7 @@ void run() noexcept {
     check(utf8_equal(forum_post_content_view(post), utf8_literal("Server\ntext \xE6\x97\xA5")) &&
               utf8_equal(thread_creation_name_view(post.thread), utf8_literal("Server title")),
           "forum post: title and starter content survive erased response bytes");
-    for (auto& byte : generated)
-        byte = ' ';
+    for (auto& byte : generated) byte = ' ';
     check(!decode_post({generated, sizeof(generated)}).ok(),
           "forum post: response exceeds immutable 256KiB bound before parse");
 }

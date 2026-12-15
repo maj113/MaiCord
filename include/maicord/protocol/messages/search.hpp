@@ -21,20 +21,10 @@ inline constexpr u32 kMessageSearchFilenameBytes = 64;
 inline constexpr u32 kMessageSearchTabCount = 5;
 
 // private_channels searches every DM through /users/@me; only the tabs endpoint serves it.
-enum class MessageSearchScope : u8 {
-    guild,
-    channel,
-    private_channels
-};
+enum class MessageSearchScope : u8 { guild, channel, private_channels };
 // Tab presets: media has image/video, files has file, links has link, pins is
 // pinned. A preset yields to the user's own has/pinned filter.
-enum class MessageSearchTab : u8 {
-    messages,
-    media,
-    files,
-    links,
-    pins
-};
+enum class MessageSearchTab : u8 { messages, media, files, links, pins };
 enum class MessageSearchEndpoint : u8 {
     legacy, // GET .../messages/search
     tabs    // POST .../messages/search/tabs
@@ -44,16 +34,8 @@ enum MessageSearchAuthorType : u8 {
     search_author_bot = 1u << 1,
     search_author_webhook = 1u << 2,
 };
-enum class MessageSearchSort : u8 {
-    newest,
-    oldest,
-    relevance
-};
-enum class MessageSearchPinned : u8 {
-    any,
-    pinned,
-    unpinned
-};
+enum class MessageSearchSort : u8 { newest, oldest, relevance };
+enum class MessageSearchPinned : u8 { any, pinned, unpinned };
 enum MessageSearchHas : u16 {
     search_has_link = 1u << 0,
     search_has_embed = 1u << 1,
@@ -104,11 +86,7 @@ struct MessageSearchQuery {
     bool tab_counts;
 };
 
-enum class MessageSearchWriteError : u8 {
-    none,
-    invalid_input,
-    output_capacity
-};
+enum class MessageSearchWriteError : u8 { none, invalid_input, output_capacity };
 using MessageSearchWriteResult = ByteResult<MessageSearchWriteError>;
 
 struct MessageSearchMessage {
@@ -122,15 +100,26 @@ struct MessageSearchGroup {
     u16 message_count;
     u16 hit_count;
 };
+// A thread or forum post the response lists (its "threads"): a result in it has no guild_id of its own. Its name is cut
+// at a scalar to kMessageSearchThreadNameBytes.
+inline constexpr u32 kMessageSearchThreadNameBytes = 128;
+struct MessageSearchThread {
+    u64 id, guild_id, parent_id;
+    u8 type, name_bytes;
+    char name[kMessageSearchThreadNameBytes];
+};
+inline constexpr u32 kMessageSearchMaximumThreads = 32;
 struct MessageSearchPage {
     u64 total_results;
-    u64 documents_indexed;
     u32 group_count;
     u32 message_count;
     u32 text_bytes;
-    bool historical_indexing;
     u8 tab_known; // bit per MessageSearchTab with a decoded total
     u64 tab_totals[kMessageSearchTabCount];
+    // The listed threads with an id and a server, in order (at most kMessageSearchMaximumThreads; more prove
+    // nothing).
+    u32 thread_count;
+    MessageSearchThread threads[kMessageSearchMaximumThreads];
 };
 enum class MessageSearchDecodeError : u8 {
     none,
@@ -150,9 +139,7 @@ enum class MessageSearchDecodeError : u8 {
 struct MessageSearchDecodeResult {
     MessageSearchPage page;
     MessageSearchDecodeError error;
-    constexpr bool ok() const noexcept {
-        return error == MessageSearchDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageSearchDecodeError::none; }
 };
 
 // Validates a query independently of either endpoint's encoding capacity. The writers and the decoder take a query
@@ -163,9 +150,7 @@ MessageSearchWriteResult write_message_search_target(const MessageSearchQuery& q
 struct MessageSearchTabsWriteResult {
     u32 target_bytes, body_bytes;
     MessageSearchWriteError error;
-    constexpr bool ok() const noexcept {
-        return error == MessageSearchWriteError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageSearchWriteError::none; }
 };
 // POST target and JSON body for the tabs endpoint. Filters go into the active
 // tab; in: channels go into the root channel_ids.

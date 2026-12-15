@@ -13,6 +13,7 @@ struct PageContext {
     Slice<GatewayMessageNamedUser> mention_users;
     MessageHistoryRichCursor rich;
     MessageHistoryPage page;
+    u64 self_user_id; // a call's participants and the mentions name the account by it
     u32 transient_bytes;
     u32 mention_user_count;
     u32 maximum_depth;
@@ -41,7 +42,6 @@ template <typename T> Slice<T> remaining(Slice<T> slice, u32 used) noexcept {
     return {slice.data + used, slice.count - used};
 }
 
-// Whether `check` holds for every array of the scratch.
 template <typename Check> bool every_array(const MessageHistoryRichScratch& s, Check check) noexcept {
     return check(s.reactions) && check(s.attachments) && check(s.embeds) && check(s.embed_fields) &&
            check(s.stickers) && check(s.components) && check(s.member_roles) && check(s.snapshot.attachments) &&
@@ -67,10 +67,12 @@ bool visit_page_message(void* opaque, u32 index, JsonValue value) noexcept {
             ? gateway_decode_message_create(
                   context->document, value, context->maximum_depth, content,
                   Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds},
-                  context->rich.remaining_member_roles(), mentions, context->rich.remaining(), 0, &message)
+                  context->rich.remaining_member_roles(), mentions, context->rich.remaining(), context->self_user_id,
+                  &message)
             : gateway_decode_message_create(
                   context->document, value, context->maximum_depth, content,
-                  Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, 0, &message);
+                  Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, context->self_user_id,
+                  &message);
     if (!decoded.ok() && context->capture_rich) {
         // Rich decoding (cards, embeds, threads, polls, ...) is presentation
         // detail: an unexpected nested shape degrades only that message to its
@@ -78,7 +80,8 @@ bool visit_page_message(void* opaque, u32 index, JsonValue value) noexcept {
         // nothing; pool cursors advance only after a successful message.
         const GatewayEventDecodeResult fallback = gateway_decode_message_create(
             context->document, value, context->maximum_depth, content,
-            Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, 0, &message);
+            Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, context->self_user_id,
+                  &message);
         if (fallback.ok()) {
             message.fields &= ~kMessageHistoryRichFieldMask;
             message.forwarding_features &= static_cast<u8>(~gateway_message_forwarding_poll);
@@ -177,13 +180,11 @@ void MessageHistoryRichCursor::advance(const GatewayMessageEvent& message) noexc
 MessageHistoryTargetResult write_message_history_target(
     u64 channel_id, const MessageHistoryQuery& query, Slice<u8> output) noexcept {
     if (channel_id == 0 || query.limit == 0 || query.limit > kMessageHistoryMaximumMessages ||
-        (query.position == MessageHistoryPosition::latest ? query.cursor != 0 : query.cursor == 0)) {
+        (query.position == MessageHistoryPosition::latest ? query.cursor != 0 : query.cursor == 0))
         return MessageHistoryTargetResult{0, MessageHistoryTargetError::invalid_input};
-    }
     const char* cursor_name = nullptr;
     switch (query.position) {
-    case MessageHistoryPosition::latest:
-        break;
+    case MessageHistoryPosition::latest: break;
     case MessageHistoryPosition::before:
         cursor_name = "before";
         break;
@@ -193,8 +194,7 @@ MessageHistoryTargetResult write_message_history_target(
     case MessageHistoryPosition::around:
         cursor_name = "around";
         break;
-    default:
-        return MessageHistoryTargetResult{0, MessageHistoryTargetError::invalid_input};
+    default: return MessageHistoryTargetResult{0, MessageHistoryTargetError::invalid_input};
     }
 
     ProtocolWriter writer{output, 0};
@@ -210,12 +210,10 @@ MessageHistoryTargetResult write_message_history_target(
 namespace {
 MessageHistoryDecodeResult decode_page(
     Utf8View body, Slice<u32> page_structural_scratch, u32 maximum_depth, Slice<char> content_output,
-    Slice<GatewayMessageEvent> messages, Slice<GatewayMessageNamedUser> mention_users,
+    Slice<GatewayMessageEvent> messages, u64 self_user_id, Slice<GatewayMessageNamedUser> mention_users,
     const MessageHistoryRichScratch& rich_scratch, bool mixed_channels) noexcept {
     const MessageHistoryRichCursor rich{rich_scratch};
-    if (body.bytes == 0) {
-        return decode_failure(MessageHistoryDecodeError::invalid_input);
-    }
+    if (body.bytes == 0) return decode_failure(MessageHistoryDecodeError::invalid_input);
     const JsonScanResult scan = json_scan_structurals_avx1(body, page_structural_scratch);
     if (!scan.ok()) {
         return decode_failure(MessageHistoryDecodeError::scan_failed, scan.error_offset,
@@ -227,6 +225,7 @@ MessageHistoryDecodeResult decode_page(
     context.document = {body, {page_structural_scratch.data, scan.count}, 0, ends};
     context.content = content_output;
     context.messages = messages;
+    context.self_user_id = self_user_id;
     context.mention_users = mention_users;
     context.rich = rich;
     context.capture_rich = rich.present();
@@ -260,16 +259,16 @@ MessageHistoryDecodeResult decode_page(
 
 MessageHistoryDecodeResult decode_message_history_page(
     Utf8View body, Slice<u32> page_structural_scratch, u32 maximum_depth, Slice<char> content_output,
-    Slice<GatewayMessageEvent> messages, Slice<GatewayMessageNamedUser> mention_users,
+    Slice<GatewayMessageEvent> messages, u64 self_user_id, Slice<GatewayMessageNamedUser> mention_users,
     const MessageHistoryRichScratch& rich_scratch) noexcept {
-    return decode_page(body, page_structural_scratch, maximum_depth, content_output, messages, mention_users,
-                       rich_scratch, false);
+    return decode_page(body, page_structural_scratch, maximum_depth, content_output, messages, self_user_id,
+                       mention_users, rich_scratch, false);
 }
 
 MessageHistoryDecodeResult decode_message_mentions_page(
     Utf8View body, Slice<u32> page_structural_scratch, u32 maximum_depth, Slice<char> content_output,
     Slice<GatewayMessageEvent> messages, Slice<GatewayMessageNamedUser> mention_users) noexcept {
-    return decode_page(body, page_structural_scratch, maximum_depth, content_output, messages, mention_users,
+    return decode_page(body, page_structural_scratch, maximum_depth, content_output, messages, 0, mention_users,
                        MessageHistoryRichScratch{}, true);
 }
 

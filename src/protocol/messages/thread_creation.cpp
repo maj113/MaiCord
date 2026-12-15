@@ -28,23 +28,17 @@ bool root_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<Parse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"id", "parent_id", "guild_id", "type", "name", "thread_metadata",
                                                 "last_message_id", "member">(name);
-    if (!bit)
-        return true;
-    if (parse.seen & bit)
-        return reject(parse, ThreadCreationError::duplicate);
+    if (!bit) return true;
+    if (parse.seen & bit) return reject(parse, ThreadCreationError::duplicate);
     parse.seen |= bit;
     bool valid = false;
-    if (bit == 1)
-        valid = json_value_to_snowflake(value, &parse.value.id);
-    else if (bit == 2)
-        valid = json_value_to_snowflake(value, &parse.value.parent_id);
-    else if (bit == 4)
-        valid = json_value_to_snowflake(value, &parse.value.guild_id);
+    if (bit == 1) valid = json_value_to_snowflake(value, &parse.value.id);
+    else if (bit == 2) valid = json_value_to_snowflake(value, &parse.value.parent_id);
+    else if (bit == 4) valid = json_value_to_snowflake(value, &parse.value.guild_id);
     else if (bit == 8) {
         u64 type{};
         valid = json_value_to_u64(value, &type) && (type == 10 || type == 11);
-        if (valid)
-            parse.value.type = static_cast<u8>(type);
+        if (valid) parse.value.type = static_cast<u8>(type);
     } else if (bit == 16) {
         JsonString encoded{};
         valid = json_value_as_string(value, &encoded);
@@ -52,22 +46,18 @@ bool root_field(void* opaque, JsonString name, JsonValue value) noexcept {
             const auto decoded =
                 json_string_decode_utf8(encoded, {parse.value.name, sizeof(parse.value.name)});
             valid = decoded.ok() && name_valid({parse.value.name, decoded.bytes});
-            if (valid)
-                parse.value.name_bytes = decoded.bytes;
+            if (valid) parse.value.name_bytes = decoded.bytes;
         }
     } else if (bit == 32) {
         valid = value.kind == JsonValueKind::object;
-        if (valid)
-            parse.metadata = value;
+        if (valid) parse.metadata = value;
     } else if (bit == 64) {
         valid = value.kind == JsonValueKind::null_value ||
                 json_value_to_snowflake(value, &parse.value.last_message_id);
-        if (valid)
-            parse.value.fields |= thread_creation_last_message_known;
+        if (valid) parse.value.fields |= thread_creation_last_message_known;
     } else {
         valid = value.kind == JsonValueKind::object || value.kind == JsonValueKind::null_value;
-        if (valid)
-            parse.member = value;
+        if (valid) parse.member = value;
     }
     return valid || reject(parse, ThreadCreationError::field);
 }
@@ -75,10 +65,8 @@ bool metadata_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<Parse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"archived", "locked", "auto_archive_duration", "archive_timestamp",
                                                 "create_timestamp", "invitable">(name);
-    if (!bit)
-        return true;
-    if (parse.metadata_seen & bit)
-        return reject(parse, ThreadCreationError::duplicate);
+    if (!bit) return true;
+    if (parse.metadata_seen & bit) return reject(parse, ThreadCreationError::duplicate);
     parse.metadata_seen |= bit;
     bool valid = false;
     if (bit == 1 || bit == 2 || bit == 32) {
@@ -97,16 +85,11 @@ bool metadata_field(void* opaque, JsonString name, JsonValue value) noexcept {
 }
 ThreadCreationError member_error(ThreadActionError error) noexcept {
     switch (error) {
-    case ThreadActionError::capacity:
-        return ThreadCreationError::capacity;
-    case ThreadActionError::json:
-        return ThreadCreationError::json;
-    case ThreadActionError::duplicate:
-        return ThreadCreationError::duplicate;
-    case ThreadActionError::identity:
-        return ThreadCreationError::identity;
-    default:
-        return ThreadCreationError::field;
+    case ThreadActionError::capacity: return ThreadCreationError::capacity;
+    case ThreadActionError::json: return ThreadCreationError::json;
+    case ThreadActionError::duplicate: return ThreadCreationError::duplicate;
+    case ThreadActionError::identity: return ThreadCreationError::identity;
+    default: return ThreadCreationError::field;
     }
 }
 } // namespace
@@ -130,19 +113,16 @@ ThreadCreationResult thread_creation_write_target(const ThreadCreationRequest& r
 }
 ThreadCreationResult thread_creation_write_body(const ThreadCreationRequest& request,
                                                 Slice<u8> output) noexcept {
-    if (request.operation == ThreadCreationOperation::reconcile)
-        return {};
+    if (request.operation == ThreadCreationOperation::reconcile) return {};
     ProtocolWriter writer{output, 0};
     if (!protocol_write(&writer, "{\"name\":", json_text(request.name), ",\"type\":", request.thread_type,
                         ",\"auto_archive_duration\":", request.auto_archive_duration, '}'))
         return {0, ThreadCreationError::capacity};
     return {writer.used};
 }
-namespace {
-ThreadCreationResult decode_bounded_response(Utf8View input, const ThreadCreationRequest& request,
-                                             u64 self_user_id, Slice<u32> structural_scratch,
-                                             ThreadCreationSnapshot* output,
-                                             u32 maximum_response_bytes) noexcept {
+ThreadCreationResult thread_creation_decode(Utf8View input, const ThreadCreationRequest& request, u64 self_user_id,
+                                            Slice<u32> structural_scratch, ThreadCreationSnapshot* output,
+                                            u32 maximum_response_bytes) noexcept {
     // Every caller gives the signed-in user, its own scratch and output, and a response body apart from both.
     if (!thread_creation_request_valid(request) || !input.bytes || input.bytes > maximum_response_bytes ||
         !structural_scratch.count || !utf8_validate(input).valid)
@@ -156,8 +136,7 @@ ThreadCreationResult decode_bounded_response(Utf8View input, const ThreadCreatio
     const auto root = json_visit_root_object(input, parse.document.structurals, 32, root_field, &parse);
     if (!root.ok())
         return {0, parse.error == ThreadCreationError::none ? ThreadCreationError::json : parse.error};
-    if ((parse.seen & 63) != 63)
-        return {0, ThreadCreationError::field};
+    if ((parse.seen & 63) != 63) return {0, ThreadCreationError::field};
     if (parse.value.id != request.source_message_id || parse.value.parent_id != request.parent_id ||
         parse.value.guild_id != request.guild_id || parse.value.type != request.thread_type)
         return {0, ThreadCreationError::identity};
@@ -165,35 +144,17 @@ ThreadCreationResult decode_bounded_response(Utf8View input, const ThreadCreatio
         json_visit_indexed_object(parse.document, parse.metadata, 32, metadata_field, &parse);
     if (!metadata.ok())
         return {0, parse.error == ThreadCreationError::none ? ThreadCreationError::json : parse.error};
-    if ((parse.metadata_seen & 15) != 15)
-        return {0, ThreadCreationError::field};
+    if ((parse.metadata_seen & 15) != 15) return {0, ThreadCreationError::field};
     if ((parse.seen & 128) && parse.member.kind == JsonValueKind::object) {
         ThreadMemberSnapshot member{};
         const auto decoded =
             thread_member_decode(parse.member.source, request.source_message_id, self_user_id, &member);
-        if (!decoded.ok())
-            return {0, member_error(decoded.error)};
+        if (!decoded.ok()) return {0, member_error(decoded.error)};
         parse.value.fields |= thread_creation_self_joined;
         parse.value.self_join_timestamp_ms = member.join_timestamp_ms;
     }
     copy_value(output, parse.value);
     return {input.bytes};
-}
-} // namespace
-ThreadCreationResult thread_creation_decode(Utf8View input, const ThreadCreationRequest& request,
-                                            u64 self_user_id, Slice<u32> scratch,
-                                            ThreadCreationSnapshot* output) noexcept {
-    return decode_bounded_response(input, request, self_user_id, scratch, output,
-                                   kThreadCreationMaximumResponseBytes);
-}
-ThreadCreationResult thread_creation_decode(Utf8View input, const ThreadCreationRequest& request,
-                                            u64 self_user_id, Slice<u32> scratch,
-                                            ThreadCreationSnapshot* output,
-                                            ThreadCreationEnvelope envelope) noexcept {
-    return decode_bounded_response(input, request, self_user_id, scratch, output,
-                                   envelope == ThreadCreationEnvelope::forum_post
-                                       ? kThreadCreationForumMaximumResponseBytes
-                                       : kThreadCreationMaximumResponseBytes);
 }
 Utf8View thread_creation_name_view(const ThreadCreationSnapshot& value) noexcept {
     return value.name_bytes <= sizeof(value.name) ? Utf8View{value.name, value.name_bytes} : Utf8View{};

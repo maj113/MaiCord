@@ -16,11 +16,7 @@ struct BulkMessageAckEntry {
     u32 read_state_type;
 };
 static_assert(sizeof(BulkMessageAckEntry) == 24);
-enum class BulkMessageAckWriteError : u8 {
-    none,
-    invalid_input,
-    capacity
-};
+enum class BulkMessageAckWriteError : u8 { none, invalid_input };
 using BulkMessageAckWriteResult = ByteResult<BulkMessageAckWriteError>;
 // Validates the entire batch before writing. Failure leaves every output byte
 // unchanged. Entries, both slice descriptors, and output must not overlap.

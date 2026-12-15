@@ -1,13 +1,9 @@
 #include "maicord/protocol/messages/thread_browser.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace thread_browser_test {
-u32 failures{};
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 struct Fixture {
     u32 structurals[16'384];
     ThreadBrowserRow rows[100];
@@ -305,5 +301,5 @@ void run() noexcept {
 
 MAICORD_TEST_ENTRY(maicord_thread_browser_protocol_test_entry) {
     maicord::thread_browser_test::run();
-    maicord::test_exit(maicord::thread_browser_test::failures, "thread browser protocol");
+    maicord::test_exit(maicord::g_failures, "thread browser protocol");
 }

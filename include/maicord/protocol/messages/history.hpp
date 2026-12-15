@@ -17,12 +17,7 @@ inline constexpr u32 kMessageHistoryRichFieldMask =
     gateway_message_field_sticker_items | gateway_message_field_components | gateway_message_field_interaction |
     gateway_message_field_message_snapshots | gateway_message_field_poll | gateway_message_field_thread;
 
-enum class MessageHistoryPosition : u8 {
-    latest,
-    before,
-    after,
-    around,
-};
+enum class MessageHistoryPosition : u8 { latest, before, after, around };
 
 struct MessageHistoryQuery {
     u64 cursor;
@@ -30,11 +25,7 @@ struct MessageHistoryQuery {
     MessageHistoryPosition position;
 };
 
-enum class MessageHistoryTargetError : u8 {
-    none,
-    invalid_input,
-    output_capacity,
-};
+enum class MessageHistoryTargetError : u8 { none, invalid_input, output_capacity };
 
 using MessageHistoryTargetResult = ByteResult<MessageHistoryTargetError>;
 
@@ -68,9 +59,7 @@ struct MessageHistoryDecodeResult {
     // Messages whose rich fields failed to decode and were kept as core text.
     u32 degraded_messages;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageHistoryDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageHistoryDecodeError::none; }
 };
 
 // Aggregate caller storage for one decoded REST page. Each returned message
@@ -114,10 +103,10 @@ MessageHistoryTargetResult write_message_history_target(
 // ordering and a single channel identity. Each message is decoded straight from
 // the page index, so page_structural_scratch must stay intact for the whole call.
 // Decoded content is packed into caller storage and every returned Utf8View
-// points into content_output.
+// points into content_output. self_user_id is the account's: a call it took part in is not a missed call.
 MessageHistoryDecodeResult decode_message_history_page(
     Utf8View body, Slice<u32> page_structural_scratch, u32 maximum_depth, Slice<char> content_output,
-    Slice<GatewayMessageEvent> messages, Slice<GatewayMessageNamedUser> mention_users = {},
+    Slice<GatewayMessageEvent> messages, u64 self_user_id, Slice<GatewayMessageNamedUser> mention_users = {},
     const MessageHistoryRichScratch& rich_scratch = {}) noexcept;
 // GET /users/@me/mentions: the same message array, spanning channels.
 MessageHistoryDecodeResult decode_message_mentions_page(

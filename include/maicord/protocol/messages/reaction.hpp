@@ -8,18 +8,9 @@ inline constexpr u64 kMessageReactionRouteId = 0x4d53475245414354ull;
 inline constexpr u32 kMessageReactionMaximumEmojiNameBytes = 128;
 inline constexpr u32 kMessageReactionMaximumTargetBytes = 512;
 
-enum class MessageReactionType : u8 {
-    normal = 0,
-    burst = 1,
-    vote = 2,
-};
+enum class MessageReactionType : u8 { normal = 0, burst = 1, vote = 2 };
 
-enum class MessageReactionWriteError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    output_too_small,
-};
+enum class MessageReactionWriteError : u8 { none, invalid_input, invalid_utf8, output_too_small };
 
 using MessageReactionWriteResult = ByteResult<MessageReactionWriteError>;
 

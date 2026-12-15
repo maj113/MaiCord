@@ -49,14 +49,10 @@ MessageAckWriteResult write_message_ack_body(
     if (required > kMessageAckMaximumBodyBytes) return fail(MessageAckWriteError::capacity);
     ProtocolWriter writer{output, 0};
     protocol_write(&writer, "{\"token\":");
-    if (request.token_known)
-        protocol_write(&writer, json_text(request.token));
-    else
-        protocol_write(&writer, "null");
-    if (request.last_viewed_known)
-        protocol_write(&writer, ",\"last_viewed\":", request.last_viewed);
-    if (request.flags_known)
-        protocol_write(&writer, ",\"flags\":", request.flags);
+    if (request.token_known) protocol_write(&writer, json_text(request.token));
+    else protocol_write(&writer, "null");
+    if (request.last_viewed_known) protocol_write(&writer, ",\"last_viewed\":", request.last_viewed);
+    if (request.flags_known) protocol_write(&writer, ",\"flags\":", request.flags);
     protocol_write(&writer, '}');
     return {writer.used, MessageAckWriteError::none};
 }

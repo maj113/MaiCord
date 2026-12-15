@@ -7,8 +7,7 @@ void test_command_argument_editing(void (*check)(bool, const char*) noexcept) no
         R"({"applications":[{"id":"10","name":"Search"}],"application_commands":[{"id":"100","application_id":"10","version":"1","name":"find","type":1,"options":[{"name":"scope","type":3},{"name":"query","type":3,"autocomplete":true},{"name":"count","type":4,"min_value":1,"max_value":10},{"name":"caf\u00e9","type":3},{"name":"ratio","type":10},{"name":"title","type":3,"required":true,"min_length":2,"max_length":4},{"name":"size","type":4,"choices":[{"name":"Two","value":2}]},{"name":"flag","type":5},{"name":"who","type":6}]}]})");
     CommandIndex index{};
     check(command_index_decode(catalog, &index), "argument editing command schema");
-    if (index.command_count != 1)
-        return;
+    if (index.command_count != 1) return;
     const auto& command = index.commands[0];
     // Composer keys: a known option name not used yet, after a
     // blank; its value runs to the blank before the next key.
@@ -58,7 +57,6 @@ void test_command_argument_editing(void (*check)(bool, const char*) noexcept) no
               utf8_equal(spans[0].name, utf8_literal("caf\xc3\xa9")) &&
               command_arguments(index, command, unicode, &writer, &error),
           "escaped non-ASCII option names match typed UTF-8 and serialize");
-    // The checks and their messages.
     command_argument_spans(index, command, utf8_literal("count:x ratio:1 title:a size:Three flag:yes who:bob"),
                            {spans, 25});
     char message[160];
@@ -66,22 +64,22 @@ void test_command_argument_editing(void (*check)(bool, const char*) noexcept) no
         return command_option_check(index, spans[n].option, true, spans[n].value, allow_empty,
                                     {message, sizeof(message)});
     };
-    check(utf8_equal(check_span(0, false), utf8_literal("Input a valid integer.")) && !check_span(1, false).bytes &&
+    check(utf8_equal(check_span(0, false), utf8_literal("Type a whole number.")) && !check_span(1, false).bytes &&
               utf8_equal(check_span(2, false), utf8_literal("Enter between 2 and 4 characters.")) &&
-              utf8_equal(check_span(3, false), utf8_literal("Not a valid choice.")) &&
-              utf8_equal(check_span(4, false), utf8_literal("Pick either true or false.")) &&
-              utf8_equal(check_span(5, false), utf8_literal("Not a valid user.")),
+              utf8_equal(check_span(3, false), utf8_literal("Pick one of the choices.")) &&
+              utf8_equal(check_span(4, false), utf8_literal("Pick true or false.")) &&
+              utf8_equal(check_span(5, false), utf8_literal("Pick a user.")),
           "option checks give the client's per-type messages");
     command_argument_spans(index, command, utf8_literal("count:11 title: who:<@!42>"), {spans, 25});
     check(utf8_equal(check_span(0, false), utf8_literal("Enter a number between 1 and 10.")) &&
-              utf8_equal(check_span(1, false), utf8_literal("This option is required. Specify a value.")) &&
+              utf8_equal(check_span(1, false), utf8_literal("Give a value for this option.")) &&
               !check_span(1, true).bytes && !check_span(2, false).bytes &&
               utf8_equal(command_option_check(index, spans[1].option, false, {}, true, {message, sizeof(message)}),
-                         utf8_literal("This option is required. Specify a value.")),
+                         utf8_literal("Give a value for this option.")),
           "ranges, empty and absent required options and mentions are checked like the client");
     writer.used = 0;
     check(!command_arguments(index, command, utf8_literal("count:4"), &writer, &error) &&
-              utf8_equal(error, utf8_literal("This option is required. Specify a value.")),
+              utf8_equal(error, utf8_literal("Give a value for this option.")),
           "a missing required option stops the send with the client's message");
     writer.used = 0;
     check(command_arguments(index, command, utf8_literal("count:007 ratio:+.5 title:ab size:Two flag:TRUE who:<@!42>"),
@@ -109,7 +107,7 @@ void test_command_argument_editing(void (*check)(bool, const char*) noexcept) no
           "a terminated value keeps typed option names and the text after its end is outside every chip");
     writer.used = 0;
     check(!command_arguments(index, command, ended, &writer, &error) &&
-              utf8_equal(error, utf8_literal("This option is required. Specify a value.")),
+              utf8_equal(error, utf8_literal("Give a value for this option.")),
           "an option name inside another value is not that option");
     const CommandAcceptedChoice accepted[]{{utf8_literal("query"), utf8_literal("Best match"),
                                             utf8_literal("best-id"), JsonValueKind::string}};

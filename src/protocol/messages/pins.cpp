@@ -9,8 +9,7 @@ namespace {
 struct PinInstant { u64 milliseconds; u32 submillisecond_ns; };
 
 bool cursor_instant(const MessagePinsCursor& cursor, PinInstant* instant) noexcept {
-    if (cursor.bytes < 20 || cursor.bytes > kMessagePinsCursorMaximumBytes)
-        return false;
+    if (cursor.bytes < 20 || cursor.bytes > kMessagePinsCursorMaximumBytes) return false;
     for (u32 at = 0; at < cursor.bytes; ++at) {
         const char c = cursor.timestamp[at];
         if (!((c >= '0' && c <= '9') || c == '-' || c == '+' || c == ':' || c == '.' ||
@@ -97,8 +96,7 @@ bool visit_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto* context = static_cast<PageContext*>(opaque);
     if (index >= context->query.limit || index >= context->items.count)
         return reject(context, MessagePinsDecodeError::item_capacity);
-    if (value.kind != JsonValueKind::object)
-        return reject(context, MessagePinsDecodeError::invalid_field);
+    if (value.kind != JsonValueKind::object) return reject(context, MessagePinsDecodeError::invalid_field);
     ItemContext item{};
     item.page = context;
     const auto read = json_visit_indexed_object(context->document, value, context->maximum_depth, visit_item_field, &item);

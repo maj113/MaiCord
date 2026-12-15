@@ -2,6 +2,7 @@
 #include "maicord/core/arena.hpp"
 #include "maicord/core/frecency.hpp"
 #include "maicord/core/json_reader.hpp"
+#include "maicord/core/memory.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 
 namespace maicord {
@@ -81,6 +82,11 @@ bool command_interaction_failure(Utf8View body, Slice<u32> scratch, Slice<char> 
 // stays value text. It is never sent: values exclude it.
 inline constexpr char kCommandOptionEnd[] = "\xE2\x81\xA3";
 inline constexpr u32 kCommandOptionEndBytes = 3;
+// Whether the option end marker stands at `at` of `input`.
+inline bool command_option_end_at(const Utf8View& input, u32 at) noexcept {
+    return at + kCommandOptionEndBytes <= input.bytes &&
+           bytes_equal(input.data + at, kCommandOptionEnd, kCommandOptionEndBytes);
+}
 // The composer option: outside every option, a
 // known option name not used yet, followed by ':' at the start of the
 // arguments, after a blank or right after an option's end. A terminated value

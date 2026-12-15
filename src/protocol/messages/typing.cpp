@@ -22,13 +22,10 @@ bool cooldown_member(void* context, JsonString name, JsonValue value) noexcept {
 } // namespace
 
 MessageTypingWriteResult write_message_typing_target(u64 channel_id, Slice<u8> output) noexcept {
-    if (channel_id == 0 || output.count == 0) {
-        return failure(MessageTypingWriteError::invalid_input);
-    }
+    if (channel_id == 0 || output.count == 0) return failure(MessageTypingWriteError::invalid_input);
     ProtocolWriter writer{output, 0};
-    if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/typing")) {
+    if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/typing"))
         return failure(MessageTypingWriteError::capacity);
-    }
     return MessageTypingWriteResult{writer.used, MessageTypingWriteError::none};
 }
 

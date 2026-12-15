@@ -1,11 +1,10 @@
 #include "maicord/protocol/messages/application_commands.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/hash.hpp"
+#include "maicord/core/record_writer.hpp"
 #include "maicord/core/ascii_search.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/utf.hpp"
-#include "../encoding/json_fields.hpp"
 #include "../encoding/json_helpers.hpp"
 #include "../encoding/proto_wire.hpp"
 #include "../user/frecency_wire.hpp"
@@ -40,27 +39,22 @@ struct Walk {
 };
 bool emit(Walk& w, JsonValue value, bool sub) noexcept {
     const u32 slot = w.count++;
-    if (!w.write)
-        return true;
+    if (!w.write) return true;
     auto entry = w.root;
     entry.group_name = w.group;
     entry.sub_name = sub ? command_name(*w.index, value) : Utf8View{};
     entry.options = field(w.index->document, value, "options");
     entry.description = named(*w.index, value, "description");
-    if (!entry.description.bytes)
-        entry.description = named(*w.index, value, "description_default");
+    if (!entry.description.bytes) entry.description = named(*w.index, value, "description_default");
     const u32 length = entry.root_name.bytes + (entry.group_name.bytes ? entry.group_name.bytes + 1 : 0) +
                        (entry.sub_name.bytes ? entry.sub_name.bytes + 1 : 0);
     char* name = arena_allocate<char>(&w.index->storage, length + 1);
-    if (!name || !entry.root_name.bytes || (sub && !entry.sub_name.bytes))
-        return false;
+    if (!name || !entry.root_name.bytes || (sub && !entry.sub_name.bytes)) return false;
     u32 used = 0;
     const Utf8View parts[] = {entry.root_name, entry.group_name, entry.sub_name};
     for (const auto part : parts) {
-        if (!part.bytes)
-            continue;
-        if (used)
-            name[used++] = ' ';
+        if (!part.bytes) continue;
+        if (used) name[used++] = ' ';
         copy_bytes(name + used, part.data, part.bytes);
         used += part.bytes;
     }
@@ -74,10 +68,8 @@ bool visit_sub(void* context, u32, JsonValue value) noexcept {
 }
 bool visit_option(void* context, u32, JsonValue value) noexcept {
     auto& w = *static_cast<Walk*>(context);
-    if (is_type(w.index->document, value, 1))
-        return emit(w, value, true);
-    if (!is_type(w.index->document, value, 2))
-        return true;
+    if (is_type(w.index->document, value, 1)) return emit(w, value, true);
+    if (!is_type(w.index->document, value, 2)) return true;
     w.group = w.write ? command_name(*w.index, value) : Utf8View{};
     const auto options = field(w.index->document, value, "options");
     const bool ok = options.kind == JsonValueKind::array && options.source.bytes &&
@@ -103,27 +95,22 @@ bool read_root(Walk& w, JsonValue value) noexcept {
 bool visit_command(void* context, u32, JsonValue value) noexcept {
     auto& w = *static_cast<Walk*>(context);
     u64 type = 0;
-    if (!json_value_to_u64_or_string(field(w.index->document, value, "type"), &type))
-        return true;
+    if (!json_value_to_u64_or_string(field(w.index->document, value, "type"), &type)) return true;
     if (type == kCommandTypeUser || type == kCommandTypeMessage) {
         // Context menu commands have no options or subcommands.
         const u32 slot = w.context_count++;
-        if (!w.write)
-            return true;
+        if (!w.write) return true;
         reset_value(&w.root);
-        if (!read_root(w, value) || !w.root.root_name.bytes)
-            return false;
+        if (!read_root(w, value) || !w.root.root_name.bytes) return false;
         w.root.name = w.root.root_name;
         w.root.description = named(*w.index, value, "description");
         w.index->context_commands[slot] = w.root;
         w.index->context_types[slot] = static_cast<u8>(type);
         return true;
     }
-    if (type != 1)
-        return true;
+    if (type != 1) return true;
     reset_value(&w.root);
-    if (w.write && !read_root(w, value))
-        return false;
+    if (w.write && !read_root(w, value)) return false;
     const u32 before = w.count;
     const auto options = field(w.index->document, value, "options");
     if (options.source.bytes && options.kind == JsonValueKind::array &&
@@ -139,22 +126,18 @@ struct Apps {
 bool visit_application(void* context, u32, JsonValue value) noexcept {
     auto& a = *static_cast<Apps*>(context);
     const u32 slot = a.count++;
-    if (!a.write)
-        return true;
+    if (!a.write) return true;
     auto& app = a.index->applications[slot];
     const auto& doc = a.index->document;
-    if (!json_value_to_u64_or_string(field(doc, value, "id"), &app.id) || !app.id)
-        return false;
+    if (!json_value_to_u64_or_string(field(doc, value, "id"), &app.id) || !app.id) return false;
     app.name = named(*a.index, value, "name");
     app.icon = named(*a.index, value, "icon");
     const auto bot = field(doc, value, "bot");
     json_value_to_u64_or_string(field(doc, bot, "id"), &app.bot_id);
-    if (!app.bot_id)
-        json_value_to_u64_or_string(field(doc, value, "bot_id"), &app.bot_id);
+    if (!app.bot_id) json_value_to_u64_or_string(field(doc, value, "bot_id"), &app.bot_id);
     app.avatar = named(*a.index, bot, "avatar");
     app.bot_name = named(*a.index, bot, "global_name");
-    if (!app.bot_name.bytes)
-        app.bot_name = named(*a.index, bot, "username");
+    if (!app.bot_name.bytes) app.bot_name = named(*a.index, bot, "username");
     return true;
 }
 } // namespace
@@ -163,11 +146,9 @@ JsonValue command_member(const JsonIndexedDocument& doc, JsonValue object, const
 }
 bool command_json_text(JsonValue value, const Slice<char>& output, Utf8View* result) noexcept {
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return false;
+    if (!json_value_as_string(value, &string)) return false;
     const auto decoded = json_string_decode_utf8(string, output);
-    if (decoded.error != JsonStringDecodeError::none)
-        return false;
+    if (decoded.error != JsonStringDecodeError::none) return false;
     *result = {output.data, decoded.bytes};
     return true;
 }
@@ -176,12 +157,10 @@ void command_index_release(CommandIndex* index) noexcept {
     reset_value(index);
 }
 bool command_index_decode(Utf8View body, CommandIndex* output) noexcept {
-    if (!body.bytes || !body.data)
-        return false;
+    if (!body.bytes || !body.data) return false;
     CommandIndex index{};
     const usize reserve = static_cast<usize>(body.bytes) * 8 + 65536;
-    if (!arena_initialize(&index.storage, reserve, 0, 4096, ArenaTag::protocol))
-        return false;
+    if (!arena_initialize(&index.storage, reserve, 0, 4096, ArenaTag::protocol)) return false;
     char* retained = arena_allocate<char>(&index.storage, body.bytes);
     // Each structural is one byte, so the body's length bounds their count; the pages past the scan's go back.
     u32* positions = arena_allocate<u32>(&index.storage, body.bytes);
@@ -234,35 +213,22 @@ bool command_index_decode(Utf8View body, CommandIndex* output) noexcept {
 }
 bool command_data(const ApplicationCommand& command, const Utf8View& options, ProtocolWriter* w,
                   const Utf8View& attachments) noexcept {
-    if (!command.id || !command.version || !command.root_name.bytes || !options.bytes)
-        return false;
-    // The key order: version, id, guild_id, name, type, options,
-    // application_command, then the staged attachments.
-    if (!protocol_write(w, "{\"version\":", snowflake_text(command.version), ",\"id\":", snowflake_text(command.id)))
-        return false;
-    if (command.guild_id && !protocol_write(w, ",\"guild_id\":", snowflake_text(command.guild_id)))
-        return false;
-    if (!protocol_write(w, ",\"name\":", json_text(command.root_name), ",\"type\":1,\"options\":"))
-        return false;
+    if (!command.id || !command.version || !command.root_name.bytes || !options.bytes) return false;
+    // The key order: version, id, guild_id, name, type, options, application_command, then the attachments.
     const auto wrapper = [&](Utf8View name, u32 type) noexcept {
         return protocol_write(w, "[{\"type\":", type, ",\"name\":", json_text(name), ",\"options\":");
     };
-    if (command.group_name.bytes && !wrapper(command.group_name, 2))
-        return false;
-    if (command.sub_name.bytes && !wrapper(command.sub_name, 1))
-        return false;
-    if (!protocol_write(w, options))
-        return false;
-    if (command.sub_name.bytes && !protocol_write(w, "}]"))
-        return false;
-    if (command.group_name.bytes && !protocol_write(w, "}]"))
-        return false;
-    if (!protocol_write(w, ",\"application_command\":", command.original.source))
-        return false;
-    if (attachments.bytes &&
-        !protocol_write(w, ",\"attachments\":", attachments))
-        return false;
-    return protocol_write(w, '}');
+    return protocol_write(w, "{\"version\":", snowflake_text(command.version), ",\"id\":",
+                          snowflake_text(command.id)) &&
+           (!command.guild_id || protocol_write(w, ",\"guild_id\":", snowflake_text(command.guild_id))) &&
+           protocol_write(w, ",\"name\":", json_text(command.root_name), ",\"type\":1,\"options\":") &&
+           (!command.group_name.bytes || wrapper(command.group_name, 2)) &&
+           (!command.sub_name.bytes || wrapper(command.sub_name, 1)) && protocol_write(w, options) &&
+           (!command.sub_name.bytes || protocol_write(w, "}]")) &&
+           (!command.group_name.bytes || protocol_write(w, "}]")) &&
+           protocol_write(w, ",\"application_command\":", command.original.source) &&
+           (!attachments.bytes || protocol_write(w, ",\"attachments\":", attachments)) &&
+           protocol_write(w, '}');
 }
 
 bool command_context_data(const ApplicationCommand& command, u8 type, u64 target_id,
@@ -271,8 +237,7 @@ bool command_context_data(const ApplicationCommand& command, u8 type, u64 target
         (type != kCommandTypeUser && type != kCommandTypeMessage) || !command.original.source.bytes)
         return false;
     bool ok = protocol_write(w, "{\"version\":", snowflake_text(command.version), ",\"id\":", snowflake_text(command.id));
-    if (command.guild_id)
-        ok = ok && protocol_write(w, ",\"guild_id\":", snowflake_text(command.guild_id));
+    if (command.guild_id) ok = ok && protocol_write(w, ",\"guild_id\":", snowflake_text(command.guild_id));
     return ok && protocol_write(w, ",\"name\":", json_text(command.root_name), ",\"type\":", type,
                                 ",\"options\":[],\"application_command\":", command.original.source,
                                 ",\"target_id\":", snowflake_text(target_id), '}');
@@ -290,8 +255,7 @@ struct ArgumentSchema {
 };
 bool argument_schema(void* opaque, u32, JsonValue value) noexcept {
     auto& schema = *static_cast<ArgumentSchema*>(opaque);
-    if (schema.count == 25)
-        return false;
+    if (schema.count == 25) return false;
     const auto& doc = schema.index->document;
     JsonString name{};
     u64 type = 0;
@@ -303,12 +267,10 @@ bool argument_schema(void* opaque, u32, JsonValue value) noexcept {
     schema.names[n] = name.encoded;
     if (name.has_escapes) {
         const auto decoded = json_string_decode_utf8(name, {schema.decoded_names[n], 128});
-        if (!decoded.ok())
-            return false;
+        if (!decoded.ok()) return false;
         schema.names[n] = {schema.decoded_names[n], decoded.bytes};
     }
-    if (!schema.names[n].bytes)
-        return false;
+    if (!schema.names[n].bytes) return false;
     schema.types[n] = static_cast<u32>(type);
     bool flag = false;
     json_value_to_bool(field(doc, value, "required"), &flag);
@@ -324,16 +286,12 @@ bool load_schema(const CommandIndex& index, const ApplicationCommand& command, A
     return !command.options.source.bytes ||
            json_visit_indexed_array(index.document, command.options, depth_limit, argument_schema, schema).ok();
 }
-bool option_end_at(const Utf8View& input, u32 at) noexcept {
-    return at + kCommandOptionEndBytes <= input.bytes &&
-           bytes_equal(input.data + at, kCommandOptionEnd, kCommandOptionEndBytes);
-}
 // The unused option whose key starts at `at` (start of the arguments, after a
 // blank or right after an option's end), or schema.count.
 u32 key_at(const ArgumentSchema& schema, Utf8View input, u32 at, const bool* used) noexcept {
     if (at >= input.bytes || ascii_is_space(input.data[at]) ||
         (at && !ascii_is_space(input.data[at - 1]) &&
-         !(at >= kCommandOptionEndBytes && option_end_at(input, at - kCommandOptionEndBytes))))
+         !(at >= kCommandOptionEndBytes && command_option_end_at(input, at - kCommandOptionEndBytes))))
         return schema.count;
     for (u32 n = 0; n < schema.count; ++n) {
         const auto& name = schema.names[n];
@@ -348,24 +306,20 @@ u32 scan_spans(const ArgumentSchema& schema, Utf8View input, CommandArgumentSpan
     u32 count = 0, at = 0;
     while (at < input.bytes && count < capacity) {
         u32 slot = schema.count;
-        while (at < input.bytes && (slot = key_at(schema, input, at, used)) == schema.count)
-            ++at;
-        if (slot == schema.count)
-            break;
+        while (at < input.bytes && (slot = key_at(schema, input, at, used)) == schema.count) ++at;
+        if (slot == schema.count) break;
         used[slot] = true;
         const u32 key_first = at, value_first = at + schema.names[slot].bytes + 1;
         // A terminated value runs to its end; an unterminated one to the blank
         // before the next key, or the end.
         u32 value_last = value_first;
-        while (value_last < input.bytes && !option_end_at(input, value_last))
-            ++value_last;
+        while (value_last < input.bytes && !command_option_end_at(input, value_last)) ++value_last;
         u32 end_last = value_last;
         if (value_last < input.bytes) {
             end_last = at = value_last + kCommandOptionEndBytes;
         } else {
             at = value_first;
-            while (at < input.bytes && key_at(schema, input, at, used) == schema.count)
-                ++at;
+            while (at < input.bytes && key_at(schema, input, at, used) == schema.count) ++at;
             value_last = end_last = at < input.bytes ? at - 1 : input.bytes;
         }
         spans[count++] = {schema.options[slot],    {input.data + key_first, schema.names[slot].bytes},
@@ -397,8 +351,7 @@ bool match_choice(void* opaque, u32, JsonValue choice) noexcept {
 // The choice whose display name is exactly value, or none.
 bool find_choice(const JsonIndexedDocument& doc, JsonValue option, Utf8View value, JsonValue* output) noexcept {
     const auto choices = field(doc, option, "choices");
-    if (choices.kind != JsonValueKind::array || !value.bytes)
-        return false;
+    if (choices.kind != JsonValueKind::array || !value.bytes) return false;
     ChoiceMatch match{&doc, value, {}, false};
     json_visit_indexed_array(doc, choices, depth_limit, match_choice, &match);
     *output = match.value;
@@ -424,10 +377,8 @@ bool parse_number(Utf8View input, NumberText* out) noexcept {
     *out = {};
     u32 bytes = 0;
     for (u32 n = 0; n < input.bytes; ++n) {
-        if (input.data[n] == ',')
-            continue;
-        if (bytes == sizeof(out->text))
-            return false;
+        if (input.data[n] == ',') continue;
+        if (bytes == sizeof(out->text)) return false;
         out->text[bytes++] = input.data[n];
     }
     const Utf8View text{out->text, bytes};
@@ -438,8 +389,7 @@ bool parse_number(Utf8View input, NumberText* out) noexcept {
             double value = 0;
             for (u32 n = 2; n < bytes; ++n) {
                 const i32 d = ascii_hex_value(text.data[n]);
-                if (d < 0 || static_cast<u32>(d) >= base)
-                    return false;
+                if (d < 0 || static_cast<u32>(d) >= base) return false;
                 value = value * base + d;
             }
             out->value = value;
@@ -455,31 +405,25 @@ bool parse_number(Utf8View input, NumberText* out) noexcept {
         return true;
     }
     const u32 whole = pos;
-    while (pos < text.bytes && ascii_is_digit(text.data[pos]))
-        ++pos;
+    while (pos < text.bytes && ascii_is_digit(text.data[pos])) ++pos;
     out->whole = {text.data + whole, pos - whole};
     if (pos < text.bytes && text.data[pos] == '.') {
         const u32 fraction = ++pos;
-        while (pos < text.bytes && ascii_is_digit(text.data[pos]))
-            ++pos;
+        while (pos < text.bytes && ascii_is_digit(text.data[pos])) ++pos;
         out->fraction = {text.data + fraction, pos - fraction};
     }
-    if (!out->whole.bytes && !out->fraction.bytes)
-        return false;
+    if (!out->whole.bytes && !out->fraction.bytes) return false;
     if (pos < text.bytes && (text.data[pos] == 'e' || text.data[pos] == 'E')) {
         ++pos;
         if (pos < text.bytes && (text.data[pos] == '+' || text.data[pos] == '-'))
             out->exponent_negative = text.data[pos++] == '-';
         const u32 first = pos;
-        while (pos < text.bytes && ascii_is_digit(text.data[pos]))
-            ++pos;
-        if (pos == first)
-            return false;
+        while (pos < text.bytes && ascii_is_digit(text.data[pos])) ++pos;
+        if (pos == first) return false;
         out->exponent = {text.data + first, pos - first};
         out->has_exponent = true;
     }
-    if (pos != text.bytes)
-        return false;
+    if (pos != text.bytes) return false;
     // Accumulate only significant digits; a long mantissa with a negative
     // exponent need not overflow.
     double mantissa = 0;
@@ -489,8 +433,7 @@ bool parse_number(Utf8View input, NumberText* out) noexcept {
         if (significant < 18) {
             mantissa = mantissa * 10 + (out->whole.data[n] - '0');
             significant += mantissa != 0 ? 1u : 0u;
-        } else
-            ++exponent;
+        } else ++exponent;
     }
     for (u32 n = 0; n < out->fraction.bytes && significant < 18; ++n) {
         mantissa = mantissa * 10 + (out->fraction.data[n] - '0');
@@ -519,38 +462,28 @@ bool safe_integer(double value) noexcept {
            static_cast<double>(static_cast<i64>(value)) == value;
 }
 Utf8View join(Slice<char> output, const Utf8View& a, const Utf8View& b = {}, const Utf8View& c = {},
-              const Utf8View& d = {}, const Utf8View& e = {}) noexcept {
+              const Utf8View& d = {}, const Utf8View& e = {}, const Utf8View& f = {}) noexcept {
     u32 used = 0;
-    const Utf8View parts[] = {a, b, c, d, e};
+    const Utf8View parts[] = {a, b, c, d, e, f};
     for (const auto part : parts) {
-        if (part.bytes > output.count - used)
-            return {};
+        if (part.bytes > output.count - used) return {};
         copy_bytes(output.data + used, part.data, part.bytes);
         used += part.bytes;
     }
     return {output.data, used};
 }
-// The per-type message for a value that does not check out.
 Utf8View invalid_text(const JsonIndexedDocument& doc, JsonValue option, u64 type) noexcept {
     if (field(doc, option, "choices").kind == JsonValueKind::array)
-        return utf8_literal("Not a valid choice.");
+        return utf8_literal("Pick one of the choices.");
     switch (type) {
-    case 5:
-        return utf8_literal("Pick either true or false.");
-    case 7:
-        return utf8_literal("Not a valid channel.");
-    case 4:
-        return utf8_literal("Input a valid integer.");
-    case 10:
-        return utf8_literal("Input a valid number.");
-    case 8:
-        return utf8_literal("Not a valid role.");
-    case 6:
-        return utf8_literal("Not a valid user.");
-    case 9:
-        return utf8_literal("Not a valid user or role.");
-    default:
-        return utf8_literal("Not a valid value.");
+    case 5: return utf8_literal("Pick true or false.");
+    case 7: return utf8_literal("Pick a channel.");
+    case 4: return utf8_literal("Type a whole number.");
+    case 10: return utf8_literal("Type a number.");
+    case 8: return utf8_literal("Pick a role.");
+    case 6: return utf8_literal("Pick a user.");
+    case 9: return utf8_literal("Pick a user or a role.");
+    default: return utf8_literal("This value does not work here.");
     }
 }
 // The id of a user, channel or role value: its digits, or a mention of the
@@ -562,17 +495,14 @@ bool mention_id(Utf8View value, u64 type, Utf8View* id) noexcept {
         const bool role = value.data[1] == '@' && value.data[2] == '&';
         const bool channel = value.data[1] == '#';
         const bool kind = type == 6 ? user : type == 7 ? channel : type == 8 ? role : type == 9 && (user || role);
-        if (!kind)
-            return false;
+        if (!kind) return false;
         u32 first = 2 + (role || (user && value.data[2] == '!') ? 1u : 0u);
         digits = {value.data + first, value.bytes - first - 1};
     }
     u64 parsed = 0;
     for (u32 n = 0; n < digits.bytes; ++n)
-        if (!ascii_is_digit(digits.data[n]))
-            return false;
-    if (!json_string_to_u64({{digits.data, digits.bytes}, 0, false}, &parsed) || !parsed)
-        return false;
+        if (!ascii_is_digit(digits.data[n])) return false;
+    if (!json_string_to_u64({{digits.data, digits.bytes}, 0, false}, &parsed) || !parsed) return false;
     *id = digits;
     return true;
 }
@@ -583,14 +513,13 @@ Utf8View number_range(const JsonIndexedDocument& doc, JsonValue option, double v
     const double minimum_value = bound.value;
     const bool has_high = high.kind == JsonValueKind::number && parse_number(high.source, &bound);
     const double maximum_value = bound.value;
-    if (!((has_low && value < minimum_value) || (has_high && value > maximum_value)))
-        return {};
+    if (!((has_low && value < minimum_value) || (has_high && value > maximum_value))) return {};
     if (has_low && has_high)
         return join(message, utf8_literal("Enter a number between "), low.source, utf8_literal(" and "), high.source,
                     utf8_literal("."));
     if (has_low)
-        return join(message, utf8_literal("Enter a number greater than or equal to "), low.source, utf8_literal("."));
-    return join(message, utf8_literal("Enter a number less than or equal to "), high.source, utf8_literal("."));
+        return join(message, utf8_literal("Enter a number of "), low.source, utf8_literal(" or more."));
+    return join(message, utf8_literal("Enter a number of "), high.source, utf8_literal(" or less."));
 }
 Utf8View length_range(const JsonIndexedDocument& doc, JsonValue option, Utf8View value, Slice<char> message) noexcept {
     u64 low = 0, high = 0;
@@ -598,8 +527,7 @@ Utf8View length_range(const JsonIndexedDocument& doc, JsonValue option, Utf8View
     const bool has_high = json_value_to_u64(field(doc, option, "max_length"), &high);
     // The client counts JavaScript string length: UTF-16 units.
     const u64 length = utf8_utf16_units(value);
-    if (!((has_low && length < low) || (has_high && length > high)))
-        return {};
+    if (!((has_low && length < low) || (has_high && length > high))) return {};
     char low_text[24], high_text[24];
     const Utf8View low_view{low_text, decimal_write(low_text, low)}, high_view{high_text, decimal_write(high_text, high)};
     if (has_low && has_high && low == high)
@@ -628,13 +556,11 @@ Utf8View command_option_check(const CommandIndex& index, JsonValue option, bool 
     bool required = false;
     json_value_to_u64_or_string(field(doc, option, "type"), &type);
     json_value_to_bool(field(doc, option, "required"), &required);
-    constexpr auto required_text = utf8_literal("This option is required. Specify a value.");
+    constexpr auto required_text = utf8_literal("Give a value for this option.");
     // ATTACHMENT options take the channel's staged uploads when the command is
     // sent (command_arguments asks for a file then).
-    if (type == 11)
-        return {};
-    if (!present)
-        return required ? required_text : Utf8View{};
+    if (type == 11) return {};
+    if (!present) return required ? required_text : Utf8View{};
     if (!value.bytes)
         return allow_empty ? Utf8View{} : required ? required_text : invalid_text(doc, option, type);
     bool autocomplete = false;
@@ -651,8 +577,7 @@ Utf8View command_option_check(const CommandIndex& index, JsonValue option, bool 
             return find_choice(doc, option, value, &choice) && choice.kind == JsonValueKind::string
                        ? Utf8View{}
                        : invalid_text(doc, option, type);
-        if (taken && taken->kind == JsonValueKind::string)
-            return {};
+        if (taken && taken->kind == JsonValueKind::string) return {};
         return length_range(doc, option, value, message);
     case 4:
     case 10: {
@@ -660,8 +585,7 @@ Utf8View command_option_check(const CommandIndex& index, JsonValue option, bool 
             return find_choice(doc, option, value, &choice) && choice.kind == JsonValueKind::number
                        ? Utf8View{}
                        : invalid_text(doc, option, type);
-        if (taken && taken->kind == JsonValueKind::number)
-            return {};
+        if (taken && taken->kind == JsonValueKind::number) return {};
         NumberText number;
         if (!parse_number(value, &number) ||
             (type == 4 ? !safe_integer(number.value)
@@ -681,35 +605,27 @@ Utf8View command_option_check(const CommandIndex& index, JsonValue option, bool 
         Utf8View id{};
         return mention_id(value, type, &id) ? Utf8View{} : invalid_text(doc, option, type);
     }
-    default:
-        return invalid_text(doc, option, type);
+    default: return invalid_text(doc, option, type);
     }
 }
 u32 command_choice_score(Utf8View name, Utf8View query) noexcept {
     if (query.bytes <= name.bytes && ascii_equal_ignore_case({name.data, query.bytes}, query))
         return name.bytes == query.bytes ? 10 : 7;
-    if (ascii_contains_ignore_case(name, query))
-        return 5;
+    if (ascii_contains_ignore_case(name, query)) return 5;
     // Every comma- or space-separated word of the query.
     bool words = query.bytes != 0;
     for (u32 at = 0; at < query.bytes && words;) {
-        while (at < query.bytes && (query.data[at] == ' ' || query.data[at] == ','))
-            ++at;
+        while (at < query.bytes && (query.data[at] == ' ' || query.data[at] == ',')) ++at;
         u32 end = at;
-        while (end < query.bytes && query.data[end] != ' ' && query.data[end] != ',')
-            ++end;
+        while (end < query.bytes && query.data[end] != ' ' && query.data[end] != ',') ++end;
         words = ascii_contains_ignore_case(name, {query.data + at, end - at});
         at = end;
     }
-    if (words)
-        return 3;
-    // fuzzysearch: the query's characters in order.
+    if (words) return 3;
     u32 at = 0;
     for (u32 n = 0; n < query.bytes; ++n) {
-        while (at < name.bytes && ascii_lower(name.data[at]) != ascii_lower(query.data[n]))
-            ++at;
-        if (at++ >= name.bytes)
-            return 0;
+        while (at < name.bytes && ascii_lower(name.data[at]) != ascii_lower(query.data[n])) ++at;
+        if (at++ >= name.bytes) return 0;
     }
     return 1;
 }
@@ -721,8 +637,7 @@ bool command_arguments(const CommandIndex& index, const ApplicationCommand& comm
         !utf8_validate(focused_query).valid || files.count > 10)
         return false;
     reset_value(error);
-    if (plan)
-        plan->count = 0;
+    if (plan) plan->count = 0;
     ArgumentSchema schema;
     if (!load_schema(index, command, &schema)) {
         *error = utf8_literal("Unable to read command options");
@@ -739,8 +654,7 @@ bool command_arguments(const CommandIndex& index, const ApplicationCommand& comm
     u32 focused = schema.count;
     if (focused_name.bytes) {
         focused = 0;
-        while (focused < schema.count && !utf8_equal(schema.names[focused], focused_name))
-            ++focused;
+        while (focused < schema.count && !utf8_equal(schema.names[focused], focused_name)) ++focused;
         if (focused == schema.count ||
             (schema.types[focused] != 3 && schema.types[focused] != 4 && schema.types[focused] != 10) ||
             !schema.autocomplete[focused]) {
@@ -756,28 +670,23 @@ bool command_arguments(const CommandIndex& index, const ApplicationCommand& comm
         writer->used = mark;
         return false;
     };
-    if (!protocol_write(writer, '['))
-        return false;
+    if (!protocol_write(writer, '[')) return false;
     bool comma = false;
     for (u32 n = 0; n < schema.count; ++n) {
         const u32 type = schema.types[n];
-        if (focused_name.bytes && type == 11)
-            continue;
+        if (focused_name.bytes && type == 11) continue;
         if (type == 11 && (supplied[n] || schema.required[n])) {
             // The upload whose name the value gives, else the next unused one.
             const Utf8View wanted = supplied[n] ? values[n] : Utf8View{};
             u32 chosen = files.count;
             for (u32 file = 0; plan && file < files.count && plan->count < 10; ++file) {
                 bool used = false;
-                for (u32 k = 0; k < plan->count && !used; ++k)
-                    used = plan->file[k] == file;
-                if (used || (wanted.bytes && !utf8_equal(files[file], wanted)))
-                    continue;
+                for (u32 k = 0; k < plan->count && !used; ++k) used = plan->file[k] == file;
+                if (used || (wanted.bytes && !utf8_equal(files[file], wanted))) continue;
                 chosen = file;
                 break;
             }
-            if (chosen == files.count)
-                return fail(utf8_literal("Please attach a file"));
+            if (chosen == files.count) return fail(utf8_literal("Please attach a file"));
             if ((comma && !protocol_write(writer, ',')) ||
                 !protocol_write(writer, "{\"name\":", json_text(schema.names[n]), ",\"type\":11,\"value\":",
                                 plan->count, '}')) {
@@ -793,16 +702,14 @@ bool command_arguments(const CommandIndex& index, const ApplicationCommand& comm
             const Utf8View failure = command_option_check(index, schema.options[n], supplied[n], values[n], false,
                                                           {message, sizeof(message)}, accepted);
             if (failure.bytes) {
-                if (focused_name.bytes)
-                    continue;
+                if (focused_name.bytes) continue;
                 // A formatted range message lives in local storage; the caller
                 // checks options itself first, so this keeps the type's text.
                 return fail(failure.data == message ? invalid_text(index.document, schema.options[n], type)
                                                     : failure);
             }
         }
-        if (!supplied[n])
-            continue;
+        if (!supplied[n]) continue;
         Utf8View value = values[n];
         const auto* taken = n != focused ? accepted_choice(accepted, schema.names[n], value) : nullptr;
         JsonValue choice{};
@@ -831,33 +738,25 @@ bool command_arguments(const CommandIndex& index, const ApplicationCommand& comm
         } else if (type == 4 || type == 10) {
             NumberText number;
             parse_number(value, &number);
-            u32 used = 0;
             // Numbers are sent as JSON numbers: whole values as integers.
+            Utf8View text{number_text, 0};
             if (safe_integer(number.value)) {
-                used = decimal_write_signed(number_text, static_cast<i64>(number.value));
+                text.bytes = decimal_write_signed(number_text, static_cast<i64>(number.value));
             } else {
                 // A fraction in JSON form: no '+', no leading zeros, a whole
                 // part before the point and no trailing zeros after it.
                 Utf8View whole = number.whole, fraction = number.fraction;
-                while (whole.bytes > 1 && whole.data[0] == '0')
-                    whole = {whole.data + 1, whole.bytes - 1};
-                while (fraction.bytes && fraction.data[fraction.bytes - 1] == '0')
-                    --fraction.bytes;
-                const Utf8View parts[] = {number.negative ? utf8_literal("-") : Utf8View{},
-                                          whole.bytes ? whole : utf8_literal("0"),
-                                          fraction.bytes ? utf8_literal(".") : Utf8View{}, fraction,
-                                          number.has_exponent ? (number.exponent_negative ? utf8_literal("e-")
-                                                                                          : utf8_literal("e"))
-                                                              : Utf8View{},
-                                          number.exponent};
-                for (const auto part : parts) {
-                    if (part.bytes > sizeof(number_text) - used)
-                        return fail(invalid_text(index.document, schema.options[n], type));
-                    copy_bytes(number_text + used, part.data, part.bytes);
-                    used += part.bytes;
-                }
+                while (whole.bytes > 1 && whole.data[0] == '0') whole = {whole.data + 1, whole.bytes - 1};
+                while (fraction.bytes && fraction.data[fraction.bytes - 1] == '0') --fraction.bytes;
+                const Utf8View sign = number.negative ? utf8_literal("-") : Utf8View{};
+                const Utf8View e = number.exponent_negative ? utf8_literal("e-") : utf8_literal("e");
+                const Utf8View point = fraction.bytes ? utf8_literal(".") : Utf8View{};
+                if (!whole.bytes) whole = utf8_literal("0");
+                text = join({number_text, sizeof(number_text)}, sign, whole, point, fraction,
+                            number.has_exponent ? e : Utf8View{}, number.exponent);
+                if (!text.bytes) return fail(invalid_text(index.document, schema.options[n], type));
             }
-            ok = protocol_write(writer, Utf8View{number_text, used});
+            ok = protocol_write(writer, text);
         } else if (type == 5) {
             ok = protocol_write(writer, ascii_equal_ignore_case(value, utf8_literal("true")) ? "true" : "false");
         } else {
@@ -877,10 +776,8 @@ struct SuggestionDecode {
 };
 Utf8View suggestion_text(CommandSuggestions& output, JsonValue value) noexcept {
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return {};
-    if (!string.has_escapes)
-        return string.encoded;
+    if (!json_value_as_string(value, &string)) return {};
+    if (!string.has_escapes) return string.encoded;
     char* bytes = arena_allocate<char>(&output.storage, maximum(1u, string.encoded.bytes));
     Utf8View result{};
     return bytes && command_json_text(value, {bytes, string.encoded.bytes}, &result) ? result
@@ -889,8 +786,7 @@ Utf8View suggestion_text(CommandSuggestions& output, JsonValue value) noexcept {
 bool suggestion_choice(void* opaque, u32, JsonValue value) noexcept {
     auto& context = *static_cast<SuggestionDecode*>(opaque);
     auto& output = *context.output;
-    if (output.count == 25 || value.kind != JsonValueKind::object)
-        return false;
+    if (output.count == 25 || value.kind != JsonValueKind::object) return false;
     const auto name = field(*context.document, value, "name");
     const auto choice = field(*context.document, value, "value");
     if (name.kind != JsonValueKind::string ||
@@ -917,11 +813,9 @@ void command_suggestions_release(CommandSuggestions* output) noexcept {
 }
 bool command_suggestions_decode(Utf8View body, Slice<u32> scratch, u64 expected_nonce,
                                 CommandSuggestions* output) noexcept {
-    if (!expected_nonce || !body.data || !body.bytes)
-        return false;
+    if (!expected_nonce || !body.data || !body.bytes) return false;
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     JsonIndexedDocument document{body, {scratch.data, scan.count}};
     JsonValue root{body, 0, JsonValueKind::object};
     u64 nonce = 0;
@@ -972,16 +866,14 @@ bool form_error_member(void* opaque, JsonString name, JsonValue value) noexcept 
     return true;
 }
 void first_form_error(const JsonIndexedDocument& doc, JsonValue value, u32 depth, JsonValue* entry) noexcept {
-    if (depth > 16 || !value.source.bytes)
-        return;
+    if (depth > 16 || !value.source.bytes) return;
     if (value.kind == JsonValueKind::array) {
         JsonValue element{};
         json_visit_indexed_array(doc, value, depth_limit, first_element, &element);
         first_form_error(doc, element, depth + 1, entry);
         return;
     }
-    if (value.kind != JsonValueKind::object)
-        return;
+    if (value.kind != JsonValueKind::object) return;
     const auto errors = field(doc, value, "_errors");
     if (errors.kind == JsonValueKind::array) {
         json_visit_indexed_array(doc, errors, depth_limit, first_element, entry);
@@ -994,11 +886,9 @@ void first_form_error(const JsonIndexedDocument& doc, JsonValue value, u32 depth
 bool command_interaction_failure(Utf8View body, Slice<u32> scratch, Slice<char> message,
                                  CommandInteractionFailure* output) noexcept {
     reset_value(output);
-    if (!body.data || !body.bytes || body.data[0] != '{')
-        return false;
+    if (!body.data || !body.bytes || body.data[0] != '{') return false;
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     const JsonIndexedDocument doc{body, {scratch.data, scan.count}};
     const JsonValue root{body, 0, JsonValueKind::object};
     json_value_to_u64(field(doc, root, "code"), &output->code);
@@ -1015,10 +905,8 @@ bool command_interaction_failure(Utf8View body, Slice<u32> scratch, Slice<char> 
             (utf8_equal(code, utf8_literal("INTERACTION_APPLICATION_COMMAND_INVALID_VERSION")) ||
              utf8_equal(code, utf8_literal("INTERACTION_APPLICATION_COMMAND_INVALID")));
         text = field(doc, entry, "message");
-    } else
-        output->stale_index = output->code == unknown_integration;
-    if (!command_json_text(text, message, &output->message))
-        reset_value(&output->message);
+    } else output->stale_index = output->code == unknown_integration;
+    if (!command_json_text(text, message, &output->message)) reset_value(&output->message);
     return true;
 }
 
@@ -1027,8 +915,7 @@ using namespace protocol_detail;
 constexpr u32 kFrecencyField = 7;
 i64 find_frecency(ConstSlice<CommandFrecencyEntry> entries, u32 count, Utf8View key) noexcept {
     for (u32 n = 0; n < count; ++n)
-        if (entries[n].key_bytes == key.bytes && bytes_equal(entries[n].key, key.data, key.bytes))
-            return n;
+        if (entries[n].key_bytes == key.bytes && bytes_equal(entries[n].key, key.data, key.bytes)) return n;
     return -1;
 }
 u64 last_use(const CommandFrecencyEntry& entry) noexcept {
@@ -1041,31 +928,23 @@ bool command_frecency_decode(ConstSlice<u8> group, Slice<CommandFrecencyEntry> e
     const ProtoSource w = proto_source(group);
     for (u32 p = 0; p < w.size;) {
         u32 field = 0, type = 0, stop = 0;
-        if (!proto_tag(w, p, w.size, field, type))
-            return false;
+        if (!proto_tag(w, p, w.size, field, type)) return false;
         if (field != 1 || type != 2) {
-            if (!proto_skip(w, p, w.size, type, field))
-                return false;
+            if (!proto_skip(w, p, w.size, type, field)) return false;
             continue;
         }
-        if (!proto_length(w, p, w.size, stop))
-            return false;
+        if (!proto_length(w, p, w.size, stop)) return false;
         CommandFrecencyEntry entry{};
         Utf8View key{};
-        if (frecency_entry_decode(w, p, stop, &key, &entry) != FrecencyWire::ok)
-            return false;
+        if (frecency_entry_decode(w, p, stop, &key, &entry) != FrecencyWire::ok) return false;
         p = stop;
-        // Longer keys are left out.
-        if (!key.data || key.bytes > kCommandFrecencyKeyBytes)
-            continue;
+        if (!key.data || key.bytes > kCommandFrecencyKeyBytes) continue;
         entry.score *= 100;
         copy_bytes(entry.key, key.data, key.bytes);
         entry.key_bytes = static_cast<u8>(key.bytes);
         const i64 existing = find_frecency({entries.data, entries.count}, *count, key);
-        if (existing >= 0)
-            entries[static_cast<u32>(existing)] = entry;
-        else if (*count < entries.count)
-            entries[(*count)++] = entry;
+        if (existing >= 0) entries[static_cast<u32>(existing)] = entry;
+        else if (*count < entries.count) entries[(*count)++] = entry;
     }
     return true;
 }
@@ -1075,15 +954,13 @@ u32 command_frecency_compute(Slice<CommandFrecencyEntry> entries, u32 count, u64
     for (u32 n = 0; n < count; ++n) {
         auto& entry = entries[n];
         const u32 score = frecency_recent_score(entry.recent_uses, entry.recent_count, now_unix_ms);
-        if (!score)
-            continue;
+        if (!score) continue;
         entry.score = static_cast<i32>(score);
         // ceil(total * (score / 100) / uses)
         const u64 denominator = 100ull * entry.recent_count;
         entry.frecency = static_cast<i32>(
             minimum<u64>(0x7FFFFFFF, (static_cast<u64>(entry.total_uses) * score + denominator - 1) / denominator));
-        if (kept != n)
-            entries[kept] = entry;
+        if (kept != n) entries[kept] = entry;
         ++kept;
     }
     return kept;
@@ -1091,8 +968,7 @@ u32 command_frecency_compute(Slice<CommandFrecencyEntry> entries, u32 count, u64
 
 void command_frecency_track(Slice<CommandFrecencyEntry> entries, u32* count, const Utf8View& key,
                             u64 now_unix_ms) noexcept {
-    if (!key.bytes || key.bytes > kCommandFrecencyKeyBytes)
-        return;
+    if (!key.bytes || key.bytes > kCommandFrecencyKeyBytes) return;
     i64 found = find_frecency({entries.data, entries.count}, *count, key);
     if (found < 0) {
         u32 slot = *count;
@@ -1100,8 +976,7 @@ void command_frecency_track(Slice<CommandFrecencyEntry> entries, u32* count, con
             // The least recently used entry goes first.
             slot = 0;
             for (u32 n = 1; n < *count; ++n)
-                if (last_use(entries[n]) < last_use(entries[slot]))
-                    slot = n;
+                if (last_use(entries[n]) < last_use(entries[slot])) slot = n;
         } else {
             ++*count;
         }
@@ -1136,60 +1011,41 @@ constexpr u8 kPendingMagic[] = {'M', 'C', 'C', 'F'};
 constexpr u8 kPendingVersion = 1;
 }
 u32 command_frecency_pending_encode(ConstSlice<CommandFrecencyUse> uses, Slice<u8> output) noexcept {
-    u32 used = 0;
-    const auto put = [&](const void* data, u32 bytes) noexcept {
-        if (bytes > output.count - used)
-            return false;
-        copy_bytes(output.data + used, data, bytes);
-        used += bytes;
-        return true;
-    };
+    RecordWriter w{output};
     const u8 header[] = {kPendingMagic[0], kPendingMagic[1], kPendingMagic[2], kPendingMagic[3], kPendingVersion,
                          static_cast<u8>(uses.count)};
-    if (!put(header, sizeof(header)))
-        return 0;
+    if (!w.put(header, sizeof(header))) return 0;
     for (u32 n = 0; n < uses.count; ++n) {
         const auto& use = uses[n];
         u8 at[8];
-        for (u32 b = 0; b < 8; ++b)
-            at[b] = static_cast<u8>(use.at >> (8 * b));
-        if (!use.key_bytes || use.key_bytes > kCommandFrecencyKeyBytes || !put(at, 8) || !put(&use.key_bytes, 1) ||
-            !put(use.key, use.key_bytes))
+        byte_store_le64(at, use.at);
+        if (!use.key_bytes || use.key_bytes > kCommandFrecencyKeyBytes || !w.put(at, 8) ||
+            !w.put(&use.key_bytes, 1) || !w.put(use.key, use.key_bytes))
             return 0;
     }
-    const u32 hash = hash32_bytes(output.data, used);
-    const u8 tail[] = {static_cast<u8>(hash), static_cast<u8>(hash >> 8), static_cast<u8>(hash >> 16),
-                       static_cast<u8>(hash >> 24)};
-    return put(tail, 4) ? used : 0;
+    return w.finish();
 }
 bool command_frecency_pending_decode(ConstSlice<u8> record, Slice<CommandFrecencyUse> uses, u32* count) noexcept {
-    if (record.count < 10 || record.count > kCommandFrecencyPendingFileBytes)
-        return false;
+    if (record.count < 10 || record.count > kCommandFrecencyPendingFileBytes) return false;
     const u32 body = record.count - 4;
-    const u32 stored = record[body] | (u32{record[body + 1]} << 8) | (u32{record[body + 2]} << 16) |
-                       (u32{record[body + 3]} << 24);
+    const u32 stored = byte_load_le32(record.data + body);
     const u32 listed = record[5];
     if (!bytes_equal(record.data, kPendingMagic, 4) || record[4] != kPendingVersion ||
         listed > kCommandFrecencyPendingUses || listed > uses.count || stored != hash32_bytes(record.data, body))
         return false;
     u32 at = 6;
     for (u32 n = 0; n < listed; ++n) {
-        if (body - at < 9)
-            return false;
-        u64 time = 0;
-        for (u32 b = 0; b < 8; ++b)
-            time |= u64{record[at + b]} << (8 * b);
+        if (body - at < 9) return false;
+        const u64 time = byte_load_le64(record.data + at);
         const u32 bytes = record[at + 8];
         at += 9;
-        if (!bytes || bytes > kCommandFrecencyKeyBytes || bytes > body - at)
-            return false;
+        if (!bytes || bytes > kCommandFrecencyKeyBytes || bytes > body - at) return false;
         uses[n].at = time;
         uses[n].key_bytes = static_cast<u8>(bytes);
         copy_bytes(uses[n].key, record.data + at, bytes);
         at += bytes;
     }
-    if (at != body)
-        return false;
+    if (at != body) return false;
     *count = listed;
     return true;
 }

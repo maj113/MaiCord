@@ -21,11 +21,7 @@ inline constexpr u16 kForumPostDefaultArchiveDuration = 4320;
 inline constexpr u32 kForumRequireTagFlag = 1u << 4;
 inline constexpr u64 kForumPostRouteId = 0x464f52554d504f53ull;
 
-enum class ForumPostOperation : u8 {
-    parent_metadata,
-    create,
-    attachment_url
-};
+enum class ForumPostOperation : u8 { parent_metadata, create, attachment_url };
 struct ForumPostRequest {
     u64 parent_id, guild_id;
     Utf8View title, content;
@@ -39,21 +35,11 @@ struct ForumPostRequest {
     u64 upload_bytes;
     u32 upload_id, upload_reserved;
 };
-enum class ForumPostError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    duplicate,
-    identity,
-    field
-};
+enum class ForumPostError : u8 { none, input, capacity, json, duplicate, identity, field };
 struct ForumPostResult {
     u32 bytes;
     ForumPostError error;
-    constexpr bool ok() const noexcept {
-        return error == ForumPostError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ForumPostError::none; }
 };
 struct ForumTagSnapshot {
     u64 id;

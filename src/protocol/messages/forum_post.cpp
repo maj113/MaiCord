@@ -17,8 +17,7 @@ bool text_valid(Utf8View text, u32 maximum_bytes, u32 maximum_scalars, bool mult
         !byte_range_valid({reinterpret_cast<const u8*>(text.data), text.bytes}))
         return false;
     const auto valid = utf8_validate(text);
-    if (!valid.valid || valid.codepoints > maximum_scalars)
-        return false;
+    if (!valid.valid || valid.codepoints > maximum_scalars) return false;
     bool nonblank = false;
     for (u32 at = 0; at < text.bytes;) {
         const auto scalar = utf8_decode_one(text.data + at, text.bytes - at);
@@ -39,11 +38,9 @@ bool unique_ids(ConstSlice<u64> ids, u32 maximum_count) noexcept {
             {reinterpret_cast<const u8*>(ids.data), static_cast<u32>(u64{ids.count} * sizeof(u64))}))
         return false;
     for (u32 at = 0; at < ids.count; ++at) {
-        if (!ids[at])
-            return false;
+        if (!ids[at]) return false;
         for (u32 before = 0; before < at; ++before)
-            if (ids[at] == ids[before])
-                return false;
+            if (ids[at] == ids[before]) return false;
     }
     return true;
 }
@@ -76,18 +73,15 @@ struct TagParse {
 bool tag_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<TagParse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"id", "name", "moderated", "emoji_id", "emoji_name">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (parse.seen & bit) {
         parse.error = ForumPostError::duplicate;
         return false;
     }
     parse.seen |= bit;
     bool valid = false;
-    if (bit == 1)
-        valid = json_value_to_snowflake(value, &parse.value.id);
-    else if (bit == 4)
-        valid = json_value_to_bool(value, &parse.value.moderated);
+    if (bit == 1) valid = json_value_to_snowflake(value, &parse.value.id);
+    else if (bit == 4) valid = json_value_to_bool(value, &parse.value.moderated);
     else if (bit == 8) {
         u64 id{};
         valid = value.kind == JsonValueKind::null_value || json_value_to_snowflake(value, &id);
@@ -101,14 +95,11 @@ bool tag_field(void* opaque, JsonString name, JsonValue value) noexcept {
                 json_string_decode_utf8(text, {parse.value.name, sizeof(parse.value.name)});
             valid = decoded.ok() && text_valid({parse.value.name, decoded.bytes}, sizeof(parse.value.name),
                                                kForumPostTagNameMaximumScalars, false, false);
-            if (valid)
-                parse.value.name_bytes = decoded.bytes;
+            if (valid) parse.value.name_bytes = decoded.bytes;
         }
-        if (bit == 16)
-            parse.emoji_name = value.kind != JsonValueKind::null_value;
+        if (bit == 16) parse.emoji_name = value.kind != JsonValueKind::null_value;
     }
-    if (!valid)
-        parse.error = ForumPostError::field;
+    if (!valid) parse.error = ForumPostError::field;
     return valid;
 }
 bool tag_item(void* opaque, u32 index, JsonValue value) noexcept {
@@ -144,8 +135,7 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<ParentParse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"id", "guild_id", "type", "name", "flags", "available_tags",
         "default_auto_archive_duration", "default_sort_order", "default_forum_layout", "default_tag_setting">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (parse.seen & bit) {
         parse.error = ForumPostError::duplicate;
         return false;
@@ -157,8 +147,7 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
         // unknown (the client default applies); a wrong JSON type rejects.
         u64 scalar{};
         JsonString setting{};
-        if (value.kind == JsonValueKind::null_value)
-            valid = true;
+        if (value.kind == JsonValueKind::null_value) valid = true;
         else if (bit == 512) {
             valid = json_value_as_string(value, &setting);
             const bool all = valid && json_string_equals_ascii(setting, utf8_literal("match_all"));
@@ -176,17 +165,14 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
                 parse.value.fields |= forum_parent_default_forum_layout;
             }
         }
-    } else if (bit == 1)
-        valid = json_value_to_snowflake(value, &parse.value.id);
-    else if (bit == 2)
-        valid = json_value_to_snowflake(value, &parse.value.guild_id);
+    } else if (bit == 1) valid = json_value_to_snowflake(value, &parse.value.id);
+    else if (bit == 2) valid = json_value_to_snowflake(value, &parse.value.guild_id);
     else if (bit == 4 || bit == 16 || bit == 64) {
         u64 scalar{};
         valid = json_value_to_u64(value, &scalar);
         if (bit == 4) {
             valid &= scalar == 15 || scalar == 16;
-            if (valid)
-                parse.value.type = static_cast<u8>(scalar);
+            if (valid) parse.value.type = static_cast<u8>(scalar);
         } else if (bit == 16) {
             valid &= scalar <= 0xffffffffull;
             if (valid) {
@@ -195,8 +181,7 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
             }
         } else {
             valid &= protocol_detail::thread_archive_duration(scalar);
-            if (valid)
-                parse.value.default_auto_archive_duration = static_cast<u16>(scalar);
+            if (valid) parse.value.default_auto_archive_duration = static_cast<u16>(scalar);
         }
     } else if (bit == 8) {
         JsonString text{};
@@ -213,8 +198,7 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
             parse.value.fields |= forum_parent_tags;
         }
     }
-    if (!valid)
-        parse.error = ForumPostError::field;
+    if (!valid) parse.error = ForumPostError::field;
     return valid;
 }
 struct PostParse {
@@ -228,29 +212,23 @@ struct PostParse {
 bool post_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<PostParse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"id", "owner_id", "message", "applied_tags">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (parse.seen & bit) {
         parse.error = ForumPostError::duplicate;
         return false;
     }
     parse.seen |= bit;
     bool valid = false;
-    if (bit == 1)
-        valid = json_value_to_snowflake(value, &parse.id);
-    else if (bit == 2)
-        valid = json_value_to_snowflake(value, &parse.value.owner_id);
+    if (bit == 1) valid = json_value_to_snowflake(value, &parse.id);
+    else if (bit == 2) valid = json_value_to_snowflake(value, &parse.value.owner_id);
     else if (bit == 4) {
         valid = value.kind == JsonValueKind::object;
-        if (valid)
-            parse.message = value;
+        if (valid) parse.message = value;
     } else {
         valid = value.kind == JsonValueKind::array;
-        if (valid)
-            parse.tags = value;
+        if (valid) parse.tags = value;
     }
-    if (!valid)
-        parse.error = ForumPostError::field;
+    if (!valid) parse.error = ForumPostError::field;
     return valid;
 }
 bool applied_tag_item(void* opaque, u32 index, JsonValue value) noexcept {
@@ -295,8 +273,7 @@ bool message_scope_field(void* opaque, JsonString name, JsonValue value) noexcep
         scope.attachments = value;
         return true;
     }
-    if (!json_string_equals_ascii(name, utf8_literal("guild_id")))
-        return true;
+    if (!json_string_equals_ascii(name, utf8_literal("guild_id"))) return true;
     if (scope.guild_seen) {
         scope.error = ForumPostError::duplicate;
         return false;
@@ -319,8 +296,7 @@ bool attachment_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<AttachmentParse*>(opaque);
     const u32 index = protocol_detail::member_index<"id", "size", "filename", "title", "description", "content_type",
         "url", "proxy_url", "width", "height", "flags", "ephemeral">(name);
-    if (index == 12)
-        return true;
+    if (index == 12) return true;
     const u32 bit = 1u << index;
     if (parse.seen & bit) {
         parse.error = ForumPostError::duplicate;
@@ -328,16 +304,11 @@ bool attachment_field(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     parse.seen |= bit;
     bool valid = false;
-    if (index == 0)
-        valid = json_value_to_snowflake(value, &parse.value.id);
-    else if (index == 1)
-        valid = json_value_to_u64(value, &parse.value.size) && parse.value.size;
-    else if (index >= 2 && index <= 7)
-        valid = json_value_as_string(value, &parse.texts[index - 2]);
-    else if (index == 11)
-        valid = json_value_to_bool(value, &parse.value.ephemeral);
-    else if ((index == 8 || index == 9) && value.kind == JsonValueKind::null_value)
-        valid = true;
+    if (index == 0) valid = json_value_to_snowflake(value, &parse.value.id);
+    else if (index == 1) valid = json_value_to_u64(value, &parse.value.size) && parse.value.size;
+    else if (index >= 2 && index <= 7) valid = json_value_as_string(value, &parse.texts[index - 2]);
+    else if (index == 11) valid = json_value_to_bool(value, &parse.value.ephemeral);
+    else if ((index == 8 || index == 9) && value.kind == JsonValueKind::null_value) valid = true;
     else {
         u64 scalar{};
         valid = json_value_to_u64(value, &scalar) && scalar <= 0xffffffffull;
@@ -349,11 +320,9 @@ bool attachment_field(void* opaque, JsonString name, JsonValue value) noexcept {
             parse.value.height = static_cast<u32>(scalar);
             parse.value.has_height = scalar != 0;
         }
-        if (valid && index == 10)
-            parse.value.flags = static_cast<u32>(scalar);
+        if (valid && index == 10) parse.value.flags = static_cast<u32>(scalar);
     }
-    if (!valid)
-        parse.error = ForumPostError::field;
+    if (!valid) parse.error = ForumPostError::field;
     return valid;
 }
 bool attachment_url_valid(Utf8View text) noexcept {
@@ -362,12 +331,10 @@ bool attachment_url_valid(Utf8View text) noexcept {
     u32 authority_end = 8;
     while (authority_end < text.bytes && text.data[authority_end] != '/' && text.data[authority_end] != '?')
         ++authority_end;
-    if (authority_end == 8)
-        return false;
+    if (authority_end == 8) return false;
     for (u32 at = 8; at < text.bytes; ++at) {
         const auto c = static_cast<u8>(text.data[at]);
-        if (c <= 32 || c == 127 || c == '\\' || c == '#' || (at < authority_end && c == '@'))
-            return false;
+        if (c <= 32 || c == 127 || c == '\\' || c == '#' || (at < authority_end && c == '@')) return false;
     }
     return true;
 }
@@ -407,8 +374,7 @@ bool attachment_item(void* opaque, u32 index, JsonValue value) noexcept {
     // One reused small validation bank, never ten large per-file stack arrays.
     char decoded[4096];
     for (u32 at = 0; at < 6; ++at) {
-        if (!(parse.seen & (1u << (at + 2))))
-            continue;
+        if (!(parse.seen & (1u << (at + 2)))) continue;
         const auto text = json_string_decode_utf8(parse.texts[at], {decoded, maxima[at]});
         if (!text.ok()) {
             list.error = text.error == JsonStringDecodeError::output_too_small ? ForumPostError::capacity
@@ -438,8 +404,7 @@ bool attachment_item(void* opaque, u32 index, JsonValue value) noexcept {
             list.storage->attachment_text_bytes += text.bytes;
         }
     }
-    if (list.storage)
-        list.storage->attachments[index] = parse.value;
+    if (list.storage) list.storage->attachments[index] = parse.value;
     list.count = index + 1;
     return true;
 }
@@ -452,26 +417,18 @@ ForumPostResult validate_attachments(const JsonIndexedDocument& document, const 
     list.storage = storage;
     if (!json_visit_indexed_array(document, scope.attachments, 32, attachment_item, &list).ok())
         return {0, list.error == ForumPostError::none ? ForumPostError::field : list.error};
-    if (list.count != expected_count)
-        return {0, ForumPostError::identity};
-    if (storage)
-        storage->attachment_count = static_cast<u8>(list.count);
+    if (list.count != expected_count) return {0, ForumPostError::identity};
+    if (storage) storage->attachment_count = static_cast<u8>(list.count);
     return {};
 }
 ForumPostError thread_error(ThreadCreationError error) noexcept {
     switch (error) {
-    case ThreadCreationError::input:
-        return ForumPostError::input;
-    case ThreadCreationError::capacity:
-        return ForumPostError::capacity;
-    case ThreadCreationError::json:
-        return ForumPostError::json;
-    case ThreadCreationError::duplicate:
-        return ForumPostError::duplicate;
-    case ThreadCreationError::identity:
-        return ForumPostError::identity;
-    default:
-        return ForumPostError::field;
+    case ThreadCreationError::input: return ForumPostError::input;
+    case ThreadCreationError::capacity: return ForumPostError::capacity;
+    case ThreadCreationError::json: return ForumPostError::json;
+    case ThreadCreationError::duplicate: return ForumPostError::duplicate;
+    case ThreadCreationError::identity: return ForumPostError::identity;
+    default: return ForumPostError::field;
     }
 }
 } // namespace
@@ -481,8 +438,7 @@ bool forum_post_request_valid(const ForumPostRequest& request) noexcept {
         request.tag_count > kForumPostAppliedTagMaximum)
         return false;
     for (u32 at = request.tag_count; at < kForumPostAppliedTagMaximum; ++at)
-        if (request.applied_tag_ids[at])
-            return false;
+        if (request.applied_tag_ids[at]) return false;
     const bool no_draft = !request.title.data && !request.title.bytes && !request.content.data &&
                           !request.content.bytes && !request.auto_archive_duration && !request.tag_count;
     const bool no_references = !request.attachments.data && !request.attachments.count;
@@ -506,8 +462,7 @@ bool forum_post_request_valid(const ForumPostRequest& request) noexcept {
             !text_valid(file.description, 4096, 1024, true, false))
             return false;
         for (u32 before = 0; before < at; ++before)
-            if (request.attachments[at].id == request.attachments[before].id)
-                return false;
+            if (request.attachments[at].id == request.attachments[before].id) return false;
     }
     return protocol_detail::thread_archive_duration(request.auto_archive_duration) &&
            unique_ids({request.applied_tag_ids, request.tag_count}, 5) &&
@@ -535,8 +490,7 @@ namespace {
 // disjoint caller bank, without a large stack candidate.
 using Writer = protocol_detail::JsonCommandWriter;
 bool emit_body(const ForumPostRequest& request, Writer& writer) noexcept {
-    if (request.operation == ForumPostOperation::parent_metadata)
-        return true;
+    if (request.operation == ForumPostOperation::parent_metadata) return true;
     if (request.operation == ForumPostOperation::attachment_url) {
         writer.put("{\"files\":[{\"filename\":", json_text(request.upload_filename), ",\"file_size\":",
                    request.upload_bytes, ",\"id\":", snowflake_text(request.upload_id), ",\"is_clip\":false}]}");
@@ -545,8 +499,7 @@ bool emit_body(const ForumPostRequest& request, Writer& writer) noexcept {
     writer.put("{\"name\":", json_text(request.title), ",\"auto_archive_duration\":", request.auto_archive_duration,
                ",\"applied_tags\":[");
     for (u32 at = 0; at < request.tag_count; ++at) {
-        if (at)
-            writer.put(',');
+        if (at) writer.put(',');
         writer.put(snowflake_text(request.applied_tag_ids[at]));
     }
     writer.put("],\"message\":{\"content\":", json_text(request.content));
@@ -554,14 +507,11 @@ bool emit_body(const ForumPostRequest& request, Writer& writer) noexcept {
         writer.put(",\"attachments\":[");
         for (u32 at = 0; at < request.attachments.count; ++at) {
             const auto& file = request.attachments[at];
-            if (at)
-                writer.put(',');
+            if (at) writer.put(',');
             writer.put("{\"id\":", snowflake_text(file.id), ",\"filename\":", json_text(file.filename),
                        ",\"uploaded_filename\":", json_text(file.uploaded_filename));
-            if (file.description.bytes)
-                writer.put(",\"description\":", json_text(file.description));
-            if (file.spoiler)
-                writer.put(",\"is_spoiler\":true");
+            if (file.description.bytes) writer.put(",\"description\":", json_text(file.description));
+            if (file.spoiler) writer.put(",\"is_spoiler\":true");
             writer.put('}');
         }
         writer.put(']');
@@ -572,19 +522,15 @@ bool emit_body(const ForumPostRequest& request, Writer& writer) noexcept {
 } // namespace
 ForumPostResult forum_post_body_bytes(const ForumPostRequest& request) noexcept {
     Writer writer{};
-    if (!emit_body(request, writer))
-        return {0, ForumPostError::input};
+    if (!emit_body(request, writer)) return {0, ForumPostError::input};
     return {static_cast<u32>(writer.at),
             writer.at > kForumPostMaximumBodyBytes ? ForumPostError::capacity : ForumPostError::none};
 }
 ForumPostResult forum_post_write_body(const ForumPostRequest& request, Slice<u8> output) noexcept {
     const auto size = forum_post_body_bytes(request);
-    if (!size.ok())
-        return size;
-    if (size.bytes > output.count)
-        return {size.bytes, ForumPostError::capacity};
-    if (!size.bytes)
-        return {};
+    if (!size.ok()) return size;
+    if (size.bytes > output.count) return {size.bytes, ForumPostError::capacity};
+    if (!size.bytes) return {};
     if (request.operation == ForumPostOperation::attachment_url) {
         u8 target[kForumPostMaximumTargetBytes];
         const auto written =
@@ -607,13 +553,10 @@ ForumPostResult forum_parent_decode(Utf8View input, const ForumPostRequest& requ
     ParentParse parse{};
     parse.value.default_auto_archive_duration = kForumPostDefaultArchiveDuration;
     const auto scanned = scan_document(input, scratch, &parse.document);
-    if (!scanned.ok())
-        return scanned;
+    if (!scanned.ok()) return scanned;
     const auto root = json_visit_root_object(input, parse.document.structurals, 32, parent_field, &parse);
-    if (!root.ok())
-        return {0, parse.error == ForumPostError::none ? ForumPostError::json : parse.error};
-    if ((parse.seen & 15) != 15)
-        return {0, ForumPostError::field};
+    if (!root.ok()) return {0, parse.error == ForumPostError::none ? ForumPostError::json : parse.error};
+    if ((parse.seen & 15) != 15) return {0, ForumPostError::field};
     if (parse.value.id != intent.parent_id || parse.value.guild_id != intent.guild_id)
         return {0, ForumPostError::identity};
     if ((parse.seen & 32) &&
@@ -631,26 +574,21 @@ ForumPostResult decode_post(Utf8View input, const ForumPostRequest& request, u64
     const auto intent = request;
     PostParse parse{};
     const auto scanned = scan_document(input, scratch, &parse.document);
-    if (!scanned.ok())
-        return scanned;
+    if (!scanned.ok()) return scanned;
     const auto root = json_visit_root_object(input, parse.document.structurals, 32, post_field, &parse);
-    if (!root.ok())
-        return {0, parse.error == ForumPostError::none ? ForumPostError::json : parse.error};
-    if ((parse.seen & 7) != 7 || (intent.tag_count && !(parse.seen & 8)))
-        return {0, ForumPostError::field};
+    if (!root.ok()) return {0, parse.error == ForumPostError::none ? ForumPostError::json : parse.error};
+    if ((parse.seen & 7) != 7 || (intent.tag_count && !(parse.seen & 8))) return {0, ForumPostError::field};
     if (parse.value.owner_id != self || parse.id == intent.parent_id || parse.id == intent.guild_id)
         return {0, ForumPostError::identity};
     if ((parse.seen & 8) &&
         !json_visit_indexed_array(parse.document, parse.tags, 32, applied_tag_item, &parse).ok())
         return {0, parse.error == ForumPostError::none ? ForumPostError::json : parse.error};
-    if (parse.value.applied_tag_count != intent.tag_count)
-        return {0, ForumPostError::identity};
+    if (parse.value.applied_tag_count != intent.tag_count) return {0, ForumPostError::identity};
     for (u32 at = 0; at < intent.tag_count; ++at) {
         bool found = false;
         for (u32 row = 0; row < parse.value.applied_tag_count; ++row)
             found |= intent.applied_tag_ids[at] == parse.value.applied_tag_ids[row];
-        if (!found)
-            return {0, ForumPostError::identity};
+        if (!found) return {0, ForumPostError::identity};
     }
     const ThreadCreationRequest thread_request{intent.parent_id,
                                                intent.guild_id,
@@ -661,16 +599,14 @@ ForumPostResult decode_post(Utf8View input, const ForumPostRequest& request, u64
                                                ThreadCreationOperation::reconcile,
                                                {}};
     const auto thread = thread_creation_decode(input, thread_request, self, scratch, &parse.value.thread,
-                                               ThreadCreationEnvelope::forum_post);
-    if (!thread.ok())
-        return {0, thread_error(thread.error)};
+                                               kThreadCreationForumMaximumResponseBytes);
+    if (!thread.ok()) return {0, thread_error(thread.error)};
     // The thread decoder rebuilds the same index of `input`; the message is decoded from it as is.
     MessageScope scope{intent.guild_id, false, {}};
     if (!json_visit_indexed_object(parse.document, parse.message, 32, message_scope_field, &scope).ok())
         return {0, scope.error == ForumPostError::none ? ForumPostError::json : scope.error};
     const auto attachments = validate_attachments(parse.document, scope, intent.attachments.count, nullptr);
-    if (!attachments.ok())
-        return attachments;
+    if (!attachments.ok()) return attachments;
     GatewayMessageEvent message;
     const auto decoded = gateway_decode_message_create(
         parse.document, parse.message, 32, {parse.value.content, sizeof(parse.value.content)}, &message);
@@ -706,10 +642,8 @@ struct MediaMessageParse {
 };
 bool media_message_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<MediaMessageParse*>(opaque);
-    if (!json_string_equals_ascii(name, utf8_literal("message")))
-        return true;
-    if (parse.seen || value.kind != JsonValueKind::object)
-        return false;
+    if (!json_string_equals_ascii(name, utf8_literal("message"))) return true;
+    if (parse.seen || value.kind != JsonValueKind::object) return false;
     parse.seen = true;
     parse.message = value;
     return true;
@@ -729,8 +663,7 @@ ForumPostResult forum_post_media_decode(Utf8View input, const ForumPostRequest& 
     output->attachment_text_bytes = 0;
     JsonIndexedDocument document{};
     const auto core = decode_post(input, request, self, scratch, &output->post, &document);
-    if (!core.ok())
-        return core;
+    if (!core.ok()) return core;
     MediaMessageParse parse{};
     if (!json_visit_root_object(input, document.structurals, 32, media_message_field, &parse).ok() ||
         !parse.seen)
@@ -782,19 +715,16 @@ bool forum_post_selection_valid(const ForumParentSnapshot& parent, ConstSlice<u6
             parent.tags[row].name_bytes > 80)
             return false;
         for (u32 before = 0; before < row; ++before)
-            if (parent.tags[row].id == parent.tags[before].id)
-                return false;
+            if (parent.tags[row].id == parent.tags[before].id) return false;
     }
     for (u32 at = 0; at < selected.count; ++at) {
         const ForumTagSnapshot* found = nullptr;
         for (u32 row = 0; row < parent.tag_count; ++row)
             if (selected[at] == parent.tags[row].id) {
-                if (found)
-                    return false;
+                if (found) return false;
                 found = &parent.tags[row];
             }
-        if (!found || (found->moderated && !manage_threads))
-            return false;
+        if (!found || (found->moderated && !manage_threads)) return false;
     }
     return true;
 }

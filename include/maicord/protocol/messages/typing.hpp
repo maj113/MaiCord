@@ -8,11 +8,7 @@ inline constexpr u32 kMessageTypingMaximumTargetBytes = 96;
 inline constexpr u32 kMessageTypingMaximumResponseBytes = 512;
 inline constexpr u64 kMessageTypingRouteId = 0x4D5347545950494Eull;
 
-enum class MessageTypingWriteError : u8 {
-    none,
-    invalid_input,
-    capacity,
-};
+enum class MessageTypingWriteError : u8 { none, invalid_input, capacity };
 
 using MessageTypingWriteResult = ByteResult<MessageTypingWriteError>;
 

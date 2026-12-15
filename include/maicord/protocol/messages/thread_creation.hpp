@@ -12,14 +12,7 @@ inline constexpr u32 kThreadCreationForumMaximumResponseBytes = 256 * 1024;
 inline constexpr u16 kThreadCreationDefaultArchiveDuration = 4320;
 inline constexpr u64 kThreadCreationRouteId = 0x5448524443524541ull;
 
-enum class ThreadCreationOperation : u8 {
-    from_message,
-    reconcile
-};
-enum class ThreadCreationEnvelope : u8 {
-    channel,
-    forum_post
-};
+enum class ThreadCreationOperation : u8 { from_message, reconcile };
 // Creation intent. Reconcile keeps this intent but only sends GET for the
 // source message ID, which is also the public/announcement thread ID.
 // The transport copies name before the synchronous submit call returns.
@@ -31,21 +24,11 @@ struct ThreadCreationRequest {
     ThreadCreationOperation operation;
     u8 reserved[4];
 };
-enum class ThreadCreationError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    duplicate,
-    identity,
-    field
-};
+enum class ThreadCreationError : u8 { none, input, capacity, json, duplicate, identity, field };
 struct ThreadCreationResult {
     u32 bytes;
     ThreadCreationError error;
-    constexpr bool ok() const noexcept {
-        return error == ThreadCreationError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ThreadCreationError::none; }
 };
 enum ThreadCreationField : u8 {
     thread_creation_last_message_known = 1,
@@ -70,15 +53,11 @@ ThreadCreationResult thread_creation_write_target(const ThreadCreationRequest&, 
 ThreadCreationResult thread_creation_write_body(const ThreadCreationRequest&, Slice<u8>) noexcept;
 // Structural scratch may change on failure, but output is written only on success.
 // Input, structural scratch and output must be disjoint. The self member field is
-// optional; every ID it supplies must match the thread and the current user.
-ThreadCreationResult thread_creation_decode(Utf8View, const ThreadCreationRequest&, u64 self_user_id,
-                                            Slice<u32> structural_scratch,
-                                            ThreadCreationSnapshot* output) noexcept;
-// A forum response also contains the starter message. The envelope overload raises
-// only the response size limit; the overload above keeps the 64 KiB limit for channels.
+// optional; every ID it supplies must match the thread and the current user. A forum response also contains the
+// starter message: its caller raises the response limit to kThreadCreationForumMaximumResponseBytes.
 ThreadCreationResult thread_creation_decode(Utf8View, const ThreadCreationRequest&, u64 self_user_id,
                                             Slice<u32> structural_scratch, ThreadCreationSnapshot* output,
-                                            ThreadCreationEnvelope) noexcept;
+                                            u32 maximum_response_bytes = kThreadCreationMaximumResponseBytes) noexcept;
 Utf8View thread_creation_name_view(const ThreadCreationSnapshot&) noexcept;
 static_assert(sizeof(ThreadCreationRequest) == 48);
 static_assert(sizeof(ThreadCreationSnapshot) == 448);

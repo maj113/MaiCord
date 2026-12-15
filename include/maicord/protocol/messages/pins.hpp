@@ -47,11 +47,7 @@ struct MessagePinsPage {
     bool has_more;
 };
 
-enum class MessagePinsWriteError : u8 {
-    none,
-    invalid_input,
-    output_capacity,
-};
+enum class MessagePinsWriteError : u8 { none, invalid_input, output_capacity };
 
 using MessagePinsWriteResult = ByteResult<MessagePinsWriteError>;
 

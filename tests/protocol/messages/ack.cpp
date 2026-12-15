@@ -1,4 +1,6 @@
 #include "maicord/protocol/messages/ack.hpp"
+#include "maicord/protocol/messages/bulk_message_ack.hpp"
+#include "maicord/core/memory.hpp"
 
 namespace maicord {
 namespace {
@@ -128,5 +130,60 @@ void test_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
         unchanged(previous, response), "ack_response_unknown_invalid_utf8_atomic");
     check(!decode_message_ack_response(utf8_literal("{\"token\":\"a\"}"), {structurals, 1}, &response) &&
         unchanged(previous, response), "ack_response_scratch_capacity_atomic");
+}
+
+namespace bulk_ack_test {
+u8 output[kBulkMessageAckMaximumBodyBytes];
+BulkMessageAckEntry entries[kBulkMessageAckMaximumEntries + 1];
+void fill() noexcept {
+    for (u32 i = 0; i < sizeof(output); ++i) output[i] = 0xa5;
+}
+bool sentinel() noexcept {
+    for (const auto byte : output)
+        if (byte != 0xa5) return false;
+    return true;
+}
+bool equal(u32 bytes, Utf8View text) noexcept {
+    return utf8_equal({reinterpret_cast<const char*>(output), bytes}, text);
+}
+} // namespace bulk_ack_test
+void test_bulk_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
+    using namespace bulk_ack_test;
+    entries[0] = {1, 2, 0};
+    entries[1] = {30, 40, 0};
+    auto written = write_bulk_message_ack_body({entries, 2}, {output, sizeof(output)});
+    check(
+        written.ok() &&
+            equal(written.bytes,
+                  utf8_literal(
+                      "{\"read_states\":[{\"channel_id\":\"1\",\"message_id\":\"2\",\"read_state_type\":0},"
+                      "{\"channel_id\":\"30\",\"message_id\":\"40\",\"read_state_type\":0}]}")),
+        "bulk ack: ordered exact JSON contains decimal strings, explicit state0 and no token");
+    for (u32 i = 0; i < kBulkMessageAckMaximumEntries; ++i) entries[i] = {~u64{0} - i, ~u64{0}, 0};
+    written = write_bulk_message_ack_body({entries, 100}, {output, sizeof(output)});
+    const Utf8View body{reinterpret_cast<const char*>(output), written.bytes};
+    check(written.ok() && written.bytes == kBulkMessageAckMaximumBodyBytes && utf8_validate(body).valid &&
+              output[written.bytes - 2] == ']' && output[written.bytes - 1] == '}',
+          "bulk ack:100 full-width snowflakes exactly fill bounded UTF8 body");
+    u32 channels{}, states{};
+    constexpr auto channel = utf8_literal("\"channel_id\":");
+    constexpr auto state = utf8_literal("\"read_state_type\":0");
+    for (u32 i = 0; i < body.bytes; ++i) {
+        if (i + channel.bytes <= body.bytes && bytes_equal(body.data + i, channel.data, channel.bytes))
+            ++channels;
+        if (i + state.bytes <= body.bytes && bytes_equal(body.data + i, state.data, state.bytes)) ++states;
+    }
+    check(channels == 100 && states == 100, "bulk ack:100 entries are not truncated");
+    fill();
+    check(!write_bulk_message_ack_body({entries, 101}, {output, sizeof(output)}).ok() && sentinel(),
+          "bulk ack:101 entries reject atomically");
+    entries[99].channel_id = entries[0].channel_id;
+    check(!write_bulk_message_ack_body({entries, 100}, {output, sizeof(output)}).ok() && sentinel(),
+          "bulk ack: late duplicate channel validates before any output");
+    entries[0] = {1, 2, 0};
+    const BulkMessageAckEntry invalid[]{{0, 2, 0}, {1, 0, 0}, {1, 2, 1}, {1, 2, ~u32{0}}};
+    for (const auto& entry : invalid)
+        check(!write_bulk_message_ack_body({&entry, 1}, {output, sizeof(output)}).ok() && sentinel(),
+              "bulk ack: zero IDs and alternate state types reject atomically");
 }
 } // namespace maicord

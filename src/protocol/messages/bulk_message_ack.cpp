@@ -3,14 +3,11 @@
 
 namespace maicord {
 namespace {
-BulkMessageAckWriteResult fail(BulkMessageAckWriteError error) noexcept {
-    return {0, error};
-}
+BulkMessageAckWriteResult fail(BulkMessageAckWriteError error) noexcept { return {0, error}; }
 } // namespace
 BulkMessageAckWriteResult write_bulk_message_ack_body(const ConstSlice<BulkMessageAckEntry>& entries,
                                                       const Slice<u8>& output) noexcept {
-    if (entries.count > kBulkMessageAckMaximumEntries)
-        return fail(BulkMessageAckWriteError::invalid_input);
+    if (entries.count > kBulkMessageAckMaximumEntries) return fail(BulkMessageAckWriteError::invalid_input);
     // The only caller gives 1 to 100 entries and its own stack buffer of kBulkMessageAckMaximumBodyBytes, which the
     // longest body fits, so the entries never overlap the output and no append below fails.
     for (u32 i = 0; i < entries.count; ++i) {
@@ -25,8 +22,7 @@ BulkMessageAckWriteResult write_bulk_message_ack_body(const ConstSlice<BulkMessa
     protocol_write(&writer, "{\"read_states\":[");
     for (u32 i = 0; i < entries.count; ++i) {
         const auto& entry = entries.data[i];
-        if (i)
-            protocol_write(&writer, ',');
+        if (i) protocol_write(&writer, ',');
         protocol_write(&writer, "{\"channel_id\":", snowflake_text(entry.channel_id), ",\"message_id\":",
                        snowflake_text(entry.message_id), ",\"read_state_type\":0}");
     }

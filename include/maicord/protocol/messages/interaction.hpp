@@ -5,10 +5,7 @@
 namespace maicord {
 
 // Interaction type values a user can send from a message.
-enum class MessageInteractionType : u8 {
-    message_component = 3,
-    modal_submit = 5,
-};
+enum class MessageInteractionType : u8 { message_component = 3, modal_submit = 5 };
 
 inline constexpr u32 kMessageInteractionDataMaximumBytes = 12 * 1024;
 inline constexpr u32 kMessageInteractionMaximumValues = 25;

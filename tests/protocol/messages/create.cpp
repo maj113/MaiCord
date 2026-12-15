@@ -133,8 +133,7 @@ void test_poll_draft(void (*check)(bool, const char*) noexcept) noexcept {
           "poll draft: emoji names are not emoji");
     set_emoji(draft.emoji[0], &draft.emoji_bytes[0], utf8_literal("<:pizza:123>"));
     bool added = true;
-    for (u32 i = 2; i < kPollCreateMaximumAnswers; ++i)
-        added = added && poll_draft_add_answer(&draft);
+    for (u32 i = 2; i < kPollCreateMaximumAnswers; ++i) added = added && poll_draft_add_answer(&draft);
     draft.duration_index = 5;
     draft.allow_multiselect = true;
     PollCreate poll{};
@@ -148,12 +147,10 @@ void test_poll_draft(void (*check)(bool, const char*) noexcept) noexcept {
               utf8_equal({draft.answers[0], draft.answer_bytes[0]}, utf8_literal("Tacos")) &&
               poll_draft_check(draft) == PollDraftIssue::answers_missing,
           "poll draft: removing a row moves later rows up");
-    while (draft.answer_count > 2)
-        poll_draft_remove_answer(&draft, draft.answer_count - 1);
+    while (draft.answer_count > 2) poll_draft_remove_answer(&draft, draft.answer_count - 1);
     check(!poll_draft_remove_answer(&draft, 0) && draft.answer_count == 2, "poll draft: two rows always remain");
     char long_answer[kPollAnswerMaximumCodepoints + 1];
-    for (auto& c : long_answer)
-        c = 'x';
+    for (auto& c : long_answer) c = 'x';
     set(draft.answers[1], &draft.answer_bytes[1], {long_answer, sizeof(long_answer)});
     check(poll_draft_check(draft) == PollDraftIssue::answer_long, "poll draft: answers keep the 55 character limit");
     set(draft.answers[1], &draft.answer_bytes[1], utf8_literal("1"));

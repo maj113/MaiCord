@@ -23,12 +23,7 @@ inline constexpr bool message_forward_reference_valid(MessageForwardReference so
     return source.message_id != 0 && source.channel_id != 0;
 }
 
-enum class MessageCreateWriteError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    output_too_small,
-};
+enum class MessageCreateWriteError : u8 { none, invalid_input, invalid_utf8, output_too_small };
 
 using MessageCreateWriteResult = ByteResult<MessageCreateWriteError>;
 

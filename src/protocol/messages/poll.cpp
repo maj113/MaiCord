@@ -102,26 +102,21 @@ PollMessageDecodeResult decode_poll_message(Utf8View input,
         result.error=PollDecodeError::invalid_input; return result;
     }
     const auto scan=json_scan_structurals_avx1(input,scratch);
-    if (!scan.ok()) {
-        result.error=PollDecodeError::scan; result.scan_error=scan.error;
-        result.error_offset=scan.error_offset; return result;
-    }
+    if (!scan.ok()) { result.error=PollDecodeError::scan; return result; }
     const JsonIndexedDocument document{input,{scratch.data,scan.count}};
     MessagePage page{&document,depth,expected_message,{},false,false};
     const auto read=json_visit_root_array(input,document.structurals,depth,page_message,&page);
     MessageMembers& members=page.members;
     if (!read.ok() || page.failed) {
-        result.error=members.error==PollDecodeError::none?PollDecodeError::json:members.error;
-        result.read_error=read.error; result.error_offset=read.ok()?0:read.error_offset; return result;
+        result.error=members.error==PollDecodeError::none?PollDecodeError::json:members.error; return result;
     }
     if (!members.channel_seen || !members.message_seen || members.channel!=expected_channel ||
         members.message!=expected_message) { result.error=PollDecodeError::identity; return result; }
     if (!members.poll_seen) { result.error=PollDecodeError::poll; return result; }
     GatewayMessagePoll decoded;
-    result.poll=gateway_decode_message_poll(members.poll,document,depth,text,&result.text_bytes,
-                                           poll_scratch,&decoded,true);
-    if (!result.poll.ok()) {
-        result.error=PollDecodeError::poll; result.error_offset=result.poll.error_offset; return result;
+    u32 text_bytes=0;
+    if (!gateway_decode_message_poll(members.poll,document,depth,text,&text_bytes,poll_scratch,&decoded,true).ok()) {
+        result.error=PollDecodeError::poll; return result;
     }
     *output=decoded;
     return result;
@@ -133,22 +128,13 @@ PollVotersDecodeResult decode_poll_voters(Utf8View input,Slice<u32> page_scratch
         result.error=PollDecodeError::invalid_input; return result;
     }
     const auto scan=json_scan_structurals_avx1(input,page_scratch);
-    if (!scan.ok()) {
-        result.error=PollDecodeError::scan; result.scan_error=scan.error;
-        result.error_offset=scan.error_offset; return result;
-    }
+    if (!scan.ok()) { result.error=PollDecodeError::scan; return result; }
     VoterMembers members{};
     const auto read=json_visit_root_object(input,{page_scratch.data,scan.count},depth,voters_member,&members);
-    if (!read.ok() || !members.seen) {
-        result.error=PollDecodeError::json; result.read_error=read.error;
-        result.error_offset=read.ok()?0:read.error_offset; return result;
-    }
+    if (!read.ok() || !members.seen) { result.error=PollDecodeError::json; return result; }
     result.users=decode_reaction_users(members.users.source,page_scratch,depth,
         {users.data,minimum(users.count,kReactionUsersMaximumPage)},text);
-    if (!result.users.ok()) {
-        result.error=PollDecodeError::users;
-        result.error_offset=members.users.source_offset+result.users.error_offset;
-    }
+    if (!result.users.ok()) result.error=PollDecodeError::users;
     return result;
 }
 } // namespace maicord
