@@ -18,6 +18,9 @@
 #include "maicord/protocol/user/account_settings.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/protocol/user/settings_proto.hpp"
+#if defined(__ANDROID__)
+#include "maicord/ui/text/emoji_catalog.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -52,6 +55,15 @@ constexpr UserSettingsField kImageDescriptions{6, 7, 0, K::boolean}, kTtsCommand
     kUiDensity{13, 12, 0, K::enumeration};
 // UI Density's choices (Compact, Default, Spacious) as UIDensity values; unset reads as Default.
 constexpr u8 kUiDensityValues[]{1, 4, 2};
+#if defined(__ANDROID__)
+// Discord's mobile chat gestures: appearance.swipe_right_to_left_mode (UNSET 0 replies, CHANNEL_DETAILS 1, REPLY 2) and
+// text_and_images.default_reaction_emoji, the double tap's reaction (emoji_id, emoji_name: a Unicode emoji's name,
+// animated, disable_double_tap).
+constexpr UserSettingsField kSwipeMode{13, 13, 0, K::enumeration}, kDoubleTapEmojiId{6, 33, 1, K::uint64},
+    kDoubleTapEmojiName{6, 33, 2, K::string}, kDoubleTapAnimated{6, 33, 3, K::boolean},
+    kDoubleTapDisabled{6, 33, 4, K::boolean};
+constexpr u64 kSwipeChannelDetails = 1, kSwipeReply = 2;
+#endif
 // Discord's locales, in the order of catalog_data.inc's `languages`.
 constexpr char kLocales[] =
     "id\0da\0de\0en-GB\0en-US\0es-ES\0es-419\0fr\0hr\0it\0lt\0hu\0nl\0no\0pl\0pt-BR\0ro\0fi\0sv-SE\0vi\0tr\0cs\0el\0bg\0ru\0uk\0"
@@ -94,8 +106,6 @@ struct Owner {
     bool explicit_cached;
 };
 Owner g_owner{};
-// The message scene's display: the account's compact flag and clock shape with
-// the local group spacing, built-in extras and Accessibility's role colours and links.
 MessageSceneDisplay scene_display(bool compact, bool compact_avatars) noexcept {
     const auto& p = g_app.preferences;
     return {p.message_group_spacing, compact, static_cast<MessageSceneClock>(timestamp_clock_shape()),
@@ -103,12 +113,8 @@ MessageSceneDisplay scene_display(bool compact, bool compact_avatars) noexcept {
             static_cast<u8>(p.desaturate_user_colors ? p.desaturation : 0), p.underline_links, compact_avatars};
 }
 
-UserSettingsStore* store() noexcept {
-    return g_owner.store;
-}
-bool loaded() noexcept {
-    return store() && store()->loaded;
-}
+UserSettingsStore* store() noexcept { return g_owner.store; }
+bool loaded() noexcept { return store() && store()->loaded; }
 AccountContentPolicy content_policy() noexcept {
     return g_app.account_ui ? g_app.account_ui->chat_state.content_policy : AccountContentPolicy{};
 }
@@ -119,19 +125,14 @@ bool content_confirmation_valid(TextFormOwnerKey key) noexcept {
            account_content_confirmation_required(content_policy());
 }
 bool content_confirmation_open(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!content_confirmation_valid(key))
-        return false;
+    if (!content_confirmation_valid(key)) return false;
     application_text_form_close();
     return application_link_open(utf8_literal("https://discord.com/settings/account-status"), true);
 }
-void release_bank() noexcept {
-    owner_release(g_owner.store);
-}
+void release_bank() noexcept { owner_release(g_owner.store); }
 __forceinline bool ensure_bank() noexcept {
-    if (g_owner.store)
-        return true;
-    if (!owner_ensure(g_owner.store))
-        return false;
+    if (g_owner.store) return true;
+    if (!owner_ensure(g_owner.store)) return false;
     user_settings_store_reset(g_owner.store);
     return true;
 }
@@ -139,8 +140,7 @@ __forceinline bool ensure_bank() noexcept {
 void scope() noexcept {
     const u64 profile = g_app.account.status.profile_id;
     const u64 self = g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0;
-    if (g_owner.profile_id == profile && g_owner.self_user_id == self)
-        return;
+    if (g_owner.profile_id == profile && g_owner.self_user_id == self) return;
     application_text_form_cancel_owner(content_confirmation_valid);
     application_cancel_request(account_module_account_settings, g_owner.request_id);
     release_bank();
@@ -176,8 +176,7 @@ __forceinline UserSettingsField explicit_field(SettingBinding binding) noexcept 
 }
 bool write(UserSettingsField field, const UserSettingsValue& value) noexcept {
     auto* s = store();
-    if (!s || !user_settings_store_set(s, field, value, clock_monotonic_milliseconds()))
-        return false;
+    if (!s || !user_settings_store_set(s, field, value, clock_monotonic_milliseconds())) return false;
     g_owner.failed = false;
     reset_value(&g_owner.status);
     application_user_settings_apply_display();
@@ -189,8 +188,7 @@ bool write_number(UserSettingsField field, u64 number) noexcept {
 }
 u32 index_of(const u8* values, u32 count, u64 value, u32 fallback) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (values[i] == value)
-            return i;
+        if (values[i] == value) return i;
     return fallback;
 }
 // default_guilds_restricted_v2 when set, else the legacy default_guilds_restricted.
@@ -206,10 +204,8 @@ bool restricted_account() noexcept {
 // the legacy explicit_content_filter (0 off, 1 non-friends, 2 all; unset 1).
 __forceinline u64 spam_filter() noexcept {
     const u64 value = read_number(kSpam, 0);
-    if (value >= 1 && value <= 3)
-        return value;
-    if (restricted_account())
-        return 3;
+    if (value >= 1 && value <= 3) return value;
+    if (restricted_account()) return 3;
     const u64 legacy = read_number(kLegacyExplicit, 1);
     return legacy <= 2 ? legacy + 1 : 2;
 }
@@ -223,8 +219,7 @@ u32 spoiler_choice() noexcept {
     UserSettingsValue value;
     if (store() && user_settings_store_read(*store(), kSpoilers, &value))
         for (u32 i = 0; i < 3; ++i)
-            if (utf8_equal({value.text, value.text_bytes}, kSpoilerValues[i]))
-                return i;
+            if (utf8_equal({value.text, value.text_bytes}, kSpoilerValues[i])) return i;
     return 0;
 }
 // Synced switches with their value when unset; inverted ones show !value.
@@ -256,8 +251,7 @@ bool synced_toggle(SettingBinding binding, SyncedToggle* toggle) noexcept {
 // Unset fields keep the service defaults: everything shown and animated.
 __forceinline MessageRichDisplay chat_display() noexcept {
     MessageRichDisplay display{};
-    if (!loaded())
-        return display;
+    if (!loaded()) return display;
     display.attachment_media = read_number(kInlineAttachment, 1) != 0;
     display.embed_media = read_number(kInlineEmbed, 1) != 0;
     display.embeds = read_number(kRenderEmbeds, 1) != 0;
@@ -293,10 +287,9 @@ void mark_failed(Utf8View status) noexcept {
 void settled(u32 groups, bool saved) noexcept {
     if (groups & user_settings_group_bit(kGuildFoldersSettingsField))
         application_guild_folders_saved(saved);
-    if (groups & user_settings_group_bit(user_settings_status))
-        application_self_status_settled();
+    if (groups & user_settings_group_bit(user_settings_status)) application_self_status_settled();
 }
-} // namespace
+}
 
 void application_user_settings_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     if (event.kind != GatewayClientEventKind::dispatch || event.dispatch_kind != GatewayClientDispatchKind::user_settings)
@@ -315,24 +308,20 @@ void application_user_settings_gateway(const GatewayClientEvent& event, ConstSli
 
 void application_user_settings_synchronize() noexcept {
     scope();
-    if (auto* s = store())
-        s->live = account_online();
+    if (auto* s = store()) s->live = account_online();
     const u64 revision = store() ? store()->revision : 0;
-    if (revision != g_owner.applied_revision)
-        application_user_settings_apply_display();
+    if (revision != g_owner.applied_revision) application_user_settings_apply_display();
 }
 
 bool application_user_settings_pending(u64 now_ms) noexcept {
     auto* s = store();
-    if (!s || g_owner.request_id || !account_online() || g_owner.retry_at_ms > now_ms)
-        return false;
+    if (!s || g_owner.request_id || !account_online() || g_owner.retry_at_ms > now_ms) return false;
     s->live = true;
     return s->refetch || user_settings_store_due(*s, now_ms);
 }
 
 bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_user_settings_pending(now_ms))
-        return false;
+    if (!application_user_settings_pending(now_ms)) return false;
     auto* s = store();
     AccountSettingsRequest request{};
     if (s->refetch) {
@@ -368,7 +357,6 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
     request.required_data_version = required;
     request.required_data_version_present = pinned;
     const auto admitted = account_module_account_settings(g_app.account.instance, &request, request_id);
-    secure_clear_bytes(partial, bytes);
     if (!admitted.ok()) {
         // Busy lanes retry the same edits shortly; nothing is rolled back.
         user_settings_store_complete(s, UserSettingsOutcome::rate_limited, {}, now_ms + 500);
@@ -380,12 +368,10 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
 }
 
 bool application_user_settings_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_owner.request_id || response.request_id != g_owner.request_id)
-        return false;
+    if (!g_owner.request_id || response.request_id != g_owner.request_id) return false;
     g_owner.request_id = 0;
     auto* s = store();
-    if (!s)
-        return true;
+    if (!s) return true;
     const u64 now_ms = clock_monotonic_milliseconds();
     const bool ok = response.succeeded();
     UserSettingsResponse decoded{};
@@ -423,8 +409,7 @@ bool application_user_settings_response(const RestClientResponse& response, Utf8
         s, outcome, outcome == UserSettingsOutcome::saved || outcome == UserSettingsOutcome::out_of_date ? extracted
                                                                                                         : ConstSlice<u8>{},
         response.retry_at_ms);
-    if (outcome != UserSettingsOutcome::rate_limited)
-        g_owner.attempts = 0;
+    if (outcome != UserSettingsOutcome::rate_limited) g_owner.attempts = 0;
     settled(completion.settled, !completion.rolled_back);
     if (outcome == UserSettingsOutcome::out_of_date)
         mark_failed(utf8_literal("Your settings changed on another device. Showing the latest."));
@@ -441,10 +426,8 @@ bool application_user_settings_response(const RestClientResponse& response, Utf8
 
 u64 application_user_settings_next_wake() noexcept {
     const auto* s = store();
-    if (!s || g_owner.request_id)
-        return 0;
-    if (s->refetch)
-        return g_owner.retry_at_ms ? g_owner.retry_at_ms : 1;
+    if (!s || g_owner.request_id) return 0;
+    if (s->refetch) return g_owner.retry_at_ms ? g_owner.retry_at_ms : 1;
     return (s->dirty_count || s->dirty_groups) && !s->inflight_active ? maximum(s->due_ms, g_owner.retry_at_ms) : 0;
 }
 
@@ -458,12 +441,9 @@ bool application_user_settings_replace_group(u32 group, ConstSlice<u8> bytes) no
 
 bool application_user_settings_group(u32 group, ConstSlice<u8>* bytes, bool* pending) noexcept {
     const auto* s = store();
-    if (!s || !s->loaded)
-        return false;
-    if (bytes)
-        *bytes = user_settings_store_group(*s, group);
-    if (pending)
-        *pending = (s->dirty_groups | s->inflight_groups) & user_settings_group_bit(group);
+    if (!s || !s->loaded) return false;
+    if (bytes) *bytes = user_settings_store_group(*s, group);
+    if (pending) *pending = (s->dirty_groups | s->inflight_groups) & user_settings_group_bit(group);
     return true;
 }
 
@@ -474,8 +454,7 @@ void application_user_settings_release() noexcept {
     timestamp_set_hour_cycle(HourCycle::automatic);
     g_ui_density = UiDensity::standard;
     message_scene_set_display(&g_app.message_scene, scene_display(false, false));
-    if (message_rich_set_display({}))
-        message_scene_invalidate_geometry(&g_app.message_scene);
+    if (message_rich_set_display({})) message_scene_invalidate_geometry(&g_app.message_scene);
 }
 
 void application_user_settings_apply_display() noexcept {
@@ -491,8 +470,7 @@ void application_user_settings_apply_display() noexcept {
     g_ui_density = density;
     g_owner.applied_revision = store() ? store()->revision : g_owner.applied_revision;
     // Developer Mode is the account's (appearance.developer_mode); the local copy serves before sign-in.
-    if (loaded())
-        g_app.preferences.developer_mode = read_number(kDeveloperMode, 0) != 0;
+    if (loaded()) g_app.preferences.developer_mode = read_number(kDeveloperMode, 0) != 0;
     // The cycle first: it decides the timestamp column's width.
     const bool time = timestamp_set_hour_cycle(cycle <= 2 ? static_cast<HourCycle>(cycle)
                                                                   : HourCycle::automatic);
@@ -500,12 +478,9 @@ void application_user_settings_apply_display() noexcept {
     const MessageRichDisplay chat = chat_display();
     const MessageRichDisplay previous = message_rich_display();
     const bool chat_changed = !message_rich_display_equal(chat, previous);
-    // Spoiler reveal restyles text; geometry changes remeasure every row.
     const bool chat_geometry = message_rich_set_display(chat) || chat.spoilers != previous.spoilers;
-    if (chat_geometry)
-        message_scene_invalidate_geometry(&g_app.message_scene);
-    if (chat_changed)
-        g_app.message_media.scan_pending = true;
+    if (chat_geometry) message_scene_invalidate_geometry(&g_app.message_scene);
+    if (chat_changed) g_app.message_media.scan_pending = true;
     if ((display || time || chat_changed || density_changed) && g_app.renderer_ready)
         application_refresh_theme_consumers(false, display || chat_geometry || density_changed);
 }
@@ -524,10 +499,39 @@ bool application_user_settings_tts_command() noexcept {
     return !loaded() || read_number(kTtsCommand, 1) != 0;
 }
 
+#if defined(__ANDROID__)
+bool application_user_settings_swipe_reply() noexcept {
+    return !loaded() || read_number(kSwipeMode, 0) != kSwipeChannelDetails;
+}
+
+bool application_user_settings_double_tap() noexcept {
+    return !loaded() || read_number(kDoubleTapDisabled, 0) == 0;
+}
+
+UiTouchReactionEmoji application_user_settings_double_tap_emoji() noexcept {
+    // The name's bytes last until the next read.
+    static UserSettingsValue name;
+    name = {};
+    if (loaded() && !user_settings_store_read(*store(), kDoubleTapEmojiName, &name)) name = {};
+    return touch_double_tap_emoji(read_number(kDoubleTapEmojiId, 0), {name.text, name.text_bytes},
+                                  read_number(kDoubleTapAnimated, 0) != 0);
+}
+
+bool application_user_settings_set_double_tap_emoji(u64 id, Utf8View name, bool animated) noexcept {
+    // Discord stores a Unicode emoji by its name ("thumbsup"), as its picker names it.
+    char key[kUserSettingsTextBytes];
+    const u32 key_bytes = id ? 0 : emoji_shortcode_key(name, {key, sizeof(key)});
+    const Utf8View stored = key_bytes ? Utf8View{key, key_bytes} : name;
+    return loaded() && stored.bytes <= kUserSettingsTextBytes &&
+           write(kDoubleTapEmojiId, id ? user_settings_number(id) : UserSettingsValue{}) &&
+           write(kDoubleTapEmojiName, user_settings_text(stored)) && write_number(kDoubleTapAnimated, animated) &&
+           write_number(kDoubleTapDisabled, 0);
+}
+#endif
+
 bool application_user_settings_reveal_spoilers(u64 channel_id) noexcept {
     switch (message_rich_display().spoilers) {
-    case MessageSpoilerReveal::always:
-        return true;
+    case MessageSpoilerReveal::always: return true;
     case MessageSpoilerReveal::moderator: {
         const ChannelViewRow* channel =
             g_app.account_ui && channel_id
@@ -535,8 +539,7 @@ bool application_user_settings_reveal_spoilers(u64 channel_id) noexcept {
                 : nullptr;
         return channel && (channel->actions & channel_action_manage_messages) != 0;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -566,8 +569,7 @@ bool application_user_settings_content_confirmation_required() noexcept {
 }
 
 void application_user_settings_request_content_confirmation() noexcept {
-    if (!account_online() || !application_user_settings_content_confirmation_required())
-        return;
+    if (!account_online() || !application_user_settings_content_confirmation_required()) return;
     ApplicationTextFormRequest request{};
     request.title = utf8_literal("Confirm your age in Discord");
     request.context = utf8_literal("To show sensitive media, open Discord and go to User Settings > Account Status, "
@@ -582,9 +584,7 @@ void application_user_settings_request_content_confirmation() noexcept {
     application_text_form_open(request);
 }
 
-u64 application_user_settings_revision() noexcept {
-    return store() ? store()->revision : 0;
-}
+u64 application_user_settings_revision() noexcept { return store() ? store()->revision : 0; }
 Utf8View application_user_settings_session_hash() noexcept {
     const auto* s = store();
     return s ? Utf8View{s->session_hash, s->session_hash_bytes} : Utf8View{};
@@ -610,14 +610,12 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
     scope();
     const bool ready = loaded();
     const auto notice = [&]() noexcept {
-        if (ready && !g_owner.failed)
-            return false;
+        if (ready && !g_owner.failed) return false;
         control->description = g_owner.failed      ? g_owner.status
                                : !account_online() ? utf8_literal("Connect to Discord to change these settings.")
                                                    : utf8_literal("Loading your Discord settings…");
         control->label = g_owner.failed ? utf8_literal("Settings not saved") : utf8_literal("Synced settings");
-        if (g_owner.failed)
-            presentation->variant = UiSettingsVariant::critical;
+        if (g_owner.failed) presentation->variant = UiSettingsVariant::critical;
         return true;
     };
     control->enabled = ready;
@@ -628,8 +626,7 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
     case SettingBinding::chat_notice:
     case SettingBinding::activity_notice:
     case SettingBinding::accessibility_notice:
-    case SettingBinding::notifications_notice:
-        return notice();
+    case SettingBinding::notifications_notice: return notice();
     case SettingBinding::language: {
         // Unset is the default locale, en-US; one this list doesn't name selects nothing.
         UserSettingsValue locale;
@@ -638,8 +635,7 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
             control->selected_choice = kUiSettingsNoChoice;
             u32 i = 0;
             for (NameList list{kLocales}; list; list.next(), ++i)
-                if (utf8_equal({locale.text, locale.text_bytes}, list.name()))
-                    control->selected_choice = i;
+                if (utf8_equal({locale.text, locale.text_bytes}, list.name())) control->selected_choice = i;
         }
         return true;
     }
@@ -668,6 +664,15 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
     case SettingBinding::ui_density:
         control->selected_choice = index_of(kUiDensityValues, 3, read_number(kUiDensity, 4), 1);
         return true;
+#if defined(__ANDROID__)
+    case SettingBinding::swipe_right_to_left:
+        // Show Channel Details, then Reply to Message (unset replies).
+        control->selected_choice = read_number(kSwipeMode, 0) == kSwipeChannelDetails ? 0 : 1;
+        return true;
+    case SettingBinding::double_tap_react:
+        control->checked = application_user_settings_double_tap();
+        return true;
+#endif
     case SettingBinding::animate_stickers: {
         const u64 value = read_number(kAnimateStickers, 0);
         control->selected_choice = value <= 2 ? static_cast<u32>(value) : 0;
@@ -765,8 +770,7 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
             return true;
         }
         UserSettingsField field{};
-        if (!chat_toggle(binding, &field))
-            return false;
+        if (!chat_toggle(binding, &field)) return false;
         control->checked = read_number(field, 1) != 0;
         return true;
     }
@@ -774,8 +778,7 @@ bool application_user_settings_project(SettingBinding binding, UiSettingsControl
 }
 
 bool application_user_settings_activate(SettingBinding binding, bool checked, u32 choice) noexcept {
-    if (!loaded())
-        return false;
+    if (!loaded()) return false;
     switch (binding) {
     case SettingBinding::dm_from_members:
         // The official switch writes default_guilds_restricted_v2 alone.
@@ -784,23 +787,20 @@ bool application_user_settings_activate(SettingBinding binding, bool checked, u3
         return !dm_restricted() && write_number(kMessageRequests, !checked);
     case SettingBinding::nsfw_commands:
     case SettingBinding::nsfw_guilds:
-        if (restricted_account())
-            return false;
+        if (restricted_account()) return false;
         if (checked && application_user_settings_content_confirmation_required()) {
             application_user_settings_request_content_confirmation();
             return true;
         }
         return write_number(binding == SettingBinding::nsfw_commands ? kNsfwCommands : kNsfwGuilds, checked);
-    case SettingBinding::dm_spam_filter:
-        return choice < 3 && write_number(kSpam, kSpamValues[choice]);
+    case SettingBinding::dm_spam_filter: return choice < 3 && write_number(kSpam, kSpamValues[choice]);
     case SettingBinding::activity_servers:
         return choice < 3 && write_number(kActivityServers, kActivityServerValues[choice]);
     case SettingBinding::explicit_friends:
     case SettingBinding::explicit_others:
     case SettingBinding::explicit_guilds: {
         const auto options = explicit_options(binding);
-        if (!options.enabled || choice >= options.count)
-            return false;
+        if (!options.enabled || choice >= options.count) return false;
         const u32 value = options.first + choice + 1;
         if (value == 1 && application_user_settings_content_confirmation_required()) {
             application_user_settings_request_content_confirmation();
@@ -822,14 +822,10 @@ bool application_user_settings_activate(SettingBinding binding, bool checked, u3
     }
     case SettingBinding::profile_visibility:
         return choice < 3 && write_number(kVisibility, kVisibilityValues[choice]);
-    case SettingBinding::profile_updates:
-        return write_number(kProfileUpdates, checked);
-    case SettingBinding::message_display:
-        return choice < 2 && write_number(kCompact, choice);
-    case SettingBinding::time_format:
-        return choice < 3 && write_number(kHourCycle, choice);
-    case SettingBinding::animate_stickers:
-        return choice < 3 && write_number(kAnimateStickers, choice);
+    case SettingBinding::profile_updates: return write_number(kProfileUpdates, checked);
+    case SettingBinding::message_display: return choice < 2 && write_number(kCompact, choice);
+    case SettingBinding::time_format: return choice < 3 && write_number(kHourCycle, choice);
+    case SettingBinding::animate_stickers: return choice < 3 && write_number(kAnimateStickers, choice);
     case SettingBinding::render_spoilers:
         return choice < 3 && write(kSpoilers, user_settings_text(kSpoilerValues[kSpoilerChoices[choice]]));
     case SettingBinding::language:
@@ -842,13 +838,17 @@ bool application_user_settings_activate(SettingBinding binding, bool checked, u3
         return read_number(kCompact, 0) != 0 && write_number(kCompactAvatars, checked);
     case SettingBinding::ui_density:
         return choice < 3 && write_number(kUiDensity, kUiDensityValues[choice]);
+#if defined(__ANDROID__)
+    case SettingBinding::swipe_right_to_left:
+        return choice < 2 && write_number(kSwipeMode, choice ? kSwipeReply : kSwipeChannelDetails);
+    case SettingBinding::double_tap_react: return write_number(kDoubleTapDisabled, !checked);
+#endif
     default: {
         SyncedToggle toggle{};
-        if (synced_toggle(binding, &toggle))
-            return write_number(toggle.field, checked != toggle.inverted);
+        if (synced_toggle(binding, &toggle)) return write_number(toggle.field, checked != toggle.inverted);
         UserSettingsField field{};
         return chat_toggle(binding, &field) && write_number(field, checked);
     }
     }
 }
-} // namespace maicord::app_detail
+}

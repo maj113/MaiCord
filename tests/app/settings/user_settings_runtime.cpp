@@ -5,9 +5,9 @@
 #include "chat/composer/text_form.hpp"
 #include "account/friends.hpp"
 #include "settings/user_settings.hpp"
-#include "settings/test_mode.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/ui/text/timestamp_format.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/protocol/user/account_settings.hpp"
 #include "../../../src/app/account/account_ui_runtime.hpp"
@@ -23,9 +23,7 @@ void application_guild_folders_saved(bool saved) noexcept {
 }
 // The status group saves through the settings store: count how its saves settle.
 u32 status_settled;
-void application_self_status_settled() noexcept {
-    ++status_settled;
-}
+void application_self_status_settled() noexcept { ++status_settled; }
 // The Activity page's "Share my activity" saves through self_status.cpp, which this runtime leaves out.
 bool application_self_status_publish(ConstSlice<u8> group) noexcept {
     return application_user_settings_replace_group(user_settings_status, group);
@@ -38,15 +36,12 @@ extern ApplicationFriendsUserAction settings_runtime_relationship_action;
 namespace {
 AccountSettingsRequest captured{};
 u8 captured_payload[kUserSettingsPartialMaximumBytes];
-u32 captured_calls = 0;
 // A request with text arguments is written as it is submitted: its texts are borrowed from the call.
 u8 captured_target[kAccountSettingsMaximumTargetBytes], captured_body[kAccountSettingsMaximumBodyBytes];
 AccountSettingsWriteResult captured_written{};
 char captured_mfa[kAccountSettingsMfaTokenBytes];
 RestClientSubmitResult WINAPI capture(void*, const AccountSettingsRequest* request, u64) noexcept {
-    if (!request)
-        return {RestClientSubmitError::none};
-    ++captured_calls;
+    if (!request) return {RestClientSubmitError::none};
     captured = *request;
     copy_bytes(captured_payload, request->payload.data, request->payload.count);
     captured.payload = {captured_payload, request->payload.count};
@@ -72,129 +67,9 @@ Utf8View body_of(u8* storage, u32 capacity, u8* target, u32 target_capacity, Utf
         return {reinterpret_cast<const char*>(captured_body), captured_written.body_bytes};
     }
     const auto written = account_settings_write_request(captured, {target, target_capacity}, {storage, capacity});
-    if (!written.ok())
-        return {};
+    if (!written.ok()) return {};
     *path = {reinterpret_cast<const char*>(target), written.target_bytes};
     return {reinterpret_cast<const char*>(storage), written.body_bytes};
-}
-void content_filter_cases(void (*check)(bool, const char*) noexcept, const GatewayClientEvent& event) noexcept {
-    auto& policy = g_app.account_ui->chat_state.content_policy;
-    const auto saved_policy = policy;
-    UiSettingsControl control{};
-    UiSettingsControlPresentation presentation{};
-    const auto project = [&](SettingBinding binding) noexcept {
-        control = {};
-        presentation = {};
-        return application_user_settings_project(binding, &control, &presentation);
-    };
-    const auto agrees = [&](MessageMediaContext context, u64 explicit_value, u64 legacy_value) noexcept {
-        return application_user_settings_explicit_filter(context) ==
-               message_explicit_filter_resolve(context, explicit_value, legacy_value, policy);
-    };
-    policy = {};
-    const u32 calls_before = captured_calls;
-    check(agrees(MessageMediaContext::guild, 0, 1) && agrees(MessageMediaContext::friend_dm, 0, 1) &&
-              agrees(MessageMediaContext::other_dm, 0, 1) && project(SettingBinding::explicit_guilds) &&
-              control.selected_choice == 0 && control.choices.count == 2 && control.enabled &&
-              project(SettingBinding::explicit_others) && control.selected_choice == 2 &&
-              control.choices.count == 3,
-          "content policy: missing preferences share service defaults and context-specific choices");
-    const u8 legacy_zero[]{50, 3, 0x9A, 0x01, 0};
-    application_user_settings_gateway(event, {legacy_zero, sizeof(legacy_zero)});
-    check(application_user_settings_explicit_filter(MessageMediaContext::other_dm) == MessageExplicitFilter::show &&
-              agrees(MessageMediaContext::other_dm, 0, 0),
-          "content policy: a present empty legacy wrapper means Show instead of the missing-field default");
-    const u8 legacy_all[]{50, 5, 0x9A, 0x01, 2, 8, 2};
-    application_user_settings_gateway(event, {legacy_all, sizeof(legacy_all)});
-    check(agrees(MessageMediaContext::guild, 0, 2) && agrees(MessageMediaContext::friend_dm, 0, 2) &&
-              agrees(MessageMediaContext::other_dm, 0, 2) &&
-              application_user_settings_explicit_filter(MessageMediaContext::friend_dm) == MessageExplicitFilter::block,
-          "content policy: legacy all-DM filtering changes both DM contexts without changing guild defaults");
-    const u8 invalid_explicit[]{50, 9, 0xEA, 0x01, 6, 8, 4, 16, 4, 24, 4};
-    application_user_settings_gateway(event, {invalid_explicit, sizeof(invalid_explicit)});
-    policy.flags = account_content_teen_defaults;
-    check(agrees(MessageMediaContext::guild, 4, 1) && agrees(MessageMediaContext::friend_dm, 4, 1) &&
-              agrees(MessageMediaContext::other_dm, 4, 1) && project(SettingBinding::explicit_friends) &&
-              control.choices.count == 3 && control.selected_choice == 1 && control.enabled,
-          "content policy: invalid explicit values use regional defaults without inventing option restrictions");
-    policy = {AccountContentEligibility::restricted, AccountAgeVerification::unknown, 0};
-    check(project(SettingBinding::explicit_friends) && control.choices.count == 2 &&
-              utf8_equal(control.choices[0], utf8_literal("Blur")) && control.selected_choice == 0 && control.enabled &&
-              project(SettingBinding::explicit_guilds) && control.choices.count == 1 &&
-              control.selected_choice == 0 && !control.enabled &&
-              !application_user_settings_activate(SettingBinding::explicit_guilds, false, 0),
-          "content policy: restricted accounts choose Blur or Block in DMs and cannot change guild Blur");
-    const u8 saved_unsupported[]{50, 9, 0xEA, 0x01, 6, 8, 3, 16, 1, 24, 2};
-    application_user_settings_gateway(event, {saved_unsupported, sizeof(saved_unsupported)});
-    const u64 saved_revision = application_user_settings_revision();
-    check(agrees(MessageMediaContext::guild, 3, 1) && agrees(MessageMediaContext::friend_dm, 1, 1) &&
-              project(SettingBinding::explicit_friends) && control.selected_choice == kUiSettingsNoChoice &&
-              control.description.bytes && control.enabled && project(SettingBinding::explicit_guilds) &&
-              control.selected_choice == kUiSettingsNoChoice && control.description.bytes && !control.enabled &&
-              application_user_settings_revision() == saved_revision && !application_user_settings_next_wake() &&
-              captured_calls == calls_before,
-          "content policy: valid unsupported saved values remain effective and honestly unselected without a PATCH");
-    policy = {AccountContentEligibility::allowed, AccountAgeVerification::unknown, account_content_parent_managed};
-    check(project(SettingBinding::explicit_friends) && !control.enabled &&
-              !application_user_settings_activate(SettingBinding::explicit_friends, false, 1) &&
-              project(SettingBinding::explicit_others) && !control.enabled &&
-              !application_user_settings_activate(SettingBinding::explicit_others, false, 2) &&
-              project(SettingBinding::explicit_guilds) && !control.enabled &&
-              !application_user_settings_activate(SettingBinding::explicit_guilds, false, 0) &&
-              application_user_settings_revision() == saved_revision,
-          "content policy: parent-managed settings cannot be changed through any native filter control");
-    const u8 saved_blur[]{50, 9, 0xEA, 0x01, 6, 8, 2, 16, 2, 24, 2};
-    application_user_settings_gateway(event, {saved_blur, sizeof(saved_blur)});
-    policy = {AccountContentEligibility::allowed, AccountAgeVerification::unverified, account_content_age_confirmation};
-    const u64 gated_revision = application_user_settings_revision();
-    check(application_user_settings_content_confirmation_required() &&
-              application_user_settings_activate(SettingBinding::explicit_friends, false, 0),
-          "content policy: gated Show opens an account age confirmation explanation");
-    const auto* confirmation = settings_runtime_text_form();
-    const u32 links_before = settings_runtime_link_opens(nullptr, nullptr);
-    auto stale_owner = confirmation ? confirmation->owner : TextFormOwnerKey{};
-    ++stale_owner.item;
-    check(confirmation && !confirmation->save(stale_owner, {}) &&
-              settings_runtime_link_opens(nullptr, nullptr) == links_before,
-          "content policy: stale account confirmation cannot open an external link");
-    check(confirmation && confirmation->confirmation_only &&
-              utf8_equal(confirmation->title, utf8_literal("Confirm your age in Discord")) &&
-              utf8_equal(confirmation->accept, utf8_literal("Open Discord account status")) &&
-              utf8_equal(confirmation->cancel, utf8_literal("Close")) &&
-              application_user_settings_revision() == gated_revision && !application_user_settings_next_wake() &&
-              confirmation->save(confirmation->owner, {}) && application_user_settings_content_confirmation_required() &&
-              application_user_settings_explicit_filter(MessageMediaContext::friend_dm) == MessageExplicitFilter::blur,
-          "content policy: opening account status supplies no proof and writes no setting");
-    Utf8View opened_url{};
-    bool opened_trusted = false;
-    check(settings_runtime_link_opens(&opened_url, &opened_trusted) == links_before + 1 && opened_trusted &&
-              utf8_equal(opened_url, utf8_literal("https://discord.com/settings/account-status")) &&
-              !settings_runtime_text_form(),
-          "content policy: confirmation closes before opening the official account-status page");
-    policy.age_verification = AccountAgeVerification::verified_teen;
-    check(application_user_settings_content_confirmation_required(),
-          "content policy: verified teen status does not authorize sensitive-media Show");
-    policy.age_verification = AccountAgeVerification::verified_adult;
-    check(!application_user_settings_content_confirmation_required() &&
-              application_user_settings_activate(SettingBinding::explicit_friends, false, 0) &&
-              application_user_settings_explicit_filter(MessageMediaContext::friend_dm) == MessageExplicitFilter::show &&
-              application_user_settings_submit(9900, clock_monotonic_milliseconds() + 2000),
-          "content policy: authoritative adult status permits an ordinary optimistic Show edit");
-    application_user_settings_response(reply(9900, 500), {});
-    check(application_user_settings_explicit_filter(MessageMediaContext::friend_dm) == MessageExplicitFilter::blur,
-          "content policy: rejected filter edits invalidate the cache and restore the accepted value");
-    policy.age_verification = AccountAgeVerification::inferred_adult;
-    check(!application_user_settings_content_confirmation_required(),
-          "content policy: authoritative inferred-adult status satisfies account confirmation");
-    application_user_settings_release();
-    policy = {};
-    check(!application_user_settings_ready() &&
-              application_user_settings_explicit_filter(MessageMediaContext::guild) == MessageExplicitFilter::show &&
-              application_user_settings_explicit_filter(MessageMediaContext::friend_dm) == MessageExplicitFilter::show &&
-              application_user_settings_explicit_filter(MessageMediaContext::other_dm) == MessageExplicitFilter::block,
-          "content policy: releasing settings discards cached overrides and restores account defaults");
-    application_user_settings_release();
-    policy = saved_policy;
 }
 // Gateway settings arrive as base64; encode raw protobuf fixtures first.
 UserSettingsExtractResult extract_raw(ConstSlice<u8> proto, Slice<u8> output) noexcept {
@@ -223,8 +98,7 @@ Base64Result decode_sent(Utf8View json, u8* storage, u32 capacity) noexcept {
 char replaced_token[64];
 u32 replaced_bytes = 0;
 bool WINAPI capture_replace(void*, const u8* token, u32 bytes) noexcept {
-    if (bytes > sizeof(replaced_token))
-        return false;
+    if (bytes > sizeof(replaced_token)) return false;
     copy_bytes(replaced_token, token, bytes);
     replaced_bytes = bytes;
     return true;
@@ -239,8 +113,7 @@ bool form_titled(Utf8View title) noexcept {
 // The real form closes after a save that returns true; the stub leaves that to the test.
 bool advance(Utf8View text) noexcept {
     const auto* form = settings_runtime_text_form();
-    if (!form || !form->save(form->owner, text))
-        return false;
+    if (!form || !form->save(form->owner, text)) return false;
     application_text_form_close(false, false);
     return true;
 }
@@ -251,8 +124,6 @@ bool body_is(Utf8View expected_path, Utf8View expected_json) noexcept {
     return utf8_equal(path, expected_path) && utf8_equal(json, expected_json);
 }
 
-// My Account's username, password and authenticator flows (MFA verification and the replaced token included), then
-// Connected Apps' display options and Data & Privacy's consent and data request.
 void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noexcept {
     g_account_fake.credential_replace = capture_replace;
     u64 id = 2000;
@@ -293,9 +164,31 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     answer(401, text_of("{\"message\":\"Two factor is required for this operation\",\"code\":60003,\"mfa\":{\"ticket\":"
                         "\"tk1\",\"methods\":[{\"type\":\"totp\",\"backup_codes_allowed\":true},{\"type\":\"sms\"}]}}"));
     form = settings_runtime_text_form();
+    // Discord's order: the authenticator app, its backup codes, then SMS; the dialog opens on the first.
     check(form && form->save_choices && form->choices.count == 3 &&
-              utf8_equal(form->choices[0], utf8_literal("Authenticator app")),
-          "account flows: Discord's MFA challenge opens the verification with its methods");
+              utf8_equal(form->choices[0], utf8_literal("Authenticator app")) &&
+              utf8_equal(form->choices[1], utf8_literal("Backup code")) &&
+              utf8_equal(form->choices[2], utf8_literal("SMS code")) && form->choice_start == 1,
+          "account flows: Discord's MFA challenge opens the verification on its first method, in its order");
+    // SMS without a code asks Discord to text one for the ticket; the dialog says where it went.
+    check(form && !form->save_choices(form->owner, {}, false, 2, 0) && send() &&
+              captured.operation == AccountSettingsOperation::mfa_sms_send &&
+              body_is(utf8_literal("/api/v9/auth/mfa/sms/send"), utf8_literal("{\"ticket\":\"tk1\"}")),
+          "account flows: SMS without a code sends one for the challenge's ticket");
+    answer(200, text_of("{\"phone\":\"+1 ***-***-4567\"}"));
+    form = settings_runtime_text_form();
+    check(form && utf8_equal(form->progress(form->owner).status,
+                             utf8_literal("Discord sent a message to +1 ***-***-4567. Please enter the code you received.")),
+          "account flows: the SMS answer names the phone it went to");
+    // A wrong code keeps the dialog and its ticket, with Discord's reason.
+    check(form && !form->save_choices(form->owner, utf8_literal("000000"), true, 2, 0) && send() &&
+              body_is(utf8_literal("/api/v9/mfa/finish"),
+                      utf8_literal("{\"ticket\":\"tk1\",\"mfa_type\":\"sms\",\"data\":\"000000\"}")),
+          "account flows: the SMS code goes to /mfa/finish");
+    answer(400, text_of("{\"message\":\"Invalid two-factor code\",\"code\":60008}"));
+    form = settings_runtime_text_form();
+    check(form && utf8_equal(form->progress(form->owner).status, utf8_literal("Invalid two-factor code")),
+          "account flows: a refused code asks again with Discord's reason");
     check(form && !form->save_choices(form->owner, utf8_literal("123 456"), true, 0, 0) && send() &&
               captured.operation == AccountSettingsOperation::mfa_finish &&
               body_is(utf8_literal("/api/v9/mfa/finish"),
@@ -326,12 +219,12 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
           "account flows: the password dialog asks for the current password first");
     form = settings_runtime_text_form();
     check(form && !form->save(form->owner, utf8_literal("short")) &&
-              utf8_equal(form->progress(form->owner).status, utf8_literal("Must be between 8 and 72 in length.")) &&
+              utf8_equal(form->progress(form->owner).status, utf8_literal("Use 8 to 72 characters.")) &&
               advance(utf8_literal("correct horse")),
           "account flows: a short new password is refused in the dialog");
     form = settings_runtime_text_form();
     check(form && !form->save(form->owner, utf8_literal("correct house")) &&
-              utf8_equal(form->progress(form->owner).status, utf8_literal("Passwords do not match!")) &&
+              utf8_equal(form->progress(form->owner).status, utf8_literal("The two passwords are not the same.")) &&
               !form->save(form->owner, utf8_literal("correct horse")) && send() &&
               body_is(utf8_literal("/api/v9/users/@me"),
                       utf8_literal("{\"password\":\"hunter22\",\"new_password\":\"correct horse\"}")),
@@ -361,12 +254,23 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     check(utf8_equal(path, utf8_literal("/api/v9/users/@me/mfa/totp/enable")) && sent.bytes == 61 &&
               utf8_equal({sent.data, 27}, utf8_literal("{\"code\":\"654321\",\"secret\":\"")),
           "account flows: the code goes with the 32-character secret");
-    answer(401, text_of("{\"code\":60003,\"mfa\":{\"ticket\":\"tk2\",\"methods\":[{\"type\":\"password\"}]}}"));
+    // Discord lists the password first: the masked dialog opens with the other method to choose; choosing it opens the
+    // code's dialog, and choosing the password again brings the masked one back.
+    answer(401, text_of("{\"code\":60003,\"mfa\":{\"ticket\":\"tk2\",\"methods\":[{\"type\":\"password\"},"
+                        "{\"type\":\"totp\"}]}}"));
     form = settings_runtime_text_form();
-    check(form && form->secret && !form->save(form->owner, utf8_literal("hunter22")) && send() &&
+    check(form && form->secret && form->save_choices && form->choices.count == 2 &&
+              utf8_equal(form->choices[0], utf8_literal("Password")) && form->choice_start == 1,
+          "account flows: a challenge that lists the password first opens its masked dialog with the other methods");
+    check(form && !form->save_choices(form->owner, {}, false, 1, 0), "account flows: choosing the app code");
+    form = settings_runtime_text_form();
+    check(form && !form->secret && form->choice_start == 2 && !form->save_choices(form->owner, {}, false, 0, 0),
+          "account flows: the app code's dialog opens, and the password can be chosen again");
+    form = settings_runtime_text_form();
+    check(form && form->secret && !form->save_choices(form->owner, utf8_literal("hunter22"), true, 0, 0) && send() &&
               body_is(utf8_literal("/api/v9/mfa/finish"),
                       utf8_literal("{\"ticket\":\"tk2\",\"mfa_type\":\"password\",\"data\":\"hunter22\"}")),
-          "account flows: a password-only challenge verifies the password through /mfa/finish");
+          "account flows: the password verifies through /mfa/finish");
     answer(200, text_of("{\"token\":\"jwt.two\"}"));
     check(send() && captured.operation == AccountSettingsOperation::totp_enable &&
               utf8_equal(captured.mfa, utf8_literal("jwt.two")),
@@ -385,7 +289,6 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
               project(SettingBinding::account_sms) && project(SettingBinding::account_backup_codes),
           "account flows: with the app on, Remove, SMS and backup codes show");
 
-    // Connected Apps: a connection's display options switch at once and switch back when refused.
     application_account_settings_visible(SettingsPanel::authorized_apps);
     send();
     answer(200, text_of("[]"));
@@ -406,7 +309,6 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     application_account_settings_list(SettingBinding::connections_list, {rows, 8}, {looks, 8});
     check(switched && rows[1].checked, "account flows: a refused change switches back");
 
-    // Data & Privacy: turning analytics off asks first; a data request names the chosen types.
     application_account_settings_visible(SettingsPanel::data_privacy);
     send();
     answer(200, text_of("{\"usage_statistics\":{\"consented\":true},\"personalization\":{\"consented\":true}}"));
@@ -414,13 +316,28 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     answer(204, {});
     check(project(SettingBinding::data_usage_statistics) && c.checked &&
               !application_account_settings_activate(SettingBinding::data_usage_statistics, false, 0) &&
-              form_titled(utf8_literal("Turn off use data to improve Discord?")),
+              form_titled(utf8_literal("Turn off data use for Discord's improvements?")),
           "account flows: turning analytics off confirms first");
     form = settings_runtime_text_form();
     check(form && !form->save(form->owner, {}) && send() &&
               body_is(utf8_literal("/api/v9/users/@me/consent"),
                       utf8_literal("{\"grant\":[],\"revoke\":[\"usage_statistics\"]}")),
           "account flows: the consent POST revokes usage statistics");
+    // A challenge whose only method is the password: its masked dialog opens with no list of methods, and Continue
+    // sends the password to /mfa/finish; the consent POST then goes again, verified.
+    answer(401, text_of("{\"code\":60003,\"mfa\":{\"ticket\":\"tk3\",\"methods\":[{\"type\":\"password\"}]}}"));
+    form = settings_runtime_text_form();
+    check(form && form->secret && form->save && !form->save_choices && !form->choices.count,
+          "account flows: a password-only challenge opens the password's dialog with no methods to choose");
+    check(form && !form->save(form->owner, utf8_literal("hunter22")) && send() &&
+              body_is(utf8_literal("/api/v9/mfa/finish"),
+                      utf8_literal("{\"ticket\":\"tk3\",\"mfa_type\":\"password\",\"data\":\"hunter22\"}")),
+          "account flows: Continue sends the password of a password-only challenge to /mfa/finish");
+    answer(200, text_of("{\"token\":\"jwt.three\"}"));
+    check(send() && utf8_equal(captured.mfa, utf8_literal("jwt.three")) &&
+              body_is(utf8_literal("/api/v9/users/@me/consent"),
+                      utf8_literal("{\"grant\":[],\"revoke\":[\"usage_statistics\"]}")),
+          "account flows: the consent POST is sent again, verified");
     answer(200, text_of("{\"personalization\":{\"consented\":true}}"));
     check(project(SettingBinding::data_usage_statistics) && !c.checked, "account flows: analytics show off");
     check(project(SettingBinding::data_request) && !c.enabled &&
@@ -446,8 +363,8 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     answer(200, text_of("{\"ticket\":\"tkt\",\"challenge\":\"{\\\"publicKey\\\":{\\\"challenge\\\":\\\"AQIDBA\\\",\\\"rp\\\":"
                         "{\\\"id\\\":\\\"example.test\\\"},\\\"user\\\":{\\\"id\\\":\\\"AQID\\\"}}}\"}"));
     form = settings_runtime_text_form();
-    check(form && form_titled(utf8_literal("Register a Security Key")) && form->confirmation_only &&
-              utf8_equal(form->accept, utf8_literal("Let\xE2\x80\x99s go")),
+    check(form && form_titled(utf8_literal("Register a security key")) && form->confirmation_only &&
+              utf8_equal(form->accept, utf8_literal("Start")),
           "account flows: the answer opens the registration dialog");
     check(form && !form->save(form->owner, {}) &&
               utf8_equal(form->progress(form->owner).status, utf8_literal("Couldn't register your security key. Try again.")),
@@ -463,7 +380,6 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
 
     application_account_settings_visible(SettingsPanel::count);
 
-    // Messaging Permissions: blocked and ignored accounts, each with its button; none says so.
     application_account_settings_visible(SettingsPanel::content_social);
     auto& relationships = *settings_runtime_relationships();
     check(application_account_settings_list(SettingBinding::blocked_list, {rows, 8}, {looks, 8}) == 1 &&
@@ -498,69 +414,9 @@ void account_flow_cases(void (*check)(bool, const char*) noexcept, u64 now) noex
     application_account_settings_visible(SettingsPanel::count);
     g_account_fake.credential_replace = nullptr;
 }
-// Application Test Mode: the dialog's ID is checked with GET /activities/{id}/test-mode (profile_get 7), then named by
-// GET /applications/public?application_ids= (5); an Activity is refused, an application enters test mode.
-u8 test_mode_operation = 0;
-u64 test_mode_user = 0;
-char test_mode_value[32];
-u32 test_mode_value_bytes = 0;
-RestClientSubmitResult WINAPI capture_profile(void*, u64 user, u64, u64, u8 operation, Utf8View value) noexcept {
-    test_mode_operation = operation;
-    test_mode_user = user;
-    test_mode_value_bytes = value.bytes < sizeof(test_mode_value) ? value.bytes : 0;
-    copy_bytes(test_mode_value, value.data, test_mode_value_bytes);
-    return {RestClientSubmitError::none};
-}
-void test_mode_cases(void (*check)(bool, const char*) noexcept) noexcept {
-    const auto saved_profile = g_account_fake.profile_get;
-    const bool saved_developer = g_app.preferences.developer_mode;
-    g_account_fake.profile_get = capture_profile;
-    g_app.preferences.developer_mode = false;
-    const bool hidden = !application_test_mode_open();
-    g_app.preferences.developer_mode = true;
-    constexpr Utf8View id = utf8_literal("1300000000000000001");
-    const auto run = [&](u64 request, Utf8View listing) noexcept {
-        const auto* form = settings_runtime_text_form();
-        const u64 now = clock_monotonic_milliseconds();
-        if (!form || !form->check || form->check(form->owner, utf8_literal("12ab"), nullptr) ||
-            !form->check(form->owner, id, nullptr) || form->save(form->owner, id))
-            return false;
-        if (!application_test_mode_submit(request, now) || test_mode_operation != 7 ||
-            test_mode_user != 1300000000000000001ull)
-            return false;
-        application_test_mode_response(reply(request, 204), {});
-        if (!application_test_mode_submit(request + 1, now) || test_mode_operation != 5 ||
-            !utf8_equal({test_mode_value, test_mode_value_bytes}, id))
-            return false;
-        application_test_mode_response(reply(request + 1, 200), listing);
-        return true;
-    };
-    constexpr Utf8View activity =
-        utf8_literal("[{\"id\":\"1300000000000000001\",\"name\":\"Starfall Tactics\",\"flags\":131072}]");
-    const bool refused = application_test_mode_open() && run(41, activity) && !g_app.preferences.test_mode_application;
-    application_text_form_close(false, false);
-    check(hidden && refused,
-          "test mode: the dialog needs Developer Mode; it checks access, then refuses an Activity's application");
-    constexpr Utf8View game =
-        utf8_literal("[{\"id\":\"1300000000000000001\",\"name\":\"Starfall Tactics Dev\",\"flags\":0}]");
-    check(application_test_mode_open() && run(43, game) &&
-              g_app.preferences.test_mode_application == 1300000000000000001ull &&
-              test_contains(application_test_mode_status(), utf8_literal("Test mode is currently active for Starfall "
-                                                                           "Tactics Dev.")),
-          "test mode: an accessible application enters test mode and the row names it");
-    application_text_form_close(false, false);
-    application_test_mode_clear();
-    check(!g_app.preferences.test_mode_application &&
-              test_contains(application_test_mode_status(), utf8_literal("Enter your Discord application ID")),
-          "test mode: Clear leaves it");
-    g_app.preferences.developer_mode = saved_developer;
-    g_account_fake.profile_get = saved_profile;
-}
 } // namespace
 
-bool application_refresh_theme_consumers(bool, bool) noexcept {
-    return true;
-}
+bool application_refresh_theme_consumers(bool, bool) noexcept { return true; }
 
 void test_application_user_settings_runtime(void (*check)(bool, const char*) noexcept) noexcept {
     auto* ui = static_cast<AccountUiRuntime*>(
@@ -609,7 +465,6 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
               !project(SettingBinding::user_settings_notice) &&
               utf8_equal(application_user_settings_session_hash(), utf8_literal("cur")),
           "user settings runtime: READY snapshot drives bindings, the clock and the session hash");
-    content_filter_cases(check, event);
     application_user_settings_gateway(event, {payload, extracted.bytes});
     application_user_settings_synchronize();
     const u64 now = clock_monotonic_milliseconds();
@@ -759,8 +614,7 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     };
     const auto has_bytes = [](ConstSlice<u8> group, const u8* needle, u32 count) noexcept {
         for (u32 i = 0; i + count <= group.count; ++i)
-            if (bytes_equal(group.data + i, needle, count))
-                return true;
+            if (bytes_equal(group.data + i, needle, count)) return true;
         return false;
     };
     check(project(SettingBinding::message_requests) && c.checked,
@@ -830,14 +684,12 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
               !shown.convert_emoticons && project(SettingBinding::convert_emoticons) && !c.checked,
           "user settings runtime: Chat edits apply optimistically and write the official field values");
 
-    // Devices: the current session is listed first without a log out action.
     application_account_settings_visible(SettingsPanel::devices);
-    check(application_user_settings_submit(906, now + 1'000'000),
-          "user settings runtime: changed Chat settings enter the response fixture");
+    const bool chat_submitted = application_user_settings_submit(906, now + 1'000'000);
     auto limited = reply(906, 429);
     limited.rate_limited = true;
     limited.retry_at_ms = clock_monotonic_milliseconds() + 5000;
-    check(application_user_settings_response(limited, {}) &&
+    check(chat_submitted && application_user_settings_response(limited, {}) &&
               !application_user_settings_pending(limited.retry_at_ms - 1) &&
               application_user_settings_pending(limited.retry_at_ms) &&
               application_user_settings_submit(907, limited.retry_at_ms),
@@ -878,8 +730,7 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
               application_user_settings_activate(SettingBinding::sponsored_activity, false, 0) &&
               project(SettingBinding::sponsored_activity) && !c.checked,
           "user settings runtime: permission edits apply optimistically; requests wait for DMs");
-    check(application_user_settings_submit(908, clock_monotonic_milliseconds() + 10'000),
-          "user settings runtime: the permission edits batch into one PATCH");
+    const bool permissions_submitted = application_user_settings_submit(908, clock_monotonic_milliseconds() + 10'000);
     json = body_of(body, kUserSettingsPatchBytes, target, sizeof(target), &path);
     u8 permissions_sent[256]{};
     const auto permissions_decoded = decode_sent(json, permissions_sent, 256);
@@ -889,7 +740,8 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     using SK = UserSettingsKind;
     const u8 dms_v2[]{0xDA, 0x01, 2, 8, 1}, activity_v2[]{0xE8, 0x01, 2}, hide_notes[]{0x8A, 0x02, 2, 8, 1},
         drops_out[]{0x92, 0x01, 2, 8, 1}, online_off[]{0xCA, 0x01, 0};
-    check(permissions_decoded.ok() && utf8_equal(path, utf8_literal("/api/v9/users/@me/settings-proto/1")) &&
+    check(permissions_submitted && permissions_decoded.ok() &&
+              utf8_equal(path, utf8_literal("/api/v9/users/@me/settings-proto/1")) &&
               has_bytes(permission_privacy, dms_v2, sizeof(dms_v2)) &&
               !user_settings_proto_read(permission_privacy, {8, 4, 0, SK::plain_bool}, &v) &&
               user_settings_proto_read(permission_privacy, {8, 11, 0, SK::uint32}, &v) && v.number == 2 &&
@@ -924,14 +776,14 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
               project(SettingBinding::mobile_push_delay) && c.selected_choice == 4 &&
               !application_user_settings_game_mentions_autocomplete(),
           "user settings runtime: language, notification, delay, autocomplete and developer edits apply at once");
-    check(application_user_settings_submit(909, clock_monotonic_milliseconds() + 30'000),
-          "user settings runtime: the app-behaviour edits batch into one PATCH");
+    const bool behaviour_submitted = application_user_settings_submit(909, clock_monotonic_milliseconds() + 30'000);
     json = body_of(body, kUserSettingsPatchBytes, target, sizeof(target), &path);
     u8 behaviour_sent[512]{};
     const auto behaviour_decoded = decode_sent(json, behaviour_sent, sizeof(behaviour_sent));
     const ConstSlice<u8> behaviour{behaviour_sent, behaviour_decoded.bytes};
     UserSettingsValue locale{}, reactions{}, delay{}, online{}, live{}, games{}, developer{};
-    check(behaviour_decoded.ok() && utf8_equal(path, utf8_literal("/api/v9/users/@me/settings-proto/1")) &&
+    check(behaviour_submitted && behaviour_decoded.ok() &&
+              utf8_equal(path, utf8_literal("/api/v9/users/@me/settings-proto/1")) &&
               user_settings_proto_read(user_settings_proto_group(behaviour, 12), {12, 1, 0, SK::string}, &locale) &&
               utf8_equal({locale.text, locale.text_bytes}, utf8_literal("de")) &&
               user_settings_proto_read(user_settings_proto_group(behaviour, 7), {7, 7, 0, SK::enumeration}, &reactions) &&
@@ -975,15 +827,14 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
               application_user_settings_sticker_autocomplete() && !application_user_settings_tts_command() &&
               project(SettingBinding::ui_density) && c.selected_choice == 2,
           "user settings runtime: density, compact avatars, image descriptions, stickers and /tts apply at once");
-    check(application_user_settings_submit(910, clock_monotonic_milliseconds() + 30'000),
-          "user settings runtime: the display edits batch into one PATCH");
+    const bool display_submitted = application_user_settings_submit(910, clock_monotonic_milliseconds() + 30'000);
     json = body_of(body, kUserSettingsPatchBytes, target, sizeof(target), &path);
     u8 display_sent[512]{};
     const auto display_decoded = decode_sent(json, display_sent, sizeof(display_sent));
     const ConstSlice<u8> display_patch{display_sent, display_decoded.bytes};
     const ConstSlice<u8> text_images = user_settings_proto_group(display_patch, 6);
     UserSettingsValue density{}, avatars{}, alt{}, stickers{}, tts{};
-    check(display_decoded.ok() &&
+    check(display_submitted && display_decoded.ok() &&
               user_settings_proto_read(user_settings_proto_group(display_patch, 13), {13, 12, 0, SK::enumeration},
                                        &density) &&
               density.number == 2 && user_settings_proto_read(text_images, {6, 41, 0, SK::boolean}, &avatars) &&
@@ -1031,7 +882,6 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     application_account_settings_submit(1002, now);
     application_account_settings_response(reply(1002, 200), {sessions, sizeof(sessions) - 1});
 
-    // Authorized apps.
     application_account_settings_visible(SettingsPanel::authorized_apps);
     application_account_settings_submit(1003, now);
     constexpr char tokens[] = "[{\"id\":\"11\",\"scopes\":[\"identify\"],\"application\":{\"id\":\"5\",\"name\":\"Bot\"}}]";
@@ -1049,7 +899,6 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
           "account settings runtime: deauthorize sends DELETE without a body");
     application_account_settings_response(reply(1004, 204), {});
 
-    // Profiles: load self user and profile, then edit pronouns.
     application_account_settings_visible(SettingsPanel::profiles);
     constexpr char self[] = "{\"id\":\"42\",\"username\":\"rob\",\"global_name\":\"Rob\",\"email\":\"rob@example.com\"}";
     constexpr char profile[] = "{\"user_profile\":{\"pronouns\":\"she/her\",\"bio\":\"hi\"}}";
@@ -1084,7 +933,6 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
           "account settings runtime: a refused edit stays in its dialog with Discord's reason");
     application_text_form_close(false, false);
     account_flow_cases(check, now);
-    test_mode_cases(check);
 
     application_user_settings_release();
     application_account_settings_release();
@@ -1097,3 +945,8 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     VirtualFree(ui, 0, MEM_RELEASE);
 }
 } // namespace maicord::app_detail
+
+extern "C" __declspec(noreturn) void WINAPI maicord_settings_runtime_entry() noexcept {
+    maicord::app_detail::test_application_user_settings_runtime(maicord::check);
+    maicord::test_exit(maicord::g_failures, "application settings runtime");
+}

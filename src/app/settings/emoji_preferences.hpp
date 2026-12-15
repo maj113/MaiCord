@@ -10,6 +10,12 @@ struct ApplicationEmojiUse {
 // Settings sync for the account's ReactionPreferenceStore (favorites plus
 // reaction and composer frecency in settings-proto/2).
 bool application_emoji_preferences_toggle_favorite(ReactionEmojiRef) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether the emoji is among the account's favorites, and the preferences' revision (the emoji sheet shows the
+// favorite button for it and follows a change).
+bool application_emoji_preferences_favorite(ReactionEmojiRef) noexcept;
+u32 application_emoji_preferences_revision() noexcept;
+#endif
 void application_emoji_preferences_track_reaction(ReactionEmojiRef) noexcept;
 // Unique custom and Unicode emoji in outgoing content, scanned before the
 // composer is cleared and recorded once the send was queued.
@@ -25,4 +31,4 @@ void application_emoji_preferences_synchronize() noexcept;
 // emoji_preferences_visit_frecency; empty when not loaded for this account.
 ConstSlice<u8> application_emoji_preferences_sticker_frecency() noexcept;
 void application_emoji_preferences_release() noexcept;
-} // namespace maicord::app_detail
+}

@@ -15,4 +15,4 @@ UiScrollBinding application_theme_editor_scroll_binding() noexcept;
 bool application_theme_editor_publish_foreground() noexcept;
 bool application_theme_editor_input(UiInputKind, u32 code, bool repeated) noexcept;
 bool application_theme_editor_window_event(const WindowEvent&) noexcept;
-} // namespace maicord::app_detail
+}

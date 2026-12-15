@@ -19,13 +19,20 @@ bool refused(Utf8View input, const ClientThemeDocument& defaults) noexcept {
     const auto result = parse(input, defaults, &output);
     return !result.ok() && bytes_equal(&output, &before, sizeof(output));
 }
+Utf8View closed_document(Utf8View head, const char* member) noexcept {
+    static char text[256];
+    copy_bytes(text, head.data, head.bytes);
+    const u32 length = c_string_length(member);
+    copy_bytes(text + head.bytes, member, length);
+    text[head.bytes + length] = '}';
+    text[head.bytes + length + 1] = '}';
+    return Utf8View{text, head.bytes + length + 2};
+}
 bool same_color(const Color& a, u32 rgb) noexcept {
     const Color b = color_from_rgb24(rgb);
     const auto near = [](float x, float y) noexcept { return x - y < .002f && y - x < .002f; };
     return near(a.red, b.red) && near(a.green, b.green) && near(a.blue, b.blue);
 }
-// A theme that changes with the time of day (ClientThemeVariants): the phase schedule, the document's variants, the
-// look at a time and month, and the effects' appearance following its base.
 void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, const char*) noexcept) noexcept {
     const auto at = [](u32 hour, u32 minute = 0) noexcept { return client_theme_phase_at(hour * 60 + minute); };
     const auto is = [](ClientThemePhaseMix mix, u32 from, u32 to, float amount) noexcept {
@@ -39,7 +46,6 @@ void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, cons
               is(at(21), theme_phase_dusk, theme_phase_night, .5f) && at(22, 59).amount > .99f &&
               is(client_theme_phase_at(1440 + 180), theme_phase_night, theme_phase_dawn, .5f),
           "theme variants: phases hold around 00, 06, 12 and 18 and blend on a smoothstep, halfway at 03, 09, 15 and 21");
-    // Night and day; dawn and dusk are the root look. March gives the night its own accent.
     const auto source = utf8_literal(
         "{\"version\":\"2.0\",\"name\":\"Phases\",\"base\":\"dark\",\"palette\":{\"sun\":\"#ffcc00\"},"
         "\"colors\":{\"base_low\":\"#202020\"},\"variants\":{"
@@ -73,14 +79,7 @@ void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, cons
               exported[plain_bytes - 2] == '}' && exported[plain_bytes - 3] == '}',
           "theme variants: a document without them inherits none and writes as it always did");
     const auto variant = [](const char* phase) noexcept {
-        static char text[256];
-        constexpr auto head = utf8_literal("{\"version\":\"2.0\",\"variants\":{");
-        copy_bytes(text, head.data, head.bytes);
-        const u32 length = c_string_length(phase);
-        copy_bytes(text + head.bytes, phase, length);
-        text[head.bytes + length] = '}';
-        text[head.bytes + length + 1] = '}';
-        return Utf8View{text, head.bytes + length + 2};
+        return closed_document(utf8_literal("{\"version\":\"2.0\",\"variants\":{"), phase);
     };
     check(refused(variant("\"night\":{\"base\":\"sepia\"}"), defaults) &&
               refused(variant("\"night\":{\"colors\":[]}"), defaults) && refused(variant("\"night\":[]"), defaults) &&
@@ -148,8 +147,6 @@ void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, cons
     check(before_flip && halfway_dark > .45f && halfway_dark < .55f && day && values[effect_ambient_dark] == 1,
           "theme variants: the base flip glides the effects' dark from 1 to 0 under a dark Windows; reduced motion snaps");
 
-    // A theme following its effect's knobs (background.follow) reads and writes them; while the effect draws, a held
-    // month or phase replaces the clock's, and the knobs' automatic options (or the effect not drawing, -1) keep it.
     const auto linked_source = utf8_literal(
         "{\"version\":\"2.0\",\"name\":\"Linked\",\"background\":{\"effect\":\"silk-waves\",\"follow\":{\"month\":"
         "\"month\",\"phase\":\"sky\",\"phases\":[\"auto\",\"auto\",\"day\",\"night\"]}},\"variants\":{"
@@ -169,14 +166,8 @@ void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, cons
               client_theme_document_equal(linked, linked_again),
           "theme follow: the effect's month and phase knobs and the phase each option holds read and write back equal");
     const auto linked_with = [](const char* follow_member) noexcept {
-        static char text[256];
-        constexpr auto head = utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"silk-waves\",\"follow\":");
-        copy_bytes(text, head.data, head.bytes);
-        const u32 length = c_string_length(follow_member);
-        copy_bytes(text + head.bytes, follow_member, length);
-        text[head.bytes + length] = '}';
-        text[head.bytes + length + 1] = '}';
-        return Utf8View{text, head.bytes + length + 2};
+        return closed_document(
+            utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"silk-waves\",\"follow\":"), follow_member);
     };
     check(refused(linked_with("{\"phases\":[\"noon\"]}"), defaults) && refused(linked_with("{\"month\":3}"), defaults) &&
               refused(linked_with("{\"month\":\"\"}"), defaults) && refused(linked_with("[]"), defaults) &&
@@ -218,14 +209,12 @@ void test_variants(const ClientThemeDocument& defaults, void (*check)(bool, cons
 void test_theme_file(void (*check)(bool, const char*) noexcept) noexcept {
     wchar_t path[600];
     const DWORD length = GetEnvironmentVariableW(L"MAICORD_THEME_CHECK_FILE", path, 600);
-    if (!length || length >= 600)
-        return;
+    if (!length || length >= 600) return;
     static char text[kClientThemeDocumentMaximumBytes];
     DWORD bytes = 0;
     const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     const bool read = file != INVALID_HANDLE_VALUE && ReadFile(file, text, sizeof(text), &bytes, nullptr);
-    if (file != INVALID_HANDLE_VALUE)
-        CloseHandle(file);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
     ClientThemeDocument document{}, stored{};
     const auto result = parse({text, bytes}, client_theme_document_defaults(), &document);
     u32 canonical = 0;
@@ -238,7 +227,6 @@ void test_theme_file(void (*check)(bool, const char*) noexcept) noexcept {
               client_theme_document_equal(document, stored),
           "theme file: reads whole, and its canonical form fits and reads back equal");
     bool ok = result.ok() && client_theme_document_scheduled(document);
-    // Every quarter hour on the 1st, 12th, 20th and 31st: the phases, their mixes and the turn toward next month.
     constexpr u32 kDays[]{1, 12, 20, 31};
     for (u32 month = 1; ok && month <= 12; ++month)
         for (const u32 day : kDays)
@@ -300,48 +288,52 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
     check(
         future.ok() && future.unsupported_fields == 5 && client_theme_document_equal(output, defaults),
         "theme document: valid future tokens are counted and inert while preserving current typed values");
-    check(refused(utf8_literal("{\"version\":\"2.0\",\"future\":{\"value\":[1,]}}"), defaults),
-          "theme document: inert future values still require complete valid JSON");
-    check(refused(utf8_literal("{\"name\":\"Missing\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":2}"), defaults) &&
-              refused(utf8_literal("{\"version\":1,\"colors\":{\"accent\":[0,0,0,1]}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"1\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"version\":\"2.0\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{},\"colors\":{}}"), defaults),
-          "theme document: schema version types (including the retired integer version 1) missing fields and duplicate known roots fail atomically");
-    check(refused(
-              utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,0,1],\"\\u0061ccent\":[1,1,1,1]}}"),
-              defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,1]}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,0,1,1]}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[1.1,0,0,1]}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[false,0,0,1]}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[1e309,0,0,1]}}"), defaults),
-          "theme document: escaped semantic duplicates exact RGBA arity scalar types range and nonfinite "
-          "conversion are rejected");
-    check(
-        refused(utf8_literal("{\"version\":\"2.0\",\"typography\":{\"body_size\":11}}"), defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"typography\":{\"body_face\":\"downloaded\"}}"),
-                    defaults) &&
-            refused(utf8_literal(
-                        "{\"version\":\"2.0\",\"typography\":{\"heading_1_ratio\":1,\"heading_2_ratio\":2}}"),
-                    defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"audio_minimum_width\":300,\"audio_maximum_"
-                                 "width\":200}}"),
-                    defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"control_radius\":1,\"control_radius\":2}}"),
-                    defaults),
-        "theme document: font catalog finite em ranges geometry relationships and repeated metric keys are "
-        "strict");
-    check(refused(utf8_literal(
-                      "{\"version\":\"2.0\",\"metrics\":{\"menu_compact_height\":56,\"menu_row_height\":32}}"),
-                  defaults) &&
-              refused(
-                  utf8_literal(
-                      "{\"version\":\"2.0\",\"metrics\":{\"form_field_padding\":24,\"form_single_height\":40}}"),
-                  defaults),
-          "theme document: individually bounded component sizes must also satisfy full geometry "
-          "relationships");
+    // Each refusal leaves the output untouched: bad JSON even in inert members, schema version types (including the
+    // retired integer version 1), missing fields, duplicate roots and members, RGBA arity, scalar types, ranges and
+    // nonfinite conversion, the font catalog, finite em ranges, geometry relationships, names and trailing bytes,
+    // raw invalid UTF-8, duplicate knobs, off-table universal values, malformed knob values and palettes out of
+    // their bounded native domains.
+    constexpr Utf8View refusals[]{
+        utf8_literal("{\"version\":\"2.0\",\"future\":{\"value\":[1,]}}"),
+        utf8_literal("{\"name\":\"Missing\"}"),
+        utf8_literal("{\"version\":2}"),
+        utf8_literal("{\"version\":1,\"colors\":{\"accent\":[0,0,0,1]}}"),
+        utf8_literal("{\"version\":\"1\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"version\":\"2.0\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{},\"colors\":{}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,0,1],\"\\u0061ccent\":[1,1,1,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[0,0,0,1,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[1.1,0,0,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[false,0,0,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"colors\":{\"accent\":[1e309,0,0,1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"typography\":{\"body_size\":11}}"),
+        utf8_literal("{\"version\":\"2.0\",\"typography\":{\"body_face\":\"downloaded\"}}"),
+        utf8_literal("{\"version\":\"2.0\",\"typography\":{\"heading_1_ratio\":1,\"heading_2_ratio\":2}}"),
+        utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"audio_minimum_width\":300,\"audio_maximum_width\":200}}"),
+        utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"control_radius\":1,\"control_radius\":2}}"),
+        utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"menu_compact_height\":56,\"menu_row_height\":32}}"),
+        utf8_literal("{\"version\":\"2.0\",\"metrics\":{\"form_field_padding\":24,\"form_single_height\":40}}"),
+        utf8_literal("{\"version\":\"2.0\",\"name\":\"Bad\\nName\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"name\":\"\\u0000\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"name\":\"\\ud800\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"name\":\"\"}"),
+        utf8_literal("{\"version\":\"2.0\"} trailing"),
+        utf8_literal("{\"version\":\"2.0\",\"name\":\"\xc0\xaf\"}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"rain\",\"knobs\":{\"a\":1,\"a\":2}}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"universal\":{\"fps\":29}}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"universal\":{\"speed\":4}}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"knobs\":{\"c\":\"#12\"}}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"knobs\":[1]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":3}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"speed\":101}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[16777216]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[1,2,3,4,5,6]}}"),
+        utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[],\"angle_degrees\":1}}")};
+    bool all_refused = true;
+    for (const Utf8View input : refusals) all_refused = refused(input, defaults) && all_refused;
+    check(all_refused, "theme document: every malformed, duplicate, out-of-range or inconsistent document fails "
+                       "atomically");
     check(parse(utf8_literal(
                     "{\"version\":\"2.0\",\"typography\":{\"heading_3_ratio\":1.7,"
                     "\"heading_2_ratio\":1.8,\"heading_1_ratio\":2},\"metrics\":{\"menu_row_height\":60,"
@@ -350,15 +342,6 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
               .ok(),
           "theme document: cross-field typography and geometry validation happens after all overrides "
           "independent of order");
-    check(refused(utf8_literal("{\"version\":\"2.0\",\"name\":\"Bad\\nName\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"name\":\"\\u0000\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"name\":\"\\ud800\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"name\":\"\"}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\"} trailing"), defaults),
-          "theme document: empty control invalid Unicode names and incomplete documents preserve output");
-    constexpr auto bad_utf8 = utf8_literal("{\"version\":\"2.0\",\"name\":\"\xc0\xaf\"}");
-    check(refused(bad_utf8, defaults),
-          "theme document: raw invalid UTF8 is rejected before owned name publication");
     check(parse(utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[1122867,4478310],"
                              "\"angle_degrees\":360,\"intensity\":80,\"effect\":\"stars_and_comets\","
                              "\"speed\":20,\"strength\":30,\"density\":40}}"),
@@ -379,7 +362,6 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
                           removed.theme.background.effect == BackgroundEffect::none;
     check(removed_effects, "theme document: a removed effect name falls back to no effect instead of "
                            "rejecting the document");
-    // A package effect: the slug, its knob values and the universal settings, kept through the canonical writer.
     ClientThemeDocument packaged{};
     const bool packaged_ok =
         parse(utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"rain-2\",\"knobs\":{\"cell\":18.5,"
@@ -399,7 +381,6 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
         parse({exported, packaged_bytes}, defaults, &reread).ok() && client_theme_document_equal(packaged, reread);
     check(packaged_ok && packaged_round_trip,
           "theme document: a package effect slug, knob values and universal settings parse and survive a rewrite");
-    // The parser accepts an escaped control character in a knob name. The canonical document escapes it too.
     ClientThemeDocument control{}, control_again{};
     u32 control_bytes = 0;
     check(parse(utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"rain-2\","
@@ -412,21 +393,6 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
               parse({exported, control_bytes}, defaults, &control_again).ok() &&
               client_theme_document_equal(control, control_again),
           "theme document: a knob name with a control character survives a rewrite");
-    check(refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":\"rain\",\"knobs\":{\"a\":1,\"a\":2}}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"universal\":{\"fps\":29}}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"universal\":{\"speed\":4}}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"knobs\":{\"c\":\"#12\"}}}"), defaults) &&
-              refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"knobs\":[1]}}"), defaults),
-          "theme document: duplicate knobs, off-table universal values and malformed knob values are refused");
-    check(
-        refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"effect\":3}}"), defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"speed\":101}}"), defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[16777216]}}"), defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[1,2,3,4,5,6]}}"), defaults) &&
-            refused(utf8_literal("{\"version\":\"2.0\",\"background\":{\"colors\":[],\"angle_degrees\":1}}"),
-                    defaults),
-        "theme document: effects and palettes have exact bounded native domains without script or asset "
-        "inputs");
     u32 bytes{};
     const auto written = client_theme_document_write(output, {exported, sizeof(exported)}, &bytes);
     ClientThemeDocument roundtrip{};
@@ -485,8 +451,7 @@ void test_client_theme_document(void (*check)(bool, const char*) noexcept) noexc
     char long_name[160]{};
     constexpr auto name_prefix = utf8_literal("{\"version\":\"2.0\",\"name\":\"");
     copy_bytes(long_name, name_prefix.data, name_prefix.bytes);
-    for (u32 i = 0; i < kClientThemeNameMaximumBytes + 1; ++i)
-        long_name[name_prefix.bytes + i] = 'x';
+    for (u32 i = 0; i < kClientThemeNameMaximumBytes + 1; ++i) long_name[name_prefix.bytes + i] = 'x';
     long_name[name_prefix.bytes + kClientThemeNameMaximumBytes] = '"';
     long_name[name_prefix.bytes + kClientThemeNameMaximumBytes + 1] = '}';
     check(

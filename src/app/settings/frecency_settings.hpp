@@ -45,11 +45,10 @@ u64 application_frecency_settings_revision() noexcept;
 // The copy: an extracted message (user_settings_proto_group reads its groups); data is null when none is held.
 ConstSlice<u8> application_frecency_settings_message() noexcept;
 void application_frecency_settings_gateway(const GatewayClientEvent&, ConstSlice<u8> payload) noexcept;
-// The primary request lane (chat/messages/history.cpp) and the scheduler.
 bool application_frecency_settings_pending(u64 now_ms) noexcept;
 bool application_frecency_settings_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_frecency_settings_response(const RestClientResponse&, Utf8View body) noexcept;
 u64 application_frecency_settings_next_wake() noexcept;
 void application_frecency_settings_release() noexcept;
 
-} // namespace maicord::app_detail
+}

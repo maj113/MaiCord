@@ -95,6 +95,10 @@ void settings_layer_tick(SettingsLayer*, u64 now_ms) noexcept;
 u64 settings_layer_next_wake(const SettingsLayer&) noexcept;
 bool settings_layer_input(SettingsLayer*, UiInputKind, u32 key, bool repeated) noexcept;
 bool settings_layer_window_event(SettingsLayer*, const WindowEvent&) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The layer's page body or sidebar as a scrolling list (the wheel's binding), for the touch shell's drags.
+UiScrollBinding settings_layer_scroll_binding(SettingsLayer*, bool sidebar) noexcept;
+#endif
 // A point on the scrim around a modal or a dialog (not a full-window layer) of an active scene.
 inline bool settings_layer_backdrop_hit(const UiSettingsScene& scene, float x, float y) noexcept {
     return scene.active && scene.presentation != UiSettingsPresentation::layer && !scene.layout.compact &&
@@ -120,10 +124,9 @@ __declspec(noinline) inline void settings_glide_to(const UiScrollBinding& bindin
 __declspec(noinline) inline void settings_glide_reveal(UiSettingsScene* scene, const UiScrollBinding& body,
                                                        float before) noexcept {
     const float after = scene->content_offset;
-    if (after == before)
-        return;
+    if (after == before) return;
     ui_settings_scene_scroll(scene, false, before - after);
     settings_glide_to(body, after);
 }
 
-} // namespace maicord::app_detail
+}

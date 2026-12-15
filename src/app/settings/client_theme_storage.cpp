@@ -2,7 +2,6 @@
 #include "maicord/os/text.hpp"
 #include "maicord/ui/theme/background_color_math.hpp"
 #include "maicord/core/ascii.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "client_gradient_record.hpp"
 #include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/byte_order.hpp"
@@ -33,10 +32,8 @@ inline ClientThemeStorageResult document_failure(ClientThemeDocumentResult resul
     return {0, result.error_offset, result.unsupported_fields, ClientThemeStorageError::document};
 }
 bool path_valid(ConstSlice<wchar_t> path) noexcept {
-    if (!path.data || !path.count || path.count >= kClientThemeIoMaximumPathUnits - 4)
-        return false;
-    if (path_root(path, kPathRootSlash | kPathRootUnc) == PathRoot::none)
-        return false;
+    if (!path.data || !path.count || path.count >= kClientThemeIoMaximumPathUnits - 4) return false;
+    if (path_root(path, kPathRootSlash | kPathRootUnc) == PathRoot::none) return false;
 #if defined(_WIN32)
     for (u32 i = 0; i < path.count; ++i)
         if (path[i] < 32 || path[i] == L'"' || path[i] == L'<' || path[i] == L'>' || path[i] == L'|' ||
@@ -57,14 +54,12 @@ u64 checksum(const ConstSlice<u8>& record) noexcept {
 }
 bool reserved_zero(ConstSlice<u8> record, u32 start, u32 end) noexcept {
     for (u32 i = start; i < end; ++i)
-        if (record[i])
-            return false;
+        if (record[i]) return false;
     return true;
 }
 ClientThemeStorageResult write_result(FilePersistenceWriteResult result) noexcept {
     switch (result.error) {
-    case FilePersistenceWriteError::none:
-        return {};
+    case FilePersistenceWriteError::none: return {};
     case FilePersistenceWriteError::open:
         return failure(ClientThemeStorageError::open, result.native_error);
     case FilePersistenceWriteError::write:
@@ -91,18 +86,15 @@ ClientThemeStorageResult read_bytes(HANDLE file, const Slice<u8>& buffer, const 
                                     u32* bytes) noexcept {
     FileSnapshot before{};
     u32 native = 0;
-    if (!file_snapshot_read(file, &before, &native))
-        return failure(ClientThemeStorageError::read, native);
+    if (!file_snapshot_read(file, &before, &native)) return failure(ClientThemeStorageError::read, native);
     if (expected &&
         (!file_identity_equal(before.identity, expected->identity) || before.bytes != expected->bytes))
         return failure(ClientThemeStorageError::changed);
-    if (!before.bytes || before.bytes > buffer.count)
-        return failure(ClientThemeStorageError::size);
+    if (!before.bytes || before.bytes > buffer.count) return failure(ClientThemeStorageError::size);
     if (!file_persistence_read_complete(file, {buffer.data, static_cast<u32>(before.bytes)}, &native))
         return failure(ClientThemeStorageError::read, native);
     FileSnapshot after{};
-    if (!file_snapshot_read(file, &after, &native))
-        return failure(ClientThemeStorageError::read, native);
+    if (!file_snapshot_read(file, &after, &native)) return failure(ClientThemeStorageError::read, native);
     if (!file_identity_equal(before.identity, after.identity) || before.bytes != after.bytes)
         return failure(ClientThemeStorageError::changed);
     *bytes = static_cast<u32>(before.bytes);
@@ -113,13 +105,10 @@ ClientThemeStorageResult read_workspace(const wchar_t* path, u32 maximum, const 
                                         Workspace** output, u32* bytes) noexcept {
     ClientThemeStorageResult result{};
     const HANDLE file = open_read(path, &result);
-    if (file == INVALID_HANDLE_VALUE)
-        return result;
+    if (file == INVALID_HANDLE_VALUE) return result;
     auto* workspace = commit_pages<Workspace>();
-    if (workspace)
-        result = read_bytes(file, {workspace->record, maximum}, expected, bytes);
-    else
-        result = failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
+    if (workspace) result = read_bytes(file, {workspace->record, maximum}, expected, bytes);
+    else result = failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
     file_close(file);
     if (workspace && !result.ok()) {
         pages_release(workspace);
@@ -130,8 +119,7 @@ ClientThemeStorageResult read_workspace(const wchar_t* path, u32 maximum, const 
 }
 bool ascii_equal_folded(const wchar_t* a, const wchar_t* b, u32 units) noexcept {
     for (u32 i = 0; i < units; ++i)
-        if (ascii_lower(a[i]) != ascii_lower(b[i]))
-            return false;
+        if (ascii_lower(a[i]) != ascii_lower(b[i])) return false;
     return true;
 }
 // Writes bytes as <directory>\<leaf> atomically, creating the directory.
@@ -146,8 +134,7 @@ ClientThemeStorageResult install_file(const wchar_t* directory, u32 length, cons
     copy_bytes(target + length + 1, leaf, leaf_units * sizeof(wchar_t));
     target[units] = 0;
     u32 native = 0;
-    if (!directory_ensure(directory, &native))
-        return failure(ClientThemeStorageError::directory, native);
+    if (!directory_ensure(directory, &native)) return failure(ClientThemeStorageError::directory, native);
     return write_result(file_persistence_write_atomic(target, units, bytes));
 }
 // A picked file joins the installed themes under its own name; one picked from that directory is already there.
@@ -155,10 +142,8 @@ __forceinline ClientThemeStorageResult install_copy(const wchar_t* directory, co
     const u32 length = wide_length(directory, kClientThemeIoMaximumPathUnits);
     const u32 source_units = wide_length(source, kClientThemeIoMaximumPathUnits);
     u32 start = source_units;
-    while (start && source[start - 1] != L'\\' && source[start - 1] != L'/')
-        --start;
-    if (start == length + 1 && ascii_equal_folded(source, directory, length))
-        return {};
+    while (start && source[start - 1] != L'\\' && source[start - 1] != L'/') --start;
+    if (start == length + 1 && ascii_equal_folded(source, directory, length)) return {};
     wchar_t leaf[kClientThemeCatalogFileUnits + 5];
     u32 leaf_units = source_units - start;
     if (!leaf_units || leaf_units >= kClientThemeCatalogFileUnits)
@@ -184,8 +169,7 @@ ClientThemeStorageResult export_document(const wchar_t* directory, const ClientT
             c == L'>' || c == L'|')
             leaf[i] = L'-';
     }
-    while (units && (leaf[units - 1] == L'.' || leaf[units - 1] == L' '))
-        --units;
+    while (units && (leaf[units - 1] == L'.' || leaf[units - 1] == L' ')) --units;
     if (!units) {
         copy_bytes(leaf, L"Theme", 5 * sizeof(wchar_t));
         units = 5;
@@ -193,8 +177,7 @@ ClientThemeStorageResult export_document(const wchar_t* directory, const ClientT
     copy_bytes(leaf + units, L".json", 5 * sizeof(wchar_t));
     units += 5;
     auto* text = commit_pages<char>(kClientThemeDocumentMaximumBytes);
-    if (!text)
-        return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
+    if (!text) return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
     u32 bytes = 0;
     auto result = client_theme_document_write(document, {text, kClientThemeDocumentMaximumBytes}, &bytes).error ==
                           ClientThemeDocumentError::none
@@ -209,8 +192,7 @@ ClientThemeStorageResult import_file(const wchar_t* path, const FileSnapshot& ex
     Workspace* workspace{};
     u32 bytes = 0;
     auto result = read_workspace(path, kClientThemeImportMaximumBytes, &expected, &workspace, &bytes);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     auto candidate = baseline;
     const auto defaults = client_theme_document_defaults();
     const auto parsed = client_theme_document_parse({reinterpret_cast<const char*>(workspace->record), bytes},
@@ -218,8 +200,7 @@ ClientThemeStorageResult import_file(const wchar_t* path, const FileSnapshot& ex
                                                     &candidate.custom);
     if (parsed.ok() && install_directory)
         result = install_copy(install_directory, path, {workspace->record, bytes});
-    if (!parsed.ok())
-        result = document_failure(parsed);
+    if (!parsed.ok()) result = document_failure(parsed);
     else if (result.ok()) {
         candidate.custom_present = true;
         candidate.custom_active = false;
@@ -237,24 +218,21 @@ bool snapshot_valid(ClientTheme builtin_theme, const BackgroundTheme& gradient,
         (present && !client_theme_document_valid(custom)))
         return false;
     for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i)
-        if (!background_effect_settings_valid(effect_profiles[i]))
-            return false;
+        if (!background_effect_settings_valid(effect_profiles[i])) return false;
     return true;
 }
-} // namespace
+}
 bool client_theme_storage_valid(const ClientThemeStorageSnapshot& value) noexcept {
     return snapshot_valid(value.builtin_theme, value.gradient, value.effect_profiles, value.custom,
                           value.custom_present, value.custom_active);
 }
 BackgroundTheme client_theme_document_swatch(const ClientThemeDocument& document) noexcept {
     const auto& background = document.theme.background;
-    if (background_theme_valid(background) && background.color_count >= 2)
-        return background;
+    if (background_theme_valid(background) && background.color_count >= 2) return background;
     BackgroundTheme swatch = background_theme_defaults();
     swatch.colors[0] = swatch.colors[1] = background_color_pack(document.theme.base_low);
     swatch.colors[2] = 0;
     swatch.color_count = 2;
-    // A flat theme keeps its own effect, if any.
     swatch.effect = background.effect;
     swatch.speed = background.speed;
     swatch.strength = background.strength;
@@ -267,8 +245,7 @@ bool client_theme_storage_capture(ClientThemeStorageSnapshot* output, const Clie
                         present, active))
         return false;
     // The document may be the output's own.
-    if (&output->custom != &document)
-        copy_value(&output->custom, document);
+    if (&output->custom != &document) copy_value(&output->custom, document);
     output->gradient = preferences.gradient;
     output->builtin_theme = preferences.theme;
     output->custom_present = present;
@@ -279,8 +256,7 @@ bool client_theme_storage_capture(ClientThemeStorageSnapshot* output, const Clie
 }
 bool client_theme_storage_apply_theme_fields(const ClientThemeStorageSnapshot& snapshot,
                                              ClientPreferences* output) noexcept {
-    if (!client_theme_storage_valid(snapshot))
-        return false;
+    if (!client_theme_storage_valid(snapshot)) return false;
     output->theme = snapshot.builtin_theme;
     output->gradient = snapshot.gradient;
     for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i)
@@ -293,13 +269,11 @@ ClientThemeStorageResult client_theme_storage_encode(const ClientThemeStorageSna
     // client_theme_io_submit_save validated.
     u32 document_bytes = 0;
     if (snapshot.custom_present) {
-        // Written straight into the record.
         const u32 room = record.count - kClientThemeStorageHeaderBytes;
         const auto written = client_theme_document_write(
             snapshot.custom, {reinterpret_cast<char*>(record.data + kClientThemeStorageHeaderBytes), room},
             &document_bytes);
-        if (!written.ok())
-            return document_failure(written);
+        if (!written.ok()) return document_failure(written);
     }
     const u32 total = kClientThemeStorageHeaderBytes + document_bytes;
     u8 header[kClientThemeStorageHeaderBytes]{};
@@ -319,8 +293,7 @@ ClientThemeStorageResult client_theme_storage_decode(ConstSlice<u8> record, Slic
                                                      ClientThemeStorageSnapshot* output) noexcept {
     // The one caller (load_file) gives the record and scratch of its own workspace and a stack output;
     // read_bytes keeps the record inside kClientThemeStorageMaximumBytes.
-    if (record.count < kClientThemeStorageHeaderBytes)
-        return failure(ClientThemeStorageError::size);
+    if (record.count < kClientThemeStorageHeaderBytes) return failure(ClientThemeStorageError::size);
     if (!bytes_equal(record.data, kMagic, sizeof(kMagic)) ||
         byte_load_le32(record.data + 12) != record.count || (record[16] & ~3u) ||
         !reserved_zero(record, 18, 20) || !reserved_zero(record, 66, 68) ||
@@ -345,25 +318,21 @@ ClientThemeStorageResult client_theme_storage_decode(ConstSlice<u8> record, Slic
         const auto parsed = client_theme_document_parse(
             {reinterpret_cast<const char*>(record.data + kClientThemeStorageHeaderBytes), json_bytes},
             candidate.custom, scratch, &candidate.custom);
-        if (!parsed.ok())
-            return document_failure(parsed);
+        if (!parsed.ok()) return document_failure(parsed);
         result.unsupported_fields = parsed.unsupported_fields;
     }
-    if (!client_theme_storage_valid(candidate))
-        return failure(ClientThemeStorageError::format);
+    if (!client_theme_storage_valid(candidate)) return failure(ClientThemeStorageError::format);
     *output = candidate;
     return result;
 }
 ClientThemeStorageResult client_theme_storage_load_file(const wchar_t* path,
                                                         ClientThemeStorageSnapshot* output) noexcept {
     u32 length = 0;
-    if (!path_length(path, &length))
-        return failure(ClientThemeStorageError::invalid_input);
+    if (!path_length(path, &length)) return failure(ClientThemeStorageError::invalid_input);
     Workspace* workspace{};
     u32 bytes = 0;
     auto result = read_workspace(path, kClientThemeStorageMaximumBytes, nullptr, &workspace, &bytes);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     result = client_theme_storage_decode({workspace->record, bytes},
                                          {workspace->structurals, kClientThemeImportMaximumBytes}, output);
     pages_release(workspace);
@@ -372,19 +341,15 @@ ClientThemeStorageResult client_theme_storage_load_file(const wchar_t* path,
 ClientThemeStorageResult client_theme_storage_save_file(
     const wchar_t* path, const ClientThemeStorageSnapshot& snapshot) noexcept {
     u32 length = 0;
-    if (!path_length(path, &length))
-        return failure(ClientThemeStorageError::invalid_input);
+    if (!path_length(path, &length)) return failure(ClientThemeStorageError::invalid_input);
     auto* record = commit_pages<u8>(kClientThemeStorageMaximumBytes);
-    if (!record)
-        return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
+    if (!record) return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
     u32 bytes = 0;
     auto result = client_theme_storage_encode(snapshot, {record, kClientThemeStorageMaximumBytes}, &bytes);
-    if (result.ok())
-        result = write_result(file_persistence_write_atomic(path, length, {record, bytes}));
+    if (result.ok()) result = write_result(file_persistence_write_atomic(path, length, {record, bytes}));
     pages_release(record);
     return result;
 }
-// Resolve %LOCALAPPDATA%\MaiCord\themes.bin; directory creation only when requested.
 static ClientThemeStorageResult client_theme_storage_user_path(const Slice<wchar_t>& output,
                                                                bool create_directory = false) noexcept {
     // Leaves path_valid()'s four spare units.
@@ -398,13 +363,10 @@ static ClientThemeStorageResult client_theme_storage_user_path(const Slice<wchar
 }
 
 namespace {
-// <directory of storage file>\themes
 bool catalog_directory_beside(const wchar_t* storage, wchar_t* output) noexcept {
     u32 length = 0;
-    if (!path_length(storage, &length))
-        return false;
-    while (length && storage[length - 1] != L'\\' && storage[length - 1] != L'/')
-        --length;
+    if (!path_length(storage, &length)) return false;
+    while (length && storage[length - 1] != L'\\' && storage[length - 1] != L'/') --length;
     static constexpr wchar_t themes[] = L"themes";
     constexpr u32 units = sizeof(themes) / sizeof(wchar_t);
     if (length < 3 || length + units >= kClientThemeIoMaximumPathUnits - kClientThemeCatalogFileUnits)
@@ -416,17 +378,15 @@ bool catalog_directory_beside(const wchar_t* storage, wchar_t* output) noexcept 
 bool wide_less(const wchar_t* a, u32 an, const wchar_t* b, u32 bn) noexcept {
     for (u32 i = 0; i < an && i < bn; ++i) {
         const wchar_t x = ascii_lower(a[i]), y = ascii_lower(b[i]);
-        if (x != y)
-            return x < y;
+        if (x != y) return x < y;
     }
     return an < bn;
 }
-} // namespace
+}
 ClientThemeStorageResult client_theme_catalog_directory(Slice<wchar_t> output) noexcept {
     wchar_t storage[kClientThemeIoMaximumPathUnits];
     auto result = client_theme_storage_user_path({storage, kClientThemeIoMaximumPathUnits});
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     if (!catalog_directory_beside(storage, output.data))
         return failure(ClientThemeStorageError::path, ERROR_BAD_PATHNAME);
     return {};
@@ -434,8 +394,7 @@ ClientThemeStorageResult client_theme_catalog_directory(Slice<wchar_t> output) n
 bool client_theme_catalog_path(const wchar_t* directory, const ClientThemeCatalogEntry& entry,
                                const Slice<wchar_t>& output, u32* units) noexcept {
     u32 length = 0;
-    if (!path_length(directory, &length) || length + 1 + entry.file_units >= output.count)
-        return false;
+    if (!path_length(directory, &length) || length + 1 + entry.file_units >= output.count) return false;
     copy_bytes(output.data, directory, length * sizeof(wchar_t));
     output.data[length] = kPathSeparator;
     copy_bytes(output.data + length + 1, entry.file, entry.file_units * sizeof(wchar_t));
@@ -447,12 +406,10 @@ ClientThemeStorageResult client_theme_catalog_remove(const ClientThemeCatalogEnt
     wchar_t directory[kClientThemeIoMaximumPathUnits], path[kClientThemeIoMaximumPathUnits];
     u32 units = 0;
     auto result = client_theme_catalog_directory({directory, kClientThemeIoMaximumPathUnits});
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     if (!client_theme_catalog_path(directory, entry, {path, kClientThemeIoMaximumPathUnits}, &units))
         return failure(ClientThemeStorageError::path, ERROR_BAD_PATHNAME);
-    if (file_remove(path))
-        return {};
+    if (file_remove(path)) return {};
     const u32 native = thread_last_error();
     return native == ERROR_FILE_NOT_FOUND || native == ERROR_PATH_NOT_FOUND ? ClientThemeStorageResult{}
                                                                             : failure(ClientThemeStorageError::write, native);
@@ -463,8 +420,7 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
         length + 8 + kClientThemeCatalogFileUnits >= kClientThemeIoMaximumPathUnits)
         return failure(ClientThemeStorageError::invalid_input);
     Workspace* const workspace = commit_pages<Workspace>();
-    if (!workspace)
-        return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
+    if (!workspace) return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
     auto& catalog = *output;
     catalog.count = catalog.skipped = 0;
     DirIter scan{};
@@ -482,8 +438,7 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
             bool json = name_length > 5;
             for (u32 i = 0; json && i < 5; ++i)
                 json = (data.name[name_length - 5 + i] | 0x20) == kExtension[i];
-            if (!json || data.kind != FileKind::regular)
-                continue;
+            if (!json || data.kind != FileKind::regular) continue;
             ClientThemeCatalogEntry entry{};
             while (entry.file_units < kClientThemeCatalogFileUnits && data.name[entry.file_units])
                 ++entry.file_units;
@@ -540,8 +495,7 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
         }
         const u32 error = thread_last_error();
         dir_close(&scan);
-        if (error != ERROR_NO_MORE_FILES)
-            result = failure(ClientThemeStorageError::read, error);
+        if (error != ERROR_NO_MORE_FILES) result = failure(ClientThemeStorageError::read, error);
     }
     pages_release(workspace);
     return result;
@@ -563,9 +517,8 @@ struct ClientThemeIo {
     ClientThemeIoRequest pending;
     ClientThemeIoCompletion completion;
     ClientThemeCatalog* catalog; // the output of the scans (client_theme_io_submit_catalog)
-    wchar_t storage_path[kClientThemeIoMaximumPathUnits];
     u64 next_generation, active_generation;
-    bool pending_ready, completion_ready, active_cancelled, stopping, explicit_path, running;
+    bool pending_ready, completion_ready, active_cancelled, stopping, running;
 };
 namespace {
 bool reject(u32 error) noexcept {
@@ -573,10 +526,8 @@ bool reject(u32 error) noexcept {
     return false;
 }
 void release_io(ClientThemeIo* io) noexcept {
-    if (io->thread)
-        thread_close(static_cast<Thread*>(io->thread));
-    if (io->completion_event)
-        waitable_close(io->completion_event);
+    if (io->thread) thread_close(static_cast<Thread*>(io->thread));
+    if (io->completion_event) waitable_close(io->completion_event);
     heap_free(io);
 }
 u32 io_work(void* opaque) noexcept {
@@ -601,12 +552,9 @@ u32 io_work(void* opaque) noexcept {
         wchar_t directory[kClientThemeIoMaximumPathUnits];
         const bool import = request.operation == ClientThemeIoOperation::import_document;
         if (!import || request.install) {
-            if (io->explicit_path)
-                copy_bytes(path, io->storage_path, sizeof(path));
-            else
-                completed.result = client_theme_storage_user_path(
-                    {path, kClientThemeIoMaximumPathUnits},
-                    request.operation == ClientThemeIoOperation::save || request.install);
+            completed.result = client_theme_storage_user_path(
+                {path, kClientThemeIoMaximumPathUnits},
+                request.operation == ClientThemeIoOperation::save || request.install);
             if (completed.result.ok() && (request.install || request.operation == ClientThemeIoOperation::catalog) &&
                 !catalog_directory_beside(path, directory))
                 completed.result = failure(ClientThemeStorageError::path, ERROR_BAD_PATHNAME);
@@ -622,8 +570,7 @@ u32 io_work(void* opaque) noexcept {
                 completed.result = client_theme_storage_save_file(path, request.snapshot);
                 if (completed.result.ok() && request.install && request.snapshot.custom_present)
                     completed.result = export_document(directory, request.snapshot.custom);
-            } else
-                completed.result = client_theme_storage_load_file(path, &completed.snapshot);
+            } else completed.result = client_theme_storage_load_file(path, &completed.snapshot);
         }
         AcquireSRWLockExclusive(&io->lock);
         if (!io->active_cancelled) {
@@ -657,16 +604,13 @@ bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThe
             ReleaseSRWLockExclusive(&io->lock);
             return reject(error);
         }
-        if (io->thread)
-            thread_close(static_cast<Thread*>(io->thread));
+        if (io->thread) thread_close(static_cast<Thread*>(io->thread));
         io->thread = thread;
     }
     io->running = true;
     auto& pending = io->pending;
-    if (snapshot)
-        copy_value(&pending.snapshot, *snapshot);
-    if (expected)
-        pending.expected = *expected;
+    if (snapshot) copy_value(&pending.snapshot, *snapshot);
+    if (expected) pending.expected = *expected;
     copy_bytes(pending.path, path.data, path.count * sizeof(wchar_t));
     pending.path[path.count] = 0;
     pending.operation = operation;
@@ -677,16 +621,11 @@ bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThe
     ReleaseSRWLockExclusive(&io->lock);
     return true;
 }
-} // namespace
-bool client_theme_io_create(ClientThemeIo** output, const wchar_t* path) noexcept {
-    const u32 length = path ? wide_length(path, kClientThemeIoMaximumPathUnits) : 0;
+}
+bool client_theme_io_create(ClientThemeIo** output) noexcept {
     auto* io =
         static_cast<ClientThemeIo*>(heap_allocate(sizeof(ClientThemeIo), true));
-    if (!io)
-        return reject(ERROR_NOT_ENOUGH_MEMORY);
-    io->explicit_path = path != nullptr;
-    if (path)
-        copy_bytes(io->storage_path, path, (length + 1) * sizeof(wchar_t));
+    if (!io) return reject(ERROR_NOT_ENOUGH_MEMORY);
     io->completion_event = event_create(true, false);
     if (!io->completion_event) {
         const u32 error = thread_last_error();
@@ -700,8 +639,7 @@ bool client_theme_io_load(ClientThemeIo* io, u64* generation) noexcept {
     bool run_here = false;
     if (!submit(io, ClientThemeIoOperation::load, nullptr, false, generation, {}, nullptr, &run_here))
         return false;
-    if (run_here)
-        io_work(io);
+    if (run_here) io_work(io);
     return true;
 }
 bool client_theme_io_submit_import(ClientThemeIo* io, ConstSlice<wchar_t> path,
@@ -744,10 +682,8 @@ bool client_theme_io_completion_pending(ClientThemeIo* io) noexcept {
 }
 void client_theme_io_cancel(ClientThemeIo* io, u64 generation) noexcept {
     AcquireSRWLockExclusive(&io->lock);
-    if (io->pending_ready && io->pending.generation == generation)
-        io->pending_ready = false;
-    if (io->active_generation == generation)
-        io->active_cancelled = true;
+    if (io->pending_ready && io->pending.generation == generation) io->pending_ready = false;
+    if (io->active_generation == generation) io->active_cancelled = true;
     if (io->completion_ready && io->completion.generation == generation) {
         io->completion_ready = false;
         event_reset(io->completion_event);
@@ -756,16 +692,14 @@ void client_theme_io_cancel(ClientThemeIo* io, u64 generation) noexcept {
 }
 bool client_theme_io_stop(ClientThemeIo** output, u32 timeout) noexcept {
     auto* io = *output;
-    if (!io)
-        return true;
+    if (!io) return true;
     AcquireSRWLockExclusive(&io->lock);
     io->stopping = true; // no new worker starts; a running one drains and exits
     const HANDLE thread = io->thread;
     ReleaseSRWLockExclusive(&io->lock);
-    if (thread && !thread_wait(static_cast<Thread*>(thread), timeout))
-        return reject(WAIT_TIMEOUT);
+    if (thread && !thread_wait(static_cast<Thread*>(thread), timeout)) return reject(WAIT_TIMEOUT);
     release_io(io);
     *output = nullptr;
     return true;
 }
-} // namespace maicord
+}

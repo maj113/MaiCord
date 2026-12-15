@@ -45,8 +45,7 @@ __forceinline void clear_scope(Broker& p) noexcept {
     p.retry_at = 0;
 }
 Broker* ensure() noexcept {
-    if (!broker)
-        broker = commit_pages<Broker>();
+    if (!broker) broker = commit_pages<Broker>();
     return broker;
 }
 
@@ -65,14 +64,11 @@ bool visit_frecency(void* context, Utf8View key, const FrecencyItem& item) noexc
     auto& visit = *static_cast<FrecencyVisit*>(context);
     auto& p = *visit.p;
     const auto emoji = reaction_emoji_from_settings_key(key);
-    if (!emoji.valid())
-        return true;
+    if (!emoji.valid()) return true;
     u32 slot = 0;
-    while (slot < p.remote_count[visit.kind] && !(p.remote[visit.kind][slot].emoji == emoji))
-        ++slot;
+    while (slot < p.remote_count[visit.kind] && !(p.remote[visit.kind][slot].emoji == emoji)) ++slot;
     if (slot == p.remote_count[visit.kind]) {
-        if (slot == kReactionPreferenceUsageCapacity)
-            return true;
+        if (slot == kReactionPreferenceUsageCapacity) return true;
         ++p.remote_count[visit.kind];
     }
     auto& target = p.remote[visit.kind][slot];
@@ -85,8 +81,7 @@ bool visit_frecency(void* context, Utf8View key, const FrecencyItem& item) noexc
 }
 __forceinline void apply_snapshot(Broker& p) noexcept {
     auto* preferences = store();
-    if (!preferences)
-        return;
+    if (!preferences) return;
     p.remote_favorite_count = 0;
     p.remote_count[0] = p.remote_count[1] = 0;
     emoji_preferences_visit_favorites(p.snapshot.favorites, visit_favorite, &p);
@@ -99,24 +94,19 @@ __forceinline void apply_snapshot(Broker& p) noexcept {
                                       clock_unix_milliseconds());
     application_media_picker_emoji_preferences_changed();
     application_request_frame();
-    // Open ':' suggestions rank by this snapshot.
-    if (g_app.composer_autocomplete.kind == ComposerAutocompleteKind::emoji)
-        refresh_active_autocomplete();
+    if (g_app.composer_autocomplete.kind == ComposerAutocompleteKind::emoji) refresh_active_autocomplete();
 }
 // Reads the settings-proto/2 copy again once it changed. Its groups are borrowed: whatever reads p.snapshot reads
 // through here first.
 void refresh(Broker& p) noexcept {
     const u64 revision = application_frecency_settings_revision();
-    if (p.settings_revision == revision)
-        return;
+    if (p.settings_revision == revision) return;
     p.settings_revision = revision;
     const ConstSlice<u8> message = application_frecency_settings_message();
     const bool valid = message.data && emoji_preferences_decode(message, &p.snapshot) == EmojiPreferencesError::none;
-    if (!valid)
-        reset_value(&p.snapshot);
+    if (!valid) reset_value(&p.snapshot);
     p.authoritative = valid && application_frecency_settings_current();
-    if (p.authoritative)
-        p.fetch_wanted = false;
+    if (p.authoritative) p.fetch_wanted = false;
     else if (application_frecency_settings_failed() && p.fetch_wanted) {
         // The GET failed: it goes again after the backoff, three times.
         p.retry_at = clock_monotonic_milliseconds() + kFailureBackoffMs;
@@ -125,8 +115,7 @@ void refresh(Broker& p) noexcept {
             p.fetch_wanted = false;
         }
     }
-    if (valid)
-        apply_snapshot(p);
+    if (valid) apply_snapshot(p);
 }
 
 // Keys match observed entries by emoji, so keys other clients wrote are sent
@@ -144,8 +133,7 @@ __forceinline bool use_pending(const ReactionPreferenceStore& preferences, u32 k
 
 // Monotonic time when the batched uses should be written, or 0 when none.
 u64 uses_due(const ReactionPreferenceStore& preferences) noexcept {
-    if (!preferences.pending_use_count)
-        return 0;
+    if (!preferences.pending_use_count) return 0;
     // Batch composer and reaction uses; the official client sends them with later saves.
     u64 oldest = ~u64{0};
     for (u32 i = 0; i < preferences.pending_use_count; ++i)
@@ -172,8 +160,7 @@ void read_settings(Broker& p) noexcept {
 u32 write(Slice<u8> output) noexcept {
     auto* p = broker;
     auto* preferences = store();
-    if (!p || !preferences || !broker_scope(*p))
-        return 0;
+    if (!p || !preferences || !broker_scope(*p)) return 0;
     refresh(*p);
     EmojiPreferencesPatch request{};
     u32 edit_count = 0;
@@ -194,12 +181,10 @@ u32 write(Slice<u8> output) noexcept {
         for (u32 kind = 0; kind < kReactionPreferenceKindCount; ++kind) {
             const auto& table = preferences->tables[kind];
             for (const auto& usage : table.usage) {
-                if (!usage.occupied)
-                    continue;
+                if (!usage.occupied) continue;
                 const u32 bytes =
                     reaction_emoji_settings_key(usage.emoji, {p->entry_keys[kind][counts[kind]], kKeyBytes});
-                if (!bytes)
-                    continue;
+                if (!bytes) continue;
                 auto& entry = p->entries[kind][counts[kind]];
                 entry.key = {p->entry_keys[kind][counts[kind]], bytes};
                 entry.updated = use_pending(*preferences, kind, usage.emoji);
@@ -221,16 +206,14 @@ u32 write(Slice<u8> output) noexcept {
     // Unrepresentable edits alone write nothing; the answer drops them.
     p->submitted_edits = sending;
     p->submitted_uses = preferences->pending_use_count;
-    if (!request.favorite_edits.count && !request.write_frecency)
-        return 0;
+    if (!request.favorite_edits.count && !request.write_frecency) return 0;
     const auto written = emoji_preferences_write(request, output);
     return written.ok() ? written.bytes : ~0u;
 }
 void saved(FrecencySaveOutcome outcome) noexcept {
     auto* p = broker;
     auto* preferences = store();
-    if (!p || !preferences || !broker_scope(*p))
-        return;
+    if (!p || !preferences || !broker_scope(*p)) return;
     if (outcome == FrecencySaveOutcome::saved) {
         reaction_preferences_commit(preferences, p->submitted_edits, p->submitted_uses);
         p->attempts = 0;
@@ -243,32 +226,43 @@ void saved(FrecencySaveOutcome outcome) noexcept {
         p->attempts = 0;
     }
     p->submitted_edits = p->submitted_uses = 0;
-    // Applied after the commit, as the answer always was.
     p->settings_revision = 0;
     read_settings(*p);
 }
-} // namespace
+}
 
 bool application_emoji_preferences_toggle_favorite(ReactionEmojiRef emoji) noexcept {
     auto* preferences = store();
-    if (!preferences || !reaction_preferences_toggle_favorite_emoji(preferences, emoji).ok())
-        return false;
-    if (ensure())
-        application_emoji_preferences_synchronize();
+    if (!preferences || !reaction_preferences_toggle_favorite_emoji(preferences, emoji).ok()) return false;
+    if (ensure()) application_emoji_preferences_synchronize();
     application_request_frame();
     return true;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_emoji_preferences_favorite(ReactionEmojiRef emoji) noexcept {
+    const auto* preferences = store();
+    if (!preferences) return false;
+    const auto favorites = reaction_preferences_favorites(*preferences);
+    for (u32 i = 0; i < favorites.count; ++i)
+        if (favorites[i] == emoji) return true;
+    return false;
+}
+
+u32 application_emoji_preferences_revision() noexcept {
+    const auto* preferences = store();
+    return preferences ? preferences->revision : 0;
+}
+#endif
+
 void application_emoji_preferences_track_reaction(ReactionEmojiRef emoji) noexcept {
     auto* preferences = store();
-    if (!preferences || !emoji.valid())
-        return;
+    if (!preferences || !emoji.valid()) return;
     // A reaction counts toward both the reaction and composer histories.
     const u64 now = clock_unix_milliseconds();
     reaction_preferences_track_emoji(preferences, ReactionPreferenceKind::reaction, emoji, now);
     reaction_preferences_track_emoji(preferences, ReactionPreferenceKind::message, emoji, now);
-    if (ensure())
-        application_emoji_preferences_synchronize();
+    if (ensure()) application_emoji_preferences_synchronize();
 }
 
 ApplicationEmojiUse application_emoji_preferences_scan(Utf8View content) noexcept {
@@ -279,13 +273,11 @@ ApplicationEmojiUse application_emoji_preferences_scan(Utf8View content) noexcep
 
 void application_emoji_preferences_track_message(const ApplicationEmojiUse& uses) noexcept {
     auto* preferences = store();
-    if (!preferences || !uses.count)
-        return;
+    if (!preferences || !uses.count) return;
     const u64 now = clock_unix_milliseconds();
     for (u32 i = 0; i < uses.count; ++i)
         reaction_preferences_track_emoji(preferences, ReactionPreferenceKind::message, uses.emoji[i], now);
-    if (ensure())
-        application_emoji_preferences_synchronize();
+    if (ensure()) application_emoji_preferences_synchronize();
 }
 
 ConstSlice<u8> application_emoji_preferences_sticker_frecency() noexcept {
@@ -297,8 +289,7 @@ ConstSlice<u8> application_emoji_preferences_sticker_frecency() noexcept {
 }
 
 void application_emoji_preferences_open() noexcept {
-    if (!account_online() || !ensure())
-        return;
+    if (!account_online() || !ensure()) return;
     application_emoji_preferences_synchronize();
     auto& p = *broker;
     if (broker_scope(p) && !p.authoritative) {
@@ -309,8 +300,7 @@ void application_emoji_preferences_open() noexcept {
 }
 
 void application_emoji_preferences_load() noexcept {
-    if (!account_online() || !ensure())
-        return;
+    if (!account_online() || !ensure()) return;
     application_emoji_preferences_synchronize();
     auto& p = *broker;
     if (broker_scope(p) && !p.authoritative && !p.fetch_wanted) {
@@ -321,15 +311,13 @@ void application_emoji_preferences_load() noexcept {
 
 void application_emoji_preferences_synchronize() noexcept {
     auto* p = broker;
-    if (!p)
-        return;
+    if (!p) return;
     if (!broker_scope(*p)) {
         if (p->profile_id || p->self_user_id) {
             clear_scope(*p);
             p->profile_id = p->self_user_id = 0;
         }
-        if (!account_online())
-            return;
+        if (!account_online()) return;
         // Fetched lazily: on the first picker open or before the first write.
         broker_bind(*p);
     }
@@ -338,11 +326,10 @@ void application_emoji_preferences_synchronize() noexcept {
 
 void application_emoji_preferences_release() noexcept {
     auto* p = broker;
-    if (!p)
-        return;
+    if (!p) return;
     broker = nullptr;
     application_frecency_settings_want(&kWriter, 0);
     application_frecency_settings_save(&kWriter, 0);
-    dispose(p, sizeof(Broker));
+    dispose(p);
 }
-} // namespace maicord::app_detail
+}

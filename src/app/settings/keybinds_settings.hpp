@@ -10,9 +10,6 @@ namespace maicord::app_detail {
 const CustomKeybinds& application_custom_keybinds() noexcept;
 u32 application_custom_keybinds_revision() noexcept;
 
-// Settings > Keybinds: custom keybinds (add with the shared recorder, delete)
-// and the read-only default shortcuts from the registry. Push to talk edits
-// the voice preferences' key, the same one Voice settings records.
 void application_keybinds_settings_visible(bool visible) noexcept;
 bool application_keybinds_settings_project(SettingBinding, UiSettingsControl*) noexcept;
 // Expands keybinds_custom and keybinds_defaults into rows after their node.
@@ -35,4 +32,4 @@ void application_keybinds_settings_bank(UiSettingsControl** controls, UiSettings
 // Row indexes inside keybinds_custom.
 inline constexpr u32 kKeybindsPushToTalkRow = 8, kKeybindsDraftActionRow = 16, kKeybindsDraftRecordRow = 17,
                      kKeybindsDraftCancelRow = 18;
-} // namespace maicord::app_detail
+}

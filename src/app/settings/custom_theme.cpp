@@ -55,12 +55,10 @@ void changed(CustomThemeOwner& o) noexcept {
     application_request_frame();
 }
 CustomThemeOwner* ensure() noexcept {
-    if (owner)
-        return owner->releasing ? nullptr : owner;
+    if (owner) return owner->releasing ? nullptr : owner;
     auto* o = static_cast<CustomThemeOwner*>(
         commit_pages(sizeof(CustomThemeOwner)));
-    if (!o)
-        return nullptr;
+    if (!o) return nullptr;
     const auto defaults = client_theme_document_defaults();
     if (!client_theme_storage_capture(&o->applied, g_app.preferences, defaults, false, false)) {
         pages_release(o);
@@ -71,9 +69,7 @@ CustomThemeOwner* ensure() noexcept {
     owner = o;
     return o;
 }
-bool io_ready(CustomThemeOwner& o) noexcept {
-    return o.io || client_theme_io_create(&o.io);
-}
+bool io_ready(CustomThemeOwner& o) noexcept { return o.io || client_theme_io_create(&o.io); }
 // The IO owner replaces a queued request, so a scan only starts when no
 // load, import or save is outstanding; otherwise it waits for the next poll.
 void submit_catalog(CustomThemeOwner& o) noexcept {
@@ -82,8 +78,7 @@ void submit_catalog(CustomThemeOwner& o) noexcept {
         return;
     }
     o.catalog_wanted = false;
-    if (!o.scan)
-        o.scan = commit_pages<ClientThemeCatalog>();
+    if (!o.scan) o.scan = commit_pages<ClientThemeCatalog>();
     o.catalog_scanning =
         o.scan && io_ready(o) && client_theme_io_submit_catalog(o.io, o.scan, &o.catalog_generation);
 }
@@ -111,16 +106,13 @@ bool capture_interaction(CustomThemeOwner& o) noexcept {
 // `animate`: the colours glide to the new look (application_custom_theme_publish); the saved theme loaded at startup
 // shows at once.
 bool publish(CustomThemeOwner& o, const ClientThemeStorageSnapshot& snapshot, bool animate = true) noexcept {
-    if (same(snapshot, o.effective))
-        return true;
+    if (same(snapshot, o.effective)) return true;
     const auto prior = o.effective;
     const auto preferences = g_app.preferences;
     auto next = preferences;
-    if (!client_theme_storage_apply_theme_fields(snapshot, &next))
-        return false;
+    if (!client_theme_storage_apply_theme_fields(snapshot, &next)) return false;
     // A built-in theme is remembered apart from any custom one, which only borrows its base.
-    if (!snapshot.custom_active)
-        next.builtin_theme = snapshot.builtin_theme;
+    if (!snapshot.custom_active) next.builtin_theme = snapshot.builtin_theme;
     o.effective = snapshot;
     g_app.preferences = next;
     if (!application_custom_theme_publish(snapshot.custom_active ? &o.effective.custom : nullptr, animate)) {
@@ -132,10 +124,8 @@ bool publish(CustomThemeOwner& o, const ClientThemeStorageSnapshot& snapshot, bo
     changed(o);
     return true;
 }
-// Outside a preview the published theme is the applied one; note whether it still has to be saved.
 void adopt_effective(CustomThemeOwner& o) noexcept {
-    if (o.previewing)
-        return;
+    if (o.previewing) return;
     o.storage_dirty = o.storage_dirty || !same(o.applied, o.effective);
     o.applied = o.effective;
 }
@@ -144,11 +134,8 @@ bool forked(const ClientThemeDocument& d) noexcept {
     return d.name_bytes >= kEdited.bytes && bytes_equal(d.name + d.name_bytes - kEdited.bytes, kEdited.data, kEdited.bytes);
 }
 bool save(CustomThemeOwner& o) noexcept {
-    if (o.previewing)
-        return false;
-    if (o.saving && same(o.save_request, o.applied))
-        return true;
-    // An edited copy of an installed theme joins the installed themes as its own file.
+    if (o.previewing) return false;
+    if (o.saving && same(o.save_request, o.applied)) return true;
     const bool export_document = o.fork_dirty && o.applied.custom_present && forked(o.applied.custom);
     displace_catalog(o);
     if (!io_ready(o) || !client_theme_io_submit_save(o.io, o.applied, export_document, &o.save_generation)) {
@@ -178,14 +165,11 @@ Utf8View document_name(const ClientThemeDocument& d) noexcept {
 }
 // "<Name> (edited)": the copy an edit makes of an installed theme, so the installed file stays as it was.
 __forceinline void fork(ClientThemeDocument& d) noexcept {
-    if (forked(d))
-        return;
+    if (forked(d)) return;
     const Utf8View base = document_name(d);
     u32 kept = minimum<u32>(base.bytes, kClientThemeNameMaximumBytes - kEdited.bytes);
-    while (kept && kept < base.bytes && (static_cast<u8>(base.data[kept]) & 0xC0) == 0x80)
-        --kept;
-    if (base.data != d.name)
-        copy_bytes(d.name, base.data, kept);
+    while (kept && kept < base.bytes && (static_cast<u8>(base.data[kept]) & 0xC0) == 0x80) --kept;
+    if (base.data != d.name) copy_bytes(d.name, base.data, kept);
     copy_bytes(d.name + kept, kEdited.data, kEdited.bytes);
     d.name_bytes = kept + kEdited.bytes;
     d.name[d.name_bytes] = 0;
@@ -244,9 +228,7 @@ void ready_status(CustomThemeOwner& o, Utf8View prefix) noexcept {
     }
     o.status = {o.diagnostic, used};
 }
-bool renderer_resources_ready() noexcept {
-    return g_app.renderer_ready && g_app.renderer.glyph_text.ready;
-}
+bool renderer_resources_ready() noexcept { return g_app.renderer_ready && g_app.renderer.glyph_text.ready; }
 void saved_theme_resource_failure(CustomThemeOwner& o) noexcept {
     o.loading = o.candidate_ready = false;
     o.status = utf8_literal("Couldn't load your saved theme. Using your current theme.");
@@ -269,8 +251,7 @@ bool start_import(CustomThemeOwner& o) noexcept {
     return true;
 }
 bool preview_candidate(CustomThemeOwner& o) noexcept {
-    if (!o.candidate_ready)
-        return false;
+    if (!o.candidate_ready) return false;
     activate_document(o.candidate);
     if (!publish(o, o.candidate)) {
         o.status = utf8_literal("Couldn't preview this theme. Try again.");
@@ -282,10 +263,8 @@ bool preview_candidate(CustomThemeOwner& o) noexcept {
     changed(o);
     return true;
 }
-// Applies the loaded candidate directly: no preview state in between.
 __forceinline bool apply_candidate(CustomThemeOwner& o) noexcept {
-    if (!o.candidate_ready)
-        return false;
+    if (!o.candidate_ready) return false;
     activate_document(o.candidate);
     if (!publish(o, o.candidate)) {
         o.status = utf8_literal("Couldn't apply this theme. Try again.");
@@ -298,37 +277,30 @@ __forceinline bool apply_candidate(CustomThemeOwner& o) noexcept {
     return save(o);
 }
 void cancel(CustomThemeOwner& o) noexcept {
-    if (o.selecting)
-        native_file_picker_cancel(&o.picker);
-    if (o.importing && o.io)
-        client_theme_io_cancel(o.io, o.import_generation);
+    if (o.selecting) native_file_picker_cancel(&o.picker);
+    if (o.importing && o.io) client_theme_io_cancel(o.io, o.import_generation);
     o.selecting = o.importing = o.offered = false;
     o.import_generation = 0;
-    if (o.previewing && publish(o, o.applied))
-        o.previewing = false;
+    if (o.previewing && publish(o, o.applied)) o.previewing = false;
     o.candidate_ready = false;
     o.read_failed = false;
     o.import_units = 0;
     o.status = utf8_literal("Your applied theme is unchanged.");
     changed(o);
 }
-} // namespace
+}
 
 bool application_custom_theme_initialize() noexcept {
     auto* o = ensure();
-    if (!o || !io_ready(*o) || o->loading || o->load_generation)
-        return o && !o->releasing;
-    if (!client_theme_io_load(o->io, &o->load_generation))
-        return false;
+    if (!o || !io_ready(*o) || o->loading || o->load_generation) return o && !o->releasing;
+    if (!client_theme_io_load(o->io, &o->load_generation)) return false;
     o->loading = true;
     return true;
 }
 HANDLE application_custom_theme_notification() noexcept {
     const auto* o = owner;
-    if (!o)
-        return nullptr;
-    if (o->picker.runtime)
-        return o->picker_consumed ? o->picker.thread : o->picker.notification;
+    if (!o) return nullptr;
+    if (o->picker.runtime) return o->picker_consumed ? o->picker.thread : o->picker.notification;
     return client_theme_io_completion_event(o->io);
 }
 const ClientThemeDocument* application_custom_theme_document() noexcept {
@@ -336,8 +308,7 @@ const ClientThemeDocument* application_custom_theme_document() noexcept {
 }
 ApplicationCustomThemeView application_custom_theme_view() noexcept {
     const auto* o = owner;
-    if (!o)
-        return {builtin_name(g_app.preferences.theme), {}, {}, 0};
+    if (!o) return {builtin_name(g_app.preferences.theme), {}, {}, 0};
     return {o->effective.custom_active ? document_name(o->effective.custom)
                                        : builtin_name(o->effective.builtin_theme),
             o->candidate_ready ? document_name(o->candidate.custom) : Utf8View{},
@@ -357,21 +328,17 @@ bool application_custom_theme_action(ApplicationCustomThemeAction action) noexce
         cancel(*o);
         return false;
     }
-    if (!o || application_theme_editor_active() || !capture_interaction(*o))
-        return false;
+    if (!o || application_theme_editor_active() || !capture_interaction(*o)) return false;
     if (action == ApplicationCustomThemeAction::cancel) {
         cancel(*o);
         return !o->previewing;
     }
-    if (o->loading || o->selecting || o->importing)
-        return false;
+    if (o->loading || o->selecting || o->importing) return false;
     switch (action) {
     case ApplicationCustomThemeAction::import_file:
-        if (o->previewing && !publish(*o, o->applied))
-            return false;
+        if (o->previewing && !publish(*o, o->applied)) return false;
         o->previewing = o->candidate_ready = false;
-        if (o->picker.runtime && !native_file_picker_release(&o->picker, 0))
-            return false;
+        if (o->picker.runtime && !native_file_picker_release(&o->picker, 0)) return false;
         o->import_apply = o->import_install = true;
         o->import_preview = false;
         o->picker_consumed = false;
@@ -382,27 +349,21 @@ bool application_custom_theme_action(ApplicationCustomThemeAction action) noexce
                                  : utf8_literal("Couldn't open the file picker. Try again.");
         changed(*o);
         return o->selecting;
-    case ApplicationCustomThemeAction::preview:
-        return preview_candidate(*o);
+    case ApplicationCustomThemeAction::preview: return preview_candidate(*o);
     case ApplicationCustomThemeAction::apply:
-        if (!o->candidate_ready || !o->previewing)
-            return false;
+        if (!o->candidate_ready || !o->previewing) return false;
         o->applied = o->effective;
         o->storage_dirty = true;
         o->previewing = o->candidate_ready = o->offered = false;
         return save(*o);
-    case ApplicationCustomThemeAction::retry_read:
-        return o->read_failed && start_import(*o);
-    case ApplicationCustomThemeAction::retry_save:
-        return o->save_failed && save(*o);
-    default:
-        return false;
+    case ApplicationCustomThemeAction::retry_read: return o->read_failed && start_import(*o);
+    case ApplicationCustomThemeAction::retry_save: return o->save_failed && save(*o);
+    default: return false;
     }
 }
 ConstSlice<ClientThemeCatalogEntry> application_custom_theme_installed() noexcept {
     auto* o = owner;
-    if (!o || o->releasing)
-        return {};
+    if (!o || o->releasing) return {};
     // One scan per Settings lifetime picks up files added while it was closed.
     if (o->catalog_lifetime != application_settings_lifetime()) {
         o->catalog_lifetime = application_settings_lifetime();
@@ -412,11 +373,9 @@ ConstSlice<ClientThemeCatalogEntry> application_custom_theme_installed() noexcep
 }
 u32 application_custom_theme_installed_active() noexcept {
     const auto* o = owner;
-    if (!o || o->releasing || !o->effective.custom_active)
-        return ~0u;
+    if (!o || o->releasing || !o->effective.custom_active) return ~0u;
     for (u32 i = 0; i < o->catalog.count; ++i)
-        if (same_name(o->catalog.entries[i], o->effective.custom))
-            return i;
+        if (same_name(o->catalog.entries[i], o->effective.custom)) return i;
     return ~0u;
 }
 bool application_custom_theme_apply_installed(u32 index, bool preview) noexcept {
@@ -424,8 +383,7 @@ bool application_custom_theme_apply_installed(u32 index, bool preview) noexcept 
     if (!o || index >= o->catalog.count || application_theme_editor_active() || o->loading || o->selecting ||
         o->importing || !capture_interaction(*o))
         return false;
-    if (o->previewing && !publish(*o, o->applied))
-        return false;
+    if (o->previewing && !publish(*o, o->applied)) return false;
     o->previewing = o->candidate_ready = false;
     wchar_t directory[kClientThemeIoMaximumPathUnits]{};
     u32 units = 0;
@@ -442,8 +400,7 @@ bool application_custom_theme_apply_installed(u32 index, bool preview) noexcept 
 }
 bool application_custom_theme_remove_installed(u32 index) noexcept {
     auto* o = owner;
-    if (!o || o->releasing || index >= o->catalog.count)
-        return false;
+    if (!o || o->releasing || index >= o->catalog.count) return false;
     const auto entry = o->catalog.entries[index];
     if (o->effective.custom_active && same_name(entry, o->effective.custom) && !application_custom_theme_use_builtin())
         return false;
@@ -460,8 +417,7 @@ bool application_custom_theme_offer(const ClientThemeDocument& document) noexcep
     if (!o || o->loading || o->selecting || o->importing || application_theme_editor_active() ||
         !client_theme_document_valid(document) || !capture_interaction(*o))
         return false;
-    if (o->previewing && !publish(*o, o->applied))
-        return false;
+    if (o->previewing && !publish(*o, o->applied)) return false;
     o->previewing = false;
     o->candidate = o->applied;
     o->candidate.custom = document;
@@ -473,75 +429,61 @@ bool application_custom_theme_offer(const ClientThemeDocument& document) noexcep
     return true;
 }
 void application_custom_theme_rescan() noexcept {
-    if (owner && !owner->releasing)
-        submit_catalog(*owner);
+    if (owner && !owner->releasing) submit_catalog(*owner);
 }
 bool application_custom_theme_use_builtin() noexcept {
     auto* o = ensure();
-    if (!o || o->loading || o->releasing)
-        return false;
-    if (o->previewing)
-        cancel(*o);
+    if (!o || o->loading || o->releasing) return false;
+    if (o->previewing) cancel(*o);
     const ClientTheme prior = g_app.preferences.theme;
     g_app.preferences.theme = g_app.preferences.builtin_theme;
-    if (application_custom_theme_preferences_changed(true, true))
-        return true;
+    if (application_custom_theme_preferences_changed(true, true)) return true;
     g_app.preferences.theme = prior;
     return false;
 }
 bool application_custom_theme_preferences_changed(bool choose_builtin, bool persist) noexcept {
     auto* o = ensure();
-    if (!o || o->loading || o->releasing)
-        return false;
+    if (!o || o->loading || o->releasing) return false;
     // Built-in preferences never reach an active custom document: it keeps its own colours, gradient and effect.
     auto next = o->effective;
     if (!client_theme_storage_capture(&next, g_app.preferences, next.custom, next.custom_present,
                                       choose_builtin ? false : next.custom_active) ||
         !publish(*o, next))
         return false;
-    if (choose_builtin)
-        o->previewing = o->candidate_ready = false;
+    if (choose_builtin) o->previewing = o->candidate_ready = false;
     adopt_effective(*o);
     application_theme_follow_preferences();
     return !persist || (!o->storage_dirty && !o->save_failed) || save(*o);
 }
 bool application_custom_theme_edit_background(const BackgroundTheme& background) noexcept {
     auto* o = ensure();
-    if (!o || o->loading || o->releasing || !o->effective.custom_active)
-        return false;
+    if (!o || o->loading || o->releasing || !o->effective.custom_active) return false;
     auto next = o->effective;
     next.custom.theme.background = background;
-    if (client_theme_document_equal(next.custom, o->effective.custom))
-        return true;
-    // The copy starts from the active document itself, so only the background differs from it.
+    if (client_theme_document_equal(next.custom, o->effective.custom)) return true;
     fork(next.custom);
     activate_document(next);
-    if (!publish(*o, next))
-        return false;
+    if (!publish(*o, next)) return false;
     o->fork_dirty = true;
     adopt_effective(*o);
     return true;
 }
 bool application_custom_theme_snapshot(ClientThemeStorageSnapshot* out) noexcept {
-    if (!owner)
-        return false;
+    if (!owner) return false;
     *out = owner->effective;
     return true;
 }
 bool application_custom_theme_restore(const ClientThemeStorageSnapshot& snapshot) noexcept {
     auto* o = ensure();
-    if (!o || !publish(*o, snapshot))
-        return false;
+    if (!o || !publish(*o, snapshot)) return false;
     o->fork_dirty = o->fork_dirty && o->effective.custom_active && forked(o->effective.custom);
     adopt_effective(*o);
     return true;
 }
 namespace {
-// Out of line: the completion holds a whole theme snapshot, and the poll runs on every loop wake.
 __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
     ClientThemeIoCompletion completion{};
-    if (!client_theme_io_poll(o->io, &completion))
-        return;
+    if (!client_theme_io_poll(o->io, &completion)) return;
     if (completion.operation == ClientThemeIoOperation::load &&
         completion.generation == o->load_generation && o->loading) {
         if (completion.result.ok()) {
@@ -566,8 +508,7 @@ __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
     } else if (completion.operation == ClientThemeIoOperation::import_document &&
                completion.generation == o->import_generation && o->importing) {
         o->importing = false;
-        if (!interaction_current(*o))
-            return;
+        if (!interaction_current(*o)) return;
         if (completion.result.ok()) {
             o->candidate = completion.snapshot;
             o->candidate_ready = true;
@@ -575,12 +516,9 @@ __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
             ready_status(*o, completion.result.unsupported_fields
                                  ? utf8_literal("Theme loaded. Some settings aren't supported and were skipped.")
                                  : utf8_literal("Theme ready to preview."));
-            // An imported file now lists among the installed themes.
             o->catalog_wanted = o->catalog_wanted || o->import_install;
-            if (o->import_preview)
-                preview_candidate(*o);
-            else if (o->import_apply)
-                apply_candidate(*o);
+            if (o->import_preview) preview_candidate(*o);
+            else if (o->import_apply) apply_candidate(*o);
         } else {
             o->read_failed = true;
             const auto error = completion.result.error;
@@ -598,30 +536,25 @@ __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
     } else if (completion.operation == ClientThemeIoOperation::catalog &&
                completion.generation == o->catalog_generation && o->catalog_scanning) {
         o->catalog_scanning = false;
-        if (completion.result.ok())
-            o->catalog = *o->scan;
+        if (completion.result.ok()) o->catalog = *o->scan;
         changed(*o);
     } else if (completion.operation == ClientThemeIoOperation::save &&
                completion.generation == o->save_generation && o->saving) {
         o->saving = false;
         o->save_failed = !completion.result.ok();
-        if (!o->save_failed && same(o->save_request, o->applied))
-            o->storage_dirty = false;
+        if (!o->save_failed && same(o->save_request, o->applied)) o->storage_dirty = false;
         o->status = o->save_failed
                         ? utf8_literal("Theme applied, but couldn't be saved. Try again.")
                         : utf8_literal("Theme saved.");
         changed(*o);
     }
-    if (o->catalog_wanted)
-        submit_catalog(*o);
+    if (o->catalog_wanted) submit_catalog(*o);
 }
-} // namespace
+}
 void application_custom_theme_poll() noexcept {
     auto* o = owner;
-    if (!o || o->releasing)
-        return;
-    if (o->selecting && !interaction_current(*o))
-        cancel(*o);
+    if (!o || o->releasing) return;
+    if (o->selecting && !interaction_current(*o)) cancel(*o);
     if (o->picker.runtime) {
         const auto selected = native_file_picker_status(&o->picker);
         if (selected.phase == NativeFilePickerPhase::complete && !o->picker_consumed) {
@@ -645,21 +578,16 @@ void application_custom_theme_poll() noexcept {
             o->selecting = false;
             o->picker_consumed = true;
         }
-        if (o->picker_consumed)
-            native_file_picker_release(&o->picker, 0);
+        if (o->picker_consumed) native_file_picker_release(&o->picker, 0);
     }
-    if (o->io && client_theme_io_completion_pending(o->io))
-        complete_io(o);
+    if (o->io && client_theme_io_completion_pending(o->io)) complete_io(o);
 }
 bool application_custom_theme_synchronize() noexcept {
     auto* o = owner;
-    if (!o)
-        return true;
-    if (o->releasing)
-        return false;
+    if (!o) return true;
+    if (o->releasing) return false;
     if (o->loading && o->candidate_ready) {
-        if (!renderer_resources_ready())
-            return true;
+        if (!renderer_resources_ready()) return true;
         if (!publish(*o, o->candidate, false)) {
             saved_theme_resource_failure(*o);
             return true;
@@ -675,20 +603,15 @@ bool application_custom_theme_synchronize() noexcept {
 }
 bool application_custom_theme_release(u32 timeout_ms) noexcept {
     auto* o = owner;
-    if (!o)
-        return true;
-    if (o->previewing && !publish(*o, o->applied))
-        return false;
+    if (!o) return true;
+    if (o->previewing && !publish(*o, o->applied)) return false;
     o->releasing = true;
     native_file_picker_cancel(&o->picker);
-    if (!native_file_picker_release(&o->picker, timeout_ms))
-        return false;
-    if (!client_theme_io_stop(&o->io, timeout_ms))
-        return false;
+    if (!native_file_picker_release(&o->picker, timeout_ms)) return false;
+    if (!client_theme_io_stop(&o->io, timeout_ms)) return false;
     owner = nullptr;
-    if (o->scan)
-        pages_release(o->scan);
+    if (o->scan) pages_release(o->scan);
     pages_release(o);
     return true;
 }
-} // namespace maicord::app_detail
+}

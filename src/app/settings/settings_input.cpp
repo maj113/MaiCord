@@ -13,16 +13,14 @@
 namespace maicord::app_detail {
 
 bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexcept {
-    if (application_channel_overview_input(kind, code, repeated))
-        return true;
+    if (application_channel_overview_input(kind, code, repeated)) return true;
     if (g_app.settings && kind == UiInputKind::key_up && g_app.settings->preference_key == code) {
         g_app.settings->preference_key = 0;
         g_app.settings->slider_preview = false;
         application_settings_commit_preferences();
         return true;
     }
-    if (ui_input_consume_key_tail(&g_app.settings_held_key, {kind, code, repeated}))
-        return true;
+    if (ui_input_consume_key_tail(&g_app.settings_held_key, {kind, code, repeated})) return true;
     // The Zoom level's shortcuts work everywhere but in the image viewer, whose own zoom takes them.
     if (kind == UiInputKind::key_down && !g_app.image_viewer.scene.active &&
         application_zoom_shortcut(shortcut_chord_from_keyboard(code)))
@@ -31,18 +29,16 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
     if (!settings || !settings->scene.active) {
         if (kind == UiInputKind::key_down && !repeated &&
             shortcut_matches(ShortcutAction::open_settings, shortcut_chord_from_keyboard(code))) {
-            if (application_settings_open())
-                g_app.settings_held_key = code;
+            if (application_settings_open()) g_app.settings_held_key = code;
             return g_app.settings_held_key != 0;
         }
         return false;
     }
-    if (application_voice_settings_capture(kind, code) || application_keybinds_settings_capture(kind, code))
+    if (application_voice_settings_capture(kind, code) ||
+        (!kUiTouchShell && application_keybinds_settings_capture(kind, code)))
         return settled(*settings, true);
-    if (application_alt_f4(kind, code))
-        return false;
-    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down)
-        return true;
+    if (application_alt_f4(kind, code)) return false;
+    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down) return true;
     if (settings->choice.active) {
         if (!choice_popup_current(settings->choice)) {
             close_choice();
@@ -60,8 +56,7 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
         if (code == key::up || code == key::down || code == key::tab) {
             popup_scene_move_selection(&g_app.popup_scene, code == key::up || (code == key::tab && reverse) ? -1 : 1,
                                        &changed);
-            if (changed)
-                refresh();
+            if (changed) refresh();
         } else if (code == key::page_up || code == key::page_down) {
             choice_action(code == key::page_up ? kUiSettingsChoicePrevious : kUiSettingsChoiceNext);
         } else if ((code == key::enter || code == key::space) && !repeated) {
@@ -94,7 +89,6 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
     }
     if (code == key::escape) {
         g_app.settings_held_key = code;
-        // Escape unwinds: search text, then the dialog.
         if (settings->search_bytes) {
             clear_search(*settings);
             ui_settings_scene_focus(&settings->scene, {UiSettingsTargetKind::search, {}, 0});
@@ -104,8 +98,7 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
         return true;
     }
     if (zone == UiSettingsFocusZone::search) {
-        if (search_key(*settings, code, control_key && !application_alt_down(), reverse))
-            return true;
+        if (search_key(*settings, code, control_key && !application_alt_down(), reverse)) return true;
         if (code == key::enter && !repeated && searching(*settings)) {
             g_app.settings_held_key = code;
             const auto controls = settings->scene.content.controls;
@@ -149,8 +142,7 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
                     settings->pressed_profile = g_app.account.status.profile_id;
                     settings->slider_preview = true;
                 }
-                if (preview)
-                    settings->preference_key = code;
+                if (preview) settings->preference_key = code;
                 activate(focused, false, false, activation.selected_choice, !preview);
             }
             return true;
@@ -178,22 +170,19 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
     if ((code == key::home || code == key::end) && zone != UiSettingsFocusZone::search) {
         const float before = settings->scene.content_offset;
         u32 steps = 0;
-        while (steps < 64 && ui_settings_scene_move_within(&settings->scene, code == key::home))
-            ++steps;
+        while (steps < 64 && ui_settings_scene_move_within(&settings->scene, code == key::home)) ++steps;
         settings_glide_reveal(&settings->scene, application_settings_scroll_binding(false), before);
         refresh();
         return true;
     }
     if ((code == key::enter || code == key::space || code == key::left || code == key::right) && !repeated) {
-        if (zone == UiSettingsFocusZone::search)
-            return true;
+        if (zone == UiSettingsFocusZone::search) return true;
         g_app.settings_held_key = code;
         if (code == key::enter && searching(*settings) && focused.kind == UiSettingsTargetKind::control) {
             open_result(*settings, focused.control_id);
             return true;
         }
-        if ((code == key::left || code == key::right) && zone != UiSettingsFocusZone::panel)
-            return true;
+        if ((code == key::left || code == key::right) && zone != UiSettingsFocusZone::panel) return true;
         activate(focused, code == key::left || reverse, code == key::enter || code == key::space);
         return true;
     }
@@ -206,33 +195,27 @@ bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexc
     return true;
 }
 bool application_settings_window_event(const WindowEvent& event) noexcept {
-    if (application_channel_overview_window_event(event))
-        return true;
+    if (application_channel_overview_window_event(event)) return true;
     auto* settings = g_app.settings;
-    if (!settings || !settings->scene.active)
-        return false;
-    if (application_store_window_event(event))
-        return true;
+    if (!settings || !settings->scene.active) return false;
+    if (application_store_window_event(event)) return true;
     if (input_press(event, PointerButton::back) || input_press(event, PointerButton::forward) ||
         input_press(event, PointerButton::middle)) {
         const u32 button = input_press(event, PointerButton::middle) ? key::mbutton
                            : input_press(event, PointerButton::back)   ? key::xbutton1
                                                                      : key::xbutton2;
         if (application_voice_settings_capture(UiInputKind::key_down, button) ||
-            application_keybinds_settings_capture(UiInputKind::key_down, button))
+            (!kUiTouchShell && application_keybinds_settings_capture(UiInputKind::key_down, button)))
             return settled(*settings, true);
     }
     if (event.type == EventType::character && (event.flags & ev_system) == 0) {
         // A dialog over Settings types its own text (on Linux characters reach this handler before its own).
-        if (g_app.text_form)
-            return false;
+        if (g_app.text_form) return false;
         const u32 character = event.character.unit;
-        if (application_store_character(character))
-            return true;
+        if (application_store_character(character)) return true;
         if (character < 0x20 || character == 0x7f || character > 0xffff || settings->choice.active)
             return true;
         const auto zone = ui_settings_scene_focus_zone(settings->scene);
-        // Typing from the sidebar jumps to search; panel rows keep Space.
         if (zone == UiSettingsFocusZone::search || zone == UiSettingsFocusZone::sidebar ||
             zone == UiSettingsFocusZone::none)
             search_character(*settings, character);
@@ -245,22 +228,18 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
         const bool was_choice = settings->choice.active;
         application_settings_cancel_pointer();
         settings->scrollbar_dragging = false;
-        if (was_choice)
-            refresh();
-        else
-            application_request_frame();
+        if (was_choice) refresh();
+        else application_request_frame();
         return false;
     }
     if (event.type == EventType::pointer_leave) {
         if (settings->choice.active) {
             bool changed = false;
             popup_scene_set_hover(&g_app.popup_scene, -1, -1, &changed);
-            if (changed)
-                refresh();
+            if (changed) refresh();
         }
         const auto pointer = ui_button_pointer(&settings->scene.widgets, UiButtonPointerEvent::move, {-1, -1});
-        if (pointer.changed)
-            application_request_frame();
+        if (pointer.changed) application_request_frame();
         return true;
     }
     if (input_vertical_wheel(event)) {
@@ -313,8 +292,7 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
             if (step == PointerStep::move) {
                 bool changed = false;
                 popup_scene_set_hover(&g_app.popup_scene, x, y, &changed);
-                if (changed)
-                    refresh();
+                if (changed) refresh();
             } else if (step == PointerStep::press) {
                 if (!hit.inside) {
                     close_choice();
@@ -323,11 +301,9 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                 }
                 const auto choice = settings->choice;
                 application_focus_window();
-                if (!choice_popup_current(choice))
-                    return true;
+                if (!choice_popup_current(choice)) return true;
                 application_capture_pointer();
-                if (!choice_popup_current(choice))
-                    return true;
+                if (!choice_popup_current(choice)) return true;
                 g_app.settings->choice.pressed_action = hit.enabled && application_pointer_captured() ? hit.action : 0;
             } else {
                 auto choice = settings->choice;
@@ -338,8 +314,7 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                 application_release_capture();
                 // Capture cancellation may run nested UI. Both the closed bank
                 // and copied control token must remain current before dispatch.
-                if (accepted)
-                    choice_action(hit.action, &choice);
+                if (accepted) choice_action(hit.action, &choice);
             }
             return true;
         }
@@ -349,8 +324,7 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
             if (step == PointerStep::release) {
                 settings->backdrop_pressed = false;
                 application_release_capture();
-                if (settings_layer_backdrop_hit(settings->scene, x, y))
-                    application_settings_close();
+                if (settings_layer_backdrop_hit(settings->scene, x, y)) application_settings_close();
             }
             return true;
         }
@@ -361,8 +335,7 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
             return true;
         }
         if (settings->search_selecting) {
-            if (step == PointerStep::move)
-                search_point(*settings, x, y, true);
+            if (step == PointerStep::move) search_point(*settings, x, y, true);
             else if (step == PointerStep::release) {
                 settings->search_selecting = false;
                 reset_value(&settings->pressed);
@@ -389,16 +362,14 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
             for (u32 i = 0; i < 2; ++i) {
                 const bool sidebar = i == 0;
                 const auto geometry = ui_settings_scene_scrollbar(settings->scene, sidebar);
-                if (!ui_scrollbar_track_hit(geometry, x, y))
-                    continue;
+                if (!ui_scrollbar_track_hit(geometry, x, y)) continue;
                 ui_scroll_host_cancel(&g_app.scroll_host);
                 if (ui_scrollbar_thumb_hit(geometry, x, y)) {
                     settings->scrollbar_dragging = true;
                     settings->scrollbar_sidebar = sidebar;
                     settings->scrollbar_grab = y - geometry.thumb.top;
                     application_capture_pointer();
-                    if (!application_pointer_captured())
-                        settings->scrollbar_dragging = false;
+                    if (!application_pointer_captured()) settings->scrollbar_dragging = false;
                 } else {
                     settings_glide_to(application_settings_scroll_binding(sidebar),
                                       (sidebar ? settings->scene.sidebar_offset : settings->scene.content_offset) +
@@ -409,6 +380,19 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
             }
         const auto hit = ui_settings_scene_hit_test(settings->scene, x, y);
         const auto* control = ui_settings_scene_control(settings->scene, hit);
+#if defined(MAICORD_TOUCH_SHELL)
+        if (step == PointerStep::press && control && control->kind == UiSettingsControlKind::slider)
+            if (const int direction = ui_settings_scene_slider_step(settings->scene, hit, x, y)) {
+                UiSettingsActivation value{};
+                if (ui_settings_scene_slider_key(settings->scene, hit,
+                                                 direction < 0 ? UiSettingsSliderKey::decrease
+                                                               : UiSettingsSliderKey::increase,
+                                                 &value) &&
+                    value.selected_choice != control->selected_choice)
+                    activate(hit, false, false, value.selected_choice, true);
+                return true;
+            }
+#endif
         if (step == PointerStep::press && control && control->kind == UiSettingsControlKind::slider &&
             !ui_settings_scene_slider_hit(settings->scene, hit, x, y))
             return true;
@@ -421,8 +405,7 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                                                : step == PointerStep::release ? UiButtonPointerEvent::release
                                                                          : UiButtonPointerEvent::move,
                                                {x, y});
-        if (pointer.changed)
-            application_request_frame();
+        if (pointer.changed) application_request_frame();
         if (step == PointerStep::press) {
             const u64 account_serial = g_app.plugin_account_scope_serial, profile = g_app.account.status.profile_id;
             settings->pressed = hit;
@@ -434,7 +417,6 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                 account_serial != g_app.plugin_account_scope_serial || profile != g_app.account.status.profile_id)
                 return true;
             settings->pressed_revision = settings->scene.revision;
-            // A press in the search field places the caret and may drag a selection.
             if (hit.kind == UiSettingsTargetKind::search && application_pointer_captured()) {
                 settings->search_selecting = true;
                 search_point(*settings, x, y, input_shift(event));
@@ -486,17 +468,16 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                                        control->kind == UiSettingsControlKind::markdown)) {
                     if (ui_settings_scene_button_hit(settings->scene, hit, x, y))
                         activate(hit, false, true);
-                } else
-                    activate(hit, false, true);
+                } else activate(hit, false, true);
             }
         }
         return true;
     }
-    if (event.type == EventType::drop_files) {
+    if (window_event_sent(EventType::drop_files) && event.type == EventType::drop_files) {
         dropped_files_release(event.drop.files);
         return true;
     }
     return event.type == EventType::context_menu || input_side_button(event) || input_horizontal_wheel(event);
 }
 
-} // namespace maicord::app_detail
+}

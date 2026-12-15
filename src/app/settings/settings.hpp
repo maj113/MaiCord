@@ -3,7 +3,8 @@
 #include "maicord/app/plugins/ui.hpp"
 #include "maicord/ui/shell/page_registry.hpp"
 #include "maicord/ui/layout/scroll_host.hpp"
-namespace maicord { struct UiSettingsAvatarMedia; struct UiSettingsScene; }
+#include "maicord/model/chat/message_composer.hpp"
+namespace maicord { struct UiSettingsAvatarMedia; struct UiSettingsScene; struct SettingsTouchValues; }
 #include "maicord/core/win32_types.hpp"
 #include "maicord/platform/window/event.hpp"
 #include "maicord/app/shell/shortcut_registry.hpp"
@@ -37,6 +38,8 @@ void application_animation_window_active(bool active) noexcept;
 bool application_window_inactive() noexcept;
 HANDLE application_preferences_notification() noexcept;
 void application_preferences_poll() noexcept;
+// The newest submitted preferences reach the disk within timeout_ms (true), and the writer keeps running.
+bool application_preferences_flush(u32 timeout_ms) noexcept;
 void application_preferences_shutdown() noexcept;
 bool application_settings_active() noexcept;
 // Appearance, or search results that can show its controls, is selected.
@@ -64,8 +67,21 @@ void application_settings_close(bool restore_focus = true) noexcept;
 void application_settings_release() noexcept;
 bool application_settings_synchronize() noexcept;
 UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The list a finger holds at a DIP point over the open Settings: the list of sections or the section's page; empty
+// elsewhere.
+UiScrollBinding application_settings_touch_scroll_list(float x, float y) noexcept;
+// The touch list's row values (catalog.hpp SettingsTouchValues), from the preferences Settings projects: Voice &
+// Video's input mode, Appearance's theme, the language and the build.
+SettingsTouchValues application_settings_touch_values() noexcept;
+#endif
 bool application_settings_input(UiInputKind kind, u32 code, bool repeated) noexcept;
 bool application_settings_window_event(const WindowEvent& event) noexcept;
+// The settings search while it has the focus, null otherwise: the native text input's field
+// (src/app/chat/composer/text_input.cpp). The results follow an edit through that input (content: the text changed,
+// else only the selection); false when the search has no focus.
+MessageComposer* application_settings_search_model() noexcept;
+bool application_settings_search_changed(bool content) noexcept;
 void application_settings_choice_account_invalidated() noexcept;
 // UI-thread contribution registry. Allocate lazily; unregister owner before
 // unloading any borrowed descriptors. Registration alone does not open settings.
@@ -80,4 +96,4 @@ void application_settings_refresh_pages() noexcept;
 // An owner whose texts the settings pages borrow is about to free them (account settings at an account's stop): the
 // pages forget their controls and project again from scratch.
 void application_settings_drop_borrowed() noexcept;
-} // namespace maicord::app_detail
+}

@@ -43,7 +43,7 @@ void test_client_preferences_writer(void (*check)(bool, const char*) noexcept) n
     check(!client_preferences_writer_completion_event(nullptr) && client_preferences_writer_stop(&writer, 0) && !writer,
           "preferences writer: null stop is idempotent");
 
-    // The writer saves the user's preference file: here the one of the private test profile (tools/build.ps1).
+    // The writer saves the user's preference file: here the one of the private test profile (the build tool's).
     wchar_t path[MAX_PATH]{};
     const bool fixture = data_path(path, MAX_PATH - 4, L"preferences.bin", true).ok();
     check(fixture, "preferences writer: the preference file is in the test profile");

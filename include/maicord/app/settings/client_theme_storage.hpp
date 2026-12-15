@@ -42,9 +42,7 @@ enum class ClientThemeStorageError : u8 {
 struct ClientThemeStorageResult {
     u32 native_error, document_offset, unsupported_fields;
     ClientThemeStorageError error;
-    bool ok() const noexcept {
-        return error == ClientThemeStorageError::none;
-    }
+    bool ok() const noexcept { return error == ClientThemeStorageError::none; }
 };
 bool client_theme_storage_valid(const ClientThemeStorageSnapshot&) noexcept;
 bool client_theme_storage_capture(ClientThemeStorageSnapshot*, const ClientPreferences&,
@@ -77,7 +75,6 @@ struct ClientThemeCatalogEntry {
     u32 name_bytes;
     wchar_t file[kClientThemeCatalogFileUnits];
     u32 file_units;
-    // What a swatch shows (client_theme_document_swatch).
     BackgroundTheme preview;
     FileSnapshot identity;
 };
@@ -99,12 +96,7 @@ bool client_theme_catalog_path(const wchar_t* directory, const ClientThemeCatalo
 // Blocking: an explicit user action, never a frame or poll call.
 ClientThemeStorageResult client_theme_catalog_remove(const ClientThemeCatalogEntry&) noexcept;
 
-enum class ClientThemeIoOperation : u8 {
-    load,
-    import_document,
-    save,
-    catalog
-};
+enum class ClientThemeIoOperation : u8 { load, import_document, save, catalog };
 // The catalog of a scan goes to the caller's output (client_theme_io_submit_catalog), not here: a completion stays
 // small enough for the stack of its poll.
 struct ClientThemeIoCompletion {
@@ -114,10 +106,10 @@ struct ClientThemeIoCompletion {
     ClientThemeIoOperation operation;
 };
 struct ClientThemeIo;
-// Lazy thread owner. Null storage_path selects user-global themes.bin. Creation
-// copies path and creates handles only; disk reads/writes/parser run on a
+// Lazy thread owner of the user-global themes.bin. Creation
+// creates handles only; disk reads/writes/parser run on a
 // worker that a submission starts and that exits once nothing is pending.
-bool client_theme_io_create(ClientThemeIo**, const wchar_t* storage_path = nullptr) noexcept;
+bool client_theme_io_create(ClientThemeIo**) noexcept;
 // The load of the saved theme. It runs on the caller's thread when no worker runs (the client loads once, at startup,
 // while it waits for the GPU device), else on the worker; the completion publishes as for a submission.
 bool client_theme_io_load(ClientThemeIo*, u64* generation) noexcept;
@@ -144,4 +136,4 @@ void client_theme_io_cancel(ClientThemeIo*, u64 generation) noexcept;
 // Stop drains accepted work then joins. Timeout/failure retains all resources
 // and rejects future submissions; retry stop later. Joined success frees owner.
 bool client_theme_io_stop(ClientThemeIo**, u32 timeout_ms) noexcept;
-} // namespace maicord
+}

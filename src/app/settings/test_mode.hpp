@@ -19,4 +19,4 @@ Utf8View application_test_mode_name() noexcept;
 bool application_test_mode_pending(u64 now_ms) noexcept;
 bool application_test_mode_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_test_mode_response(const RestClientResponse& response, Utf8View body) noexcept;
-} // namespace maicord::app_detail
+}

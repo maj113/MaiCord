@@ -33,7 +33,6 @@
 #include <stddef.h>
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 namespace {
 constexpr char kBases[] = "dark\0light\0amoled\0";
@@ -52,8 +51,7 @@ constexpr float UiThemeTypography::* kTypographyValues[]{
 constexpr float kTypographyMinimum[]{12, 1, 1, 1, .65f, .7f};
 constexpr float kTypographyMaximum[]{24, 2.5f, 2, 1.75f, 1, 1.25f};
 bool name_valid(Utf8View text) noexcept {
-    if (!text.data || !text.bytes || text.bytes > kClientThemeNameMaximumBytes)
-        return false;
+    if (!text.data || !text.bytes || text.bytes > kClientThemeNameMaximumBytes) return false;
     u32 at{};
     while (at < text.bytes) {
         const auto scalar = utf8_decode_one(text.data + at, text.bytes - at);
@@ -64,12 +62,10 @@ bool name_valid(Utf8View text) noexcept {
     return true;
 }
 bool effect_slug_valid(const char* text, u32 bytes) noexcept {
-    if (!bytes || bytes > kClientThemeEffectSlugBytes)
-        return false;
+    if (!bytes || bytes > kClientThemeEffectSlugBytes) return false;
     for (u32 i = 0; i < bytes; ++i) {
         const char c = text[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && i)))
-            return false;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && i))) return false;
     }
     return true;
 }
@@ -81,26 +77,22 @@ bool effect_valid(const ClientThemeEffect& effect) noexcept {
         effect.phase_knob[kClientThemeEffectKnobIdBytes] ||
         (!slug && (effect.knob_count || effect.universal || effect.month_knob[0] || effect.phase_knob[0])))
         return false;
-    if (slug && !effect_slug_valid(effect.slug, slug))
-        return false;
+    if (slug && !effect_slug_valid(effect.slug, slug)) return false;
     for (u32 i = 0; i < effect.knob_count; ++i)
         if (!effect.knobs[i].id[0] || !is_finite(effect.knobs[i].number) || effect.knobs[i].rgb > 0xffffffu)
             return false;
     for (const u8 phase : effect.phases)
-        if (phase > kClientThemePhaseCount)
-            return false;
+        if (phase > kClientThemePhaseCount) return false;
     return true;
 }
 bool background_valid(const BackgroundTheme& background) noexcept {
-    if (background_theme_valid(background))
-        return true;
+    if (background_theme_valid(background)) return true;
     if (background.color_count || background.angle_degrees || background.intensity ||
         static_cast<u32>(background.effect) >= kBackgroundEffectCount ||
         !background_effect_settings_valid(background_effect_settings(background)))
         return false;
     for (const auto color : background.colors)
-        if (color)
-            return false;
+        if (color) return false;
     return true; // A flat surface may have either a bounded effect or none.
 }
 bool real_values_finite(const ClientThemeDocument& document) noexcept {
@@ -111,14 +103,12 @@ bool real_values_finite(const ClientThemeDocument& document) noexcept {
             return false;
     }
     for (const auto member : kTypographyValues)
-        if (!is_finite(document.typography.*member))
-            return false;
+        if (!is_finite(document.typography.*member)) return false;
     const auto metrics = ui_theme_metric_descriptors();
     for (u32 i = 0; i < metrics.count; ++i) {
         float value{};
         ui_theme_metric_get(document.metrics, metrics[i].id, &value);
-        if (!is_finite(value))
-            return false;
+        if (!is_finite(value)) return false;
     }
     return true;
 }
@@ -126,47 +116,18 @@ bool real_values_finite(const ClientThemeDocument& document) noexcept {
 // digits, one optional fraction and one optional exponent; float_value checks the kind. Bounded decimal
 // conversion uses no locale or CRT. Values are checked again after float cast.
 bool decimal(JsonValue value, float* output) noexcept {
-    if (value.source.bytes > 256)
-        return false;
-    u32 at{};
-    const bool negative = value.source.data[0] == '-';
-    if (negative)
-        ++at;
-    double mantissa{};
-    i32 fractional{};
-    bool fraction{};
-    while (at < value.source.bytes && value.source.data[at] != 'e' && value.source.data[at] != 'E') {
-        const char c = value.source.data[at++];
-        if (c == '.') {
-            fraction = true;
-            continue;
-        }
-        mantissa = mantissa * 10 + (c - '0');
-        if (fraction)
-            ++fractional;
-    }
-    i32 exponent{};
-    if (at < value.source.bytes) {
-        ++at;
-        bool minus{};
-        if (at < value.source.bytes && (value.source.data[at] == '+' || value.source.data[at] == '-'))
-            minus = value.source.data[at++] == '-';
-        while (at < value.source.bytes)
-            exponent = minimum(4096, exponent * 10 + (value.source.data[at++] - '0'));
-        if (minus)
-            exponent = -exponent;
-    }
-    exponent -= fractional;
-    if (exponent > 512 && mantissa != 0)
-        return false;
-    if (exponent < -512)
-        mantissa = 0;
+    JsonDecimal decimal_value{};
+    if (value.source.bytes > 256 || !json_value_to_decimal(value, 4096, &decimal_value)) return false;
+    const bool negative = decimal_value.negative;
+    double mantissa = decimal_value.mantissa;
+    i32 exponent = decimal_value.exponent;
+    if (exponent > 512 && mantissa != 0) return false;
+    if (exponent < -512) mantissa = 0;
     else {
         while (exponent > 0) {
             mantissa *= 10;
             --exponent;
-            if (mantissa > 1e300)
-                return false;
+            if (mantissa > 1e300) return false;
         }
         while (exponent < 0) {
             mantissa /= 10;
@@ -174,8 +135,7 @@ bool decimal(JsonValue value, float* output) noexcept {
         }
     }
     const float result = static_cast<float>(negative ? -mantissa : mantissa);
-    if (!is_finite(result))
-        return false;
+    if (!is_finite(result)) return false;
     *output = result;
     return true;
 }
@@ -236,11 +196,9 @@ static_assert([]() constexpr {
     constexpr usize colors[]{THEME_SETTINGS_COLORS(FIELD_OFFSET)};
     constexpr usize sizes[]{THEME_SETTINGS_SIZES(FIELD_OFFSET)};
     for (u32 i = 0; i < kSettingsColorCount; ++i)
-        if (colors[i] != i * sizeof(u32))
-            return false;
+        if (colors[i] != i * sizeof(u32)) return false;
     for (u32 i = 0; i < kSettingsSizeCount; ++i)
-        if (sizes[i] != kSettingsColorCount * sizeof(u32) + i * sizeof(u16))
-            return false;
+        if (sizes[i] != kSettingsColorCount * sizeof(u32) + i * sizeof(u16)) return false;
     return true;
 }());
 #undef NAME
@@ -269,18 +227,15 @@ bool components_equal(const ClientThemeDocument& a, const ClientThemeDocument& b
            bytes_equal(&a.settings, &b.settings, kSettingsNamedBytes);
 }
 bool components_valid(const UiThemeIcons& icons, const UiThemeSettings& settings) noexcept {
-    if (!(icons.weight >= .25f && icons.weight <= 4))
-        return false;
+    if (!(icons.weight >= .25f && icons.weight <= 4)) return false;
     const u16* sizes = settings_sizes(settings);
     for (u32 i = 0; i < kSettingsSizeCount; ++i)
-        if (!settings_size_valid(i, sizes[i]))
-            return false;
+        if (!settings_size_valid(i, sizes[i])) return false;
     return true;
 }
 bool variants_valid(const ClientThemeVariants& variants) noexcept {
     for (const u8 base : variants.bases)
-        if (base > static_cast<u32>(ClientThemeBase::amoled) + 1)
-            return false;
+        if (base > static_cast<u32>(ClientThemeBase::amoled) + 1) return false;
     return true;
 }
 struct PaletteEntry {
@@ -309,19 +264,16 @@ struct Parse {
     }
 };
 bool duplicate(Parse& parse, u64& seen, u32 id, u32 offset) noexcept {
-    if (id >= 64)
-        return parse.fail(ClientThemeDocumentError::range, offset);
+    if (id >= 64) return parse.fail(ClientThemeDocumentError::range, offset);
     const u64 bit = u64{1} << id;
-    if (seen & bit)
-        return parse.fail(ClientThemeDocumentError::duplicate_field, offset);
+    if (seen & bit) return parse.fail(ClientThemeDocumentError::duplicate_field, offset);
     seen |= bit;
     return true;
 }
 u32 key_index(JsonString name, const char* names) noexcept {
     u32 index{};
     for (NameList list{names}; list; list.next(), ++index)
-        if (json_string_equals_ascii(name, list.name()))
-            return index;
+        if (json_string_equals_ascii(name, list.name())) return index;
     return index;
 }
 bool enum_value(Parse& parse, JsonValue value, const char* names, u32 count, u32* output) noexcept {
@@ -329,16 +281,14 @@ bool enum_value(Parse& parse, JsonValue value, const char* names, u32 count, u32
     if (!json_value_as_string(value, &string))
         return parse.fail(ClientThemeDocumentError::type, value.source_offset);
     const u32 id = key_index(string, names);
-    if (id == count)
-        return parse.fail(ClientThemeDocumentError::range, value.source_offset);
+    if (id == count) return parse.fail(ClientThemeDocumentError::range, value.source_offset);
     *output = id;
     return true;
 }
 bool float_value(Parse& parse, JsonValue value, float* output) noexcept {
     if (value.kind != JsonValueKind::number)
         return parse.fail(ClientThemeDocumentError::type, value.source_offset);
-    if (!decimal(value, output))
-        return parse.fail(ClientThemeDocumentError::range, value.source_offset);
+    if (!decimal(value, output)) return parse.fail(ClientThemeDocumentError::range, value.source_offset);
     return true;
 }
 struct SectionVisit {
@@ -352,11 +302,9 @@ struct ColorArray {
 };
 bool color_component(void* context, u32 index, JsonValue value) noexcept {
     auto& array = *static_cast<ColorArray*>(context);
-    if (index >= 4)
-        return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
+    if (index >= 4) return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
     float number{};
-    if (!float_value(*array.parse, value, &number))
-        return false;
+    if (!float_value(*array.parse, value, &number)) return false;
     if (number < 0 || number > 1)
         return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
     array.values[index] = number;
@@ -368,31 +316,24 @@ bool unit_decimal(Utf8View text, float* output) noexcept {
     // One correctly rounded division, so "0.12" equals the literal .12f.
     double mantissa{}, divisor = 1;
     bool fraction{}, digit{};
-    if (text.bytes > 12)
-        return false;
+    if (text.bytes > 12) return false;
     for (u32 i = 0; i < text.bytes; ++i) {
         const char c = text.data[i];
         if (c == '.' && !fraction) {
             fraction = true;
             continue;
         }
-        if (c < '0' || c > '9')
-            return false;
+        if (c < '0' || c > '9') return false;
         digit = true;
         mantissa = mantissa * 10 + (c - '0');
-        if (fraction)
-            divisor *= 10;
+        if (fraction) divisor *= 10;
     }
     const float value = static_cast<float>(mantissa / divisor);
-    if (!digit || value > 1)
-        return false;
+    if (!digit || value > 1) return false;
     *output = value;
     return true;
 }
-enum class Reference : u8 {
-    palette_only,
-    any
-};
+enum class Reference : u8 { palette_only, any };
 // Parses a colour value. Section rules: core colours reference the palette;
 // semantic tokens reference any tier. The source keeps references unresolved.
 bool color_value(Parse& parse, JsonValue value, Reference allowed, UiThemeTokenSource* output) noexcept {
@@ -401,8 +342,7 @@ bool color_value(Parse& parse, JsonValue value, Reference allowed, UiThemeTokenS
         if (!parse.read(json_visit_indexed_array(parse.document, value, kClientThemeDocumentMaximumDepth,
                                                  color_component, &array)))
             return false;
-        if (array.count != 4)
-            return parse.fail(ClientThemeDocumentError::range, value.source_offset);
+        if (array.count != 4) return parse.fail(ClientThemeDocumentError::range, value.source_offset);
         *output = {{array.values[0], array.values[1], array.values[2], array.values[3]},
                    1, 0, UiThemeTokenSourceKind::literal};
         return true;
@@ -416,7 +356,6 @@ bool color_value(Parse& parse, JsonValue value, Reference allowed, UiThemeTokenS
         return parse.fail(ClientThemeDocumentError::range, value.source_offset);
     const Utf8View text{buffer, decoded.bytes};
     if (buffer[0] == '#') {
-        // color_hex_parse takes 3, 4, 6 or 8 digits after the '#'.
         u32 rgba = 0;
         if (!color_hex_parse(text, true, &rgba))
             return parse.fail(ClientThemeDocumentError::range, value.source_offset);
@@ -431,7 +370,6 @@ bool color_value(Parse& parse, JsonValue value, Reference allowed, UiThemeTokenS
         (close + 1 < text.bytes &&
          (buffer[close + 1] != '@' || !unit_decimal({buffer + close + 2, text.bytes - close - 2}, &alpha))))
         return parse.fail(ClientThemeDocumentError::reference, value.source_offset);
-    // Split "tier.first[.second]".
     Utf8View parts[3]{};
     u32 count{}, start = 1;
     for (u32 i = 1; i <= close; ++i)
@@ -471,13 +409,10 @@ bool color_member(void* context, JsonString name, JsonValue value) noexcept {
     const auto tokens = ui_theme_color_descriptors();
     for (u32 i = 0; i < tokens.count; ++i) {
         const auto& token = tokens[i];
-        if (!json_string_equals_ascii(name, token.name()))
-            continue;
-        if (!duplicate(parse, section.seen, static_cast<u32>(token.id), name.source_offset))
-            return false;
+        if (!json_string_equals_ascii(name, token.name())) continue;
+        if (!duplicate(parse, section.seen, static_cast<u32>(token.id), name.source_offset)) return false;
         UiThemeTokenSource source{};
-        if (!color_value(parse, value, Reference::palette_only, &source))
-            return false;
+        if (!color_value(parse, value, Reference::palette_only, &source)) return false;
         return ui_theme_color_set(&parse.candidate.theme, token.id, source.literal);
     }
     ++parse.unsupported;
@@ -493,8 +428,7 @@ bool palette_member(void* context, JsonString name, JsonValue value) noexcept {
         if (utf8_equal(name.encoded, parse.palette[i].name.encoded))
             return parse.fail(ClientThemeDocumentError::duplicate_field, name.source_offset);
     UiThemeTokenSource source{};
-    if (!color_value(parse, value, Reference::palette_only, &source))
-        return false;
+    if (!color_value(parse, value, Reference::palette_only, &source)) return false;
     parse.palette[parse.palette_count++] = {name, source.literal};
     return true;
 }
@@ -523,11 +457,9 @@ bool semantic_member(void* context, JsonString name, JsonValue value) noexcept {
     const auto tokens = ui_theme_token_descriptors();
     for (u32 i = 0; i < tokens.count; ++i) {
         const u32 group = tokens[i].group_index;
-        if (i && group == tokens[i - 1].group_index)
-            continue;
+        if (i && group == tokens[i - 1].group_index) continue;
         if (json_string_equals_ascii(name, tokens[i].group())) {
-            if (!duplicate(parse, section.seen, group, name.source_offset))
-                return false;
+            if (!duplicate(parse, section.seen, group, name.source_offset)) return false;
             if (value.kind != JsonValueKind::object)
                 return parse.fail(ClientThemeDocumentError::type, value.source_offset);
             GroupVisit visit{&parse, group};
@@ -543,13 +475,10 @@ bool scale_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& parse = *section.parse;
     const auto scales = ui_theme_scale_descriptors();
     for (u32 i = 0; i < scales.count; ++i) {
-        if (!json_string_equals_ascii(name, scales[i].name()))
-            continue;
-        if (!duplicate(parse, section.seen, i, name.source_offset))
-            return false;
+        if (!json_string_equals_ascii(name, scales[i].name())) continue;
+        if (!duplicate(parse, section.seen, i, name.source_offset)) return false;
         float number{};
-        if (!float_value(parse, value, &number))
-            return false;
+        if (!float_value(parse, value, &number)) return false;
         if (!ui_theme_scale_set(&parse.candidate.theme.scale, scales[i].id, number))
             return parse.fail(ClientThemeDocumentError::range, value.source_offset);
         return true;
@@ -571,12 +500,10 @@ bool motion_field(void* context, JsonString name, JsonValue value) noexcept {
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, visit.seen, id, name.source_offset))
-        return false;
+    if (!duplicate(parse, visit.seen, id, name.source_offset)) return false;
     if (id == 1) {
         u32 curve{};
-        if (!enum_value(parse, value, kCurves, kCurveCount, &curve))
-            return false;
+        if (!enum_value(parse, value, kCurves, kCurveCount, &curve)) return false;
         visit.style->curve = static_cast<UiMotionCurve>(curve);
         return true;
     }
@@ -593,10 +520,8 @@ bool motion_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& parse = *section.parse;
     const auto motions = ui_theme_motion_descriptors();
     for (u32 i = 0; i < motions.count; ++i) {
-        if (!json_string_equals_ascii(name, motions[i].name()))
-            continue;
-        if (!duplicate(parse, section.seen, i, name.source_offset))
-            return false;
+        if (!json_string_equals_ascii(name, motions[i].name())) continue;
+        if (!duplicate(parse, section.seen, i, name.source_offset)) return false;
         auto* style = ui_theme_motion_slot(&parse.candidate.theme.motion, motions[i].id);
         if (value.kind == JsonValueKind::number) {
             MotionVisit visit{&parse, style, 0};
@@ -617,13 +542,10 @@ bool metric_member(void* context, JsonString name, JsonValue value) noexcept {
     const auto metrics = ui_theme_metric_descriptors();
     for (u32 i = 0; i < metrics.count; ++i) {
         const auto& metric = metrics[i];
-        if (!json_string_equals_ascii(name, metric.name()))
-            continue;
-        if (!duplicate(parse, section.seen, static_cast<u32>(metric.id), name.source_offset))
-            return false;
+        if (!json_string_equals_ascii(name, metric.name())) continue;
+        if (!duplicate(parse, section.seen, static_cast<u32>(metric.id), name.source_offset)) return false;
         float number{};
-        if (!float_value(parse, value, &number))
-            return false;
+        if (!float_value(parse, value, &number)) return false;
         if (number < metric.minimum() || number > metric.maximum() ||
             !ui_theme_metric_set(&parse.candidate.metrics, metric.id, number))
             return parse.fail(ClientThemeDocumentError::range, value.source_offset);
@@ -640,20 +562,17 @@ bool typography_member(void* context, JsonString name, JsonValue value) noexcept
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, section.seen, id, name.source_offset))
-        return false;
+    if (!duplicate(parse, section.seen, id, name.source_offset)) return false;
     if (id < 6) {
         float number{};
-        if (!float_value(parse, value, &number))
-            return false;
+        if (!float_value(parse, value, &number)) return false;
         if (number < kTypographyMinimum[id] || number > kTypographyMaximum[id])
             return parse.fail(ClientThemeDocumentError::range, value.source_offset);
         parse.candidate.typography.*kTypographyValues[id] = number;
         return true;
     }
     u32 face{};
-    if (!enum_value(parse, value, kFaces, static_cast<u32>(UiTextFace::count), &face))
-        return false;
+    if (!enum_value(parse, value, kFaces, static_cast<u32>(UiTextFace::count), &face)) return false;
     (id == 6 ? parse.candidate.typography.body_face : parse.candidate.typography.code_face) =
         static_cast<UiTextFace>(face);
     return true;
@@ -665,12 +584,10 @@ struct PaletteArray {
 bool palette_color(void* context, u32 index, JsonValue value) noexcept {
     auto& array = *static_cast<PaletteArray*>(context);
     u64 number{};
-    if (index >= 5)
-        return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
+    if (index >= 5) return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
     if (!json_value_to_u64(value, &number))
         return array.parse->fail(ClientThemeDocumentError::type, value.source_offset);
-    if (number > 0xffffff)
-        return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
+    if (number > 0xffffff) return array.parse->fail(ClientThemeDocumentError::range, value.source_offset);
     array.colors[index] = static_cast<u32>(number);
     ++array.count;
     return true;
@@ -692,8 +609,7 @@ bool effect_knob_member(void* context, JsonString name, JsonValue value) noexcep
     JsonString text{};
     bool flag{};
     if (value.kind == JsonValueKind::number) {
-        if (!float_value(parse, value, &knob.number))
-            return false;
+        if (!float_value(parse, value, &knob.number)) return false;
     } else if (json_value_to_bool(value, &flag)) {
         knob.number = flag ? 1.f : 0.f;
     } else if (json_value_as_string(value, &text)) {
@@ -725,15 +641,13 @@ bool effect_universal_member(void* context, JsonString name, JsonValue value) no
         if (!json_value_as_string(value, &text))
             return parse.fail(ClientThemeDocumentError::type, value.source_offset);
         u32 blend = key_index(text, "normal\0screen\0add\0");
-        if (blend == 3)
-            return parse.fail(ClientThemeDocumentError::range, value.source_offset);
+        if (blend == 3) return parse.fail(ClientThemeDocumentError::range, value.source_offset);
         effect.blend = static_cast<u8>(blend);
         effect.universal |= theme_effect_blend;
         return true;
     }
     float number{};
-    if (!float_value(parse, value, &number))
-        return false;
+    if (!float_value(parse, value, &number)) return false;
     if (id == 0) {
         if (!(number >= 0 && number <= 3))
             return parse.fail(ClientThemeDocumentError::range, value.source_offset);
@@ -750,10 +664,8 @@ bool effect_universal_member(void* context, JsonString name, JsonValue value) no
         const u8* table = id == 1 ? kEffectResolutionPercent : kEffectFramesPerSecond;
         u32 step = 0;
         for (u32 i = 0; i < 5; ++i)
-            if (static_cast<float>(table[i]) == number)
-                step = i + 1;
-        if (!step)
-            return parse.fail(ClientThemeDocumentError::range, value.source_offset);
+            if (static_cast<float>(table[i]) == number) step = i + 1;
+        if (!step) return parse.fail(ClientThemeDocumentError::range, value.source_offset);
         (id == 1 ? effect.resolution : effect.frame_rate) = static_cast<u8>(step);
         effect.universal |= id == 1 ? theme_effect_resolution : theme_effect_frame_rate;
     }
@@ -806,8 +718,7 @@ bool background_member(void* context, JsonString name, JsonValue value) noexcept
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, section.seen, id, name.source_offset))
-        return false;
+    if (!duplicate(parse, section.seen, id, name.source_offset)) return false;
     if (id >= 7) {
         if (value.kind != JsonValueKind::object)
             return parse.fail(ClientThemeDocumentError::type, value.source_offset);
@@ -826,8 +737,7 @@ bool background_member(void* context, JsonString name, JsonValue value) noexcept
                                                  palette_color, &array)))
             return false;
         background.color_count = static_cast<u8>(array.count);
-        for (u32 i = 0; i < 5; ++i)
-            background.colors[i] = array.colors[i];
+        for (u32 i = 0; i < 5; ++i) background.colors[i] = array.colors[i];
         return true;
     }
     if (id == 3) {
@@ -871,8 +781,7 @@ bool background_member(void* context, JsonString name, JsonValue value) noexcept
     case 6:
         background.density = static_cast<u8>(number);
         break;
-    default:
-        return false;
+    default: return false;
     }
     return true;
 }
@@ -885,8 +794,7 @@ u32 pack(Color color) noexcept {
 // Component values resolve against the finished semantic tier.
 bool resolved_color(Parse& parse, JsonValue value, u32* output) noexcept {
     UiThemeTokenSource source{};
-    if (!color_value(parse, value, Reference::any, &source))
-        return false;
+    if (!color_value(parse, value, Reference::any, &source)) return false;
     const Color* reference = source.kind == UiThemeTokenSourceKind::core
                                  ? ui_theme_color_get(parse.candidate.theme, static_cast<UiThemeColor>(source.target))
                              : source.kind == UiThemeTokenSourceKind::token
@@ -904,13 +812,10 @@ bool icon_member(void* context, JsonString name, JsonValue value) noexcept {
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, section.seen, id, name.source_offset))
-        return false;
-    if (id < count)
-        return resolved_color(parse, value, &parse.candidate.icons.colors[id]);
+    if (!duplicate(parse, section.seen, id, name.source_offset)) return false;
+    if (id < count) return resolved_color(parse, value, &parse.candidate.icons.colors[id]);
     float weight{};
-    if (!float_value(parse, value, &weight))
-        return false;
+    if (!float_value(parse, value, &weight)) return false;
     if (!(weight >= .25f && weight <= 4))
         return parse.fail(ClientThemeDocumentError::range, value.source_offset);
     parse.candidate.icons.weight = weight;
@@ -948,15 +853,14 @@ bool components_member(void* context, JsonString name, JsonValue value) noexcept
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, section.seen, id, name.source_offset))
-        return false;
+    if (!duplicate(parse, section.seen, id, name.source_offset)) return false;
     if (value.kind != JsonValueKind::object)
         return parse.fail(ClientThemeDocumentError::type, value.source_offset);
     SectionVisit nested{&parse};
     return parse.read(json_visit_indexed_object(parse.document, value, kClientThemeDocumentMaximumDepth,
                                                 id ? settings_member : icon_member, &nested));
 }
-// ---- variants: {"night"|"dawn"|"day"|"dusk": {"base", "colors", "months": [12 objects of colours]}} ----------
+// Variants: {"night"|"dawn"|"day"|"dusk": {"base", "colors", "months": [12 objects of colours]}}.
 constexpr char kPhases[] = "night\0dawn\0day\0dusk\0";
 static_assert(name_list_count(kPhases) == kClientThemePhaseCount);
 struct VariantVisit {
@@ -970,8 +874,7 @@ bool variant_color_member(void* context, JsonString name, JsonValue value) noexc
     auto& parse = *visit.parse;
     const auto tokens = ui_theme_color_descriptors();
     for (u32 i = 0; i < tokens.count; ++i) {
-        if (!json_string_equals_ascii(name, tokens[i].name()))
-            continue;
+        if (!json_string_equals_ascii(name, tokens[i].name())) continue;
         UiThemeTokenSource source{};
         const u32 id = static_cast<u32>(tokens[i].id);
         if (!duplicate(parse, visit.seen, id, name.source_offset) ||
@@ -1006,17 +909,14 @@ bool phase_member(void* context, JsonString name, JsonValue value) noexcept {
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, visit.seen, id, name.source_offset))
-        return false;
+    if (!duplicate(parse, visit.seen, id, name.source_offset)) return false;
     if (!id) {
         u32 base{};
-        if (!enum_value(parse, value, kBases, 3, &base))
-            return false;
+        if (!enum_value(parse, value, kBases, 3, &base)) return false;
         parse.candidate.variants.bases[visit.phase] = static_cast<u8>(base + 1);
         return true;
     }
-    if (id == 1)
-        return variant_colors(parse, visit.phase, 0, value);
+    if (id == 1) return variant_colors(parse, visit.phase, 0, value);
     if (value.kind != JsonValueKind::array)
         return parse.fail(ClientThemeDocumentError::type, value.source_offset);
     VariantVisit months{&parse, visit.phase, 0, nullptr};
@@ -1033,8 +933,7 @@ bool variants_member(void* context, JsonString name, JsonValue value) noexcept {
         ++parse.unsupported;
         return true;
     }
-    if (!duplicate(parse, section.seen, phase, name.source_offset))
-        return false;
+    if (!duplicate(parse, section.seen, phase, name.source_offset)) return false;
     if (value.kind != JsonValueKind::object)
         return parse.fail(ClientThemeDocumentError::type, value.source_offset);
     // A phase that names no base keeps the root's.
@@ -1070,8 +969,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
         const auto decoded = json_string_decode_utf8(string, {text, sizeof(text)});
         bool supported = decoded.ok() && decoded.bytes && text[0] == '2' &&
                          (decoded.bytes == 1 || (decoded.bytes > 2 && text[1] == '.'));
-        for (u32 i = 2; supported && i < decoded.bytes; ++i)
-            supported = text[i] >= '0' && text[i] <= '9';
+        for (u32 i = 2; supported && i < decoded.bytes; ++i) supported = text[i] >= '0' && text[i] <= '9';
         if (!supported)
             return parse.fail(ClientThemeDocumentError::unsupported_version, value.source_offset);
         return true;
@@ -1090,8 +988,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
     }
     if (id == 2) {
         u32 base{};
-        if (!enum_value(parse, value, kBases, 3, &base))
-            return false;
+        if (!enum_value(parse, value, kBases, 3, &base)) return false;
         parse.candidate.base = static_cast<ClientThemeBase>(base);
         return true;
     }
@@ -1105,13 +1002,11 @@ struct Writer {
     char* data{};
     u32 used{};
     void character(char c) noexcept {
-        if (data)
-            data[used] = c;
+        if (data) data[used] = c;
         ++used;
     }
     __declspec(noinline) void text(Utf8View text) noexcept {
-        for (u32 i = 0; i < text.bytes; ++i)
-            character(text.data[i]);
+        for (u32 i = 0; i < text.bytes; ++i) character(text.data[i]);
     }
     __declspec(noinline) void quoted(Utf8View text) noexcept {
         character('"');
@@ -1124,8 +1019,7 @@ struct Writer {
                 character(ascii_hex_digit(c & 15u));
                 continue;
             }
-            if (c == '"' || c == '\\')
-                character('\\');
+            if (c == '"' || c == '\\') character('\\');
             character(c);
         }
         character('"');
@@ -1144,10 +1038,8 @@ struct Writer {
         char digits[20];
         text({digits, decimal_write(digits, value)});
     }
-    // Starts an object member: a comma after the first, then "name":.
     void key(bool& comma, const Utf8View& name) noexcept {
-        if (comma)
-            character(',');
+        if (comma) character(',');
         comma = true;
         quoted(name);
         character(':');
@@ -1157,12 +1049,10 @@ struct Writer {
     void real(float value) noexcept {
         u32 bits{};
         copy_bytes(&bits, &value, sizeof(bits));
-        if (bits >> 31)
-            character('-');
+        if (bits >> 31) character('-');
         const u32 exponent = (bits >> 23) & 255;
         u32 mantissa = bits & 0x7fffff;
-        if (exponent)
-            mantissa |= 0x800000;
+        if (exponent) mantissa |= 0x800000;
         if (!mantissa) {
             character('0');
             return;
@@ -1194,18 +1084,15 @@ struct Writer {
         }
         const u32 remaining = count - first;
         if (!places) {
-            for (u32 i = count; i > first; --i)
-                character(static_cast<char>('0' + digits[i - 1]));
+            for (u32 i = count; i > first; --i) character(static_cast<char>('0' + digits[i - 1]));
             return;
         }
         if (remaining <= places) {
             text(utf8_literal("0."));
-            for (u32 i = remaining; i < places; ++i)
-                character('0');
+            for (u32 i = remaining; i < places; ++i) character('0');
         }
         for (u32 i = count; i > first; --i) {
-            if (remaining > places && i - first == places)
-                character('.');
+            if (remaining > places && i - first == places) character('.');
             character(static_cast<char>('0' + digits[i - 1]));
         }
     }
@@ -1240,12 +1127,10 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
     for (u32 i = 0; i < semantic.count; ++i) {
         const bool first = !i || semantic[i].group_index != semantic[i - 1].group_index;
         if (first) {
-            if (i)
-                writer.text(utf8_literal("},"));
+            if (i) writer.text(utf8_literal("},"));
             writer.quoted(semantic[i].group());
             writer.text(utf8_literal(":{"));
-        } else
-            writer.character(',');
+        } else writer.character(',');
         writer.quoted(semantic[i].name());
         writer.character(':');
         write_color(writer, *ui_theme_token_get(document.theme, semantic[i].id));
@@ -1273,8 +1158,7 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
     writer.text(utf8_literal("},\"background\":{\"colors\":["));
     const auto& background = document.theme.background;
     for (u32 i = 0; i < background.color_count; ++i) {
-        if (i)
-            writer.character(',');
+        if (i) writer.character(',');
         writer.number(background.colors[i]);
     }
     writer.text(utf8_literal("],\"angle_degrees\":"));
@@ -1283,10 +1167,8 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
     writer.number(background.intensity);
     writer.text(utf8_literal(",\"effect\":"));
     const auto& package = document.effect;
-    if (package.slug[0])
-        writer.quoted({package.slug, c_string_length(package.slug)});
-    else
-        writer.quoted(name_list_at(kEffects, static_cast<u32>(background.effect)));
+    if (package.slug[0]) writer.quoted({package.slug, c_string_length(package.slug)});
+    else writer.quoted(name_list_at(kEffects, static_cast<u32>(background.effect)));
     writer.text(utf8_literal(",\"speed\":"));
     writer.number(background.speed);
     writer.text(utf8_literal(",\"strength\":"));
@@ -1298,10 +1180,8 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
         comma = false;
         for (u32 i = 0; i < package.knob_count; ++i) {
             writer.key(comma, {package.knobs[i].id, c_string_length(package.knobs[i].id)});
-            if (package.knobs[i].color)
-                writer.hex(package.knobs[i].rgb, 24);
-            else
-                writer.real(package.knobs[i].number);
+            if (package.knobs[i].color) writer.hex(package.knobs[i].rgb, 24);
+            else writer.real(package.knobs[i].number);
         }
         writer.text(utf8_literal("},\"universal\":{"));
         comma = false;
@@ -1327,8 +1207,7 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
         }
         writer.character('}');
         u32 phases = kClientThemeFollowPhaseMaximum;
-        while (phases && !package.phases[phases - 1])
-            --phases;
+        while (phases && !package.phases[phases - 1]) --phases;
         if (package.month_knob[0] || package.phase_knob[0] || phases) {
             writer.text(utf8_literal(",\"follow\":{"));
             comma = false;
@@ -1355,8 +1234,7 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
     comma = false;
     for (u32 i = 0; i < 8; ++i) {
         writer.key(comma, name_list_at(kTypographyNames, i));
-        if (i < 6)
-            writer.real(document.typography.*kTypographyValues[i]);
+        if (i < 6) writer.real(document.typography.*kTypographyValues[i]);
         else
             writer.quoted(name_list_at(kFaces, static_cast<u32>(i == 6 ? document.typography.body_face
                                                                        : document.typography.code_face)));
@@ -1404,8 +1282,7 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
         comma = false;
         const auto descriptors = ui_theme_color_descriptors();
         for (u32 phase = 0; phase < kClientThemePhaseCount; ++phase) {
-            if (!variants.bases[phase])
-                continue;
+            if (!variants.bases[phase]) continue;
             writer.key(comma, name_list_at(kPhases, phase));
             writer.text(utf8_literal("{\"base\":"));
             writer.quoted(name_list_at(kBases, variants.bases[phase] - 1u));
@@ -1431,7 +1308,6 @@ void write_document(Writer& writer, const ClientThemeDocument& document) noexcep
     }
     writer.character('}');
 }
-// A base's built-in look, as a document holds it.
 Theme base_theme(ClientThemeBase base) noexcept {
     Theme theme = base == ClientThemeBase::light    ? kLightTheme
                   : base == ClientThemeBase::amoled ? ui_theme_amoled()
@@ -1444,8 +1320,7 @@ Theme base_theme(ClientThemeBase base) noexcept {
 // One phase in one month (0: none), or the root look for a phase the document leaves out.
 Theme phase_look(const ClientThemeDocument& document, u32 phase, u32 month) noexcept {
     const u32 base = document.variants.bases[phase];
-    if (!base)
-        return document.theme;
+    if (!base) return document.theme;
     Theme theme = base_theme(static_cast<ClientThemeBase>(base - 1));
     theme.scale = document.theme.scale;
     theme.motion = document.theme.motion;
@@ -1457,7 +1332,7 @@ Theme phase_look(const ClientThemeDocument& document, u32 phase, u32 month) noex
     ui_theme_tokens_resolve(&theme, nullptr);
     return theme;
 }
-} // namespace
+}
 ClientThemeDocument client_theme_document_defaults(ClientThemeBase base) noexcept {
     ClientThemeDocument document{};
     document.base = base;
@@ -1475,8 +1350,7 @@ static void client_theme_mix(Theme* to, const Theme& from, float amount) noexcep
                   sizeof(UiThemeTokens) % sizeof(Color) == 0);
     auto* a = reinterpret_cast<float*>(to);
     const auto* b = reinterpret_cast<const float*>(&from);
-    for (u32 i = 0; i < offsetof(Theme, scale) / sizeof(float); ++i)
-        a[i] = b[i] + (a[i] - b[i]) * amount;
+    for (u32 i = 0; i < offsetof(Theme, scale) / sizeof(float); ++i) a[i] = b[i] + (a[i] - b[i]) * amount;
 }
 namespace {
 u8 mix_byte(u32 from, u32 to, float amount) noexcept {
@@ -1494,7 +1368,6 @@ void glide_background(BackgroundTheme& to, BackgroundTheme from, float amount) n
                 color |= u32{mix_byte(from.colors[i] >> shift & 255, to.colors[i] >> shift & 255, amount)} << shift;
             to.colors[i] = color;
         }
-        // The angle turns the short way round.
         i32 turn = static_cast<i32>(to.angle_degrees % 360) - static_cast<i32>(from.angle_degrees % 360);
         turn = turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn;
         const float angle = static_cast<float>(from.angle_degrees % 360) + static_cast<float>(turn) * amount;
@@ -1505,14 +1378,12 @@ void glide_background(BackgroundTheme& to, BackgroundTheme from, float amount) n
     // Against a flat look the gradient fades in or out; two different gradients pass through flat halfway.
     const bool incoming = !from.color_count || (to.color_count && amount >= .5f);
     const float strength = !from.color_count ? amount : !to.color_count ? 1 - amount : incoming ? 2 * amount - 1 : 1 - 2 * amount;
-    if (!incoming)
-        to = from;
+    if (!incoming) to = from;
     to.intensity = mix_byte(0, to.intensity, strength);
 }
-} // namespace
+}
 bool client_theme_glide(Theme* to, const Theme& from, u64 elapsed_ms, u32 duration_ms) noexcept {
-    if (elapsed_ms >= duration_ms)
-        return false;
+    if (elapsed_ms >= duration_ms) return false;
     const float amount =
         ui_motion_curve_sample(UiMotionCurve::ease_in_out, static_cast<float>(elapsed_ms) / static_cast<float>(duration_ms));
     client_theme_mix(to, from, amount);
@@ -1535,24 +1406,20 @@ Theme client_theme_document_at(const ClientThemeDocument& document, u32 minute_o
         }
         return theme;
     };
-    if (at.amount == 0)
-        return look(at.from);
+    if (at.amount == 0) return look(at.from);
     Theme to = look(at.to);
     const Theme from = look(at.from);
     // Across a change of base the colours don't pass through grey: the nearer phase shows whole.
-    if (from.appearance != to.appearance)
-        return at.amount < .5f ? from : to;
+    if (from.appearance != to.appearance) return at.amount < .5f ? from : to;
     client_theme_mix(&to, from, at.amount);
     return to;
 }
 ClientThemeClock client_theme_follow(const ClientThemeEffect& effect, ClientThemeClock clock, float month,
                                      float phase) noexcept {
     // Day 1 is before the month starts turning; a phase shows whole at its keyframe (client_theme_phase_at).
-    if (month >= 1 && month <= 12)
-        clock.month = static_cast<u32>(month), clock.day = 1;
+    if (month >= 1 && month <= 12) clock.month = static_cast<u32>(month), clock.day = 1;
     if (phase >= 0 && phase < kClientThemeFollowPhaseMaximum)
-        if (const u32 held = effect.phases[static_cast<u32>(phase)])
-            clock.minute = (held - 1) * 360;
+        if (const u32 held = effect.phases[static_cast<u32>(phase)]) clock.minute = (held - 1) * 360;
     return clock;
 }
 bool client_theme_document_valid(const ClientThemeDocument& document) noexcept {
@@ -1583,8 +1450,7 @@ ClientThemeDocumentResult client_theme_document_parse(Utf8View input, const Clie
     // gives a scratch of as many entries, so the structural index (one entry per byte at most) always fits; the
     // defaults are client_theme_document_defaults() or a document they were copied from.
     const auto scanned = json_scan_structurals_avx1(input, scratch);
-    if (!scanned.ok())
-        return {ClientThemeDocumentError::json, scanned.error_offset};
+    if (!scanned.ok()) return {ClientThemeDocumentError::json, scanned.error_offset};
     Parse parse{{input, {scratch.data, scanned.count}}, defaults};
     const auto read = json_visit_root_object(input, parse.document.structurals,
                                              kClientThemeDocumentMaximumDepth, root_member, &parse);
@@ -1593,8 +1459,7 @@ ClientThemeDocumentResult client_theme_document_parse(Utf8View input, const Clie
                                                               : parse.error,
                 parse.error == ClientThemeDocumentError::none ? read.error_offset : parse.offset,
                 parse.unsupported};
-    if (!(parse.root_seen & 1))
-        return {ClientThemeDocumentError::missing_version, 0, parse.unsupported};
+    if (!(parse.root_seen & 1)) return {ClientThemeDocumentError::missing_version, 0, parse.unsupported};
     if (parse.candidate.base != defaults.base) {
         auto next = client_theme_document_defaults(parse.candidate.base);
         if (parse.root_seen & 2) {
@@ -1629,8 +1494,7 @@ ClientThemeDocumentResult client_theme_document_parse(Utf8View input, const Clie
                             : 0,
                         parse.unsupported};
         }
-        if (!parse.sections[i].source.bytes)
-            continue;
+        if (!parse.sections[i].source.bytes) continue;
         SectionVisit section{&parse};
         if (!parse.read(json_visit_indexed_object(parse.document, parse.sections[i],
                                                   kClientThemeDocumentMaximumDepth, visitors[i], &section)))
@@ -1646,11 +1510,10 @@ ClientThemeDocumentResult client_theme_document_write(const ClientThemeDocument&
     // Both callers give a valid document, a buffer of kClientThemeDocumentMaximumBytes and their own count.
     Writer size{};
     write_document(size, document);
-    if (size.used > output.count)
-        return {ClientThemeDocumentError::capacity};
+    if (size.used > output.count) return {ClientThemeDocumentError::capacity};
     Writer actual{output.data};
     write_document(actual, document);
     *bytes = actual.used;
     return {};
 }
-} // namespace maicord
+}

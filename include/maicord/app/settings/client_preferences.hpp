@@ -106,10 +106,25 @@ struct ClientPreferences {
     bool streamer_hide_window = false;
     // Notifications > "Speak all messages out loud" (ClientSpeakMessages; never by default).
     u8 speak_messages = 0;
-    // Appearance > Layout: channel tabs in the title bar (opt-in).
     bool tabs_enabled = false;
+    // A touch screen's "Double tap to react to messages" (Appearance; touch_messages.hpp): on by default there
+    // (client_preferences_defaults), unused on the desktop.
+    bool double_tap_react = false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord mobile's Data Saving Mode (Text & Images): photos and videos uploaded on a cellular network go in lower
+    // quality (native_file_picker_android_preferences hands this and video_uploads to the file picker).
+    bool data_saving = false;
+    // Discord mobile's Video Uploads (ClientVideoUploads): the quality a video is transcoded to before its upload.
+    u8 video_uploads = 0;
+    // Discord mobile's Web Browser: a web link opens in the External Browser instead of the In-App Browser (a Custom
+    // Tab over MaiCord; src/platform/desktop/android/link_open.hpp).
+    bool external_browser = false;
     // Zero. With them every byte is a member.
-    u8 reserved[7] = {};
+    u8 reserved[3] = {};
+#else
+    // Zero. With them every byte is a member.
+    u8 reserved[6] = {};
+#endif
     // Developer > Application Test Mode: the application in test mode (0 for none), kept across restarts.
     u64 test_mode_application = 0;
 };
@@ -122,6 +137,10 @@ inline bool client_preferences_equal(const ClientPreferences& a, const ClientPre
 enum ClientRoleStyle : u8 { client_role_style_names, client_role_style_dot, client_role_style_hidden };
 // Which messages are read aloud besides /tts ones: none, those of the selected channel, or all.
 enum ClientSpeakMessages : u8 { client_speak_messages_never, client_speak_messages_selected, client_speak_messages_all };
+#if defined(MAICORD_TOUCH_SHELL)
+// Video Uploads: Standard (recommended, the default), Best Quality or Data Saver (UploadVideoChoice's order).
+enum ClientVideoUploads : u8 { client_video_uploads_standard, client_video_uploads_best, client_video_uploads_data_saver };
+#endif
 inline constexpr u8 kClientPreferencesSpeechRateCount = 41, kClientPreferencesSpeechRateDefault = 4;
 inline constexpr u8 kClientPreferencesZoomMinimum = 50, kClientPreferencesZoomMaximum = 200;
 // Zoom level's marks (percent), which the slider and Ctrl +/- step through, and Text size in chat's (px).
@@ -173,9 +192,7 @@ enum class ClientPreferencesError : u8 {
 struct ClientPreferencesResult {
     u32 native_error;
     ClientPreferencesError error;
-    constexpr bool ok() const noexcept {
-        return error == ClientPreferencesError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ClientPreferencesError::none; }
 };
 
 inline constexpr u8 kClientPreferencesDefaultZoomFactor = 4, kClientPreferencesDefaultZoomSize = 20;
@@ -190,14 +207,17 @@ constexpr ClientPreferences client_preferences_defaults() noexcept {
     preferences.reduced_motion_sync = preferences.display_name_styles = true;
     preferences.streamer_hide_personal = preferences.streamer_hide_invites = true;
     preferences.streamer_disable_sounds = preferences.streamer_disable_notifications = true;
+#if defined(MAICORD_TOUCH_SHELL)
+    preferences.double_tap_react = true;
+#endif
     return preferences;
 }
 bool client_preferences_valid(const ClientPreferences& preferences) noexcept;
 
 // Bytes 48..56 hold the three effect profiles; 58..59 hold the expression
-// drawer width (little-endian u16). Byte 57 holds the last built-in theme + 1;
-// zero (records written before it existed) restores the record's theme. Bytes
-// 19 and 63..64 are reserved and ignored. Older clients wrote a sound pack choice to byte 19.
+// drawer width (little-endian u16). Byte 57 holds the last built-in theme + 1
+// (zero is malformed). Bytes 19 and 63..64 are reserved and ignored. Older
+// clients wrote a sound pack choice to byte 19.
 // Byte 60 bits: 0 image zoom off, 1 square lens (other bits must be zero);
 // byte 61 is the zoom in half units (2..100) and byte 62 the lens size in tens
 // of DIPs (5..100); zero in either restores its default.
@@ -215,12 +235,12 @@ bool client_preferences_valid(const ClientPreferences& preferences) noexcept;
 // colours, 2 links underlined, 3..4 role style, 5 display name styles off; byte 77 bits 0 Streamer Mode, 1
 // automatic, 2 hide personal information, 3 hide invite links, 4 disable sounds,
 // 5 disable notifications, 6 hide the window from capture. Byte 78 is Speak all messages out loud
-// (ClientSpeakMessages), 79 bit 0 shows the title bar's channel tabs (other bits must be zero), and 80..87 hold
+// (ClientSpeakMessages), 79 bit 0 shows the title bar's channel tabs and on a touch screen bit 1 turns double tap to
+// react off (other bits must be zero), and 80..87 hold
 // the test mode application id (little-endian u64).
 // Exactly 96 bytes; portable byte encoding, zero reserved fields, accidental
-// corruption checksum at 88..95. A version 9 record (80 bytes, checksum at
-// 72..79) decodes with the newer fields at their defaults; any other version
-// fails with `version` and callers treat it like a missing file.
+// corruption checksum at 88..95. Any other version fails with `version` and
+// callers treat it like a missing file.
 // No heap allocation. Encode takes a record of exactly kClientPreferencesRecordBytes.
 // Decode preserves output on failure.
 ClientPreferencesResult client_preferences_encode(const ClientPreferences& preferences,
@@ -242,4 +262,4 @@ ClientPreferencesResult client_preferences_save_file(const wchar_t* path,
 ClientPreferencesResult client_preferences_load(ClientPreferences* preferences) noexcept;
 ClientPreferencesResult client_preferences_save(const ClientPreferences& preferences) noexcept;
 
-} // namespace maicord
+}

@@ -29,10 +29,9 @@ __declspec(noinline) inline bool broker_scope(const AccountBroker& p) noexcept {
            p.profile_id == g_app.account.status.profile_id &&
            p.self_user_id == g_app.account_ui->chat_state.self_user_id;
 }
-// Binds to the open account.
 __declspec(noinline) inline void broker_bind(AccountBroker& p) noexcept {
     p.profile_id = g_app.account.status.profile_id;
     p.self_user_id = g_app.account_ui->chat_state.self_user_id;
 }
 
-} // namespace maicord::app_detail
+}

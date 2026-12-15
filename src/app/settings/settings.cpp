@@ -31,8 +31,10 @@
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/ui/theme/styles.hpp"
 #include "maicord/render/d3d11/layer_presentation.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 #include "maicord/core/virtual_memory.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../shell/touch_shell.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace settings_detail {
@@ -46,8 +48,7 @@ bool choice_action(u32 action, const ApplicationSettingsChoice* captured) noexce
                                   : choice_popup_current(choice);
     if (!current) {
         // A replacement popup belongs to the nested caller; leave it alone.
-        if (!captured)
-            close_choice();
+        if (!captured) close_choice();
         return refresh();
     }
     if (action == kUiSettingsChoicePrevious || action == kUiSettingsChoiceNext) {
@@ -58,11 +59,9 @@ bool choice_action(u32 action, const ApplicationSettingsChoice* captured) noexce
     }
     u32 selected = 0;
     const auto* control = choice_control(choice);
-    if (!control || !ui_settings_choice_selected(*control, choice.first, action, &selected))
-        return false;
+    if (!control || !ui_settings_choice_selected(*control, choice.first, action, &selected)) return false;
     close_choice();
-    if (!choice_control(choice))
-        return refresh();
+    if (!choice_control(choice)) return refresh();
     const bool result =
         activate({UiSettingsTargetKind::control, choice.token.page, choice.control_id}, false, false, selected);
     if (!plugin_ui_scope_current(g_app.plugin_account_scope_serial, choice.account_serial) ||
@@ -71,11 +70,9 @@ bool choice_action(u32 action, const ApplicationSettingsChoice* captured) noexce
     return refresh() && result;
 }
 
-// The search field's model, with its undo history enabled on first use.
 static MessageComposer& search_model(ApplicationSettings& settings) noexcept {
     auto& model = settings.search_edit;
-    if (!model.history)
-        message_composer_enable_history(&model, 2048);
+    if (!model.history) message_composer_enable_history(&model, 2048);
     return model;
 }
 // Focus moves to the field before the edit is published, so the stale scene
@@ -99,13 +96,10 @@ bool search_key(ApplicationSettings& settings, u32 key, bool control, bool shift
     // One line: stop at the first control character, like a pasted query.
     if (control && key == 'V')
         result = message_composer_paste_line(&model, kSettingsSearchBytes, paste_control_scalar, true);
-    else if (!message_composer_edit_key(&model, key, control, shift, &result))
-        return false;
-    if (result == MessageComposerResult::changed)
-        search_changed(settings);
+    else if (!message_composer_edit_key(&model, key, control, shift, &result)) return false;
+    if (result == MessageComposerResult::changed) search_changed(settings);
     return true;
 }
-// Places the caret under the pointer in the measured search field.
 bool search_point(ApplicationSettings& settings, float x, float y, bool extend) noexcept {
     auto& model = settings.search_edit;
     u32 position = 0, byte = 0;
@@ -117,7 +111,17 @@ bool search_point(ApplicationSettings& settings, float x, float y, bool extend) 
     return true;
 }
 
-} // namespace settings_detail
+}
+
+MessageComposer* application_settings_search_model() noexcept {
+    ApplicationSettings* settings = g_app.settings;
+    return settings && settings->scene.active && settings->scene.focus.kind == UiSettingsTargetKind::search
+               ? &search_model(*settings)
+               : nullptr;
+}
+bool application_settings_search_changed(bool content) noexcept {
+    return application_settings_search_model() && (content ? search_changed(*g_app.settings) : refresh());
+}
 
 void application_preferences_initialize() noexcept {
     g_app.preferences = client_preferences_defaults();
@@ -135,8 +139,7 @@ void application_preferences_initialize() noexcept {
     application_image_zoom_configure();
 }
 bool application_preferences_persist_pane_widths() noexcept {
-    if (!g_app.pane_widths_persist_pending || g_app.pane_resize != PaneResizeKind::none)
-        return false;
+    if (!g_app.pane_widths_persist_pending || g_app.pane_resize != PaneResizeKind::none) return false;
     g_app.pane_widths_persist_pending = false;
     const u16 channels = ui_splitter_persisted_width(g_app.channel_pane_width);
     const u16 members = ui_splitter_persisted_width(g_app.member_pane_width);
@@ -159,15 +162,11 @@ void application_animation_activity_synchronize() noexcept {
     if (application_reduced_motion() || g_app.renderer.live_resize || g_window_inactive ||
         application_window_minimized())
         animation_visual_runtime_suspend(&g_app.animations, now);
-    else
-        animation_visual_runtime_resume(&g_app.animations, now);
+    else animation_visual_runtime_resume(&g_app.animations, now);
 }
-bool application_window_inactive() noexcept {
-    return g_window_inactive;
-}
+bool application_window_inactive() noexcept { return g_window_inactive; }
 void application_animation_window_active(bool active) noexcept {
-    if (g_window_inactive == !active)
-        return;
+    if (g_window_inactive == !active) return;
     g_window_inactive = !active;
     application_animation_activity_synchronize();
     // A hovered role gradient moves only while the window is in focus; the retained text keys on it while such a
@@ -183,14 +182,15 @@ void application_preferences_apply() noexcept {
         content_text_retention_invalidate(&g_app.renderer.content_text_retention);
     g_app.renderer.reduced_motion = g_app.preferences.reduced_motion;
     const bool immediate = !g_app.preferences.smooth_scroll || application_reduced_motion();
-    if (g_app.scroll_host.immediate != immediate)
-        ui_scroll_host_cancel(&g_app.scroll_host);
+    if (g_app.scroll_host.immediate != immediate) ui_scroll_host_cancel(&g_app.scroll_host);
     g_app.scroll_host.immediate = immediate;
     application_animation_activity_synchronize();
     g_app.renderer.retained_presentation.valid = false;
     application_image_zoom_configure();
 }
 void application_streamer_mode_synchronize() noexcept {
+    if constexpr (!kStreamerMode)
+        return;
     static bool g_window_excluded, g_active;
     g_streamer_tool_running = application_activity_streamer_tool_running();
     const bool active = application_streamer_mode_active();
@@ -200,14 +200,10 @@ void application_streamer_mode_synchronize() noexcept {
         if (!window_set_capture_excluded(g_app.window, exclude))
             log_write(LogLevel::warning, "streamer_mode", "capture_exclusion_failed");
     }
-    if (active == g_active)
-        return;
+    if (active == g_active) return;
     g_active = active;
-    // What it hides (personal details, invite links) shows again, or goes.
-    if (g_app.account_ui && g_app.renderer_ready)
-        (void)refresh_account_text(true);
-    if (g_app.settings)
-        project(*g_app.settings);
+    if (g_app.account_ui && g_app.renderer_ready) (void)refresh_account_text(true);
+    if (g_app.settings) project(*g_app.settings);
     application_request_frame();
 }
 bool application_streamer_mode_toggle() noexcept {
@@ -217,15 +213,12 @@ bool application_streamer_mode_toggle() noexcept {
     return true;
 }
 void application_zoom_apply() noexcept {
-    if (!g_app.renderer_ready || !g_app.window)
-        return;
+    if (!g_app.renderer_ready || !g_app.window) return;
     const u32 dpi = application_zoomed_dpi(application_window_dpi(g_app.window));
-    if (dpi == g_app.renderer.dpi)
-        return;
+    if (dpi == g_app.renderer.dpi) return;
     popup_scene_close(&g_app.popup_scene);
     g_app.popup_owner_kind = PopupOwnerKind::none;
     renderer_set_dpi(&g_app.renderer, dpi);
-    // Everything is laid out again in the new DIPs, as after a resize.
     if (!synchronize_shell_layout() || !refresh_account_text_for_layout() ||
         (g_app.login.visible && !application_synchronize_login_view()))
         log_write(LogLevel::warning, "settings", "zoom_layout_failed");
@@ -233,23 +226,20 @@ void application_zoom_apply() noexcept {
 }
 bool application_zoom_shortcut(ShortcutChord chord) noexcept {
     const bool in = shortcut_matches(ShortcutAction::zoom_in, chord), out = shortcut_matches(ShortcutAction::zoom_out, chord);
-    if (!in && !out && !shortcut_matches(ShortcutAction::zoom_reset, chord))
-        return false;
+    if (!in && !out && !shortcut_matches(ShortcutAction::zoom_reset, chord)) return false;
     // The next mark up or down from the one nearest the current zoom, or 100%.
     constexpr u32 count = sizeof(kClientPreferencesZoomScales);
     const u32 at = client_preferences_nearest_mark(kClientPreferencesZoomScales, g_app.preferences.zoom);
     const u8 zoom = in    ? kClientPreferencesZoomScales[at + 1 < count ? at + 1 : at]
                     : out ? kClientPreferencesZoomScales[at ? at - 1 : 0]
                           : u8{100};
-    if (zoom == g_app.preferences.zoom)
-        return true;
+    if (zoom == g_app.preferences.zoom) return true;
     g_app.preferences.zoom = zoom;
     persist();
     application_zoom_apply();
     if (g_app.settings) {
         project(*g_app.settings);
-        if (g_app.settings->scene.active)
-            (void)update_scene(*g_app.settings, application_viewport_dips());
+        if (g_app.settings->scene.active) (void)update_scene(*g_app.settings, application_viewport_dips());
     }
     return true;
 }
@@ -257,8 +247,7 @@ bool application_preferences_member_visibility(bool visible) noexcept {
     g_app.preferences.member_pane_visible = visible;
     g_app.member_pane_visible = visible;
     persist();
-    if (g_app.settings)
-        project(*g_app.settings);
+    if (g_app.settings) project(*g_app.settings);
     return synchronize_shell_layout() && refresh_account_text(true) && application_request_frame();
 }
 bool application_preferences_dm_profile_visibility(bool visible) noexcept {
@@ -268,13 +257,11 @@ bool application_preferences_dm_profile_visibility(bool visible) noexcept {
 }
 bool application_preferences_image_zoom(u8 factor, u8 size) noexcept {
     auto& preferences = g_app.preferences;
-    if (preferences.image_zoom_factor == factor && preferences.image_zoom_size == size)
-        return true;
+    if (preferences.image_zoom_factor == factor && preferences.image_zoom_size == size) return true;
     preferences.image_zoom_factor = factor;
     preferences.image_zoom_size = size;
     const bool saved = persist();
-    if (g_app.settings)
-        project(*g_app.settings);
+    if (g_app.settings) project(*g_app.settings);
     return saved;
 }
 bool application_settings_commit_preferences() noexcept {
@@ -289,8 +276,7 @@ bool application_settings_commit_preferences() noexcept {
 }
 void application_settings_cancel_pointer() noexcept {
     auto* settings = g_app.settings;
-    if (!settings)
-        return;
+    if (!settings) return;
     const bool restore = settings->slider_preview &&
                          settings->pressed_account_serial == g_app.plugin_account_scope_serial &&
                          settings->pressed_profile == g_app.account.status.profile_id;
@@ -323,9 +309,7 @@ UiPageRegistry* application_settings_pages() noexcept {
     auto* settings = ensure();
     return settings ? &settings->registry : nullptr;
 }
-u64 application_settings_lifetime() noexcept {
-    return g_app.settings_lifetime_serial;
-}
+u64 application_settings_lifetime() noexcept { return g_app.settings_lifetime_serial; }
 bool application_settings_open_key(Utf8View key) noexcept {
     UiSettingsSchemaLocation location{};
     if (!ui_settings_schema_find(settings_catalog(), key, &location) || !application_settings_open())
@@ -334,32 +318,26 @@ bool application_settings_open_key(Utf8View key) noexcept {
                     location.node == kUiSettingsNoChoice ? 0 : settings_control_id(location.panel, location.node));
 }
 bool application_settings_open_page(UiPageKey page) noexcept {
-    if (page.owner_id != kSettingsNativeOwner)
-        return false;
+    if (page.owner_id != kSettingsNativeOwner) return false;
     const auto* pages = application_settings_pages();
-    if (!pages || !ui_page_registry_find(*pages, page) || !application_settings_open())
-        return false;
-    if (!page_allowed(page))
-        return true;
+    if (!pages || !ui_page_registry_find(*pages, page) || !application_settings_open()) return false;
+    if (!page_allowed(page)) return true;
     return navigate(*g_app.settings, page, 0);
 }
 bool application_settings_focus_search() noexcept {
     auto* settings = g_app.settings;
-    if (!settings || !settings->scene.active)
-        return false;
+    if (!settings || !settings->scene.active) return false;
     return ui_settings_scene_focus(&settings->scene, {UiSettingsTargetKind::search, {}, 0}) && refresh();
 }
 void application_settings_refresh_pages() noexcept {
-    if (!g_app.settings)
-        return;
+    if (!g_app.settings) return;
     project(*g_app.settings);
     if (g_app.settings->scene.active && !refresh())
         log_write(LogLevel::warning, "plugins", "settings_refresh_failed");
 }
 void application_settings_drop_borrowed() noexcept {
     auto* settings = g_app.settings;
-    if (!settings)
-        return;
+    if (!settings) return;
     // The pages' last controls borrow texts from the owner about to free them: forget them all, so the next projection
     // compares against nothing, releases every native page and rebuilds the shown one.
     reset_value(&settings->controls);
@@ -377,8 +355,7 @@ HANDLE application_preferences_notification() noexcept {
     return client_preferences_writer_completion_event(g_app.preferences_writer);
 }
 void application_preferences_poll() noexcept {
-    if (!g_app.preferences_writer)
-        return;
+    if (!g_app.preferences_writer) return;
     u64 revision = 0;
     ClientPreferencesResult result{};
     bool ready = false;
@@ -399,35 +376,43 @@ void application_preferences_poll() noexcept {
         g_app.settings->save_failed = !result.ok();
         if (retry_visible) {
             project(*g_app.settings);
-            if (g_app.settings->scene.active)
-                refresh();
+            if (g_app.settings->scene.active) refresh();
         }
     }
+}
+// Waits for the newest submitted preferences to be on disk, at most timeout_ms; the writer keeps running (Android's
+// onStop, after which the process may end without a desktop exit's shutdown).
+bool application_preferences_flush(u32 timeout_ms) noexcept {
+    const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
+    while (g_app.preferences_save_pending) {
+        const u64 now = clock_monotonic_milliseconds();
+        if (!g_app.preferences_writer || now >= deadline ||
+            wait_one(application_preferences_notification(), static_cast<u32>(deadline - now)) != WAIT_OBJECT_0)
+            return false;
+        application_preferences_poll();
+    }
+    return true;
 }
 void application_preferences_shutdown() noexcept {
     if (!client_preferences_writer_stop(&g_app.preferences_writer, kAccountStopTimeoutMs))
         log_write(LogLevel::warning, "preferences", "shutdown_write_still_pending");
 }
 bool application_settings_open() noexcept {
-    if (application_channel_overview_active())
-        return false;
-    if (!g_app.renderer_ready || g_app.text_form || !begin_signed_out())
-        return false;
+    if (application_channel_overview_active()) return false;
+    if (!g_app.renderer_ready || g_app.text_form || !begin_signed_out()) return false;
     auto* settings = ensure();
     if (!settings) {
         end_signed_out();
         return false;
     }
-    if (settings->scene.active)
-        return true;
+    if (settings->scene.active) return true;
     application_friends_close_requests();
     settings->previous_focus = g_app.context_focus;
     settings->previous_composer_focus = g_app.message_composer.focused;
     application_composer_text_input_suspend();
     dismiss_popup();
     application_image_viewer_close();
-    if (!application_profile_close())
-        return false;
+    if (!application_profile_close()) return false;
     end_scrollbar_drag();
     g_app.pane_resize = PaneResizeKind::none;
     ui_scroll_host_cancel(&g_app.scroll_host);
@@ -451,13 +436,25 @@ bool application_settings_open() noexcept {
     ui_settings_scene_set_presentation(&settings->scene, g_signed_out.active
                                                               ? UiSettingsPresentation::layer
                                                               : UiSettingsPresentation::modal);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch screen (Android, or a window laid out as the touch shell) raises its keyboard for a focused field: the
+    // selected page's row takes the focus, and the search field takes it only on a tap there.
+    const auto* shown = ui_page_registry_selected(settings->registry);
+    settings->scene.focus = (kUiTouchShell || (g_app.shell_scene.layout_flags & ui_shell_layout_touch)) && shown
+                                ? UiSettingsTarget{UiSettingsTargetKind::page, shown->key, 0}
+                                : UiSettingsTarget{UiSettingsTargetKind::search, {}, 0};
+    // Opened away from the stack (a sheet, Edit Profile): the settings page's push starts before the first layout, so
+    // the list lays out in its pane space and the push is its one entrance.
+    if constexpr (kUiTouchShell)
+        application_touch_shell_settings_opening();
+#else
     settings->scene.focus = {UiSettingsTargetKind::search, {}, 0};
+#endif
     project(*settings);
     ui_settings_scene_set_focus_visible(&settings->scene, g_app.keyboard_focus_visible);
     if (!update_scene(*settings, application_viewport_dips())) {
         g_app.context_focus = settings->previous_focus;
-        if (settings->previous_composer_focus)
-            focus_message_composer_control(MessageComposerControl::edit);
+        if (settings->previous_composer_focus) focus_message_composer_control(MessageComposerControl::edit);
         end_signed_out();
         return false;
     }
@@ -465,15 +462,12 @@ bool application_settings_open() noexcept {
     synchronize_member_subscription(clock_monotonic_milliseconds());
     application_preferences_apply();
     application_sync_attachment_drop_target();
-    if (refresh())
-        return true;
+    if (refresh()) return true;
     application_settings_close();
     return false;
 }
 bool application_settings_resume() noexcept {
-    if (!application_settings_open())
-        return false;
-    // The reopened scene counts as an open; mark its entrance as played.
+    if (!application_settings_open()) return false;
     auto& settings = *g_app.settings;
     settings.entrance_opens = settings.scene.opens;
     settings.entrance_started_ms = 0;
@@ -493,13 +487,11 @@ void application_settings_close(bool restore_focus) noexcept {
         return;
     }
     application_theme_editor_close(true);
-    if (application_theme_editor_active())
-        return;
+    if (application_theme_editor_active()) return;
     close_choice();
     application_store_visible(false, CatalogKind::plugin);
     auto* settings = g_app.settings;
-    if (!settings || !settings->scene.active)
-        return;
+    if (!settings || !settings->scene.active) return;
     ui_scroll_host_cancel(&g_app.scroll_host);
     application_voice_settings_visible(false);
     application_settings_cancel_pointer();
@@ -513,8 +505,7 @@ void application_settings_close(bool restore_focus) noexcept {
     application_sync_attachment_drop_target();
     if (restore_focus && g_app.account_ui && !g_app.login.visible) {
         g_app.context_focus = const_cast<UiWidgetManager*>(previous);
-        if (composer)
-            focus_message_composer_control(MessageComposerControl::edit);
+        if (composer) focus_message_composer_control(MessageComposerControl::edit);
         refresh_account_text(true);
     }
     synchronize_member_subscription(clock_monotonic_milliseconds());
@@ -534,8 +525,7 @@ UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept {
                 const auto& scene = settings->scene;
                 const bool left = key != 0;
                 UiRect viewport{};
-                if (!ui_settings_scene_scroll_viewport(scene, left, &viewport))
-                    return false;
+                if (!ui_settings_scene_scroll_viewport(scene, left, &viewport)) return false;
                 const auto geometry = ui_settings_scene_scrollbar(scene, left);
                 *range = {viewport,
                           left ? scene.sidebar_offset : scene.content_offset,
@@ -548,8 +538,7 @@ UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept {
             },
             [](void*, u64 key, double offset, bool* changed) noexcept {
                 auto* settings = g_app.settings;
-                if (!settings || !settings->scene.active)
-                    return false;
+                if (!settings || !settings->scene.active) return false;
                 auto& scene = settings->scene;
                 const float before = key ? scene.sidebar_offset : scene.content_offset;
                 const bool ok = ui_settings_scene_scroll(&scene, key != 0, static_cast<float>(offset) - before);
@@ -558,19 +547,29 @@ UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept {
             }};
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+UiScrollBinding application_settings_touch_scroll_list(float x, float y) noexcept {
+    // A host page (the store) draws and scrolls its own column: the finger holds that list, not the settings page,
+    // which has no rows of its own there.
+    if (const UiScrollBinding store = application_store_scroll_list(x, y); store.read) return store;
+    const UiSettingsScene* settings = application_settings_scene();
+    for (u32 sidebar = 0; settings && sidebar < 2; ++sidebar) {
+        UiRect viewport{};
+        if (ui_settings_scene_scroll_viewport(*settings, sidebar == 0, &viewport) && ui_rect_contains(viewport, x, y))
+            return application_settings_scroll_binding(sidebar == 0);
+    }
+    return {};
+}
+#endif
+
 bool application_settings_synchronize() noexcept {
-    // One write per completed splitter drag, outside the pointer path.
     application_preferences_persist_pane_widths();
-    if (!application_custom_theme_synchronize())
-        return false;
-    if (application_channel_overview_active())
-        return application_channel_overview_synchronize();
+    if (!application_custom_theme_synchronize()) return false;
+    if (application_channel_overview_active()) return application_channel_overview_synchronize();
     finish_signed_out();
     auto* settings = g_app.settings;
-    if (!settings || !settings->scene.active)
-        return true;
+    if (!settings || !settings->scene.active) return true;
     if (g_signed_out.active && !g_app.login.visible) {
-        // Signed in while Settings was open: the account owns the runtime now.
         reset_value(&g_signed_out);
         ui_settings_scene_set_presentation(&settings->scene, UiSettingsPresentation::modal);
         if (!application_login_view_suspend(false))
@@ -592,14 +591,11 @@ bool application_settings_synchronize() noexcept {
         settings->notifications_active = true;
         application_notifications_settings_refresh(&g_app);
         project(*settings);
-    } else if (!notifications)
-        settings->notifications_active = false;
-    if (settings->choice.active && !choice_popup_current(settings->choice))
-        close_choice();
+    } else if (!notifications) settings->notifications_active = false;
+    if (settings->choice.active && !choice_popup_current(settings->choice)) close_choice();
     ui_settings_scene_set_focus_visible(&settings->scene, g_app.keyboard_focus_visible);
-    if (!update_scene(*settings, application_viewport_dips()))
-        return recover_rejected_page(*settings);
-    const u64 now = clock_monotonic_milliseconds();
+    if (!update_scene(*settings, application_viewport_dips())) return recover_rejected_page(*settings);
+    const u64 now = application_motion_now_ms();
     bool animating = ui_settings_scene_tick(&settings->scene, now, application_reduced_motion());
     animating = application_store_synchronize(&settings->scene) || animating;
     const auto& timing = ui_theme_settings(application_theme().styles);
@@ -615,7 +611,6 @@ bool application_settings_synchronize() noexcept {
         animating = animating || settings->scene.flash_control;
     }
     {
-        // Dialog entrance: a spring from the scrim fade to full scale.
         const bool motion = g_app.window && !application_reduced_motion() && !g_app.renderer.live_resize;
         if (settings->entrance_opens != settings->scene.opens) {
             settings->entrance_opens = settings->scene.opens;
@@ -628,8 +623,7 @@ bool application_settings_synchronize() noexcept {
                                              running ? ui_settings_modal_entrance(timing.modal_enter_ms, elapsed) : 1.f);
         animating = animating || running;
     }
-    if (animating)
-        application_request_frame();
+    if (animating) application_request_frame();
     const auto palette_revision =
         hash64_counted_bytes(kHash64Seed, &g_app.preferences.gradient, sizeof(g_app.preferences.gradient));
     ui_settings_scene_bind_palette(&settings->scene, {settings, resolve_palette, palette_revision});
@@ -649,17 +643,14 @@ bool application_settings_synchronize() noexcept {
                      : 0)) ||
            renderer_rebuild_content_text(&g_app.renderer, application_theme());
 }
-void application_settings_choice_account_invalidated() noexcept {
-    close_choice();
-}
+void application_settings_choice_account_invalidated() noexcept { close_choice(); }
 void application_settings_release() noexcept {
     application_store_release();
     application_theme_editor_release();
     application_channel_overview_release();
     application_settings_close(false);
     auto* settings = g_app.settings;
-    if (!settings)
-        return;
+    if (!settings) return;
     application_settings_cancel_pointer();
     renderer_bind_settings_scene(&g_app.renderer, nullptr);
     ui_settings_scene_release(&settings->scene);
@@ -670,4 +661,4 @@ void application_settings_release() noexcept {
     pages_release(settings);
 }
 
-} // namespace maicord::app_detail
+}

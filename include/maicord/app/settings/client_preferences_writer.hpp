@@ -43,4 +43,4 @@ bool client_preferences_writer_poll(ClientPreferencesWriter* writer,
 bool client_preferences_writer_stop(ClientPreferencesWriter** writer,
                                     u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

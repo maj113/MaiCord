@@ -69,15 +69,14 @@ u32 write_preferences(void* context) noexcept {
         ReleaseSRWLockExclusive(writer->lock.native());
     }
 }
-} // namespace
+}
 
 bool client_preferences_writer_create(ClientPreferencesWriter** output) noexcept {
     auto* writer = static_cast<ClientPreferencesWriter*>(
         heap_allocate(sizeof(ClientPreferencesWriter), true));
     if (!writer) return reject(ERROR_NOT_ENOUGH_MEMORY);
     writer->work_event = event_create(false, false);
-    if (writer->work_event)
-        writer->completion_event = event_create(true, false);
+    if (writer->work_event) writer->completion_event = event_create(true, false);
     if (!writer->work_event || !writer->completion_event) {
         const u32 error = thread_last_error();
         release_writer(writer);
@@ -122,8 +121,7 @@ bool client_preferences_writer_poll(ClientPreferencesWriter* writer,
     // The main loop polls on every wake; only a published completion needs the lock. The worker
     // sets the completion event after publishing, so a poll that misses it sees the event later.
     *ready = read_acquire(&writer->completion_ready) != 0;
-    if (!*ready)
-        return true;
+    if (!*ready) return true;
     AcquireSRWLockExclusive(writer->lock.native());
     *completed_revision = writer->completed_revision;
     *result = writer->completed_result;
@@ -140,11 +138,10 @@ bool client_preferences_writer_stop(ClientPreferencesWriter** output, u32 timeou
     writer->stopping = true;
     event_set(writer->work_event);
     ReleaseSRWLockExclusive(writer->lock.native());
-    if (!thread_wait(writer->thread, timeout_ms))
-        return reject(WAIT_TIMEOUT);
+    if (!thread_wait(writer->thread, timeout_ms)) return reject(WAIT_TIMEOUT);
     release_writer(writer);
     *output = nullptr;
     return true;
 }
 
-} // namespace maicord
+}

@@ -45,8 +45,7 @@ bool form_check(TextFormOwnerKey, Utf8View text, u32*) noexcept {
 }
 bool form_save(TextFormOwnerKey, Utf8View text) noexcept {
     u64 id = 0;
-    if (!snowflake_parse(ascii_trim(text), &id) || !id || g_mode.phase != Phase::idle)
-        return false;
+    if (!snowflake_parse(ascii_trim(text), &id) || !id || g_mode.phase != Phase::idle) return false;
     g_mode.candidate = id;
     g_mode.dialog = true;
     g_mode.phase = Phase::check_queued;
@@ -76,8 +75,7 @@ void form_closed(TextFormOwnerKey) noexcept {
 void fail(Utf8View text) noexcept {
     g_mode.phase = Phase::idle;
     g_mode.request_id = 0;
-    if (g_mode.dialog)
-        status(text);
+    if (g_mode.dialog) status(text);
     application_request_frame();
 }
 
@@ -91,8 +89,7 @@ bool application_member(void* context, JsonString name, JsonValue value) noexcep
     JsonString text{};
     if (json_name_is(name, utf8_literal("id")) && json_value_as_string(value, &text))
         json_string_to_u64(text, &application.id);
-    else if (json_name_is(name, utf8_literal("flags")))
-        json_value_to_u64(value, &application.flags);
+    else if (json_name_is(name, utf8_literal("flags"))) json_value_to_u64(value, &application.flags);
     else if (json_name_is(name, utf8_literal("name")) && json_value_as_string(value, &application.name))
         application.named = true;
     return true;
@@ -108,15 +105,13 @@ bool application_item(void* context, u32, JsonValue value) noexcept {
     if (value.kind != JsonValueKind::object ||
         !json_visit_indexed_object(*list.document, value, 8, application_member, &application).ok())
         return true;
-    if (application.id == list.wanted)
-        list.found = application;
+    if (application.id == list.wanted) list.found = application;
     return true;
 }
-} // namespace
+}
 
 bool application_test_mode_open() noexcept {
-    if (!g_app.preferences.developer_mode || g_app.text_form || !account_online())
-        return false;
+    if (!g_app.preferences.developer_mode || g_app.text_form || !account_online()) return false;
     g_mode.form_scope = g_app.account.status.profile_id ^ ++g_mode.revision;
     g_mode.status_bytes = 0;
     ApplicationTextFormRequest request{};
@@ -147,8 +142,7 @@ void application_test_mode_clear() noexcept {
 
 Utf8View application_test_mode_name() noexcept {
     const u64 active = g_app.preferences.test_mode_application;
-    if (!active)
-        return {};
+    if (!active) return {};
     // A restored application is named once its public record arrives.
     if (g_mode.named != active && g_mode.phase == Phase::idle && !g_mode.dialog && account_online()) {
         g_mode.candidate = active;
@@ -177,8 +171,7 @@ bool application_test_mode_pending(u64 now_ms) noexcept {
 }
 
 bool application_test_mode_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_test_mode_pending(now_ms))
-        return false;
+    if (!application_test_mode_pending(now_ms)) return false;
     auto& host = g_app.account;
     const bool check = g_mode.phase == Phase::check_queued;
     char digits[24];
@@ -199,8 +192,7 @@ bool application_test_mode_submit(u64 request_id, u64 now_ms) noexcept {
 }
 
 bool application_test_mode_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_mode.request_id || response.request_id != g_mode.request_id)
-        return true;
+    if (!g_mode.request_id || response.request_id != g_mode.request_id) return true;
     g_mode.request_id = 0;
     const bool ok = response.transport_ok() && response.status_code >= 200 && response.status_code < 300;
     if (response.status_code == 429) {
@@ -211,7 +203,7 @@ bool application_test_mode_response(const RestClientResponse& response, Utf8View
     if (g_mode.phase == Phase::checking) {
         if (!ok) {
             fail(response.status_code == 403 || response.status_code == 404 || response.status_code == 401
-                     ? utf8_literal("You don't have access to test this application.")
+                     ? utf8_literal("You cannot test this app.")
                      : utf8_literal("Couldn't check this application. Try again."));
             return true;
         }
@@ -254,4 +246,4 @@ bool application_test_mode_response(const RestClientResponse& response, Utf8View
     application_settings_commit_preferences();
     return true;
 }
-} // namespace maicord::app_detail
+}

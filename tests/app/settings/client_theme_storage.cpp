@@ -1,3 +1,4 @@
+#include "maicord/core/data_path.hpp"
 #include "maicord/app/settings/client_theme_storage.hpp"
 #include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/byte_order.hpp"
@@ -20,8 +21,7 @@ bool equal(const ClientThemeStorageSnapshot& a, const ClientThemeStorageSnapshot
         return false;
     for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i) {
         const auto x = a.effect_profiles[i], y = b.effect_profiles[i];
-        if (x.speed != y.speed || x.strength != y.strength || x.density != y.density)
-            return false;
+        if (x.speed != y.speed || x.strength != y.strength || x.density != y.density) return false;
     }
     return true;
 }
@@ -54,15 +54,11 @@ bool await(ClientThemeIo* io, u64 generation, ClientThemeIoCompletion* output) n
         if (now >= deadline || WaitForSingleObject(client_theme_io_completion_event(io),
                                                    static_cast<DWORD>(deadline - now)) != WAIT_OBJECT_0)
             return false;
-        if (!client_theme_io_poll(io, output))
-            continue;
-        if (output->generation >= generation)
-            return output->generation == generation;
+        if (!client_theme_io_poll(io, output)) continue;
+        if (output->generation >= generation) return output->generation == generation;
     }
 }
-u32 path_units(const wchar_t* path) noexcept {
-    return wide_length(path, kClientThemeIoMaximumPathUnits);
-}
+u32 path_units(const wchar_t* path) noexcept { return wide_length(path, kClientThemeIoMaximumPathUnits); }
 } // namespace
 void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexcept {
     const auto initial = snapshot();
@@ -140,8 +136,7 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
     fixture.record[45] = 77;
     fixture.record[46] = 66;
     fixture.record[47] = 55;
-    for (u32 index = 57; index < 66; ++index)
-        fixture.record[index] = static_cast<u8>(0x40 + index);
+    for (u32 index = 57; index < 66; ++index) fixture.record[index] = static_cast<u8>(0x40 + index);
     fix_checksum(bytes);
     const auto none_settings = background_effect_settings_defaults(BackgroundEffect::none);
     check(decode(bytes).ok() && g_snapshot.gradient.effect == BackgroundEffect::none &&
@@ -169,28 +164,34 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
               g_snapshot.builtin_theme == initial.builtin_theme,
           "theme builtin-only authoritative store has a bounded document-free envelope");
 
-    wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{}, import_path[MAX_PATH]{};
+    // The IO owner keeps themes.bin under %LOCALAPPDATA%\MaiCord: a temporary directory stands in for it.
+    wchar_t directory[MAX_PATH]{}, root[MAX_PATH]{}, saved_root[MAX_PATH]{}, path[MAX_PATH]{}, import_path[MAX_PATH]{};
+    const DWORD saved_root_length = GetEnvironmentVariableW(L"LOCALAPPDATA", saved_root, MAX_PATH);
     const u32 directory_length = GetTempPathW(MAX_PATH, directory);
     const bool paths = directory_length && directory_length < MAX_PATH &&
-                       GetTempFileNameW(directory, L"MTS", 0, path) &&
+                       GetTempFileNameW(directory, L"MTS", 0, root) && DeleteFileW(root) &&
+                       CreateDirectoryW(root, nullptr) && SetEnvironmentVariableW(L"LOCALAPPDATA", root) &&
+                       data_path(path, MAX_PATH, L"themes.bin", true).ok() &&
                        GetTempFileNameW(directory, L"MTI", 0, import_path);
-    check(paths, "theme real-file fixtures use OS temporary files outside user settings");
-    if (!paths) {
-        if (path[0])
-            DeleteFileW(path);
-        return;
-    }
+    const HANDLE empty = paths ? CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr)
+                               : INVALID_HANDLE_VALUE;
+    if (empty != INVALID_HANDLE_VALUE) CloseHandle(empty);
     ClientThemeIo* io = nullptr;
     struct Cleanup {
         ClientThemeIo** io;
-        const wchar_t* path;
-        const wchar_t* input;
+        const wchar_t *path, *input, *root, *saved_root;
         ~Cleanup() noexcept {
             client_theme_io_stop(io, INFINITE);
             DeleteFileW(path);
             DeleteFileW(input);
+            wchar_t data[MAX_PATH];
+            if (data_path(data, MAX_PATH, L"").ok()) RemoveDirectoryW(data);
+            RemoveDirectoryW(root);
+            SetEnvironmentVariableW(L"LOCALAPPDATA", saved_root[0] ? saved_root : nullptr);
         }
-    } cleanup{&io, path, import_path};
+    } cleanup{&io, path, import_path, root, saved_root_length && saved_root_length < MAX_PATH ? saved_root : L""};
+    check(paths && empty != INVALID_HANDLE_VALUE, "theme real-file fixtures use a temporary data directory");
+    if (!paths || empty == INVALID_HANDLE_VALUE) return;
     check(client_theme_storage_load_file(path, &g_snapshot).error == ClientThemeStorageError::size &&
               equal(absent, g_snapshot),
           "theme invalid empty file preserves caller state");
@@ -200,18 +201,12 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
     const HANDLE held =
         CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     const auto failed_save = client_theme_storage_save_file(path, inactive);
-    if (held != INVALID_HANDLE_VALUE)
-        CloseHandle(held);
+    if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
     check(held != INVALID_HANDLE_VALUE && !failed_save.ok() &&
               client_theme_storage_load_file(path, &g_snapshot).ok() && equal(initial, g_snapshot),
           "theme failed atomic replacement retains the previous complete selector and document snapshot");
-    wchar_t copied_path[MAX_PATH]{};
-    copy_bytes(copied_path, path, sizeof(path));
-    check(client_theme_io_create(&io, copied_path) && io,
-          "theme IO owner starts lazily with a copied destination path");
-    if (!io)
-        return;
-    copied_path[0] = 0;
+    check(client_theme_io_create(&io) && io, "theme IO owner starts lazily");
+    if (!io) return;
     ClientThemeIoCompletion completion{};
     completion.generation = 99;
     check(!client_theme_io_poll(io, &completion) && completion.generation == 99 &&
@@ -234,8 +229,7 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
     HANDLE input =
         CreateFileW(import_path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     const bool captured = input != INVALID_HANDLE_VALUE && file_snapshot_read(input, &imported, &native);
-    if (input != INVALID_HANDLE_VALUE)
-        CloseHandle(input);
+    if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
     wchar_t copied_import[MAX_PATH]{};
     copy_bytes(copied_import, import_path, sizeof(import_path));
     const bool accepted = written.ok() && persisted.ok() && captured &&
@@ -256,17 +250,13 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
               await(io, generation, &completion) &&
               completion.result.error == ClientThemeStorageError::changed,
           "theme changed selected file is rejected by exact worker reopen identity fence");
-    // Import with install copies the picked file into <storage directory>\themes as "<leaf>.json"; a save with
-    // export writes the custom document there as "<name>.json". Both then list in a scan.
     wchar_t themes[MAX_PATH]{}, copied[MAX_PATH]{}, exported[MAX_PATH]{};
     u32 themes_units = path_units(path);
-    while (themes_units && path[themes_units - 1] != L'\\')
-        --themes_units;
+    while (themes_units && path[themes_units - 1] != L'\\') --themes_units;
     copy_bytes(themes, path, themes_units * sizeof(wchar_t));
     copy_bytes(themes + themes_units, L"themes", 7 * sizeof(wchar_t));
     u32 leaf = path_units(import_path);
-    while (leaf && import_path[leaf - 1] != L'\\')
-        --leaf;
+    while (leaf && import_path[leaf - 1] != L'\\') --leaf;
     const u32 leaf_units = path_units(import_path) - leaf;
     copy_bytes(copied, themes, (themes_units + 6) * sizeof(wchar_t));
     copied[themes_units + 6] = L'\\';
@@ -291,8 +281,7 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
                               installed_catalog->entries[i].preview.color_count >= 2
                           ? 1
                           : 0;
-    if (installed_catalog)
-        VirtualFree(installed_catalog, 0, MEM_RELEASE);
+    if (installed_catalog) VirtualFree(installed_catalog, 0, MEM_RELEASE);
     DeleteFileW(copied);
     DeleteFileW(exported);
     RemoveDirectoryW(themes);
@@ -320,9 +309,7 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
           "theme bounded64-save coalescing retains and persists newest complete snapshot without growing "
           "queue");
     bool stable = true;
-    for (u32 i = 0; i < 64; ++i) {
-        stable &= !client_theme_io_poll(io, &completion);
-    }
+    for (u32 i = 0; i < 64; ++i) stable &= !client_theme_io_poll(io, &completion);
     check(stable, "theme64 idle polls publish no work or stale completion");
     check(client_theme_io_stop(&io, 1500) && !io && client_theme_io_stop(&io, 0),
           "theme IO joins before freeing worker storage and null stop remains idempotent");

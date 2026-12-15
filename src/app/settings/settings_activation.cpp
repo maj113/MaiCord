@@ -16,6 +16,7 @@
 #include "streamer_mode.hpp"
 #include "../account/user_actions.hpp"
 #include "../notifications/desktop.hpp"
+#include "../shell/qr_scanner.hpp"
 #include "maicord/ui/widgets/settings_choice.hpp"
 #include "maicord/platform/desktop/shell_open.hpp"
 
@@ -23,7 +24,6 @@ namespace maicord::app_detail {
 namespace settings_detail {
 
 bool resolve_palette(void*, u64 control, u32 choice, BackgroundTheme* output) noexcept {
-    // The current device's accent dot uses the theme accent.
     if (choice == kUiSettingsAccentChoice && settings_list_control(control)) {
         const Color accent = application_theme().accent;
         *output = background_theme_defaults();
@@ -34,25 +34,20 @@ bool resolve_palette(void*, u64 control, u32 choice, BackgroundTheme* output) no
     SettingBinding binding{};
     control_node(control, &binding);
     if (binding == SettingBinding::installed_themes) {
-        // An installed theme shows its own preview; the Browse themes tile has none.
         const auto installed = application_custom_theme_installed();
         const u32 at = installed_theme_at(choice);
-        if (choice >= kInstalledThemeTiles || at >= installed.count)
-            return false;
+        if (choice >= kInstalledThemeTiles || at >= installed.count) return false;
         *output = installed[at].preview;
         return true;
     }
     return settings_theme_swatch(g_app.preferences, binding, choice, output);
 }
 void close_choice() noexcept {
-    if (g_app.settings)
-        reset_value(&g_app.settings->choice);
-    if (g_app.popup_owner_kind != PopupOwnerKind::settings_choice)
-        return;
+    if (g_app.settings) reset_value(&g_app.settings->choice);
+    if (g_app.popup_owner_kind != PopupOwnerKind::settings_choice) return;
     const u32 count = minimum(g_app.popup_scene.item_count, g_app.popup_scene.items.count);
     popup_scene_close(&g_app.popup_scene);
-    for (u32 index = 0; index < count; ++index)
-        reset_value(&g_app.popup_scene.items[index]);
+    for (u32 index = 0; index < count; ++index) reset_value(&g_app.popup_scene.items[index]);
     g_app.popup_owner_kind = PopupOwnerKind::none;
     g_app.renderer.retained_presentation.valid = false;
 }
@@ -105,8 +100,7 @@ bool project_choice(ApplicationSettingsChoice choice) noexcept {
         index += control->selected_choice - choice.first;
     bool changed = false;
     popup_scene_select_index(&g_app.popup_scene, index, &changed);
-    if (refresh())
-        return true;
+    if (refresh()) return true;
     close_choice();
     return false;
 }
@@ -124,7 +118,6 @@ static bool open_choice(const UiSettingsTarget& target) noexcept {
     choice.account_serial = g_app.plugin_account_scope_serial;
     choice.profile_id = g_app.account.status.profile_id;
     choice.choice_count = control->choices.count;
-    // An unselected dropdown opens on its first window.
     choice.first = control->selected_choice < control->choices.count
                        ? control->selected_choice / kUiSettingsChoiceWindow * kUiSettingsChoiceWindow
                        : 0;
@@ -162,7 +155,6 @@ void clear_search(ApplicationSettings& settings) noexcept {
     apply_search(settings);
 }
 
-// The scene holds the flashed control; synchronize animates its strength.
 static bool flash(ApplicationSettings& settings, u64 control_id) noexcept {
     settings.flash_started_ms = clock_monotonic_milliseconds();
     return ui_settings_scene_set_flash(&settings.scene, control_id, .001f);
@@ -170,21 +162,15 @@ static bool flash(ApplicationSettings& settings, u64 control_id) noexcept {
 
 // Opens a panel, optionally scrolling to and flashing one of its controls.
 bool navigate(ApplicationSettings& settings, const UiPageKey& page, u64 control_id) noexcept {
-    if (!page_allowed(page))
-        return false;
-    // Profiles is the profile editor's page: it takes the modal over.
+    if (!page_allowed(page)) return false;
     if (page.owner_id == kSettingsNativeOwner && page.page_id == static_cast<u64>(SettingsPanel::profiles) + 1)
         return application_profile_editor_open(ProfileEditorTab::main);
-    if (settings.search_bytes)
-        clear_search(settings);
-    if (!theme_panel(page))
-        application_custom_theme_cancel_interaction();
+    if (settings.search_bytes) clear_search(settings);
+    if (!theme_panel(page)) application_custom_theme_cancel_interaction();
     close_choice();
-    if (!ui_page_registry_select(&settings.registry, page).ok())
-        return false;
+    if (!ui_page_registry_select(&settings.registry, page).ok()) return false;
     project(settings);
-    if (!update_scene(settings, application_viewport_dips()))
-        return false;
+    if (!update_scene(settings, application_viewport_dips())) return false;
     if (control_id) {
         const UiSettingsTarget target{UiSettingsTargetKind::control, page, control_id};
         ui_settings_scene_reveal(&settings.scene, target);
@@ -205,10 +191,8 @@ static bool navigate_link(ApplicationSettings& settings, u64 id) noexcept {
 
 bool open_result(ApplicationSettings& settings, u64 control_id) noexcept {
     UiSettingsSchemaLocation location{};
-    if (navigate_link(settings, control_id))
-        return true;
-    if (!settings_control_location(control_id, &location))
-        return false;
+    if (navigate_link(settings, control_id)) return true;
+    if (!settings_control_location(control_id, &location)) return false;
     const UiPageKey page{kSettingsNativeOwner, location.panel + 1};
     // A store page draws its own column, with no row to reveal: its search-only rows open the page and start their
     // action there (Themes > Import theme…).
@@ -233,41 +217,34 @@ static void animate_toggle(ApplicationSettings& settings, const UiSettingsTarget
                                          clock_monotonic_milliseconds());
 }
 
-// Reprojects after an action and reports its result once the scene is refreshed.
 bool settled(ApplicationSettings& settings, bool result) noexcept {
     project(settings);
     return refresh() && result;
 }
 
-// A toggle's result: the thumb animates on success, then the page refreshes.
 static bool settled_toggle(ApplicationSettings& settings, const UiSettingsTarget& target,
                            const UiSettingsActivation& request, bool result) noexcept {
-    if (result)
-        animate_toggle(settings, target, request);
+    if (result) animate_toggle(settings, target, request);
     return settled(settings, result);
 }
 
 bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 selected, bool save) noexcept {
     auto* settings = g_app.settings;
-    if (!settings || !settings->scene.active)
-        return false;
+    if (!settings || !settings->scene.active) return false;
     UiSettingsActivation request{};
-    if (!ui_settings_scene_activation(settings->scene, target, reverse, &request))
-        return false;
+    if (!ui_settings_scene_activation(settings->scene, target, reverse, &request)) return false;
     const bool choice_kind = request.kind == UiSettingsControlKind::choice || request.kind == UiSettingsControlKind::slider ||
                              request.kind == UiSettingsControlKind::palette || request.kind == UiSettingsControlKind::radio ||
                              settings_option_row(request.kind);
     if (choice_kind && target.kind == UiSettingsTargetKind::control) {
-        if (picker && request.kind == UiSettingsControlKind::choice)
-            return open_choice(target);
+        if (picker && request.kind == UiSettingsControlKind::choice) return open_choice(target);
         if (selected != ~0u) {
             const auto* control = ui_settings_scene_control(settings->scene, target);
             // A colours row reports its trailing button as choices.count.
             const u32 limit = !control ? 0
                               : control->choices.count + (control->kind == UiSettingsControlKind::colors &&
                                                                   control->action_label.bytes ? 1u : 0u);
-            if (selected >= limit)
-                return false;
+            if (selected >= limit) return false;
             request.selected_choice = selected;
         }
     }
@@ -286,27 +263,33 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
             application_settings_close();
             return application_account_logout_open();
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        if constexpr (kUiTouchShell)
+            if (target.control_id == kSettingsScanQrAction) {
+                application_touch_qr_scanner_open();
+                return true;
+            }
+#endif
         return false;
     case UiSettingsTargetKind::page:
         if (target.page.owner_id == kSettingsNativeOwner &&
             target.page.page_id == static_cast<u64>(SettingsPanel::profiles) + 1)
             return application_profile_editor_open(ProfileEditorTab::main);
-        if (settings->search_bytes)
-            clear_search(*settings);
-        if (!theme_panel(target.page))
-            application_custom_theme_cancel_interaction();
+        if (settings->search_bytes) clear_search(*settings);
+        if (!theme_panel(target.page)) application_custom_theme_cancel_interaction();
         close_choice();
         return ui_page_registry_select(&settings->registry, target.page).ok() && refresh() &&
                ui_settings_scene_focus(&settings->scene, target);
-    default:
-        break;
+    default: break;
     }
-    // The Plugins page is the store's and takes its own input.
-    if (target.page.page_id == kPluginsPage)
-        return false;
-    if (request.kind == UiSettingsControlKind::category)
-        return navigate_link(*settings, target.control_id);
-    if (application_keybinds_settings_row(target.control_id))
+    if (target.page.page_id == kPluginsPage) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    if constexpr (kUiTouchShell)
+        if (request.kind == UiSettingsControlKind::disclosure && searching(*settings))
+            return open_result(*settings, target.control_id);
+#endif
+    if (request.kind == UiSettingsControlKind::category) return navigate_link(*settings, target.control_id);
+    if (!kUiTouchShell && application_keybinds_settings_row(target.control_id))
         return settled(*settings, application_keybinds_settings_activate_row(target.control_id,
                                                                               request.selected_choice));
     if (application_activity_settings_row(target.control_id))
@@ -318,20 +301,16 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
                               application_account_settings_activate_row(target.control_id, request.checked,
                                                                         request.selected_choice));
     SettingBinding binding{};
-    if (!control_node(target.control_id, &binding))
-        return false;
+    if (!control_node(target.control_id, &binding)) return false;
     if (bool result = false; binding != SettingBinding::game_detection &&
                              application_activity_settings_activate(binding, request.checked,
                                                                     request.selected_choice, &result))
         return settled_toggle(*settings, target, request, result);
     switch (binding) {
-    case SettingBinding::customize_theme:
-        return application_theme_editor_open();
+    case SettingBinding::customize_theme: return application_theme_editor_open();
     case SettingBinding::browse_effects:
-        // The store pages are settings pages: selecting one swaps the panel, keeping the modal.
         return application_settings_select_page({kSettingsNativeOwner, kEffectsPage});
     case SettingBinding::import_theme:
-        // Search leads to Themes (leaving the results), whose header owns Import; the picker opens from there.
         return navigate(*settings, {kSettingsNativeOwner, kThemesPage}, 0) &&
                settled(*settings, application_custom_theme_action(ApplicationCustomThemeAction::import_file));
     case SettingBinding::installed_themes: {
@@ -372,8 +351,7 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
         const u32 bytes = application_updates_release_notes({url, sizeof(url)});
         return bytes && application_link_open({url, bytes}, false);
     }
-    default:
-        break;
+    default: break;
     }
     const auto backend = settings_binding_backend(binding);
     if (backend == SettingBackend::os)
@@ -383,14 +361,12 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
     if (backend == SettingBackend::voice) {
         const bool result =
             application_voice_settings_activate(binding, request.checked, request.selected_choice, save);
-        if (result)
-            animate_toggle(*settings, target, request);
-        if (save)
-            return settled(*settings, result);
+        if (result) animate_toggle(*settings, target, request);
+        if (save) return settled(*settings, result);
         project(*settings);
         return update_scene(*settings, settings->scene.viewport) && application_request_frame() && result;
     }
-    if (backend == SettingBackend::keybinds)
+    if (!kUiTouchShell && backend == SettingBackend::keybinds)
         return settled(*settings, application_keybinds_settings_activate(binding));
     if (backend == SettingBackend::proto1 || backend == SettingBackend::account)
         return settled_toggle(*settings, target, request,
@@ -398,8 +374,7 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
                                   ? application_user_settings_activate(binding, request.checked, request.selected_choice)
                                   : application_account_settings_activate(binding, request.checked,
                                                                           request.selected_choice));
-    if (backend != SettingBackend::local)
-        return false;
+    if (backend != SettingBackend::local) return false;
     // The built-in gradient knobs never act on (or fork) an installed theme: the projection disables them.
     if ((binding == SettingBinding::background_effect || binding == SettingBinding::gradient_direction ||
          binding == SettingBinding::gradient_intensity) &&
@@ -411,17 +386,14 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
     auto next = g_app.preferences;
     if (binding == SettingBinding::gradient_direction || binding == SettingBinding::gradient_intensity)
         next.gradient = gradient_edit_base();
-    if (!settings_store_write(&next, binding, {request.checked, request.selected_choice}))
-        return false;
+    if (!settings_store_write(&next, binding, {request.checked, request.selected_choice})) return false;
     // As in the official client: choosing reduced motion stops following the computer's setting, following it
     // again takes the computer's choice, and no longer following it keeps what applied.
-    if (binding == SettingBinding::reduced_motion)
-        next.reduced_motion_sync = false;
+    if (binding == SettingBinding::reduced_motion) next.reduced_motion_sync = false;
     else if (binding == SettingBinding::reduced_motion_sync)
         next.reduced_motion = !next.reduced_motion_sync &&
                               client_preferences_reduced_motion(g_app.preferences, application_system_reduced_motion());
-    if (!client_preferences_valid(next))
-        return false;
+    if (!client_preferences_valid(next)) return false;
     // Developer Mode is the account's: saved there first, since applying the preferences mirrors the account's value.
     if (binding == SettingBinding::developer_mode)
         (void)application_user_settings_set_developer_mode(next.developer_mode);
@@ -442,27 +414,23 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
     // Text size in chat and Saturation are applied where the theme is published; zoom scales the interface.
     if (binding == SettingBinding::chat_font_size || binding == SettingBinding::saturation)
         (void)application_theme_accessibility_refresh();
-    if (binding == SettingBinding::zoom)
-        application_zoom_apply();
+    if (binding == SettingBinding::zoom) application_zoom_apply();
     if (binding >= SettingBinding::streamer_mode && binding <= SettingBinding::streamer_hide_window)
         application_streamer_mode_synchronize();
-    // Hidden channels, role colours, link underlines and name styles change what the channel list and messages show.
     if (g_app.account_ui && g_app.renderer_ready &&
         (binding == SettingBinding::show_hidden_channels || binding == SettingBinding::role_colors_everywhere ||
          binding == SettingBinding::role_style || binding == SettingBinding::desaturate_user_colors ||
          binding == SettingBinding::saturation || binding == SettingBinding::underline_links ||
          binding == SettingBinding::display_name_styles))
         (void)(synchronize_navigation_view() && refresh_account_text(true));
-    if (save)
-        persist();
+    if (save) persist();
     project(*settings);
     // Borrowed descriptors advance their source revision immediately. Keep the
     // retained scene current for the next queued input without shaping text;
     // the frame commits the glyph suffix once after the input burst.
-    if (!save)
-        return update_scene(*settings, settings->scene.viewport) && application_request_frame();
+    if (!save) return update_scene(*settings, settings->scene.viewport) && application_request_frame();
     return (!shell_changed || synchronize_shell_layout()) && refresh();
 }
 
-} // namespace settings_detail
-} // namespace maicord::app_detail
+}
+}

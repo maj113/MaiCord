@@ -4,11 +4,8 @@
 #include "maicord/core/scratch_pages.hpp"
 
 namespace maicord::app_detail {
-// Zeroes and frees a committed block; null is ignored.
-inline void dispose(void* data, u32 bytes) noexcept {
-    if (data) {
-        secure_clear_bytes(data, bytes);
-        pages_release(data);
-    }
+// Frees a committed block; null is ignored.
+inline void dispose(void* data) noexcept {
+    if (data) pages_release(data);
 }
-} // namespace maicord::app_detail
+}

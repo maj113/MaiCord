@@ -139,5 +139,5 @@ bool search_character(ApplicationSettings& settings, u32 code) noexcept;
 bool search_key(ApplicationSettings& settings, u32 key, bool control, bool shift) noexcept;
 bool search_point(ApplicationSettings& settings, float x, float y, bool extend) noexcept;
 
-} // namespace settings_detail
-} // namespace maicord::app_detail
+}
+}

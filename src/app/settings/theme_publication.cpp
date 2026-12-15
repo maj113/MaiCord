@@ -7,6 +7,9 @@
 #include "custom_theme.hpp"
 #include "theme_publication.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
+#if defined(__ANDROID__)
+#include "../android/system_settings.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -29,19 +32,15 @@ bool glide_allowed() noexcept {
 }
 // Glides run on the performance counter: GetTickCount64 (clock_monotonic_milliseconds) moves in 16 ms steps, which
 // would hold one colour over two display frames and jump on the next.
-u64 glide_now() noexcept {
-    return application_now_us() / 1000;
-}
+u64 glide_now() noexcept { return application_now_us() / 1000; }
 // The look the source asks for now: the built-in preferences' projection, a document, or a theme with variants on
 // the effects' clock. A publication (glide_ms not null) moves the clock's schedule on and sets how long a scheduled
 // look's own change glides, unless the caller set it: a month or phase the knobs hold as the user's change, a jump of
 // the clock or a light/dark flip over the effects' appearance glide, and the minutes as they come at once (a
 // development folder's running simulation brings many between publications: its course is no jump).
 Theme look(ThemePublication& p, const ClientThemeDocument* document, u32* glide_ms) noexcept {
-    if (!document)
-        return client_theme_projection(g_app.preferences);
-    if (!client_theme_document_scheduled(*document))
-        return document->theme;
+    if (!document) return client_theme_projection(g_app.preferences);
+    if (!client_theme_document_scheduled(*document)) return document->theme;
     u64 next = 0;
     u32 day_ms = 0;
     const u64 now = clock_monotonic_milliseconds();
@@ -50,12 +49,10 @@ Theme look(ThemePublication& p, const ClientThemeDocument* document, u32* glide_
     const ClientThemeClock clock = client_theme_follow(
         document->effect, {local.hour * 60u + local.minute, local.month, local.day}, p.follow_month, p.follow_phase);
     const Theme target = client_theme_document_at(*document, clock.minute, clock.month, clock.day);
-    if (!glide_ms)
-        return target;
+    if (!glide_ms) return target;
     const u32 sample = clock.minute + 1440u * (clock.day + 32u * clock.month);
     const u64 course = day_ms && p.schedule_ms && now > p.schedule_ms ? (now - p.schedule_ms) * 1440u / day_ms : 0;
-    if (!*glide_ms && p.follow_changed)
-        *glide_ms = kClientThemeGlideMs;
+    if (!*glide_ms && p.follow_changed) *glide_ms = kClientThemeGlideMs;
     else if (!*glide_ms && p.scheduled &&
              (sample - p.schedule_sample > 2u + course || p.theme().appearance != target.appearance))
         *glide_ms = kEffectAmbientEaseMs;
@@ -86,40 +83,33 @@ __forceinline void glide_frame(ThemePublication& p, const ClientThemeDocument* d
                          shown.brand_marks != palette.brand_marks ||
                          !background_theme_equal(shown.background, palette.background);
     p.set_theme(palette, g_app.preferences);
-    if (changed)
-        (void)application_refresh_theme_consumers(false, false);
+    if (changed) (void)application_refresh_theme_consumers(false, false);
 }
-} // namespace
+}
 
 u64 application_theme_schedule_wake() noexcept {
     auto& p = theme_publication;
     const auto* document = application_custom_theme_document();
-    if (!p.scheduled || !document)
-        return 0;
+    if (!p.scheduled || !document) return 0;
     follow_knobs(p, *document);
     return p.schedule_next_ms;
 }
-bool application_theme_transition_active() noexcept {
-    return theme_publication.ease_ms != 0;
-}
+bool application_theme_transition_active() noexcept { return theme_publication.ease_ms != 0; }
 void application_theme_schedule_tick(u64 now_ms, bool frame) noexcept {
     auto& p = theme_publication;
     const auto* document = application_custom_theme_document();
     if (p.scheduled && document) {
         follow_knobs(p, *document);
         if (now_ms >= p.schedule_next_ms) {
-            if (!publish(document, 0))
-                p.schedule_next_ms = now_ms + 1000; // a refused publication tries again in a second, not in a spin
+            if (!publish(document, 0)) p.schedule_next_ms = now_ms + 1000;
             return;
         }
     }
     // A glide steps once per display frame (or at once where it can't be seen); the source it started from must
     // still be the one published.
     if (p.ease_ms && (frame || !glide_allowed())) {
-        if ((document != nullptr) == p.custom)
-            glide_frame(p, document);
-        else
-            p.ease_ms = 0;
+        if ((document != nullptr) == p.custom) glide_frame(p, document);
+        else p.ease_ms = 0;
     }
 }
 
@@ -138,14 +128,11 @@ namespace {
 // in range.
 bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     auto& publication = theme_publication;
-    if (publication.publishing)
-        return false;
+    if (publication.publishing) return false;
     publication.publishing = true;
     struct EndPublication {
         bool& flag;
-        ~EndPublication() noexcept {
-            flag = false;
-        }
+        ~EndPublication() noexcept { flag = false; }
     } end{publication.publishing};
 
     const u64 now = glide_now();
@@ -168,8 +155,6 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     // Imported serialized documents cannot transfer any runtime style pointer.
     palette.styles = nullptr;
     palette.style_revision = 0;
-    // Built-in defaults by reference: conditional copies of these banks
-    // expand into inline vector loops.
     static constexpr UiThemeTypography default_typography{};
     static constexpr UiThemeIcons default_icons{};
     // Accessibility's Text size in chat sizes chat text only; the theme's body size stays the interface's. Unset (0),
@@ -177,22 +162,30 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     UiThemeTypography typography = document ? document->typography : default_typography;
     const u8 font_size = g_app.preferences.chat_font_size;
     typography.chat_size = font_size == typography.body_size ? 0.f : font_size;
+#if defined(__ANDROID__)
+    // The device's font size scales the interface's text and the chat's, as sp do (system_settings.hpp); a scaled body
+    // size has a styles bank of its own, as a chat size has.
+    const float text_scale = application_android_text_scale();
+    typography.body_size = android_scaled_text(typography.body_size, text_scale);
+    typography.chat_size = android_scaled_text(typography.chat_size, text_scale);
+    const bool scaled = text_scale != 1;
+    // The touch shell's menu rows and controls are at least a touch target high.
+    const UiThemeMetrics metrics = ui_touch_theme_metrics(document ? document->metrics : kUiThemeMetricsDefault);
+#else
+    constexpr bool scaled = false;
     const UiThemeMetrics& metrics = document ? document->metrics : kUiThemeMetricsDefault;
+#endif
     // Read before the commit below overwrites the published bank.
     const UiThemeMetrics& previous = publication.styles ? publication.styles->metrics : kUiThemeMetricsDefault;
     const float previous_sidebar_width = previous.shell_sidebar_width,
                 previous_member_width = previous.shell_member_width;
     UiResolvedThemeStyles candidate;
-    if (publication.styles)
-        copy_value(&candidate, *publication.styles);
-    else
-        reset_value(&candidate);
+    if (publication.styles) copy_value(&candidate, *publication.styles);
+    else reset_value(&candidate);
     UiThemeStylesResult styles_result{};
-    if (document || publication.styles || typography.chat_size) {
+    if (document || publication.styles || typography.chat_size || kUiTouchShell) {
         styles_result = ui_theme_styles_apply(&candidate, typography, metrics);
-        if (!styles_result.ok())
-            return false;
-        // Component tokens are paint-only data beside the typed banks.
+        if (!styles_result.ok()) return false;
         const UiThemeIcons& icons = document ? document->icons : default_icons;
         const UiThemeSettings& settings = document ? document->settings : kUiThemeSettingsDefault;
         if (!bytes_equal(&candidate.icons, &icons, sizeof(icons)) ||
@@ -206,11 +199,10 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     }
     auto* destination = publication.styles;
     bool allocated = false;
-    if ((document || typography.chat_size) && !destination) {
+    if ((document || typography.chat_size || scaled) && !destination) {
         destination = static_cast<UiResolvedThemeStyles*>(
             commit_pages(sizeof(UiResolvedThemeStyles)));
-        if (!destination)
-            return false;
+        if (!destination) return false;
         allocated = true;
     }
     // Every fallible operation finishes while the published palette/bank and
@@ -220,8 +212,7 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     if (!renderer_prepare_typography(&g_app.renderer, typography, &fonts) ||
         !renderer_commit_typography(&g_app.renderer, &fonts)) {
         renderer_discard_typography(&fonts);
-        if (allocated)
-            pages_release(destination);
+        if (allocated) pages_release(destination);
         return false;
     }
     const bool typography_changed = previous_typography != renderer_typography_revision(g_app.renderer);
@@ -233,8 +224,7 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     const bool background_changed =
         !publication.ready || !background_theme_equal(publication.theme().background, palette.background);
 
-    if (destination)
-        copy_bytes(destination, &candidate, sizeof(candidate));
+    if (destination) copy_bytes(destination, &candidate, sizeof(candidate));
     publication.styles = destination;
     publication.set_theme(palette, g_app.preferences);
     publication.custom = document != nullptr;
@@ -258,6 +248,6 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
     }
     return true;
 }
-} // namespace
+}
 
-} // namespace maicord::app_detail
+}

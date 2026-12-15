@@ -40,15 +40,14 @@ struct ApplicationThemeEditor {
     u16 captured_generation;
     u32 edit_revision, held_key, range_key;
     bool dragging, dirty;
-    char package_name[kMcfxNameBytes + 1]; // the installed effect in use, as the editor shows it
+    char package_name[kMcfxNameBytes + 1];
 };
 static_assert(sizeof(ApplicationThemeEditor) +
                   kUiThemeEditorElements * (sizeof(UiWidget) + sizeof(UiLayoutNode)) <
               32 * 1024);
 namespace {
 bool current(const ApplicationThemeEditor& e) noexcept {
-    if (!g_app.settings)
-        return false;
+    if (!g_app.settings) return false;
     return e.scene.active && g_app.account_ui && !g_app.login.visible &&
            application_settings_lifetime() == e.settings_lifetime && application_settings_appearance_selected() &&
            application_settings_active() &&
@@ -57,16 +56,13 @@ bool current(const ApplicationThemeEditor& e) noexcept {
 }
 bool publish_foreground(ApplicationThemeEditor& e) noexcept {
     const u64 signature = content_text_theme_signature(application_theme());
-    if (signature == e.foreground_published)
-        return true;
-    if (!refresh_account_text(true))
-        return false;
+    if (signature == e.foreground_published) return true;
+    if (!refresh_account_text(true)) return false;
     e.foreground_published = signature;
     return true;
 }
 void begin_gesture(ApplicationThemeEditor& e) noexcept {
-    if (e.gesture_active)
-        return;
+    if (e.gesture_active) return;
     e.gesture_preferences = g_app.preferences;
     e.gesture_theme_captured = application_custom_theme_snapshot(&e.gesture_theme);
     e.gesture_draft = e.scene.draft;
@@ -90,8 +86,7 @@ void cancel_capture(ApplicationThemeEditor& e, bool rollback = true) noexcept {
     e.captured_generation = 0;
     if (restore) {
         g_app.preferences = e.gesture_preferences;
-        if (e.gesture_theme_captured)
-            application_custom_theme_restore(e.gesture_theme);
+        if (e.gesture_theme_captured) application_custom_theme_restore(e.gesture_theme);
         application_preferences_apply();
         const auto style = ui_theme_editor_style(application_theme());
         ui_theme_editor_update(&e.scene, e.gesture_draft, e.gesture_selected_stop,
@@ -109,10 +104,8 @@ void cancel_capture(ApplicationThemeEditor& e, bool rollback = true) noexcept {
     application_release_capture();
 }
 bool commit(ApplicationThemeEditor& e) noexcept {
-    if (!current(e))
-        return false;
-    if (!e.dirty && !e.scene.save_failed)
-        return true;
+    if (!current(e)) return false;
+    if (!e.dirty && !e.scene.save_failed) return true;
     if (!application_settings_commit_preferences()) {
         e.scene.save_failed = true;
         ++e.scene.revision;
@@ -135,7 +128,6 @@ bool effect_control(UiThemeEditorElement element) noexcept {
 inline bool flat_theme(ClientTheme theme) noexcept {
     return theme == ClientTheme::dark || theme == ClientTheme::amoled || theme == ClientTheme::light;
 }
-// The installed effects row follows the library and the effect in use.
 void sync_packages(ApplicationThemeEditor& e) noexcept {
     const u32 count = application_effects_count();
     const i32 chosen = application_effects_selected_index();
@@ -145,16 +137,14 @@ void sync_packages(ApplicationThemeEditor& e) noexcept {
     if (count == e.scene.package_count && knobs == e.scene.package_knobs && bytes == e.scene.package_name.bytes &&
         (!bytes || bytes_equal(e.package_name, info->name, bytes)))
         return;
-    if (bytes)
-        copy_bytes(e.package_name, info->name, bytes);
+    if (bytes) copy_bytes(e.package_name, info->name, bytes);
     e.scene.package_name = {e.package_name, bytes};
     e.scene.package_count = count;
     e.scene.package_knobs = knobs;
     ++e.scene.revision;
 }
 void preview(ApplicationThemeEditor& e, const BackgroundTheme& draft, bool color_edit = true) noexcept {
-    if (!current(e))
-        return;
+    if (!current(e)) return;
     copy_bytes(g_app.preferences.effect_profiles, e.scene.effect_profiles, sizeof(e.scene.effect_profiles));
     if (const auto* document = application_custom_theme_document()) {
         // An installed theme is edited as itself (forked on the first edit); the built-in gradient stays as it was.
@@ -165,12 +155,10 @@ void preview(ApplicationThemeEditor& e, const BackgroundTheme& draft, bool color
             background.strength = draft.strength;
             background.density = draft.density;
         }
-        if (!application_custom_theme_edit_background(background))
-            return;
+        if (!application_custom_theme_edit_background(background)) return;
         e.dirty = true;
     } else {
-        if (color_edit)
-            g_app.preferences.gradient = draft;
+        if (color_edit) g_app.preferences.gradient = draft;
         else {
             // The displayed preset palette is only an editor view. Effects must
             // not replace the user's custom colors beneath that preset.
@@ -197,8 +185,7 @@ bool hex_valid(TextFormOwnerKey key) noexcept {
            key.item == e->scene.selected_stop;
 }
 bool hex_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!hex_valid(key))
-        return false;
+    if (!hex_valid(key)) return false;
     BackgroundTheme parsed = g_app.theme_editor->scene.draft;
     // The native text form edits one selected color. A pasted color
     // list must not silently change only its first entry.
@@ -216,8 +203,7 @@ bool hex_save(TextFormOwnerKey key, Utf8View text) noexcept {
     return commit(e);
 }
 bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
-    if (!current(e))
-        return false;
+    if (!current(e)) return false;
     e.gesture_active = false;
     e.range_key = 0;
     if (element == UiThemeEditorElement::close || element == UiThemeEditorElement::apply) {
@@ -241,8 +227,6 @@ bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
         request.check = application_text_form_color_check;
         request.rejected = utf8_literal("That isn't a hex color. Use #RGB or #RRGGBB.");
         request.swatch = true;
-        // The colour picker around the field, the theme's other colours as quick picks. Apply commits once; the
-        // drawer's own square and hue bar stay the live editor.
         request.picker = true;
         request.suggested_colors = {e.scene.draft.colors, e.scene.draft.color_count};
         return application_text_form_open(request);
@@ -254,8 +238,7 @@ bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
             const bool was_flat = flat_theme(g_app.preferences.theme);
             e.scene.light_mode = light;
             ++e.scene.revision;
-            if (was_flat)
-                g_app.preferences.theme = light ? ClientTheme::light : ClientTheme::dark;
+            if (was_flat) g_app.preferences.theme = light ? ClientTheme::light : ClientTheme::dark;
             else
                 g_app.preferences.theme =
                     light ? ClientTheme::custom_light_gradient : ClientTheme::custom_gradient;
@@ -264,12 +247,10 @@ bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
         }
         return true;
     }
-    // Installed effects: step through the library, or open the one in use on its knobs page.
     if (element == UiThemeEditorElement::effect_previous || element == UiThemeEditorElement::effect_next ||
         element == UiThemeEditorElement::effect_installed) {
         const u32 count = application_effects_count();
-        if (!count)
-            return true;
+        if (!count) return true;
         const i32 chosen = application_effects_selected_index();
         const u32 index = element == UiThemeEditorElement::effect_previous
                               ? (chosen <= 0 ? count - 1 : static_cast<u32>(chosen) - 1)
@@ -281,15 +262,13 @@ bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
     if (element == UiThemeEditorElement::effect_knobs) {
         const i32 chosen = application_effects_selected_index();
         const EffectInfo* info = chosen >= 0 ? application_effects_info(static_cast<u32>(chosen)) : nullptr;
-        if (!info)
-            return true;
+        if (!info) return true;
         char slug[sizeof(info->slug)];
         const u32 bytes = c_string_length(info->slug);
         copy_bytes(slug, info->slug, bytes);
         application_theme_editor_close(true);
         return application_store_open_effect_knobs({slug, bytes});
     }
-    // A built-in effect replaces the installed one in use.
     if (builtin_effect(element) && application_effects_selected_index() >= 0) {
         application_effects_select_none();
         sync_packages(e);
@@ -308,13 +287,12 @@ bool action(ApplicationThemeEditor& e, UiThemeEditorElement element) noexcept {
     }
     return true;
 }
-} // namespace
+}
 bool application_theme_editor_active() noexcept {
     return g_app.theme_editor && current(*g_app.theme_editor);
 }
 bool application_theme_editor_open() noexcept {
-    if (g_app.theme_editor)
-        return application_theme_editor_active();
+    if (g_app.theme_editor) return application_theme_editor_active();
     if (!g_app.renderer_ready || !g_app.account_ui || g_app.login.visible ||
         !application_settings_active() || g_app.text_form)
         return false;
@@ -322,8 +300,7 @@ bool application_theme_editor_open() noexcept {
     application_tooltip_clear();
     auto* e = static_cast<ApplicationThemeEditor*>(
         commit_pages(sizeof(ApplicationThemeEditor)));
-    if (!e)
-        return false;
+    if (!e) return false;
     ui_scroll_host_cancel(&g_app.scroll_host);
     e->baseline = g_app.preferences;
     e->theme_captured = application_custom_theme_snapshot(&e->theme_baseline);
@@ -338,8 +315,7 @@ bool application_theme_editor_open() noexcept {
     // An installed theme starts from its own look, never from the built-in gradient.
     const auto* document = application_custom_theme_document();
     auto draft = document ? client_theme_document_swatch(*document) : application_theme().background;
-    if (!background_theme_valid(draft))
-        draft = g_app.preferences.gradient;
+    if (!background_theme_valid(draft)) draft = g_app.preferences.gradient;
     sync_packages(*e);
     const auto style = ui_theme_editor_style(application_theme());
     if (!ui_theme_editor_update(&e->scene, draft, 0, application_viewport_dips(), &style,
@@ -365,18 +341,14 @@ bool application_theme_editor_open() noexcept {
 }
 void application_theme_editor_close(bool save) noexcept {
     auto* e = g_app.theme_editor;
-    if (!e)
-        return;
+    if (!e) return;
     cancel_capture(*e, !save);
-    if (g_app.theme_editor != e)
-        return;
-    if (save && current(*e) && !commit(*e))
-        return;
+    if (g_app.theme_editor != e) return;
+    if (save && current(*e) && !commit(*e)) return;
     application_text_form_cancel_owner(hex_valid);
     if (!save && current(*e)) {
         g_app.preferences = e->baseline;
-        if (e->theme_captured)
-            application_custom_theme_restore(e->theme_baseline);
+        if (e->theme_captured) application_custom_theme_restore(e->theme_baseline);
         application_preferences_apply();
     }
     // Closing releases the lazily created editor, so carry its final foreground
@@ -388,8 +360,7 @@ void application_theme_editor_close(bool save) noexcept {
     auto* focus = e->previous_focus;
     const auto* editor_focus = &e->scene.widgets;
     const bool restore_owner = current(*e);
-    if (e->held_key)
-        g_app.settings_held_key = e->held_key;
+    if (e->held_key) g_app.settings_held_key = e->held_key;
     application_tooltip_clear();
     application_surface_motion_retire(RendererLayerSurface::theme_editor);
     ui_scroll_host_cancel(&g_app.scroll_host);
@@ -397,15 +368,11 @@ void application_theme_editor_close(bool save) noexcept {
     g_app.theme_editor = nullptr;
     ui_theme_editor_release(&e->scene);
     pages_release(e);
-    if (restore_owner && g_app.settings && application_settings_active())
-        g_app.context_focus = focus;
-    else if (g_app.context_focus == editor_focus)
-        g_app.context_focus = nullptr;
+    if (restore_owner && g_app.settings && application_settings_active()) g_app.context_focus = focus;
+    else if (g_app.context_focus == editor_focus) g_app.context_focus = nullptr;
     application_request_frame();
 }
-void application_theme_editor_release() noexcept {
-    application_theme_editor_close(false);
-}
+void application_theme_editor_release() noexcept { application_theme_editor_close(false); }
 UiScrollBinding application_theme_editor_scroll_binding() noexcept {
     return {nullptr, 0,
             [](void*, u64, UiScrollRange* range) noexcept {
@@ -415,8 +382,7 @@ UiScrollBinding application_theme_editor_scroll_binding() noexcept {
                 const auto body = e->scene.elements[static_cast<u32>(UiThemeEditorElement::body)];
                 const auto* node = ui_widget_manager_layout_node(e->scene.widgets, body);
                 UiWidgetScrollGeometry geometry{};
-                if (!node || !ui_widget_scroll_geometry(e->scene.widgets, body, &geometry))
-                    return false;
+                if (!node || !ui_widget_scroll_geometry(e->scene.widgets, body, &geometry)) return false;
                 *range = {ui_rect_intersection(node->rectangle, node->clip_rectangle),
                           geometry.offset.y,
                           geometry.maximum.y,
@@ -429,8 +395,7 @@ UiScrollBinding application_theme_editor_scroll_binding() noexcept {
             [](void*, u64, double offset, bool* changed) noexcept {
                 const auto binding = application_theme_editor_scroll_binding();
                 UiScrollRange before{}, after{};
-                if (!binding.read(nullptr, 0, &before))
-                    return false;
+                if (!binding.read(nullptr, 0, &before)) return false;
                 const float target = static_cast<float>(minimum(maximum(offset, 0.0), before.maximum));
                 if (target == before.offset) {
                     *changed = false;
@@ -446,8 +411,7 @@ UiScrollBinding application_theme_editor_scroll_binding() noexcept {
 }
 bool application_theme_editor_synchronize() noexcept {
     auto* e = g_app.theme_editor;
-    if (!e)
-        return true;
+    if (!e) return true;
     if (!current(*e)) {
         application_theme_editor_close(false);
         return true;
@@ -460,15 +424,13 @@ bool application_theme_editor_synchronize() noexcept {
         application_theme_editor_close(false);
         return false;
     }
-    if (generation != e->scene.widgets.generation)
-        cancel_capture(*e);
+    if (generation != e->scene.widgets.generation) cancel_capture(*e);
     const bool save_failed = g_app.preferences_save_failed || application_custom_theme_view().save_failed;
     if (e->scene.save_failed != save_failed) {
         e->scene.save_failed = save_failed;
         ++e->scene.revision;
     }
-    if (!g_app.text_form && !g_app.context_focus)
-        g_app.context_focus = &e->scene.widgets;
+    if (!g_app.text_form && !g_app.context_focus) g_app.context_focus = &e->scene.widgets;
     return true;
 }
 bool application_theme_editor_publish_foreground() noexcept {
@@ -477,16 +439,13 @@ bool application_theme_editor_publish_foreground() noexcept {
 }
 bool application_theme_editor_input(UiInputKind kind, u32 key, bool repeated) noexcept {
     auto* e = g_app.theme_editor;
-    if (!e)
-        return false;
+    if (!e) return false;
     if (!current(*e)) {
         application_theme_editor_close(false);
         return true;
     }
-    if (application_alt_f4(kind, key))
-        return false;
-    if (ui_input_consume_key_tail(&e->held_key, {kind, key, repeated}))
-        return true;
+    if (application_alt_f4(kind, key)) return false;
+    if (ui_input_consume_key_tail(&e->held_key, {kind, key, repeated})) return true;
     if (kind == UiInputKind::key_up && e->range_key == key) {
         e->range_key = 0;
         e->gesture_active = false;
@@ -526,19 +485,15 @@ bool application_theme_editor_input(UiInputKind kind, u32 key, bool repeated) no
 }
 bool application_theme_editor_window_event(const WindowEvent& event) noexcept {
     auto* e = g_app.theme_editor;
-    if (!e)
-        return false;
+    if (!e) return false;
     if (!current(*e)) {
         application_theme_editor_close(false);
         return true;
     }
-    // The optional hex editor is a separate text form. Drawer controls use
-    // ordinary press/release semantics for both clicks of a rapid pair.
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         // The drawer is modal: its controls declare hands; the scrollbar stays an arrow.
         UiPoint point{};
-        if (!client_cursor_dip(event, &point))
-            return false;
+        if (!client_cursor_dip(event, &point)) return false;
         application_set_cursor(e->dragging ? UiCursor::hand
                                : ui_theme_editor_hit_test(e->scene, point) == UiThemeEditorElement::scrollbar
                                    ? UiCursor::arrow
@@ -590,30 +545,25 @@ bool application_theme_editor_window_event(const WindowEvent& event) noexcept {
     }
     if (step == PointerStep::press) {
         application_focus_window();
-        if (g_app.theme_editor != e || !current(*e))
-            return true;
+        if (g_app.theme_editor != e || !current(*e)) return true;
         e->gesture_active = false;
         e->range_key = 0;
         const auto pointer = ui_button_pointer(&e->scene.widgets, UiButtonPointerEvent::press, p);
-        if (!pointer.handled || hit == UiThemeEditorElement::count)
-            return true;
+        if (!pointer.handled || hit == UiThemeEditorElement::count) return true;
         e->pressed = hit;
         e->captured_generation = e->scene.widgets.generation;
         e->dragging = ui_theme_editor_range(hit);
-        if (e->dragging)
-            begin_gesture(*e);
+        if (e->dragging) begin_gesture(*e);
         ui_theme_editor_focus(&e->scene, hit);
         application_capture_pointer();
         if (g_app.theme_editor != e || !current(*e) || !application_pointer_captured()) {
-            if (g_app.theme_editor == e)
-                cancel_capture(*e);
+            if (g_app.theme_editor == e) cancel_capture(*e);
             return true;
         }
         if (e->dragging || hit == UiThemeEditorElement::gradient) {
             BackgroundTheme next{};
             if (ui_theme_editor_pointer(&e->scene, hit, p, &next)) {
-                if (e->dragging)
-                    preview(*e, next, !effect_control(hit));
+                if (e->dragging) preview(*e, next, !effect_control(hit));
                 else {
                     ++e->edit_revision;
                     application_request_frame();
@@ -638,12 +588,9 @@ bool application_theme_editor_window_event(const WindowEvent& event) noexcept {
         e->captured_generation == e->scene.widgets.generation && application_pointer_captured();
     const auto pointer = ui_button_pointer(&e->scene.widgets, UiButtonPointerEvent::release, p);
     cancel_capture(*e, false);
-    if (g_app.theme_editor != e || !current(*e) || !accepted)
-        return true;
-    if (dragging)
-        commit(*e);
-    else if (pointer.activate && hit == pressed)
-        action(*e, pressed);
+    if (g_app.theme_editor != e || !current(*e) || !accepted) return true;
+    if (dragging) commit(*e);
+    else if (pointer.activate && hit == pressed) action(*e, pressed);
     return true;
 }
-} // namespace maicord::app_detail
+}

@@ -36,4 +36,4 @@ WindowPlacementFileResult window_placement_save_file(const wchar_t* path, const 
 WindowPlacementFileResult window_placement_load(WindowPlacement* placement) noexcept;
 WindowPlacementFileResult window_placement_save(const WindowPlacement& placement) noexcept;
 
-} // namespace maicord
+}

@@ -34,9 +34,7 @@ constexpr u32 kEditBufferUnits = 4096;
 inline bool editable(SettingsLayer* layer) noexcept {
     return layer->hooks->editable ? layer->hooks->editable(layer) : true;
 }
-inline bool repaint(SettingsLayer* layer) noexcept {
-    return layer->hooks->repaint(layer);
-}
+inline bool repaint(SettingsLayer* layer) noexcept { return layer->hooks->repaint(layer); }
 // The page body and sidebar share the scroll host's wheel curve, keyboard
 // paging and jump-vs-glide policy (smooth scrolling, reduced motion) with
 // every other list. Owners keep the layer alive until shutdown, and a closed
@@ -52,8 +50,7 @@ UiScrollBinding scroll_binding(SettingsLayer* layer, bool sidebar) noexcept {
                     return false;
                 const bool left = key == kLayerSidebarScroll;
                 UiRect viewport{};
-                if (!ui_settings_scene_scroll_viewport(*scene, left, &viewport))
-                    return false;
+                if (!ui_settings_scene_scroll_viewport(*scene, left, &viewport)) return false;
                 const auto geometry = ui_settings_scene_scrollbar(*scene, left);
                 *range = {viewport,
                           left ? scene->sidebar_offset : scene->content_offset,
@@ -67,15 +64,13 @@ UiScrollBinding scroll_binding(SettingsLayer* layer, bool sidebar) noexcept {
             [](void* context, u64 key, double offset, bool* changed) noexcept {
                 auto* layer = static_cast<SettingsLayer*>(context);
                 auto* scene = layer->scene;
-                if (!scene->active)
-                    return false;
+                if (!scene->active) return false;
                 const bool left = key == kLayerSidebarScroll;
                 const float before = left ? scene->sidebar_offset : scene->content_offset;
                 if (!ui_settings_scene_scroll(scene, left, static_cast<float>(offset) - before))
                     return false;
                 *changed = before != (left ? scene->sidebar_offset : scene->content_offset);
-                if (*changed)
-                    repaint(layer);
+                if (*changed) repaint(layer);
                 return true;
             }};
 }
@@ -119,33 +114,26 @@ bool replace_selection(MessageComposer* model, BoundedEdit* binding, ConstSlice<
     const auto target = bounded_edit_input_target(binding);
     const bool group = text_input_begin_group(target);
     const auto result = text_input_replace(target, first, last, input, &change);
-    if (group)
-        text_input_end_group(target);
+    if (group) text_input_end_group(target);
     return result == TextInputResult::changed;
 }
-// Pasted or replacing UTF-8 text: its 8 KiB of UTF-16 stays off the path of typed keys.
 bool replace_selection_utf8(MessageComposer* model, BoundedEdit* binding, bool multiline, Utf8View text) noexcept {
     u16 input[kEditBufferUnits];
     u32 units = 0;
     for (u32 offset = 0; offset < text.bytes;) {
         const auto scalar = utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!scalar.valid || units >= kEditBufferUnits)
-            return false;
+        if (!scalar.valid || units >= kEditBufferUnits) return false;
         offset += scalar.width;
         u32 codepoint = scalar.codepoint;
         // Clipboard text uses Windows line endings; the shared model stores LF.
         if (codepoint == '\r') {
-            if (offset < text.bytes && text.data[offset] == '\n')
-                ++offset;
+            if (offset < text.bytes && text.data[offset] == '\n') ++offset;
             codepoint = '\n';
         }
-        if (codepoint == '\n' && !multiline)
-            codepoint = ' ';
-        if (codepoint <= 0xffff)
-            input[units++] = static_cast<u16>(codepoint);
+        if (codepoint == '\n' && !multiline) codepoint = ' ';
+        if (codepoint <= 0xffff) input[units++] = static_cast<u16>(codepoint);
         else {
-            if (units + 2 > kEditBufferUnits)
-                return false;
+            if (units + 2 > kEditBufferUnits) return false;
             codepoint -= 0x10000;
             input[units++] = static_cast<u16>(0xd800 + (codepoint >> 10));
             input[units++] = static_cast<u16>(0xdc00 + (codepoint & 1023));
@@ -173,8 +161,7 @@ __forceinline bool choose_pointer(SettingsLayer* layer, PointerStep step, float 
     if (step == PointerStep::move) {
         bool changed = false;
         popup_scene_set_hover(&g_app.popup_scene, x, y, &changed);
-        if (changed)
-            repaint(layer);
+        if (changed) repaint(layer);
     } else if (step == PointerStep::press) {
         if (!hit.inside) {
             settings_layer_close_choice(layer);
@@ -187,8 +174,7 @@ __forceinline bool choose_pointer(SettingsLayer* layer, PointerStep step, float 
     } else if (step == PointerStep::release) {
         const u32 pressed = layer->popup_pressed;
         application_release_capture();
-        if (!hit.inside && !pressed)
-            return true;
+        if (!hit.inside && !pressed) return true;
         settings_layer_close_choice(layer);
         layer->hooks->choose(layer, hit.enabled && hit.action == pressed ? pressed : 0);
         repaint(layer);
@@ -204,12 +190,10 @@ void end_pointer(SettingsLayer* layer, bool release) noexcept {
         ui_settings_scene_set_drag(layer->scene, 0, 0, false);
     }
     reset_value(&layer->pressed);
-    if (layer->scene->active)
-        ui_button_pointer(&layer->scene->widgets, UiButtonPointerEvent::cancel, {});
-    if (release)
-        application_release_capture();
+    if (layer->scene->active) ui_button_pointer(&layer->scene->widgets, UiButtonPointerEvent::cancel, {});
+    if (release) application_release_capture();
 }
-} // namespace
+}
 
 void settings_layer_reset(SettingsLayer* layer) noexcept {
     auto* scene = layer->scene;
@@ -226,8 +210,7 @@ SettingsLayerEditor settings_layer_editor(SettingsLayer* layer, u64* control_id)
     const auto* c = ui_settings_scene_control(*layer->scene, target);
     if (!c || !c->enabled || (c->kind != UiSettingsControlKind::edit && c->kind != UiSettingsControlKind::multiline))
         return {};
-    if (control_id)
-        *control_id = target.control_id;
+    if (control_id) *control_id = target.control_id;
     return layer->hooks->editor(layer, target.control_id);
 }
 
@@ -260,17 +243,14 @@ void settings_layer_activate_target(SettingsLayer* layer, UiSettingsTarget targe
         target.kind == UiSettingsTargetKind::close) {
         activation.target = target;
         activation.kind = UiSettingsControlKind::action;
-    } else if (!ui_settings_scene_activation(*layer->scene, target, false, &activation))
-        return;
+    } else if (!ui_settings_scene_activation(*layer->scene, target, false, &activation)) return;
     dispatch(layer, activation, false, true);
 }
 
 void settings_layer_open_choice(SettingsLayer* layer, u64 owner_id, const ConstSlice<PopupItem>& items, const UiRect& anchor,
                                 float width) noexcept {
-    if (!items.count)
-        return;
-    if (layer->choice)
-        settings_layer_close_choice(layer);
+    if (!items.count) return;
+    if (layer->choice) settings_layer_close_choice(layer);
     if (!popup_scene_open(&g_app.popup_scene, PopupKind::settings_choice, owner_id, items, anchor,
                           application_viewport_dips(), width)
              .ok())
@@ -285,8 +265,7 @@ void settings_layer_open_choice(SettingsLayer* layer, u64 owner_id, const ConstS
 }
 
 void settings_layer_close_choice(SettingsLayer* layer) noexcept {
-    if (!layer->choice)
-        return;
+    if (!layer->choice) return;
     layer->choice = false;
     layer->popup_pressed = 0;
     dismiss_popup();
@@ -315,26 +294,22 @@ void settings_layer_shake(SettingsLayer* layer) noexcept {
 }
 
 void settings_layer_tick(SettingsLayer* layer, u64 now_ms) noexcept {
-    if (!layer->scene->active)
-        return;
+    if (!layer->scene->active) return;
     const bool reduced_motion = application_reduced_motion();
     if (settings_layer_editor(layer).model) {
-        if (!layer->blink_at)
-            layer->blink_at = deadline_after(now_ms, kBlinkMs);
+        if (!layer->blink_at) layer->blink_at = deadline_after(now_ms, kBlinkMs);
         else if (deadline_due(now_ms, layer->blink_at)) {
             layer->caret_visible = !layer->caret_visible;
             layer->blink_at = deadline_after(now_ms, kBlinkMs);
             repaint(layer);
         }
-    } else
-        layer->blink_at = 0;
-    // Switch thumbs animate on the scene clock.
-    if (ui_settings_scene_tick(layer->scene, now_ms, reduced_motion))
-        application_request_frame();
+    } else layer->blink_at = 0;
+    const u64 motion_ms = application_motion_now_ms();
+    if (ui_settings_scene_tick(layer->scene, motion_ms, reduced_motion)) application_request_frame();
     if (layer->entrance_started) {
         const auto& durations = ui_theme_settings(application_theme().styles);
         const u64 duration = maximum<u64>(1, durations.modal_enter_ms);
-        const u64 elapsed = now_ms > layer->entrance_started ? now_ms - layer->entrance_started : 0;
+        const u64 elapsed = motion_ms > layer->entrance_started ? motion_ms - layer->entrance_started : 0;
         const bool running = !reduced_motion && elapsed < duration;
         // Dialogs (Events, polls, invites, reports...) open on the same spring as
         // Settings; full-window layers keep their CSS ease-out settle.
@@ -345,10 +320,8 @@ void settings_layer_tick(SettingsLayer* layer, u64 now_ms) noexcept {
             : dialog ? ui_settings_modal_entrance(durations.modal_enter_ms, elapsed)
                      : ui_motion_curve_sample(UiMotionCurve::css_ease_out,
                                               static_cast<float>(elapsed) / static_cast<float>(duration)));
-        if (running)
-            application_request_frame();
-        else
-            layer->entrance_started = 0;
+        if (running) application_request_frame();
+        else layer->entrance_started = 0;
     }
     if (layer->shake_started) {
         const u64 elapsed = now_ms > layer->shake_started ? now_ms - layer->shake_started : 0;
@@ -359,12 +332,9 @@ void settings_layer_tick(SettingsLayer* layer, u64 now_ms) noexcept {
             alert = elapsed >= kShakeMs + kAlertFadeMs
                         ? 0.f
                         : 1.f - static_cast<float>(elapsed - kShakeMs) / static_cast<float>(kAlertFadeMs);
-        if (elapsed >= kShakeMs + kAlertFadeMs)
-            layer->shake_started = 0;
-        if (ui_settings_scene_set_footer_motion(layer->scene, shift, alert))
-            repaint(layer);
-        if (layer->shake_started)
-            application_request_frame();
+        if (elapsed >= kShakeMs + kAlertFadeMs) layer->shake_started = 0;
+        if (ui_settings_scene_set_footer_motion(layer->scene, shift, alert)) repaint(layer);
+        if (layer->shake_started) application_request_frame();
     }
 }
 
@@ -374,9 +344,7 @@ u64 settings_layer_next_wake(const SettingsLayer& layer) noexcept {
     return layer.blink_at;
 }
 
-void settings_layer_cancel_pointer(SettingsLayer* layer) noexcept {
-    end_pointer(layer, true);
-}
+void settings_layer_cancel_pointer(SettingsLayer* layer) noexcept { end_pointer(layer, true); }
 
 UiRect settings_layer_edit_bounds(SettingsLayer* layer) noexcept {
     UiSettingsControlGeometry geometry{};
@@ -389,10 +357,8 @@ UiRect settings_layer_edit_bounds(SettingsLayer* layer) noexcept {
 
 bool settings_layer_edit_changed(SettingsLayer* layer, bool content) noexcept {
     u64 control = 0;
-    if (!settings_layer_editor(layer, &control).model)
-        return false;
-    if (content && !layer->hooks->edited(layer, control))
-        return false;
+    if (!settings_layer_editor(layer, &control).model) return false;
+    if (content && !layer->hooks->edited(layer, control)) return false;
     layer->caret_visible = true;
     layer->blink_at = deadline_after(clock_monotonic_milliseconds(), kBlinkMs);
     return repaint(layer);
@@ -400,8 +366,7 @@ bool settings_layer_edit_changed(SettingsLayer* layer, bool content) noexcept {
 
 bool settings_layer_replace_text(SettingsLayer* layer, Utf8View text) noexcept {
     const auto [model, binding, multiline] = settings_layer_editor(layer);
-    if (!model)
-        return false;
+    if (!model) return false;
     const u32 revision = model->text_revision;
     message_composer_select_all(model);
     const bool replaced = replace_selection_utf8(model, binding, multiline, text);
@@ -411,8 +376,7 @@ bool settings_layer_replace_text(SettingsLayer* layer, Utf8View text) noexcept {
 void settings_layer_cancel_native_group(SettingsLayer* layer, const TextInputTarget& target) noexcept {
     layer->pending_surrogate = 0;
     const auto [model, binding, multiline] = settings_layer_editor(layer);
-    if (!model)
-        return;
+    if (!model) return;
     if (target.context == binding && target.identity == binding->binding_identity &&
         binding->document_identity == model->document_identity) {
         const auto base = message_composer_input_target(model);
@@ -422,18 +386,14 @@ void settings_layer_cancel_native_group(SettingsLayer* layer, const TextInputTar
 }
 
 bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool repeated) noexcept {
-    if (ui_input_consume_key_tail(&layer->held_key, {kind, key, repeated}))
-        return true;
-    if (!layer->scene->active)
-        return false;
-    if (application_alt_f4(kind, key))
-        return false;
+    if (ui_input_consume_key_tail(&layer->held_key, {kind, key, repeated})) return true;
+    if (!layer->scene->active) return false;
+    if (application_alt_f4(kind, key)) return false;
     const bool control = application_command_down();
     const bool shift = application_shift_down();
     auto* scene = layer->scene;
     if (layer->choice) {
-        if (kind != UiInputKind::key_down)
-            return true;
+        if (kind != UiInputKind::key_down) return true;
         if (key == key::escape) {
             layer->held_key = key;
             settings_layer_close_choice(layer);
@@ -443,8 +403,7 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
             bool changed = false;
             popup_scene_move_selection(&g_app.popup_scene, key == key::up || (key == key::tab && shift) ? -1 : 1,
                                        &changed);
-            if (changed)
-                repaint(layer);
+            if (changed) repaint(layer);
         } else if ((key == key::enter || key == key::space) && !repeated) {
             const u32 action = popup_scene_selected_action(g_app.popup_scene);
             layer->held_key = key;
@@ -457,23 +416,20 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
     const auto [model, binding, multiline] = settings_layer_editor(layer);
     const bool editing = model != nullptr;
     if (kind == UiInputKind::character) {
-        if (!editing || control || key > 0xffff || key < 32 || (key >= 127 && key <= 159))
-            return true;
+        if (!editing || control || key > 0xffff || key < 32 || (key >= 127 && key <= 159)) return true;
         if (key >= 0xd800 && key <= 0xdbff) {
             layer->pending_surrogate = static_cast<u16>(key);
             return true;
         }
         const bool pair = key >= 0xdc00 && key <= 0xdfff;
-        if (pair && !layer->pending_surrogate)
-            return true;
+        if (pair && !layer->pending_surrogate) return true;
         const u16 units[2]{layer->pending_surrogate, static_cast<u16>(key)};
         layer->pending_surrogate = 0;
         if (replace_selection(model, binding, {pair ? units : units + 1, pair ? 2u : 1u}))
             settings_layer_edit_changed(layer, true);
         return true;
     }
-    if (kind != UiInputKind::key_down)
-        return true;
+    if (kind != UiInputKind::key_down) return true;
     if (key == key::escape) {
         layer->held_key = key;
         layer->hooks->close(layer);
@@ -526,8 +482,7 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
     auto result = MessageComposerResult::unchanged;
     if (key == key::enter) {
         layer->held_key = key;
-        if (group)
-            text_input_end_group(native_target);
+        if (group) text_input_end_group(native_target);
         const u16 newline = '\n';
         if (multiline && replace_selection(model, binding, {&newline, 1}))
             settings_layer_edit_changed(layer, true);
@@ -536,12 +491,10 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
         return true;
     }
     if (control && key == 'V') {
-        if (paste_clipboard(model, binding, multiline))
-            result = MessageComposerResult::changed;
+        if (paste_clipboard(model, binding, multiline)) result = MessageComposerResult::changed;
     } else if (!message_composer_edit_key(model, key, control, shift, &result) &&
                (key == key::up || key == key::down)) {
-        if (group)
-            text_input_end_group(native_target);
+        if (group) text_input_end_group(native_target);
         if (!multiline) {
             ui_settings_scene_move_focus(scene, key == key::up);
             settings_layer_focus(layer, ui_settings_scene_focused(*scene));
@@ -552,20 +505,17 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
                      edit_layout.caret.top + (key == key::up ? -.5f : 1.5f) * edit_layout.caret.height, shift);
         return true;
     }
-    if (group)
-        text_input_end_group(native_target);
+    if (group) text_input_end_group(native_target);
     if (result == MessageComposerResult::changed)
         settings_layer_edit_changed(layer, revision != model->text_revision);
     return true;
 }
 
 bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event) noexcept {
-    if (!layer->scene->active)
-        return false;
+    if (!layer->scene->active) return false;
     auto* scene = layer->scene;
     if (input_focus_lost(event) || event.type == EventType::cancel_input || event.type == EventType::capture_lost) {
-        if (layer->dragging || layer->drag_armed)
-            application_request_frame();
+        if (layer->dragging || layer->drag_armed) application_request_frame();
         // A lost capture is already released.
         end_pointer(layer, event.type != EventType::capture_lost);
         if (input_focus_lost(event)) {
@@ -580,16 +530,13 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
     if (event.type == EventType::pointer_leave) {
         bool changed = ui_button_pointer(&scene->widgets, UiButtonPointerEvent::move, {-1, -1}).changed;
         changed = ui_settings_scene_palette_hover(scene, {}, -1, -1) || changed;
-        if (changed)
-            repaint(layer);
+        if (changed) repaint(layer);
         return true;
     }
     if (input_vertical_wheel(event)) {
         const UiPoint point = client_wheel_dip(event);
         if (layer->choice) {
-            // The choice menu glides like every other list (and jumps when
-            // smooth scrolling is off); each animated step repaints the layer.
-            const UiScrollBinding choice{layer, 0x53434849u /* 'SCHI' */,
+            const UiScrollBinding choice{layer, 0x53434849u ,
                 [](void* context, u64, UiScrollRange* range) noexcept {
                     const auto& popup = g_app.popup_scene;
                     if (!static_cast<SettingsLayer*>(context)->choice || !popup.active) return false;
@@ -613,8 +560,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
     }
     if (const PointerStep step = input_pointer_step(event); step != PointerStep::none) {
         const float x = client_dip_x(event), y = client_dip_y(event);
-        if (layer->choice)
-            return choose_pointer(layer, step, x, y);
+        if (layer->choice) return choose_pointer(layer, step, x, y);
         if (layer->scrollbar_dragging) {
             if (step == PointerStep::move) {
                 const bool side = layer->scrollbar_sidebar;
@@ -648,10 +594,8 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
                 if (layer->dragging) {
                     u64 target = 0;
                     bool after = false;
-                    // Scroll while holding near the list edges.
                     const auto* body = ui_widget_manager_layout_node(scene->widgets, scene->body);
-                    if (body && y < body->rectangle.top + 24)
-                        ui_settings_scene_scroll(scene, false, -12);
+                    if (body && y < body->rectangle.top + 24) ui_settings_scene_scroll(scene, false, -12);
                     else if (body && y > body->rectangle.bottom - 24)
                         ui_settings_scene_scroll(scene, false, 12);
                     if (ui_settings_scene_drop_target(*scene, y, &target, &after)) {
@@ -677,9 +621,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
         if (step == PointerStep::press) {
             for (u32 side = 0; side < 2; ++side) {
                 const auto bar = ui_settings_scene_scrollbar(*scene, side != 0);
-                if (!ui_scrollbar_track_hit(bar, x, y))
-                    continue;
-                // The thumb tracks the pointer directly; paging glides.
+                if (!ui_scrollbar_track_hit(bar, x, y)) continue;
                 ui_scroll_host_cancel(&g_app.scroll_host);
                 if (ui_scrollbar_thumb_hit(bar, x, y)) {
                     layer->scrollbar_dragging = true;
@@ -712,11 +654,9 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
         }
         if (layer->selecting) {
             // Until the press placed the caret, the first point that maps places it (no selection from a stale one).
-            if (step == PointerStep::move)
-                select_point(layer, x, y, layer->select_anchored);
+            if (step == PointerStep::move) select_point(layer, x, y, layer->select_anchored);
             else if (step == PointerStep::release) {
-                if (!layer->select_anchored)
-                    select_point(layer, x, y, false);
+                if (!layer->select_anchored) select_point(layer, x, y, false);
                 layer->selecting = false;
                 application_release_capture();
             }
@@ -733,8 +673,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
         bool changed = pointer.changed;
         if (step == PointerStep::move)
             changed = ui_settings_scene_palette_hover(scene, target, x, y) || changed;
-        if (changed)
-            repaint(layer);
+        if (changed) repaint(layer);
         if (step == PointerStep::press) {
             application_focus_window();
             if (!editor && ui_settings_scene_grip_hit(*scene, target, x, y)) {
@@ -765,8 +704,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
             const auto pressed = layer->pressed;
             reset_value(&layer->pressed);
             application_release_capture();
-            if (!pointer.activate || !ui_settings_target_equal(pressed, target))
-                return true;
+            if (!pointer.activate || !ui_settings_target_equal(pressed, target)) return true;
             UiSettingsActivation activation{};
             if (ui_settings_scene_choice_pointer(*scene, target, x, y, &activation)) {
                 dispatch(layer, activation, true, true);
@@ -796,7 +734,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
         }
         return true;
     }
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         UiPoint point{};
         const bool popup = layer->choice && g_app.popup_scene.active;
         application_set_cursor(!client_cursor_dip(event, &point)
@@ -805,7 +743,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
                                        : ui_settings_scene_cursor(*scene, point.x, point.y, layer->dragging));
         return true;
     }
-    if (event.type == EventType::drop_files) {
+    if (window_event_sent(EventType::drop_files) && event.type == EventType::drop_files) {
         dropped_files_release(event.drop.files);
         return true;
     }
@@ -820,8 +758,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
         if (target.kind == UiSettingsTargetKind::control &&
             ui_settings_scene_activation(*scene, target, false, &activation) &&
             ui_settings_scene_control_geometry(*scene, target, &geometry)) {
-            if (!keyboard_menu)
-                settings_layer_focus(layer, target);
+            if (!keyboard_menu) settings_layer_focus(layer, target);
             layer->hooks->context(layer, {activation, !keyboard_menu, false,
                                           keyboard_menu ? geometry.field : UiRect{x, y, x + 1, y + 1}});
         }
@@ -829,5 +766,11 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
     }
     return event.type == EventType::context_menu || input_side_button(event) || input_horizontal_wheel(event);
 }
+#if defined(MAICORD_TOUCH_SHELL)
 
-} // namespace maicord::app_detail
+UiScrollBinding settings_layer_scroll_binding(SettingsLayer* layer, bool sidebar) noexcept {
+    return scroll_binding(layer, sidebar);
+}
+#endif
+
+}

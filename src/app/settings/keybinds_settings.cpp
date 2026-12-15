@@ -5,7 +5,6 @@
 #include "../shell/overlay_input.hpp"
 #include "maicord/core/log.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 constexpr u32 kDefaultRows = kKeybindsSettingsBankCapacity, kChipBytes = 40;
@@ -36,16 +35,14 @@ struct KeybindsUi {
 KeybindsUi ui{};
 
 void ensure_loaded() noexcept {
-    if (ui.loaded)
-        return;
+    if (ui.loaded) return;
     ui.loaded = true;
     custom_keybinds_load(&ui.keybinds);
     ++ui.revision;
 }
 void save() noexcept {
     ++ui.revision;
-    if (!custom_keybinds_save(ui.keybinds))
-        log_write(LogLevel::warning, "keybinds", "save_failed");
+    if (!custom_keybinds_save(ui.keybinds)) log_write(LogLevel::warning, "keybinds", "save_failed");
 }
 Utf8View chord_chip(Chips& chips, u32 slot, ShortcutChord chord) noexcept {
     const u32 bytes = shortcut_chord_label(chord, {chips.text[slot], kChipBytes});
@@ -79,18 +76,14 @@ __forceinline u32 custom_rows(Slice<UiSettingsControl> controls, Slice<UiSetting
     u32 count = 0;
     static Utf8View actions[kActions], buttons[2];
     name_list_views(actions, kCustomKeybindActionLabels, kActions);
-    // A set keybind's buttons: change its action or keys, or remove it.
     name_list_views(buttons, "Edit\0Delete", 2);
     const auto emit = [&](const UiSettingsControl& control, UiSettingsVariant variant) noexcept {
-        if (count >= controls.count)
-            return;
+        if (count >= controls.count) return;
         controls[count] = control;
         presentation[count++] = {variant, 0, kUiSettingsNoDefault};
     };
     const auto& audio = application_voice_preferences().audio;
-    // Each set keybind: its action, its keys, and Edit and Delete.
     if (audio.push_to_talk_key) {
-        // The key, and while the input mode is voice activity, when it applies.
         const Utf8View key = key_chip(ui.push_to_talk, audio.push_to_talk_key);
         Utf8View text = key;
         if (audio.mode != VoiceInputMode::push_to_talk) {
@@ -109,8 +102,7 @@ __forceinline u32 custom_rows(Slice<UiSettingsControl> controls, Slice<UiSetting
                  UiSettingsControlKind::buttons, {buttons, 2}, 0, {}),
              UiSettingsVariant::standard);
     }
-    if (!ui.drafting)
-        return count;
+    if (!ui.drafting) return count;
     const bool push_to_talk = ui.draft_action == CustomKeybindAction::push_to_talk;
     emit(row(kKeybindsDraftActionRow, utf8_literal("Action"),
              push_to_talk && audio.push_to_talk_key ? utf8_literal("Replaces your push to talk key.") : Utf8View{},
@@ -138,8 +130,7 @@ __forceinline u32 default_rows(Slice<UiSettingsControl> controls, Slice<UiSettin
         auto& chips = ui.defaults[i];
         u32 chip_count = 0;
         for (u32 chord = 0; chord < 2; ++chord)
-            if (source.chords[chord].key)
-                chord_chip(chips, chip_count++, source.chords[chord]);
+            if (source.chords[chord].key) chord_chip(chips, chip_count++, source.chords[chord]);
         controls[count] = {settings_list_control_id(SettingBinding::keybinds_defaults, i), source.label, {},
                            source.header ? UiSettingsControlKind::category : UiSettingsControlKind::action, true,
                            false, source.header ? ConstSlice<Utf8View>{} : ConstSlice<Utf8View>{chips.views, chip_count},
@@ -152,8 +143,7 @@ __forceinline u32 default_rows(Slice<UiSettingsControl> controls, Slice<UiSettin
 }
 __forceinline void commit(ShortcutChord chord) noexcept {
     auto next = ui.keybinds;
-    if (ui.editing < next.count)
-        custom_keybinds_remove(&next, ui.editing);
+    if (ui.editing < next.count) custom_keybinds_remove(&next, ui.editing);
     auto& preferences = application_voice_preferences();
     if (ui.draft_action == CustomKeybindAction::push_to_talk) {
         // Push to talk is the one key the voice preferences hold.
@@ -164,9 +154,7 @@ __forceinline void commit(ShortcutChord chord) noexcept {
             ui.error = error;
             return;
         }
-        // Push to talk moved to another action.
-        if (ui.editing == kKeybindsPushToTalkRow)
-            preferences.audio.push_to_talk_key = 0;
+        if (ui.editing == kKeybindsPushToTalkRow) preferences.audio.push_to_talk_key = 0;
     }
     if (ui.draft_action == CustomKeybindAction::push_to_talk || ui.editing == kKeybindsPushToTalkRow)
         application_voice_settings_changed(true);
@@ -176,13 +164,17 @@ __forceinline void commit(ShortcutChord chord) noexcept {
     }
     stop_draft();
 }
-} // namespace
+}
 
+// Android shows no Keybinds page (settings_projection.cpp), so it reads no keybind file and the list stays empty.
 const CustomKeybinds& application_custom_keybinds() noexcept {
+    static constexpr CustomKeybinds kNone{};
+    if (kUiTouchShell) return kNone;
     ensure_loaded();
     return ui.keybinds;
 }
 u32 application_custom_keybinds_revision() noexcept {
+    if (kUiTouchShell) return 0;
     ensure_loaded();
     return ui.revision;
 }
@@ -194,8 +186,7 @@ void application_keybinds_settings_bank(UiSettingsControl** controls,
 }
 
 void application_keybinds_settings_visible(bool visible) noexcept {
-    if (ui.visible == visible)
-        return;
+    if (ui.visible == visible) return;
     ui.visible = visible;
     stop_draft();
 }
@@ -207,19 +198,15 @@ bool application_keybinds_settings_project(SettingBinding binding, UiSettingsCon
         control->enabled = ui.keybinds.count < kCustomKeybindMaximum;
         return !ui.drafting;
     case SettingBinding::keybinds_defaults:
-    case SettingBinding::keybinds_custom:
-        return true;
-    default:
-        return false;
+    case SettingBinding::keybinds_custom: return true;
+    default: return false;
     }
 }
 
 u32 application_keybinds_settings_list(SettingBinding binding, Slice<UiSettingsControl> controls,
                                        Slice<UiSettingsControlPresentation> presentation) noexcept {
-    if (binding == SettingBinding::keybinds_custom)
-        return custom_rows(controls, presentation);
-    if (binding == SettingBinding::keybinds_defaults)
-        return default_rows(controls, presentation);
+    if (binding == SettingBinding::keybinds_custom) return custom_rows(controls, presentation);
+    if (binding == SettingBinding::keybinds_defaults) return default_rows(controls, presentation);
     return 0;
 }
 
@@ -232,26 +219,22 @@ bool application_keybinds_settings_activate(SettingBinding binding) noexcept {
 }
 
 bool application_keybinds_settings_row(u64 control_id) noexcept {
-    if (!settings_list_control(control_id))
-        return false;
+    if (!settings_list_control(control_id)) return false;
     const auto binding = settings_list_binding(control_id);
     return binding == SettingBinding::keybinds_custom || binding == SettingBinding::keybinds_defaults;
 }
 
 bool application_keybinds_settings_activate_row(u64 control_id, u32 choice) noexcept {
     ensure_loaded();
-    if (settings_list_binding(control_id) != SettingBinding::keybinds_custom)
-        return false; // Default shortcuts are read-only.
+    if (settings_list_binding(control_id) != SettingBinding::keybinds_custom) return false;
     const u32 index = settings_list_index(control_id);
     if (index < kCustomKeybindMaximum) {
-        if (index >= ui.keybinds.count)
-            return false;
+        if (index >= ui.keybinds.count) return false;
         if (choice == kKeybindEdit) {
             start_draft(ui.keybinds.items[index].action, index);
             return true;
         }
-        if (choice != kKeybindDelete || !custom_keybinds_remove(&ui.keybinds, index))
-            return false;
+        if (choice != kKeybindDelete || !custom_keybinds_remove(&ui.keybinds, index)) return false;
         stop_draft();
         save();
         return true;
@@ -262,25 +245,21 @@ bool application_keybinds_settings_activate_row(u64 control_id, u32 choice) noex
             start_draft(CustomKeybindAction::push_to_talk, kKeybindsPushToTalkRow);
             return true;
         }
-        if (choice != kKeybindDelete)
-            return false;
+        if (choice != kKeybindDelete) return false;
         stop_draft();
         application_voice_preferences().audio.push_to_talk_key = 0;
         application_voice_settings_changed(true);
         return true;
     case kKeybindsDraftActionRow:
-        if (!ui.drafting || choice >= static_cast<u32>(CustomKeybindAction::count))
-            return false;
+        if (!ui.drafting || choice >= static_cast<u32>(CustomKeybindAction::count)) return false;
         ui.draft_action = static_cast<CustomKeybindAction>(choice);
         ui.error = CustomKeybindError::none;
         ui.recorder.active = false;
         return true;
     case kKeybindsDraftRecordRow:
-        if (!ui.drafting)
-            return false;
+        if (!ui.drafting) return false;
         ui.error = CustomKeybindError::none;
-        if (ui.recorder.active)
-            ui.recorder.active = false;
+        if (ui.recorder.active) ui.recorder.active = false;
         else
             shortcut_recorder_start(&ui.recorder, ui.draft_action == CustomKeybindAction::push_to_talk
                                                       ? ShortcutRecordMode::single_key
@@ -289,33 +268,28 @@ bool application_keybinds_settings_activate_row(u64 control_id, u32 choice) noex
     case kKeybindsDraftCancelRow:
         stop_draft();
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool application_keybinds_settings_recording() noexcept {
-    return ui.visible && ui.drafting && ui.recorder.active;
+    return !kUiTouchShell && ui.visible && ui.drafting && ui.recorder.active;
 }
 
 bool application_keybinds_settings_capture(UiInputKind kind, u32 code) noexcept {
-    if (!application_keybinds_settings_recording())
-        return false;
+    if (!application_keybinds_settings_recording()) return false;
     // Alt+F4 still closes the window while recording.
-    if (application_alt_f4(kind, code))
-        return false;
+    if (application_alt_f4(kind, code)) return false;
     const bool down = kind == UiInputKind::key_down || kind == UiInputKind::system_key_down;
-    if (!down && kind != UiInputKind::key_up)
-        return true; // Characters of the recorded keys never reach the page.
+    if (!down && kind != UiInputKind::key_up) return true;
     const u8 modifiers = static_cast<u8>((application_control_down() ? shortcut_ctrl : 0) |
                                          (application_alt_down() ? shortcut_alt : 0) |
                                          (application_shift_down() ? shortcut_shift : 0));
     ShortcutChord chord{};
     const auto step = shortcut_recorder_input(&ui.recorder, down, code, modifiers, &chord);
-    if (step == ShortcutRecordStep::recorded)
-        commit(chord);
+    if (step == ShortcutRecordStep::recorded) commit(chord);
     else if (step == ShortcutRecordStep::cancelled || step == ShortcutRecordStep::cleared)
         ui.error = CustomKeybindError::none;
     return true;
 }
-} // namespace maicord::app_detail
+}

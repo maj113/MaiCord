@@ -1,5 +1,6 @@
 #include "account_settings.hpp"
 #include "../account/account_access.hpp"
+#include "../account/mfa_verification.hpp"
 #include "../shell/owner.hpp"
 #include "settings.hpp"
 #include "../shell/state.hpp"
@@ -12,6 +13,7 @@
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/os_text.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
@@ -92,8 +94,6 @@ enum class Form : u8 {
     key_register,
     key_pin,
     key_name,
-    mfa_password,
-    mfa_code,
 };
 // The texts a flow keeps between its dialogs. Secrets are wiped when the flow ends.
 enum Field : u8 { field_text, field_password, field_extra, field_token, field_token2, field_mfa, field_count };
@@ -114,7 +114,6 @@ struct Bank {
     AccountBackupCode codes[kAccountBackupCodeMaximum];
     AccountConsents consents;
     AccountHarvest harvest;
-    AccountMfaChallenge mfa;
     // The authenticator setup's link as a QR code (it holds the key: cleared with the flow).
     QrCodeLarge totp_qr;
     Row rows[kRows];
@@ -143,12 +142,13 @@ struct Owner {
     u64 profile_id, self_user_id, request_id, lifetime, form_serial, form_revision;
     u32 session_count, app_count, key_count, connection_count, code_count;
     u16 loaded, failed, wanted, inflight_load;
-    // The flow's request: queued, then in flight; the one MFA verification interrupted is retried with the token.
+    // The flow's request: queued, then in flight; the one an MFA verification (account/mfa_verification.hpp)
+    // interrupted is retried with its token. `verifying` while the verification's dialog asks.
     Op op, retry, inflight;
-    bool queued, action_inflight, verified;
-    // A security-key ceremony of Linux in flight (1 a verification, 2 a registration) and the token its wakes carry (its
-    // top bit tells them from the sign-in's); and what the next dialog opens saying.
-    u8 key_ceremony;
+    bool queued, action_inflight, verified, verifying;
+    // A security key's registration on Linux in flight (its ceremony) and the token its wakes carry (its top bit
+    // tells them from the sign-in's); and what the next dialog opens saying.
+    bool key_ceremony;
     u32 key_serial;
     u64 key_token;
     Utf8View carry;
@@ -161,8 +161,6 @@ struct Owner {
     // The open dialog: whether closing it opens `form`, whether its request runs, and its status line.
     bool form_shown, advance, busy;
     Utf8View form_status;
-    // The verification's method as /mfa/finish names it ("totp", "password", …).
-    Utf8View mfa_type;
     u8 harvest_types;
     bool reveal_email, reveal_phone, status_error;
     // Messaging Permissions is open: its blocked and ignored lists follow the relationship store (its revision + 1).
@@ -178,15 +176,9 @@ u8 g_connection = 0xFF;
 bool online() noexcept {
     return application_account_settings_connection() == AccountSettingsConnection::ready;
 }
-inline bool action_pending() noexcept {
-    return g_owner.queued || g_owner.action_inflight;
-}
-void release_bank() noexcept {
-    owner_release(g_owner.bank);
-}
-Bank* bank() noexcept {
-    return owner_ensure(g_owner.bank);
-}
+inline bool action_pending() noexcept { return g_owner.queued || g_owner.action_inflight; }
+void release_bank() noexcept { owner_release(g_owner.bank); }
+Bank* bank() noexcept { return owner_ensure(g_owner.bank); }
 // A security-key ceremony of Linux (a worker thread) ends with the flow that started it: cancelled and joined.
 void end_ceremony() noexcept {
 #if !defined(_WIN32)
@@ -199,13 +191,13 @@ void end_ceremony() noexcept {
 void scope() noexcept {
     const u64 profile = g_app.account.status.profile_id;
     const u64 self = g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0;
-    if (g_owner.profile_id == profile && g_owner.self_user_id == self)
-        return;
+    if (g_owner.profile_id == profile && g_owner.self_user_id == self) return;
     application_cancel_request(account_module_account_settings, g_owner.request_id);
     release_bank();
     const u64 lifetime = g_owner.lifetime + 1;
     // The open page stays wanted: a page opened before READY loads once it lands.
     const u16 wanted = g_owner.wanted;
+    if (g_owner.verifying) application_mfa_verification_end();
     end_ceremony();
     reset_value(&g_owner);
     g_owner.lifetime = lifetime;
@@ -218,16 +210,13 @@ inline void set_status(SettingsPanel panel, const Utf8View& text, bool error) no
     g_owner.status_error = error;
     g_owner.status_panel = panel;
 }
-Utf8View view(const char* data, u32 bytes) noexcept {
-    return {data, bytes};
-}
+Utf8View view(const char* data, u32 bytes) noexcept { return {data, bytes}; }
 Utf8View field(Field f) noexcept {
     return g_owner.bank ? view(g_owner.bank->fields[f], g_owner.bank->field_bytes[f]) : Utf8View{};
 }
 bool set_field(Field f, Utf8View text) noexcept {
     auto& b = *g_owner.bank;
-    if (text.bytes > kFieldBytes)
-        return false;
+    if (text.bytes > kFieldBytes) return false;
     secure_clear_bytes(b.fields[f], b.field_bytes[f]);
     copy_bytes(b.fields[f], text.data, text.bytes);
     b.field_bytes[f] = static_cast<u16>(text.bytes);
@@ -238,29 +227,19 @@ template <u32 Capacity, typename Size> Utf8View append(char (&buffer)[Capacity],
     used = static_cast<Size>(used + utf8_copy_truncated(buffer + used, Capacity - used, text));
     return {buffer, used};
 }
-inline Utf8View message(Utf8View text) noexcept {
-    auto& b = *g_owner.bank;
-    b.message_bytes = 0;
-    return append(b.message, b.message_bytes, text);
-}
 // Cached self user from READY until GET /users/@me answers.
 Utf8View self_name(bool username) noexcept {
     const auto* b = g_owner.bank;
     if (b && (g_owner.loaded & load_self)) {
-        if (username)
-            return view(b->self.username, b->self.username_bytes);
-        if (b->self.global_name_bytes)
-            return view(b->self.global_name, b->self.global_name_bytes);
+        if (username) return view(b->self.username, b->self.username_bytes);
+        if (b->self.global_name_bytes) return view(b->self.global_name, b->self.global_name_bytes);
     }
-    if (!g_app.account_ui)
-        return {};
+    if (!g_app.account_ui) return {};
     const auto& users = g_app.account_ui->user_store;
     const auto* user = user_store_find(users, g_app.account_ui->chat_state.self_user_id);
     return user ? user_store_name(users, *user) : Utf8View{};
 }
-inline bool self_loaded() noexcept {
-    return g_owner.bank && (g_owner.loaded & load_self);
-}
+inline bool self_loaded() noexcept { return g_owner.bank && (g_owner.loaded & load_self); }
 bool totp_enabled() noexcept {
     return self_loaded() && g_owner.bank->self.mfa_enabled &&
            (g_owner.bank->self.authenticators & kAccountAuthenticatorTotp);
@@ -270,18 +249,11 @@ bool sms_enabled() noexcept {
 }
 Utf8View failure_text(Op op) noexcept {
     switch (op) {
-    case Op::session_logout:
-        return utf8_literal("Couldn't log out of that device. Try again.");
-    case Op::token_revoke:
-        return utf8_literal("Couldn't deauthorize that app. Try again.");
+    case Op::session_logout: return utf8_literal("Couldn't log out of that device. Try again.");
+    case Op::token_revoke: return utf8_literal("Couldn't deauthorize that app. Try again.");
     case Op::connection_patch:
-    case Op::connection_delete:
-        return utf8_literal("Couldn't change that connection. Try again.");
-    case Op::consent_patch:
-    case Op::harvest_create:
-        return utf8_literal("Oops, something went wrong... Please try again.");
-    default:
-        return utf8_literal("Something went wrong. Try again.");
+    case Op::connection_delete: return utf8_literal("Couldn't change that connection. Try again.");
+    default: return utf8_literal("That did not work. Try again.");
     }
 }
 
@@ -289,7 +261,6 @@ void clear_flow() noexcept {
     if (auto* b = g_owner.bank) {
         secure_clear_bytes(b->fields, sizeof(b->fields));
         reset_value(&b->field_bytes);
-        secure_clear_bytes(&b->mfa, sizeof(b->mfa));
         secure_clear_bytes(b->codes, sizeof(b->codes));
         secure_clear_bytes(&b->totp_qr, sizeof(b->totp_qr));
         secure_clear_bytes(b->webauthn, b->webauthn_bytes);
@@ -298,6 +269,10 @@ void clear_flow() noexcept {
     }
     g_owner.code_count = 0;
     g_owner.verified = false;
+    if (g_owner.verifying) {
+        g_owner.verifying = false;
+        application_mfa_verification_end();
+    }
     end_ceremony();
     g_owner.form = Form::none;
 }
@@ -333,8 +308,8 @@ void form_closed(TextFormOwnerKey) noexcept {
             return;
         }
     }
-    if (!action_pending())
-        clear_flow();
+    // A verification (account/mfa_verification.hpp) takes the dialog's place: the flow waits for its answer.
+    if (!action_pending() && !g_owner.verifying) clear_flow();
 }
 // Opens `form` once the dialog showing closes, or now when none shows.
 void transition(Form form) noexcept {
@@ -343,8 +318,7 @@ void transition(Form form) noexcept {
     if (g_owner.form_shown) {
         g_owner.advance = true;
         application_text_form_close(false, false);
-    } else if (form != Form::none)
-        open_form(form);
+    } else if (form != Form::none) open_form(form);
 }
 // The end of a flow: its result on the page.
 void finish(Utf8View text, bool error) noexcept {
@@ -377,8 +351,7 @@ __forceinline Utf8View grouped_secret() noexcept {
     u32 at = 0;
     char grouped[48];
     for (u32 i = 0; i < secret.bytes && at + 2 < sizeof(grouped); ++i) {
-        if (i && !(i % 4))
-            grouped[at++] = ' ';
+        if (i && !(i % 4)) grouped[at++] = ' ';
         const char c = secret.data[i];
         grouped[at++] = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
     }
@@ -387,8 +360,7 @@ __forceinline Utf8View grouped_secret() noexcept {
 // 20 random bytes as the 32 base32 characters /users/@me/mfa/totp/enable takes.
 bool generate_secret() noexcept {
     u8 random[20];
-    if (!secure_random_fill({random, sizeof(random)}).ok())
-        return false;
+    if (!secure_random_fill({random, sizeof(random)}).ok()) return false;
     constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     char secret[32];
     for (u32 i = 0; i < 32; ++i) {
@@ -434,44 +406,18 @@ __forceinline Utf8View codes_detail() noexcept {
     b.detail_bytes = 0;
     for (u32 i = 0; i < g_owner.code_count; ++i) {
         const auto& code = b.codes[i];
-        if (i)
-            append(b.detail, b.detail_bytes, utf8_literal("\n"));
+        if (i) append(b.detail, b.detail_bytes, utf8_literal("\n"));
         const u32 half = code.code_bytes / 2;
         append(b.detail, b.detail_bytes, view(code.code, half));
         append(b.detail, b.detail_bytes, utf8_literal("-"));
         append(b.detail, b.detail_bytes, view(code.code + half, code.code_bytes - half));
-        if (code.consumed)
-            append(b.detail, b.detail_bytes, utf8_literal(" (used)"));
+        if (code.consumed) append(b.detail, b.detail_bytes, utf8_literal(" (used)"));
     }
     return view(b.detail, b.detail_bytes);
 }
 
-// The MFA methods a verification offers, as its radio group shows them.
-constexpr char kMfaChoiceLabels[] = "Authenticator app\0" "SMS code\0" "Backup code\0" "Security key\0";
-static_assert(name_list_count(kMfaChoiceLabels) == 4);
-constexpr u8 kMfaChoiceMethods[]{kAccountAuthenticatorTotp, kAccountAuthenticatorSms, kAccountMfaMethodBackup,
-                                 kAccountAuthenticatorWebauthn};
-constexpr const char* kMfaChoiceTypes[]{"totp", "sms", "backup", "webauthn"};
-Utf8View g_mfa_choices[4];
-u8 g_mfa_choice_methods[4];
-__forceinline u32 mfa_choices() noexcept {
-    u32 count = 0;
-    const u8 methods = g_owner.bank->mfa.methods;
-    for (u32 i = 0; i < 4; ++i) {
-        // A security key needs libfido2 on Linux: without it the choice is not offered.
-        if (kMfaChoiceMethods[i] == kAccountAuthenticatorWebauthn && !webauthn_platform_available())
-            continue;
-        if (methods & kMfaChoiceMethods[i]) {
-            g_mfa_choices[count] = name_list_at(kMfaChoiceLabels, i);
-            g_mfa_choice_methods[count++] = static_cast<u8>(i);
-        }
-    }
-    return count;
-}
-
 bool form_save(TextFormOwnerKey key, Utf8View text) noexcept;
 bool form_save_option(TextFormOwnerKey key, bool checked) noexcept;
-bool form_save_choices(TextFormOwnerKey key, Utf8View text, bool typed, u32 choice, u32 select) noexcept;
 
 // Each dialog's fixed texts, in Form order: its title, context, field label and accept button, four names each in one
 // NameList (an empty name is absent; an empty accept is "Done"; a password field without a label asks for the current
@@ -497,7 +443,7 @@ constexpr char kFormTexts[] =
     "Change your password\0" "Enter your current password and a new password.\0" "Confirm New Password\0" "\0"
     // email_send, email_code, email_new, email_password
     "Verify email address\0" "\0" "\0" "Send Verification Code\0"
-    "Enter code\0" "Check your email: we sent you a verification code.\0" "Verification code\0" "Next\0"
+    "Enter code\0" "Check your email: Discord sent you a verification code.\0" "Verification code\0" "Next\0"
     "Enter an email address\0" "Enter a new email address and your existing password.\0" "Email\0" "Next\0"
     "Enter an email address\0" "Enter a new email address and your existing password.\0" "\0" "\0"
     // phone_number, phone_code, phone_password, phone_remove
@@ -508,12 +454,12 @@ constexpr char kFormTexts[] =
     // totp_setup: as the official client, the steps, the QR of the otpauth:// link (Discord:<email>, the key, issuer
     // Discord), the key for manual entry under it, then the code field.
     "Enable Authenticator App\0"
-    "Make your account safer in 3 easy steps:\n1. Download an authenticator app.\n2. Scan the QR code with it, or "
+    "Make your account safer in 3 easy steps:\n1. Install an authenticator app.\n2. Scan the QR code with it, or "
     "enter the key under it.\n3. Enter the 6-digit code it shows.\0"
     "6-digit authentication code\0"
     "Activate\0"
     // totp_remove, new_codes
-    "Remove Authenticator App\0" "Are you sure you want to remove your Authenticator App?\0" "\0" "Remove\0"
+    "Remove Authenticator App\0" "Remove the authenticator app?\0" "\0" "Remove\0"
     "Backup Codes\0"
     "These codes will allow you to enter your account if you lose your authenticator app. Each code can only be used "
     "once.\0"
@@ -551,8 +497,8 @@ constexpr char kFormTexts[] =
     "Delete Account\0"
     // session_logout, logout_all, token_revoke, connection_remove
     "Log out this device?\0" "It will need to sign in again to use your account.\0" "\0" "Log Out\0"
-    "Log out of all known devices?\0"
-    "You'll have to log back in on all logged out devices.\0"
+    "Log out on every device?\0"
+    "Each device needs a new login.\0"
     "\0"
     "Log Out All Known Devices\0"
     "\0" "It loses access to your account until you authorize it again.\0" "\0" "Deauthorize\0"
@@ -560,26 +506,18 @@ constexpr char kFormTexts[] =
     "Disconnecting removes this account from your profile and leaves any server you joined through it.\0"
     "\0"
     "Disconnect\0"
-    // consent_off, key_register, key_pin, key_name, mfa_password, mfa_code
-    "Turn off use data to improve Discord?\0"
-    "If you turn this off, we'll stop processing new data for analytics. You will lose access to new experimental "
-    "features and usage-based improvements to features like voice chat.\0"
+    // consent_off, key_register, key_pin, key_name
+    "Turn off data use for Discord's improvements?\0"
+    "Discord stops using new data from your account for analytics. New experimental features and usage-based "
+    "improvements, such as those to voice chat, stop for you.\0"
     "\0"
-    "Yes, I'm sure\0"
-    "Register a Security Key\0"
-    "When you are ready to authenticate, press the button below.\0"
+    "Turn off\0"
+    "Register a security key\0"
+    "Have your security key ready, then start.\0"
     "\0"
-    "Let\xE2\x80\x99s go\0"
-    "Security Key PIN\0" "Enter the PIN of your security key.\0" "PIN\0" "Confirm\0"
-    "Name your security key\0" "Choose a name for your new key.\0" "Name\0" "Save\0"
-    "Confirm Password\0"
-    "For your security, confirm your password to continue.\0"
-    "Password\0"
-    "Confirm\0"
-    "Multi-Factor Authentication\0"
-    "Confirm it's you: choose a method and enter its code.\0"
-    "\0"
-    "Confirm\0";
+    "Start\0"
+    "Security Key PIN\0" "Type the PIN of your security key.\0" "PIN\0" "Confirm\0"
+    "Name your security key\0" "A name for this key.\0" "Name\0" "Save\0";
 constexpr FormSpec kForms[]{
     {form_text, 0},                                  // none
     {form_text, 32},                                 // display_name
@@ -618,15 +556,12 @@ constexpr FormSpec kForms[]{
     {form_confirm, 0},                               // key_register
     {form_secret, kSecretCodepoints},                // key_pin
     {form_text, 32},                                 // key_name
-    {form_secret, kSecretCodepoints},                // mfa_password
-    {form_text, 16},                                 // mfa_code
 };
-static_assert(sizeof(kForms) / sizeof(kForms[0]) == static_cast<u32>(Form::mfa_code) + 1);
+static_assert(sizeof(kForms) / sizeof(kForms[0]) == static_cast<u32>(Form::key_name) + 1);
 // Four names per dialog (empty ones included, so the list is walked rather than counted): their terminators and the end.
 static_assert([]() constexpr {
     u32 terminators = 0;
-    for (const char c : kFormTexts)
-        terminators += c == '\0';
+    for (const char c : kFormTexts) terminators += c == '\0';
     return terminators;
 }() == 4 * sizeof(kForms) / sizeof(kForms[0]) + 1);
 
@@ -638,8 +573,7 @@ void open_form(Form form) noexcept {
     // What an earlier step left to say (a refused PIN, a failed ceremony) opens with the dialog.
     form_status(g_owner.carry);
     g_owner.carry = {};
-    if (form == Form::none)
-        return;
+    if (form == Form::none) return;
     const FormSpec& spec = kForms[static_cast<u32>(form)];
     const bool danger = (spec.shape & form_danger) != 0;
     ApplicationTextFormRequest r{};
@@ -667,8 +601,7 @@ void open_form(Form form) noexcept {
         r.maximum_codepoints = spec.codepoints;
         r.maximum_bytes = 4 * spec.codepoints;
         r.secret = (spec.shape & form_secret) != 0;
-        if (r.secret && !r.label.bytes)
-            r.label = utf8_literal("Current Password");
+        if (r.secret && !r.label.bytes) r.label = utf8_literal("Current Password");
     }
     b.context_bytes = 0;
     switch (form) {
@@ -689,7 +622,7 @@ void open_form(Form form) noexcept {
         r.initial = view(b.self.username, b.self.username_bytes);
         break;
     case Form::email_send:
-        append(b.context, b.context_bytes, utf8_literal("We'll need to verify your old email address, "));
+        append(b.context, b.context_bytes, utf8_literal("Discord needs to verify your old email address, "));
         append(b.context, b.context_bytes, view(b.email_mask, b.email_mask_bytes));
         r.context = append(b.context, b.context_bytes, utf8_literal(", in order to change it."));
         break;
@@ -697,7 +630,7 @@ void open_form(Form form) noexcept {
         r.placeholder = utf8_literal("+1 555 123 4567");
         break;
     case Form::phone_code:
-        append(b.context, b.context_bytes, utf8_literal("We sent a code to "));
+        append(b.context, b.context_bytes, utf8_literal("Discord sent a code to "));
         append(b.context, b.context_bytes, field(field_extra));
         r.context = append(b.context, b.context_bytes, utf8_literal(". Enter it to verify your phone number."));
         break;
@@ -742,17 +675,9 @@ void open_form(Form form) noexcept {
         break;
     }
     case Form::consent_off:
-        r.cancel = utf8_literal("No, take me back!");
+        r.cancel = utf8_literal("Keep it on");
         break;
-    case Form::mfa_code:
-        r.choices_label = utf8_literal("Verify with");
-        r.choices = {g_mfa_choices, mfa_choices()};
-        r.save = nullptr;
-        r.save_choices = form_save_choices;
-        r.placeholder = utf8_literal("Code");
-        break;
-    default:
-        break;
+    default: break;
     }
     g_owner.form_shown = application_text_form_open(r);
     if (!g_owner.form_shown) {
@@ -768,8 +693,7 @@ Utf8View compact_code(Utf8View text, char (&output)[64]) noexcept {
     u32 at = 0;
     for (u32 i = 0; i < text.bytes && at < sizeof(output); ++i) {
         const char c = text.data[i];
-        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
-            output[at++] = c;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) output[at++] = c;
     }
     return {output, at};
 }
@@ -783,11 +707,9 @@ bool phone_number(Utf8View text, char (&output)[24], u32* bytes) noexcept {
             plus = true;
             output[at++] = c;
         } else if (c >= '0' && c <= '9') {
-            if (at + 1 >= sizeof(output))
-                return false;
+            if (at + 1 >= sizeof(output)) return false;
             output[at++] = c;
-        } else if (c != ' ' && c != '-' && c != '(' && c != ')' && c != '.')
-            return false;
+        } else if (c != ' ' && c != '-' && c != '(' && c != ')' && c != '.') return false;
     }
     *bytes = at;
     return plus && at >= 9 && at <= 16;
@@ -797,57 +719,14 @@ inline bool reject(Utf8View text) noexcept {
     return false;
 }
 
-// What went wrong with a security key, as the dialog says it.
-enum class KeyFailure : u8 {
-    generic,
-    unavailable,
-    cancelled,
-    timed_out,
-    excluded,
-    unsupported,
-    no_device,
-    cannot_open,
-    pin_blocked,
-    pin_not_set,
-    key_full,
-};
-Utf8View key_failure_text(KeyFailure failure, bool registering) noexcept {
-    switch (failure) {
-    case KeyFailure::unavailable:
-        return utf8_literal("Security keys need libfido2, which isn't installed.");
-    case KeyFailure::cancelled:
-        return registering ? utf8_literal("Registration was cancelled.") : utf8_literal("Verification was cancelled.");
-    case KeyFailure::timed_out:
-        return utf8_literal("Your security key wasn't touched in time. Try again.");
-    case KeyFailure::excluded:
-        return utf8_literal("This security key is already registered to your account.");
-    case KeyFailure::unsupported:
-        return utf8_literal("This security key isn't supported.");
-    case KeyFailure::no_device:
-        return utf8_literal("No security key was found. Plug it in and try again.");
-    case KeyFailure::cannot_open:
-        return utf8_literal("Couldn't reach your security key. Check that you may access it.");
-    case KeyFailure::pin_blocked:
-        return utf8_literal("Your security key's PIN is blocked.");
-    case KeyFailure::pin_not_set:
-        return utf8_literal("Set a PIN on your security key first.");
-    case KeyFailure::key_full:
-        return utf8_literal("Your security key has no room for another credential.");
-    default:
-        return registering ? utf8_literal("Couldn't register your security key. Try again.")
-                           : utf8_literal("Your security key wasn't verified. Try again or choose another method.");
-    }
-}
-
 #if defined(_WIN32)
 // Registers a key through Windows (the OS prompt the loop waits in): the credential JSON for the second request goes
 // into field_token2.
-__forceinline bool register_key_windows(KeyFailure* failure) noexcept {
+__forceinline bool register_key_windows(SecurityKeyFailure* failure) noexcept {
     auto& b = *g_owner.bank;
-    *failure = KeyFailure::generic;
+    *failure = SecurityKeyFailure::generic;
     auto* creation = static_cast<WebAuthnMfaCreationOptions*>(pages_allocate(sizeof(WebAuthnMfaCreationOptions)));
-    if (!creation)
-        return false;
+    if (!creation) return false;
     SecureBuffer credential{};
     bool ok = webauthn_mfa_decode_creation(view(b.webauthn, b.webauthn_bytes), {b.structurals, 8192}, 16, creation).ok() &&
               secure_buffer_initialize(&credential, kAccountSettingsTextBytes).ok();
@@ -856,19 +735,18 @@ __forceinline bool register_key_windows(KeyFailure* failure) noexcept {
         ok = made.ok() && set_field(field_token2, {reinterpret_cast<const char*>(credential.data), credential.bytes});
         switch (made.error) {
         case WindowsWebAuthnError::cancelled:
-            *failure = KeyFailure::cancelled;
+            *failure = SecurityKeyFailure::cancelled;
             break;
         case WindowsWebAuthnError::timed_out:
-            *failure = KeyFailure::timed_out;
+            *failure = SecurityKeyFailure::timed_out;
             break;
         case WindowsWebAuthnError::excluded:
-            *failure = KeyFailure::excluded;
+            *failure = SecurityKeyFailure::excluded;
             break;
         case WindowsWebAuthnError::unsupported:
-            *failure = KeyFailure::unsupported;
+            *failure = SecurityKeyFailure::unsupported;
             break;
-        default:
-            break;
+        default: break;
         }
     }
     secure_buffer_release(&credential);
@@ -877,77 +755,32 @@ __forceinline bool register_key_windows(KeyFailure* failure) noexcept {
     return ok;
 }
 #else
-// Starts the Linux ceremony (platform/desktop/webauthn.hpp) for the challenge the flow holds: a registration (true) or
-// a verification (false). Its wakes carry a token with the top bit set, which application_account_settings_webauthn_progress
-// answers.
-bool start_ceremony(bool registering) noexcept {
+// Starts the Linux ceremony (platform/desktop/webauthn.hpp) registering a key for the challenge the flow holds. Its
+// wakes carry a token with the top bit set, which application_account_settings_webauthn_progress answers.
+bool start_ceremony() noexcept {
+    if (!webauthn_platform_available()) return false;
     auto& b = *g_owner.bank;
     auto* options = static_cast<WebAuthnMfaCreationOptions*>(pages_allocate(sizeof(WebAuthnMfaCreationOptions)));
-    if (!options)
-        return false;
+    if (!options) return false;
     const Waker waker{window_surface_native(g_app.window), wake_begin_webauthn};
     const u64 token = (u64{1} << 63) | ++g_owner.key_serial;
-    const Utf8View challenge = view(b.webauthn, b.webauthn_bytes);
-    bool started = false;
-    if (registering) {
-        started = webauthn_mfa_decode_creation(challenge, {b.structurals, 8192}, 16, options).ok() &&
-                  webauthn_ceremony_start_creation(*options, waker, token);
-    } else {
-        // A verification's options are the request's: the storage holds them as the creation's first member.
-        WebAuthnMfaRequestOptions* request = &options->request;
-        started = webauthn_mfa_decode_request(challenge, {b.structurals, 8192}, 16, request).ok() &&
-                  webauthn_ceremony_start(*request, waker, token);
-    }
+    const bool started =
+        webauthn_mfa_decode_creation(view(b.webauthn, b.webauthn_bytes), {b.structurals, 8192}, 16, options).ok() &&
+        webauthn_ceremony_start_creation(*options, waker, token);
     secure_clear_bytes(options, sizeof(*options));
     pages_release(options);
     if (started) {
-        g_owner.key_ceremony = registering ? 2 : 1;
+        g_owner.key_ceremony = true;
         g_owner.key_token = token;
     }
     return started;
 }
 
-KeyFailure failure_of(WebAuthnCeremonyError error) noexcept {
-    switch (error) {
-    case WebAuthnCeremonyError::cancelled:
-        return KeyFailure::cancelled;
-    case WebAuthnCeremonyError::timed_out:
-        return KeyFailure::timed_out;
-    case WebAuthnCeremonyError::excluded:
-        return KeyFailure::excluded;
-    case WebAuthnCeremonyError::unsupported:
-        return KeyFailure::unsupported;
-    case WebAuthnCeremonyError::no_device:
-        return KeyFailure::no_device;
-    case WebAuthnCeremonyError::cannot_open:
-        return KeyFailure::cannot_open;
-    case WebAuthnCeremonyError::pin_blocked:
-        return KeyFailure::pin_blocked;
-    case WebAuthnCeremonyError::pin_not_set:
-        return KeyFailure::pin_not_set;
-    case WebAuthnCeremonyError::key_full:
-        return KeyFailure::key_full;
-    default:
-        return KeyFailure::generic;
-    }
-}
-
 // The key wants its PIN: the PIN dialog, saying so when the last one was refused.
 void ceremony_pin() noexcept {
     auto& b = *g_owner.bank;
-    const WebAuthnPinPrompt prompt = webauthn_ceremony_pin_prompt();
-    Utf8View status{};
-    if (prompt.wrong) {
-        message(utf8_literal("Wrong PIN."));
-        if (prompt.retries >= 0) {
-            char count[16];
-            append(b.message, b.message_bytes, utf8_literal(" "));
-            append(b.message, b.message_bytes, {count, decimal_write(count, static_cast<u64>(prompt.retries))});
-            append(b.message, b.message_bytes, prompt.retries == 1 ? utf8_literal(" attempt left.")
-                                                                   : utf8_literal(" attempts left."));
-        }
-        status = view(b.message, b.message_bytes);
-    }
+    const Utf8View status = security_key_pin_status(webauthn_ceremony_pin_prompt(), {b.message, sizeof(b.message)});
+    b.message_bytes = static_cast<u16>(status.bytes);
     if (g_owner.form == Form::key_pin && g_owner.form_shown) {
         g_owner.busy = false;
         form_status(status);
@@ -957,59 +790,50 @@ void ceremony_pin() noexcept {
     transition(Form::key_pin);
 }
 
-// The ceremony ended: its credential goes on with the flow (the name to give a new key, or the verification's
-// request); a failure is told on the dialog the flow came from.
+// The ceremony ended: the new key's credential goes on with the flow (the name to give it); a failure is told on the
+// registration's dialog.
 void ceremony_done() noexcept {
-    const bool registering = g_owner.key_ceremony == 2;
     SecureBuffer credential{};
     WebAuthnCeremonyResult ended{WebAuthnCeremonyError::failed, 0};
     bool stored = false;
     if (secure_buffer_initialize(&credential, kAccountSettingsTextBytes).ok()) {
         ended = webauthn_ceremony_finish(&credential);
-        stored = ended.ok() &&
-                 set_field(registering ? field_token2 : field_mfa,
-                           {reinterpret_cast<const char*>(credential.data), credential.bytes});
+        stored = ended.ok() && set_field(field_token2, {reinterpret_cast<const char*>(credential.data), credential.bytes});
     } else {
         webauthn_ceremony_release();
     }
     secure_buffer_release(&credential);
-    g_owner.key_ceremony = 0;
+    g_owner.key_ceremony = false;
     if (stored) {
-        if (registering)
-            transition(Form::key_name);
-        else
-            queue(Op::mfa_finish);
+        transition(Form::key_name);
         return;
     }
-    const Utf8View text = key_failure_text(ended.ok() ? KeyFailure::generic : failure_of(ended.error), registering);
-    const Form back = registering ? Form::key_register : Form::mfa_code;
-    if (g_owner.form == back && g_owner.form_shown) {
+    const Utf8View text = security_key_failure_text(
+        ended.ok() ? SecurityKeyFailure::generic : security_key_failure_of(ended.error), true);
+    if (g_owner.form == Form::key_register && g_owner.form_shown) {
         g_owner.busy = false;
         form_status(text);
         return;
     }
     g_owner.carry = text;
-    transition(back);
+    transition(Form::key_register);
 }
 #endif
 
 bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_valid(key) || g_owner.busy || action_pending())
-        return false;
+    if (!form_valid(key) || g_owner.busy || action_pending()) return false;
     auto& b = *g_owner.bank;
     char code[64];
     switch (g_owner.form) {
     case Form::display_name:
     case Form::pronouns:
     case Form::bio:
-        if (!set_field(field_text, text))
-            return false;
+        if (!set_field(field_text, text)) return false;
         queue(g_owner.form == Form::display_name ? Op::display_name : Op::profile_patch, 0,
               g_owner.form == Form::bio ? 1 : 0);
         return false;
     case Form::username:
-        if (text.bytes < 2)
-            return reject(utf8_literal("Must be between 2 and 32 in length."));
+        if (text.bytes < 2) return reject(utf8_literal("Use 2 to 32 characters."));
         set_field(field_text, text);
         g_owner.form = Form::username_password;
         g_owner.advance = true;
@@ -1024,23 +848,21 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
         g_owner.advance = true;
         return true;
     case Form::password_new:
-        if (utf8_validate(text).codepoints < 8)
-            return reject(utf8_literal("Must be between 8 and 72 in length."));
+        if (utf8_validate(text).codepoints < 8) return reject(utf8_literal("Use 8 to 72 characters."));
         set_field(field_extra, text);
         g_owner.form = Form::password_confirm;
         g_owner.advance = true;
         return true;
     case Form::password_confirm:
         if (!utf8_equal(text, field(field_extra)))
-            return reject(utf8_literal("Passwords do not match!"));
+            return reject(utf8_literal("The two passwords are not the same."));
         queue(Op::password);
         return false;
     case Form::email_code:
     case Form::phone_code:
     case Form::backup_key: {
         const Utf8View compact = compact_code(text, code);
-        if (!compact.bytes)
-            return reject(utf8_literal("Enter the code."));
+        if (!compact.bytes) return reject(utf8_literal("Enter the code."));
         set_field(field_text, compact);
         secure_clear_bytes(code, sizeof(code));
         queue(g_owner.form == Form::email_code   ? Op::email_verify_code
@@ -1050,10 +872,8 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
     }
     case Form::email_new: {
         u32 at = 0;
-        for (u32 i = 0; i < text.bytes; ++i)
-            at += text.data[i] == '@';
-        if (at != 1 || text.bytes < 3)
-            return reject(utf8_literal("Not a well formed email address."));
+        for (u32 i = 0; i < text.bytes; ++i) at += text.data[i] == '@';
+        if (at != 1 || text.bytes < 3) return reject(utf8_literal("Not a well formed email address."));
         set_field(field_extra, text);
         g_owner.form = Form::email_password;
         g_owner.advance = true;
@@ -1078,8 +898,7 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
     case Form::backup_password:
     case Form::account_disable:
     case Form::account_delete:
-        if (!text.bytes)
-            return reject(utf8_literal("Enter your password."));
+        if (!text.bytes) return reject(utf8_literal("Enter your password."));
         set_field(field_password, text);
         queue(g_owner.form == Form::phone_password    ? Op::phone_add
               : g_owner.form == Form::phone_remove    ? Op::phone_remove
@@ -1090,8 +909,7 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
         return false;
     case Form::totp_setup: {
         const Utf8View compact = compact_code(text, code);
-        if (compact.bytes != 6)
-            return reject(utf8_literal("Invalid two-factor code"));
+        if (compact.bytes != 6) return reject(utf8_literal("Invalid two-factor code"));
         set_field(field_text, compact);
         secure_clear_bytes(code, sizeof(code));
         queue(Op::totp_enable);
@@ -1108,26 +926,24 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
         g_owner.form = Form::none;
         return true;
     case Form::key_rename:
-        if (!text.bytes)
-            return reject(utf8_literal("Enter a name."));
+        if (!text.bytes) return reject(utf8_literal("Enter a name."));
         set_field(field_text, text);
         queue(Op::security_key_rename, b.keys[g_owner.target].id);
         return false;
     case Form::key_register: {
         // Starts the key's ceremony: one OS prompt the loop waits in on Windows, a worker the dialog waits on elsewhere.
 #if defined(_WIN32)
-        KeyFailure failure{};
-        if (!register_key_windows(&failure))
-            return reject(key_failure_text(failure, true));
+        SecurityKeyFailure failure{};
+        if (!register_key_windows(&failure)) return reject(security_key_failure_text(failure, true));
         g_owner.form = Form::key_name;
         g_owner.advance = true;
         return true;
 #else
-        if (!start_ceremony(true))
-            return reject(key_failure_text(webauthn_platform_available() ? KeyFailure::generic : KeyFailure::unavailable,
-                                           true));
+        if (!start_ceremony())
+            return reject(security_key_failure_text(
+                webauthn_platform_available() ? SecurityKeyFailure::generic : SecurityKeyFailure::unavailable, true));
         g_owner.busy = true;
-        form_status(utf8_literal("Interact with your security key. You may need to tap your device or confirm a prompt."));
+        form_status(utf8_literal("Touch your security key, or answer the prompt it shows."));
         return false;
 #endif
     }
@@ -1136,12 +952,11 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
         if (!webauthn_ceremony_submit_pin({reinterpret_cast<const u8*>(text.data), text.bytes}))
             return reject(utf8_literal("Enter your security key's PIN: 4 to 63 characters."));
         g_owner.busy = true;
-        form_status(utf8_literal("Interact with your security key."));
+        form_status(utf8_literal("Touch your security key."));
 #endif
         return false;
     case Form::key_name:
-        if (!text.bytes)
-            return reject(utf8_literal("Enter a name."));
+        if (!text.bytes) return reject(utf8_literal("Enter a name."));
         set_field(field_text, text);
         queue(Op::security_key_create);
         return false;
@@ -1161,21 +976,12 @@ bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
     case Form::consent_off:
         queue(Op::consent_patch, 0, static_cast<u8>(AccountConsent::usage_statistics));
         return false;
-    case Form::mfa_password:
-        if (!text.bytes)
-            return reject(utf8_literal("Enter your password."));
-        set_field(field_mfa, text);
-        g_owner.mfa_type = utf8_literal("password");
-        queue(Op::mfa_finish);
-        return false;
-    default:
-        return false;
+    default: return false;
     }
 }
 // The backup codes dialog's "Generate New Backup Codes": the regenerate nonce with the emailed key.
 bool form_save_option(TextFormOwnerKey key, bool checked) noexcept {
-    if (!form_valid(key) || g_owner.busy || action_pending())
-        return false;
+    if (!form_valid(key) || g_owner.busy || action_pending()) return false;
     if (!checked) {
         g_owner.form = Form::none;
         return true;
@@ -1183,70 +989,12 @@ bool form_save_option(TextFormOwnerKey key, bool checked) noexcept {
     queue(Op::backup_codes, 0, 1);
     return false;
 }
-#if defined(_WIN32)
-// Runs the security-key ceremony for the verification's WebAuthn challenge (the OS prompt the loop waits in) and keeps
-// the credential JSON for /mfa/finish.
-bool security_key_assertion() noexcept {
-    auto& b = *g_owner.bank;
-    auto* request = static_cast<WebAuthnMfaRequestOptions*>(pages_allocate(sizeof(WebAuthnMfaRequestOptions)));
-    if (!request)
-        return false;
-    bool ok = webauthn_mfa_decode_request(view(b.webauthn, b.webauthn_bytes), {b.structurals, 8192}, 16, request).ok();
-    SecureBuffer credential{};
-    if (ok) {
-        ok = secure_buffer_initialize(&credential, kAccountSettingsTextBytes).ok() &&
-             windows_webauthn_authenticate(g_app.window, *request, &credential).ok() &&
-             set_field(field_mfa, {reinterpret_cast<const char*>(credential.data), credential.bytes});
-    }
-    secure_buffer_release(&credential);
-    secure_clear_bytes(request, sizeof(*request));
-    pages_release(request);
-    return ok;
-}
-#endif
-bool form_save_choices(TextFormOwnerKey key, Utf8View text, bool, u32 choice, u32) noexcept {
-    if (!form_valid(key) || g_owner.busy || action_pending() || g_owner.form != Form::mfa_code)
-        return false;
-    if (choice >= 4 || !g_mfa_choices[choice].bytes)
-        return reject(utf8_literal("Choose how to verify."));
-    const u32 method = g_mfa_choice_methods[choice];
-    g_owner.mfa_type = view(kMfaChoiceTypes[method], c_string_length(kMfaChoiceTypes[method]));
-    if (kMfaChoiceMethods[method] == kAccountAuthenticatorWebauthn) {
-#if defined(_WIN32)
-        if (!security_key_assertion())
-            return reject(utf8_literal("Your security key wasn't verified. Try again or choose another method."));
-        queue(Op::mfa_finish);
-#else
-        if (!start_ceremony(false))
-            return reject(key_failure_text(KeyFailure::generic, false));
-        g_owner.busy = true;
-        form_status(utf8_literal("Interact with your security key. You may need to tap your device or confirm a prompt."));
-#endif
-        return false;
-    }
-    char code[64];
-    const Utf8View compact = compact_code(text, code);
-    if (kMfaChoiceMethods[method] == kAccountAuthenticatorSms && !compact.bytes) {
-        queue(Op::mfa_sms_send);
-        return false;
-    }
-    if (!compact.bytes)
-        return reject(utf8_literal("Enter the code."));
-    set_field(field_mfa, compact);
-    secure_clear_bytes(code, sizeof(code));
-    queue(Op::mfa_finish);
-    return false;
-}
 
 // A row's texts are read only up to their lengths: emptying it needs no wipe of the buffers.
-inline void clear_row(Row& row) noexcept {
-    row.label_bytes = row.description_bytes = 0;
-}
+inline void clear_row(Row& row) noexcept { row.label_bytes = row.description_bytes = 0; }
 void append_row(Row& row, bool description, const Utf8View& text) noexcept {
-    if (description)
-        append(row.description, row.description_bytes, text);
-    else
-        append(row.label, row.label_bytes, text);
+    if (description) append(row.description, row.description_bytes, text);
+    else append(row.label, row.label_bytes, text);
 }
 // One row of a list: its control, with the plain presentation.
 UiSettingsControl& list_row(const Slice<UiSettingsControl>& controls,
@@ -1271,18 +1019,15 @@ void build_session_row(Row& row, const AccountSession& session, bool current) no
         append_row(row, false, utf8_literal(" · "));
         append_row(row, false, view(session.platform, session.platform_bytes));
     }
-    if (current)
-        append_row(row, true, utf8_literal("This device"));
+    if (current) append_row(row, true, utf8_literal("This device"));
     if (session.location_bytes) {
-        if (row.description_bytes)
-            append_row(row, true, utf8_literal(" · "));
+        if (row.description_bytes) append_row(row, true, utf8_literal(" · "));
         append_row(row, true, view(session.location, session.location_bytes));
     }
     char relative[64];
     if (const Utf8View when = !current && session.last_used_ms ? relative_time(session.last_used_ms, relative) : Utf8View{};
         when.bytes) {
-        if (row.description_bytes)
-            append_row(row, true, utf8_literal(" · "));
+        if (row.description_bytes) append_row(row, true, utf8_literal(" · "));
         append_row(row, true, utf8_literal("Active "));
         append_row(row, true, when);
     }
@@ -1316,8 +1061,7 @@ bool project_notice(SettingsPanel panel, u16 loads, UiSettingsControl* control,
         control->description = account_requirement_notice(g_app.account.status.required_action);
         presentation->variant = UiSettingsVariant::critical;
         return true;
-    case AccountSettingsConnection::ready:
-        break;
+    case AccountSettingsConnection::ready: break;
     }
     if (g_owner.failed & loads) {
         control->label = utf8_literal("Couldn't load these details");
@@ -1374,8 +1118,7 @@ Platform platform(const AccountConnection& connection) noexcept {
     for (NameList list{kPlatforms}; list; ++index) {
         const bool match = utf8_equal(view(connection.type, connection.type_bytes), list.name());
         list.next();
-        if (match)
-            return {list.name(), kPlatformOptions[index]};
+        if (match) return {list.name(), kPlatformOptions[index]};
         list.next();
     }
     return {};
@@ -1407,8 +1150,7 @@ u32 connection_rows(SettingBinding binding, Slice<UiSettingsControl> controls,
         row(part_account, application_streamer_hide_personal() ? name : view(connection.name, connection.name_bytes),
             connection.revoked ? utf8_literal("This connection was revoked. Disconnect it and connect again.") : name,
             UiSettingsControlKind::action, false, utf8_literal("Disconnect"));
-        if (connection.revoked)
-            continue;
+        if (connection.revoked) continue;
         row(part_visible, utf8_literal("Display on profile"), {}, UiSettingsControlKind::toggle, connection.visible, {});
         if (p.options & platform_metadata)
             row(part_metadata, utf8_literal("Display details on profile"), {}, UiSettingsControlKind::toggle,
@@ -1436,7 +1178,7 @@ bool harvest_allowed(Utf8View* reason) noexcept {
         const auto formatted = format_timestamp_local(next / 1000, 'D', clock_unix_milliseconds() / 1000,
                                                       {b.date, sizeof(b.date)});
         b.message_bytes = 0;
-        append(b.message, b.message_bytes, utf8_literal("You recently requested a copy of your data. You can request again on "));
+        append(b.message, b.message_bytes, utf8_literal("You can request your data again on "));
         append(b.message, b.message_bytes, formatted.ok ? view(b.date, formatted.bytes) : utf8_literal("a later date"));
         *reason = append(b.message, b.message_bytes, utf8_literal("."));
         return false;
@@ -1449,9 +1191,7 @@ constexpr SettingBinding first_harvest = SettingBinding::harvest_account;
 inline u32 harvest_bit(SettingBinding binding) noexcept {
     return static_cast<u32>(binding) - static_cast<u32>(first_harvest);
 }
-inline bool harvest_binding(SettingBinding binding) noexcept {
-    return harvest_bit(binding) < 7;
-}
+inline bool harvest_binding(SettingBinding binding) noexcept { return harvest_bit(binding) < 7; }
 
 // Messaging Permissions' blocked (list 0) or ignored (list 1) accounts, each with its Unblock or Unignore button; then
 // how many more there are, or a line saying there are none.
@@ -1465,8 +1205,7 @@ __forceinline u32 relation_rows(SettingBinding binding, Slice<UiSettingsControl>
     u32 count = 0, more = 0;
     for (u32 i = 0; store && i < store->count; ++i) {
         const auto& record = store->records[i];
-        if (list ? !record.ignored : record.type != RelationshipType::blocked)
-            continue;
+        if (list ? !record.ignored : record.type != RelationshipType::blocked) continue;
         if (count == kRelationRows || count == controls.count) {
             ++more;
             continue;
@@ -1480,8 +1219,7 @@ __forceinline u32 relation_rows(SettingBinding binding, Slice<UiSettingsControl>
                  {}, UiSettingsControlKind::action, idle, list ? utf8_literal("Unignore") : utf8_literal("Unblock"));
         ++count;
     }
-    if (count >= controls.count || (count && !more))
-        return count;
+    if (count >= controls.count || (count && !more)) return count;
     Row& note = rows[kRelationRows];
     clear_row(note);
     if (more) {
@@ -1529,8 +1267,7 @@ void application_account_settings_visible(SettingsPanel panel) noexcept {
     g_owner.failed &= ~wanted;
     // Only the open page loads: a list another page wanted is not fetched after it closes.
     g_owner.wanted = wanted;
-    if (g_owner.status_panel != panel)
-        reset_value(&g_owner.status);
+    if (g_owner.status_panel != panel) reset_value(&g_owner.status);
     // No refresh: this runs while the settings host projects, and it re-projects by itself.
 }
 
@@ -1546,8 +1283,7 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
                           kPhoneHide[] = "Edit\0Remove\0Hide", kAdd[] = "Add";
     static Utf8View email_buttons[2], phone_buttons[3];
     switch (binding) {
-    case SettingBinding::account_devices:
-        return true;
+    case SettingBinding::account_devices: return true;
     case SettingBinding::account_card:
         control->label = self_name(false);
         control->description = self_name(true);
@@ -1611,18 +1347,16 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
         control->enabled = self && idle;
         return true;
     case SettingBinding::account_mfa:
-        if (!self)
-            return false;
-        control->label = b->self.mfa_enabled ? utf8_literal("Multi-Factor Authentication is on")
-                                             : utf8_literal("Multi-Factor Authentication is off");
+        if (!self) return false;
+        control->label = b->self.mfa_enabled ? utf8_literal("Multi-factor authentication: on")
+                                             : utf8_literal("Multi-factor authentication: off");
         control->description = b->self.mfa_enabled
                                    ? utf8_literal("Your account asks for a second step when you sign in.")
                                    : utf8_literal("Protect your account with an authenticator app or a security key.");
         presentation->variant = b->self.mfa_enabled ? UiSettingsVariant::positive : UiSettingsVariant::standard;
         return true;
     case SettingBinding::account_totp:
-        if (!self)
-            return false;
+        if (!self) return false;
         control->enabled = idle;
         if (totp_enabled()) {
             control->description = utf8_literal("Enabled");
@@ -1635,8 +1369,7 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
         return true;
     case SettingBinding::account_sms:
         // SMS is a backup method: offered once an authenticator app is on (as the official client).
-        if (!totp_enabled())
-            return false;
+        if (!totp_enabled()) return false;
         control->enabled = idle;
         if (sms_enabled()) {
             static char ending[48];
@@ -1656,15 +1389,15 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
         }
         return true;
     case SettingBinding::account_key_add:
-        if (!self)
-            return false;
+        if (!self) return false;
         control->enabled = idle && webauthn_platform_available();
         if (!webauthn_platform_available())
-            control->description = utf8_literal("Security keys need libfido2, which isn't installed.");
+            control->description = MAICORD_OS_TEXT3("Security keys need libfido2, which isn't installed.",
+                                                    "Security keys need libfido2, which isn't installed.",
+                                                    "MaiCord can't use security keys on Android yet.");
         return true;
     case SettingBinding::account_backup_codes:
-        if (!self || !b->self.mfa_enabled)
-            return false;
+        if (!self || !b->self.mfa_enabled) return false;
         control->enabled = idle;
         return true;
     case SettingBinding::account_disable:
@@ -1672,23 +1405,19 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
         control->enabled = self && idle;
         return true;
     case SettingBinding::devices_logout_all: {
-        if (!(g_owner.loaded & load_sessions))
-            return false;
+        if (!(g_owner.loaded & load_sessions)) return false;
         bool others = false;
-        for (u32 i = 0; i < g_owner.session_count; ++i)
-            others = others || !current_session(b->sessions[i]);
+        for (u32 i = 0; i < g_owner.session_count; ++i) others = others || !current_session(b->sessions[i]);
         control->enabled = idle;
         return others;
     }
     case SettingBinding::data_usage_statistics:
-        if (!(g_owner.loaded & load_consents))
-            return false;
+        if (!(g_owner.loaded & load_consents)) return false;
         control->checked = b->consents.usage_statistics;
         control->enabled = idle;
         return true;
     case SettingBinding::data_request: {
-        if (!self || !(g_owner.loaded & load_harvest))
-            return false;
+        if (!self || !(g_owner.loaded & load_harvest)) return false;
         Utf8View reason{};
         const bool allowed = harvest_allowed(&reason);
         control->description = reason;
@@ -1696,8 +1425,7 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
         presentation->variant = UiSettingsVariant::primary;
         return true;
     }
-    case SettingBinding::data_activity_link:
-        return true;
+    case SettingBinding::data_activity_link: return true;
     case SettingBinding::profile_pronouns:
     case SettingBinding::profile_bio: {
         const bool pronouns = binding == SettingBinding::profile_pronouns;
@@ -1713,13 +1441,11 @@ bool application_account_settings_project(SettingBinding binding, UiSettingsCont
     case SettingBinding::connections_list:
     case SettingBinding::security_keys_list:
     case SettingBinding::blocked_list:
-    case SettingBinding::ignored_list:
-        return true;
+    case SettingBinding::ignored_list: return true;
     default:
         if (harvest_binding(binding)) {
             Utf8View reason{};
-            if (!self || !(g_owner.loaded & load_harvest) || !harvest_allowed(&reason))
-                return false;
+            if (!self || !(g_owner.loaded & load_harvest) || !harvest_allowed(&reason)) return false;
             control->checked = (g_owner.harvest_types >> harvest_bit(binding)) & 1;
             control->enabled = idle;
             return true;
@@ -1738,12 +1464,10 @@ u32 application_account_settings_list(SettingBinding binding, Slice<UiSettingsCo
                     : binding == SettingBinding::connections_list   ? load_connections
                     : binding == SettingBinding::security_keys_list ? load_keys
                                                                     : 0;
-    if (!(g_owner.loaded & load))
-        return 0;
+    if (!(g_owner.loaded & load)) return 0;
     if (binding == SettingBinding::connections_list) {
         const u32 count = connection_rows(binding, controls, presentation);
-        if (count || !controls.count)
-            return count;
+        if (count || !controls.count) return count;
         list_row(controls, presentation, 0, settings_list_control_id(binding, 0xFF), utf8_literal("No connections"),
                  utf8_literal("Accounts you connect to Discord show here."), UiSettingsControlKind::notice, true, {});
         return 1;
@@ -1772,8 +1496,7 @@ u32 application_account_settings_list(SettingBinding binding, Slice<UiSettingsCo
             bool current = false;
             if (devices) {
                 current = current_session(b->sessions[i]);
-                if ((pass == 0) != current)
-                    continue;
+                if ((pass == 0) != current) continue;
                 build_session_row(row, b->sessions[i], current);
             } else {
                 const auto& app = b->apps[i];
@@ -1785,10 +1508,8 @@ u32 application_account_settings_list(SettingBinding binding, Slice<UiSettingsCo
                      view(row.label, row.label_bytes), view(row.description, row.description_bytes),
                      UiSettingsControlKind::action, idle || current,
                      current ? Utf8View{} : devices ? utf8_literal("Log out") : utf8_literal("Deauthorize"));
-            if (current)
-                presentation[count].flags = ui_settings_presentation_accent;
-            else
-                presentation[count].variant = UiSettingsVariant::critical;
+            if (current) presentation[count].flags = ui_settings_presentation_accent;
+            else presentation[count].variant = UiSettingsVariant::critical;
             ++count;
         }
     if (!count && controls.count) {
@@ -1803,8 +1524,7 @@ u32 application_account_settings_list(SettingBinding binding, Slice<UiSettingsCo
 bool application_account_settings_bank(UiSettingsControl** controls,
                                        UiSettingsControlPresentation** presentation) noexcept {
     scope();
-    if (!bank())
-        return false;
+    if (!bank()) return false;
     *controls = g_owner.bank->controls;
     *presentation = g_owner.bank->presentation;
     return true;
@@ -1828,8 +1548,7 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
         return application_settings_open_key(utf8_literal("activity_privacy"));
     if (binding == SettingBinding::account_devices)
         return application_settings_open_key(utf8_literal("devices"));
-    if (!b || !online() || action_pending() || g_owner.form_shown)
-        return false;
+    if (!b || !online() || action_pending() || g_owner.form_shown) return false;
     if (harvest_binding(binding)) {
         g_owner.harvest_types = static_cast<u8>(checked ? g_owner.harvest_types | (1u << harvest_bit(binding))
                                                         : g_owner.harvest_types & ~(1u << harvest_bit(binding)));
@@ -1839,31 +1558,26 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
     switch (binding) {
     case SettingBinding::account_display_name:
     case SettingBinding::profile_display_name:
-        if (!self)
-            return false;
+        if (!self) return false;
         begin(Form::display_name, binding == SettingBinding::account_display_name ? SettingsPanel::account
                                                                                  : SettingsPanel::profiles);
         return true;
     case SettingBinding::profile_pronouns:
     case SettingBinding::profile_bio:
-        if (!(g_owner.loaded & load_profile))
-            return false;
+        if (!(g_owner.loaded & load_profile)) return false;
         begin(binding == SettingBinding::profile_pronouns ? Form::pronouns : Form::bio, SettingsPanel::profiles);
         return true;
     case SettingBinding::account_username:
-        if (!self)
-            return false;
+        if (!self) return false;
         begin(Form::username, SettingsPanel::account);
         return true;
     case SettingBinding::account_password:
-        if (!self)
-            return false;
+        if (!self) return false;
         begin(Form::password_current, SettingsPanel::account);
         return true;
     case SettingBinding::account_email:
     case SettingBinding::account_phone: {
-        if (!self)
-            return false;
+        if (!self) return false;
         const bool email = binding == SettingBinding::account_email;
         const bool present = email ? b->self.email_bytes : b->self.phone_bytes;
         const u32 reveal = email ? 1 : 2;
@@ -1883,8 +1597,7 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
         return true;
     }
     case SettingBinding::account_totp:
-        if (!self)
-            return false;
+        if (!self) return false;
         if (totp_enabled()) {
             begin(Form::totp_remove, SettingsPanel::account);
             return true;
@@ -1900,13 +1613,11 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
         transition(Form::totp_setup);
         return true;
     case SettingBinding::account_sms:
-        if (!totp_enabled())
-            return false;
+        if (!totp_enabled()) return false;
         begin(sms_enabled() ? Form::sms_disable : Form::sms_enable, SettingsPanel::account);
         return true;
     case SettingBinding::account_key_add:
-        if (!self || !webauthn_platform_available())
-            return false;
+        if (!self || !webauthn_platform_available()) return false;
         clear_flow();
         g_owner.flow_panel = SettingsPanel::account;
         queue(Op::security_key_create);
@@ -1923,8 +1634,7 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
         begin(Form::logout_all, SettingsPanel::devices);
         return true;
     case SettingBinding::data_usage_statistics:
-        if (!(g_owner.loaded & load_consents))
-            return false;
+        if (!(g_owner.loaded & load_consents)) return false;
         if (!checked) {
             // Turning it off asks first: the switch stays on until the answer.
             begin(Form::consent_off, SettingsPanel::data_privacy);
@@ -1937,23 +1647,20 @@ bool application_account_settings_activate(SettingBinding binding, bool checked,
         return true;
     case SettingBinding::data_request: {
         Utf8View reason{};
-        if (!harvest_allowed(&reason) || !g_owner.harvest_types)
-            return false;
+        if (!harvest_allowed(&reason) || !g_owner.harvest_types) return false;
         clear_flow();
         g_owner.flow_panel = SettingsPanel::data_privacy;
         queue(Op::harvest_create, 0, g_owner.harvest_types);
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool application_account_settings_activate_row(u64 id, bool checked, u32 choice) noexcept {
     scope();
     const auto* b = g_owner.bank;
-    if (!b || !online() || action_pending() || g_owner.form_shown)
-        return false;
+    if (!b || !online() || action_pending() || g_owner.form_shown) return false;
     const auto binding = settings_list_binding(id);
     const u32 index = settings_list_index(id);
     if (binding == SettingBinding::devices_list && index < g_owner.session_count &&
@@ -2002,7 +1709,8 @@ bool application_account_settings_activate_row(u64 id, bool checked, u32 choice)
 bool application_account_settings_pending(u64) noexcept {
     scope();
     return online() && !g_owner.request_id &&
-           (g_owner.queued || (g_owner.wanted & ~g_owner.loaded & ~g_owner.failed));
+           (g_owner.queued || (g_owner.verifying && application_mfa_verification_ready()) ||
+            (g_owner.wanted & ~g_owner.loaded & ~g_owner.failed));
 }
 
 u64 application_account_settings_next_wake() noexcept {
@@ -2010,9 +1718,19 @@ u64 application_account_settings_next_wake() noexcept {
 }
 
 bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_account_settings_pending(now_ms) || !bank())
-        return false;
+    if (!application_account_settings_pending(now_ms) || !bank()) return false;
     auto& b = *g_owner.bank;
+    // The verification's request (its /mfa/finish, or the SMS it asks for) goes first: its answer carries the flow on.
+    if (g_owner.verifying && application_mfa_verification_ready()) {
+        if (!application_mfa_verification_submit(g_app.account.instance, request_id).ok()) {
+            application_settings_refresh_pages();
+            return false;
+        }
+        g_owner.request_id = request_id;
+        g_owner.action_inflight = true;
+        g_owner.inflight = Op::mfa_finish;
+        return true;
+    }
     AccountSettingsRequest request{};
     Utf8View texts[3]{};
     u32 text_count = 0;
@@ -2023,8 +1741,7 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
         request.operation = g_owner.op;
         request.id = g_owner.op_id;
         request.option = g_owner.op_option;
-        if (g_owner.verified)
-            request.mfa = field(field_mfa);
+        if (g_owner.verified) request.mfa = field(field_mfa);
         switch (g_owner.op) {
         case Op::session_logout: {
             // One device, or every device but this one.
@@ -2033,8 +1750,7 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
                 const auto& session = b.sessions[i];
                 if (current_session(session) || (g_owner.form == Form::session_logout && i != g_owner.target))
                     continue;
-                if (at)
-                    hashes[at++] = ',';
+                if (at) hashes[at++] = ',';
                 copy_bytes(hashes + at, session.id_hash, session.id_hash_bytes);
                 at += session.id_hash_bytes;
             }
@@ -2101,14 +1817,6 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
         case Op::security_key_rename:
             text(field(field_text));
             break;
-        case Op::mfa_finish:
-            text(view(b.mfa.ticket, b.mfa.ticket_bytes));
-            text(g_owner.mfa_type);
-            text(field(field_mfa));
-            break;
-        case Op::mfa_sms_send:
-            text(view(b.mfa.ticket, b.mfa.ticket_bytes));
-            break;
         case Op::connection_patch:
         case Op::connection_delete: {
             const auto& connection = b.connections[g_owner.target];
@@ -2116,8 +1824,7 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
             text(view(connection.id, connection.id_bytes));
             break;
         }
-        default:
-            break;
+        default: break;
         }
         request.texts = {texts, text_count};
     } else {
@@ -2127,8 +1834,7 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
         constexpr Op kLoads[]{Op::self_user,   Op::profile,  Op::sessions,      Op::tokens,
                               Op::security_keys, Op::connections, Op::consents, Op::harvest};
         request.operation = kLoads[lowest_set_bit(static_cast<u32>(load | 0x80u))];
-        if (load == load_profile)
-            request.id = g_owner.self_user_id;
+        if (load == load_profile) request.id = g_owner.self_user_id;
     }
     const auto admitted = account_module_account_settings(g_app.account.instance, &request, request_id);
     secure_clear_bytes(hashes, sizeof(hashes));
@@ -2140,10 +1846,8 @@ bool application_account_settings_submit(u64 request_id, u64 now_ms) noexcept {
                 if (g_owner.form_shown) {
                     g_owner.busy = false;
                     form_status(failure_text(g_owner.op));
-                } else
-                    finish(failure_text(g_owner.op), true);
-            } else
-                g_owner.failed |= load;
+                } else finish(failure_text(g_owner.op), true);
+            } else g_owner.failed |= load;
             application_settings_refresh_pages();
         }
         return false;
@@ -2188,7 +1892,7 @@ constexpr char kSettledLines[] =
     "Check your inbox to verify your new email address.\0" "Your phone number was updated.\0"
     "Your phone number was removed.\0" "SMS authentication is on.\0" "SMS authentication was removed.\0"
     "Your changes were saved.\0" "The security key was renamed.\0" "The security key was removed.\0"
-    "Your account was disabled.\0" "Your account is scheduled for deletion.\0" "The app was deauthorized.\0"
+    "Your account was disabled.\0" "This account will be deleted.\0" "The app was deauthorized.\0"
     "The account was disconnected.\0";
 static_assert(name_list_count(kSettledLines) == 15);
 // Where each line starts, then where a 16th would: a line ends one byte (its terminator) before the next starts.
@@ -2197,8 +1901,7 @@ constexpr auto kSettledStarts = [] {
         u16 at[16];
     } starts{};
     for (u32 i = 0, line = 0; i + 1 < sizeof(kSettledLines); ++i)
-        if (!kSettledLines[i])
-            starts.at[++line] = static_cast<u16>(i + 1);
+        if (!kSettledLines[i]) starts.at[++line] = static_cast<u16>(i + 1);
     return starts;
 }();
 Utf8View settled_line(u32 line) noexcept {
@@ -2238,23 +1941,6 @@ constexpr SettledFlows kSettled = [] {
 __forceinline void action_succeeded(Op op, Utf8View body, Slice<u32> structurals) noexcept {
     auto& b = *g_owner.bank;
     switch (op) {
-    case Op::mfa_finish:
-        if (!keep_member(body, structurals, utf8_literal("token"), field_mfa)) {
-            finish(utf8_literal("Discord didn't confirm it's you. Try again."), true);
-            return;
-        }
-        g_owner.verified = true;
-        queue(g_owner.retry);
-        return;
-    case Op::mfa_sms_send: {
-        char phone[32];
-        const u32 bytes = account_settings_decode_member(body, structurals, utf8_literal("phone"), {phone, sizeof(phone)});
-        g_owner.busy = false;
-        message(utf8_literal("We've sent a message to "));
-        append(b.message, b.message_bytes, bytes != ~0u ? view(phone, bytes) : utf8_literal("your phone"));
-        form_status(append(b.message, b.message_bytes, utf8_literal(". Please enter the code you received.")));
-        return;
-    }
     case Op::email_challenge:
         transition(Form::email_code);
         return;
@@ -2298,8 +1984,7 @@ __forceinline void action_succeeded(Op op, Utf8View body, Slice<u32> structurals
         g_owner.loaded &= ~load_self;
         set_status(SettingsPanel::account, utf8_literal("Your authenticator app is on. Save your backup codes."), false);
         transition(g_owner.code_count ? Form::new_codes : Form::none);
-        if (!g_owner.code_count)
-            clear_flow();
+        if (!g_owner.code_count) clear_flow();
         return;
     case Op::security_key_create:
         if (!field(field_token2).bytes) {
@@ -2323,8 +2008,7 @@ __forceinline void action_succeeded(Op op, Utf8View body, Slice<u32> structurals
                                       : utf8_literal("Your security key was added."),
                    false);
         transition(g_owner.code_count ? Form::new_codes : Form::none);
-        if (!g_owner.code_count)
-            clear_flow();
+        if (!g_owner.code_count) clear_flow();
         return;
     case Op::session_logout:
         g_owner.loaded &= ~load_sessions;
@@ -2341,8 +2025,8 @@ __forceinline void action_succeeded(Op op, Utf8View body, Slice<u32> structurals
         if (!account_settings_decode_harvest(body, structurals, &b.harvest))
             b.harvest.created_ms = clock_unix_milliseconds();
         g_owner.harvest_types = 0;
-        finish(utf8_literal("Request received. Our privacy farmers have begun harvesting your data. This can take up to "
-                            "30 days, but we'll email you when it's done."),
+        finish(utf8_literal("Discord is preparing your data. This can take up to 30 days; Discord emails you when it is "
+                            "ready."),
                false);
         return;
     case Op::password:
@@ -2357,11 +2041,59 @@ __forceinline void action_succeeded(Op op, Utf8View body, Slice<u32> structurals
     }
     }
 }
+
+// The MFA verification (account/mfa_verification.hpp) of the flow's request: its entries go at the next submit, and
+// a dismissed dialog ends the flow.
+void verification_wake() noexcept { application_settings_refresh_pages(); }
+void verification_ended() noexcept {
+    g_owner.verifying = false;
+    if (!action_pending()) clear_flow();
+    application_settings_refresh_pages();
+}
+constexpr MfaVerificationClient kVerificationClient{verification_wake, verification_ended};
+
+// Discord asked to verify `op` (401, code 60003): the flow's dialog gives way to the verification's.
+bool verify(Op op, Utf8View body, Slice<u32> structurals) noexcept {
+    g_owner.verifying = true;
+    g_owner.busy = false;
+    if (g_owner.form_shown) {
+        g_owner.advance = false;
+        g_owner.form = Form::none;
+        application_text_form_close(false, false);
+    }
+    if (!application_mfa_verification_begin(body, structurals, kVerificationClient)) {
+        g_owner.verifying = false;
+        return false;
+    }
+    g_owner.retry = op;
+    return true;
+}
+
+// The answer to the verification's request: with its token the flow's request goes again.
+void verification_answered(const RestClientResponse& response, Utf8View body, Slice<u32> structurals) noexcept {
+    auto& b = *g_owner.bank;
+    secure_clear_bytes(b.fields[field_mfa], b.field_bytes[field_mfa]);
+    b.field_bytes[field_mfa] = 0;
+    u32 bytes = 0;
+    switch (application_mfa_verification_response(response, body, structurals, {b.fields[field_mfa], kFieldBytes},
+                                                  &bytes)) {
+    case MfaVerificationOutcome::verified:
+        b.field_bytes[field_mfa] = static_cast<u16>(bytes);
+        g_owner.verifying = false;
+        g_owner.verified = true;
+        queue(g_owner.retry);
+        return;
+    case MfaVerificationOutcome::ended:
+        g_owner.verifying = false;
+        finish(failure_text(g_owner.retry), true);
+        return;
+    default: return;
+    }
+}
 } // namespace
 
 bool application_account_settings_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_owner.request_id || response.request_id != g_owner.request_id)
-        return false;
+    if (!g_owner.request_id || response.request_id != g_owner.request_id) return false;
     g_owner.request_id = 0;
     const bool action = g_owner.action_inflight;
     const Op op = g_owner.inflight;
@@ -2369,22 +2101,16 @@ bool application_account_settings_response(const RestClientResponse& response, U
     g_owner.action_inflight = false;
     g_owner.inflight_load = 0;
     auto* b = g_owner.bank;
-    if (!b)
-        return true;
+    if (!b) return true;
     const bool ok = response.succeeded();
     const Slice<u32> structurals{b->structurals, sizeof(b->structurals) / sizeof(u32)};
     if (action) {
-        if (ok)
-            action_succeeded(op, body, structurals);
+        if (op == Op::mfa_finish) verification_answered(response, body, structurals);
+        else if (ok) action_succeeded(op, body, structurals);
         else {
             const u64 code = response.transport_ok() ? account_settings_error_code(body, structurals) : 0;
             // Discord asks for MFA (or the password) first: verify, then send the same request with the token.
-            if (code == kMfaRequired && op != Op::mfa_finish && !g_owner.verified &&
-                account_settings_decode_mfa_challenge(body, structurals, &b->mfa, {b->webauthn, sizeof(b->webauthn)},
-                                                      &b->webauthn_bytes)) {
-                g_owner.retry = op;
-                transition(b->mfa.methods == kAccountMfaMethodPassword ? Form::mfa_password : Form::mfa_code);
-            } else {
+            if (code != kMfaRequired || g_owner.verified || !verify(op, body, structurals)) {
                 b->message_bytes = 0;
                 const u32 bytes = response.transport_ok()
                                       ? account_settings_error_message(body, structurals, {b->message, sizeof(b->message)})
@@ -2394,14 +2120,12 @@ bool application_account_settings_response(const RestClientResponse& response, U
                 if (op == Op::connection_patch && g_owner.target < g_owner.connection_count)
                     connection_option(b->connections[g_owner.target],
                                       static_cast<AccountConnectionField>(g_owner.op_option)) = !g_owner.op_id;
-                if (op == Op::consent_patch)
-                    b->consents.usage_statistics = !g_owner.op_id;
+                if (op == Op::consent_patch) b->consents.usage_statistics = !g_owner.op_id;
                 // A failure after verifying cannot reuse the spent ticket: the flow ends with it.
                 if (g_owner.form_shown && !g_owner.verified) {
                     g_owner.busy = false;
                     form_status(reason);
-                } else
-                    finish(reason, true);
+                } else finish(reason, true);
             }
         }
         application_settings_refresh_pages();
@@ -2412,8 +2136,7 @@ bool application_account_settings_response(const RestClientResponse& response, U
         switch (load) {
         case load_self:
             decoded = account_settings_decode_self(body, structurals, &b->self);
-            if (decoded)
-                update_masks();
+            if (decoded) update_masks();
             break;
         case load_profile:
             decoded = account_settings_decode_profile(body, structurals, &b->profile);
@@ -2450,19 +2173,16 @@ bool application_account_settings_response(const RestClientResponse& response, U
             reset_value(&b->harvest);
             decoded = !body.bytes || account_settings_decode_harvest(body, structurals, &b->harvest);
             break;
-        default:
-            break;
+        default: break;
         }
     }
-    if (decoded)
-        g_owner.loaded |= load;
+    if (decoded) g_owner.loaded |= load;
     else {
         // An account without security keys may refuse to list them; the page shows none.
         if (load == load_keys) {
             g_owner.key_count = 0;
             g_owner.loaded |= load;
-        } else
-            g_owner.failed |= load;
+        } else g_owner.failed |= load;
         log_u64(LogLevel::warning, "account_settings", "load_failed", response.status_code);
     }
     application_settings_refresh_pages();
@@ -2471,11 +2191,9 @@ bool application_account_settings_response(const RestClientResponse& response, U
 
 #if !defined(_WIN32)
 bool application_account_settings_webauthn_progress(u64 token, u64 kind) noexcept {
-    if (!g_owner.key_ceremony || token != g_owner.key_token || !g_owner.bank)
-        return false;
+    if (!g_owner.key_ceremony || token != g_owner.key_token || !g_owner.bank) return false;
     if (kind == kWebAuthnWakePin) {
-        if (webauthn_ceremony_state() == WebAuthnCeremonyState::need_pin)
-            ceremony_pin();
+        if (webauthn_ceremony_state() == WebAuthnCeremonyState::need_pin) ceremony_pin();
     } else if (kind == kWebAuthnWakeDone && webauthn_ceremony_state() == WebAuthnCeremonyState::done) {
         ceremony_done();
     }
@@ -2485,8 +2203,8 @@ bool application_account_settings_webauthn_progress(u64 token, u64 kind) noexcep
 #endif
 
 void application_account_settings_release() noexcept {
-    if (g_owner.form_shown)
-        application_text_form_cancel_owner(form_valid);
+    if (g_owner.form_shown) application_text_form_cancel_owner(form_valid);
+    if (g_owner.verifying) application_mfa_verification_end();
     application_settings_drop_borrowed();
     release_bank();
     const u64 lifetime = g_owner.lifetime + 1;
@@ -2513,8 +2231,7 @@ bool application_account_settings_changed() noexcept {
     const u32 revision = relationships ? relationships->revision + 1 : 0;
     const bool social = g_owner.social && revision != g_owner.relationship_revision;
     g_owner.relationship_revision = revision;
-    if (connection == g_connection)
-        return social;
+    if (connection == g_connection) return social;
     g_connection = connection;
     return true;
 }

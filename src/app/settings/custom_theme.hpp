@@ -5,7 +5,7 @@
 
 namespace maicord::app_detail {
 enum class ApplicationCustomThemeAction : u8 {
-    import_file, // Themes > Import theme…: pick a file, add it to the installed themes and apply it
+    import_file,
     preview,
     apply,
     cancel,
@@ -66,4 +66,4 @@ bool application_custom_theme_preferences_changed(bool choose_builtin, bool pers
 bool application_custom_theme_edit_background(const BackgroundTheme&) noexcept;
 bool application_custom_theme_snapshot(ClientThemeStorageSnapshot*) noexcept;
 bool application_custom_theme_restore(const ClientThemeStorageSnapshot&) noexcept;
-} // namespace maicord::app_detail
+}

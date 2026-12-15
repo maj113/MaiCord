@@ -39,7 +39,7 @@ AccountSettingsConnection application_account_settings_connection() noexcept;
 // True once per connection change, and once whenever the blocked or ignored accounts change while Messaging
 // Permissions shows them; the settings host re-projects on it.
 bool application_account_settings_changed() noexcept;
-// Test builds only (fake-server UI probes, tools/test_user_settings_wayland.sh): opens Settings once at the page or
-// setting key MAICORD_TEST_USER_SETTINGS names, as soon as the account is ready.
+// Test builds only (fake-server UI probes, qa_settings_page user in tools/qa_common.sh): opens Settings
+// once at the page or setting key MAICORD_TEST_USER_SETTINGS names, as soon as the account is ready.
 void application_account_settings_test_open() noexcept;
-} // namespace maicord::app_detail
+}

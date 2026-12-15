@@ -15,11 +15,10 @@ constexpr u8 kMaximized = 1;
 bool user_path(wchar_t* path, bool create_directory) noexcept {
     return state_path(path, kAccountProfileMaximumPathCharacters, L"window.bin", create_directory).ok();
 }
-} // namespace
+}
 
 bool window_placement_encode(const WindowPlacement& placement, Slice<u8> record) noexcept {
-    if (!window_placement_valid(placement))
-        return false;
+    if (!window_placement_valid(placement)) return false;
     u8* out = record.data;
     clear_bytes(out, kWindowPlacementRecordBytes);
     copy_bytes(out, kMagic, sizeof(kMagic));
@@ -45,8 +44,7 @@ bool window_placement_decode(ConstSlice<u8> record, WindowPlacement* placement) 
     const WindowPlacement decoded{static_cast<i32>(byte_load_le32(in + 16)), static_cast<i32>(byte_load_le32(in + 20)),
                                   static_cast<i32>(byte_load_le32(in + 24)), static_cast<i32>(byte_load_le32(in + 28)),
                                   byte_load_le32(in + 32), in[kFlagsOffset] == kMaximized};
-    if (!window_placement_valid(decoded))
-        return false;
+    if (!window_placement_valid(decoded)) return false;
     *placement = decoded;
     return true;
 }
@@ -55,12 +53,9 @@ WindowPlacementFileResult window_placement_load_file(const wchar_t* path, Window
     // One byte more than a record: a longer file reads as the wrong size, not as a record.
     u8 record[kWindowPlacementRecordBytes + 1];
     const FileReadResult read = file_persistence_read_file(path, {record, sizeof(record)});
-    if (read.error == FileReadError::missing)
-        return WindowPlacementFileResult::missing;
-    if (read.error == FileReadError::size)
-        return WindowPlacementFileResult::damaged;
-    if (!read.ok())
-        return WindowPlacementFileResult::unreadable;
+    if (read.error == FileReadError::missing) return WindowPlacementFileResult::missing;
+    if (read.error == FileReadError::size) return WindowPlacementFileResult::damaged;
+    if (!read.ok()) return WindowPlacementFileResult::unreadable;
     return window_placement_decode({record, read.bytes}, placement) ? WindowPlacementFileResult::ok
                                                                     : WindowPlacementFileResult::damaged;
 }
@@ -85,4 +80,4 @@ WindowPlacementFileResult window_placement_save(const WindowPlacement& placement
     return user_path(path, true) ? window_placement_save_file(path, placement) : WindowPlacementFileResult::unwritable;
 }
 
-} // namespace maicord
+}

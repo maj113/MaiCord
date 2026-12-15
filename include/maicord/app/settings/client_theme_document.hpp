@@ -8,11 +8,7 @@ namespace maicord {
 inline constexpr u32 kClientThemeDocumentMaximumBytes = 64u * 1024u;
 inline constexpr u32 kClientThemeNameMaximumBytes = 128;
 inline constexpr u32 kClientThemeDocumentMaximumDepth = 8;
-enum class ClientThemeBase : u8 {
-    dark,
-    light,
-    amoled
-};
+enum class ClientThemeBase : u8 { dark, light, amoled };
 enum class ClientThemeDocumentError : u8 {
     none,
     capacity,
@@ -104,9 +100,7 @@ inline bool client_theme_document_scheduled(const ClientThemeDocument& document)
 struct ClientThemeDocumentResult {
     ClientThemeDocumentError error;
     u32 error_offset, unsupported_fields;
-    bool ok() const noexcept {
-        return error == ClientThemeDocumentError::none;
-    }
+    bool ok() const noexcept { return error == ClientThemeDocumentError::none; }
 };
 ClientThemeDocument client_theme_document_defaults(ClientThemeBase = ClientThemeBase::dark) noexcept;
 bool client_theme_document_valid(const ClientThemeDocument&) noexcept;
@@ -145,4 +139,4 @@ inline constexpr u32 kClientThemeGlideMs = 600;
 // looks have as many stops, fades in or out against a flat background, and otherwise passes through flat halfway;
 // a change of background effect shows at once. True while the glide runs; false leaves *to whole.
 bool client_theme_glide(Theme* to, const Theme& from, u64 elapsed_ms, u32 duration_ms) noexcept;
-} // namespace maicord
+}

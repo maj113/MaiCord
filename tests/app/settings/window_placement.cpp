@@ -3,18 +3,10 @@
 #include "maicord/core/hash.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
-// The main window's placement: the restored rectangle at another DPI, the move onto a monitor's work area when it is
-// off the screen, and window.bin (round trip, damaged files, a profile from a client before the file existed).
 namespace maicord {
 namespace {
-
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 constexpr bool rect_is(const WindowRect& rect, i32 left, i32 top, i32 right, i32 bottom) noexcept {
     return rect.left == left && rect.top == top && rect.right == right && rect.bottom == bottom;
@@ -40,7 +32,6 @@ void dpi_conversion() noexcept {
           "dpi: the same DPI keeps the rectangle");
     check(rect_is(window_placement_at_dpi({0, 0, 1280, 800, 96, false}, 192), 0, 0, 2560, 1600),
           "dpi: 100% to 200% doubles the size");
-    // Odd sizes round to the nearest pixel.
     check(rect_is(window_placement_at_dpi({-1000, -50, -1000 + 1281, -50 + 801, 144, false}, 96), -1000, -50,
                   -1000 + 854, -50 + 534),
           "dpi: odd sizes round to the nearest pixel, on a monitor left of the primary one");
@@ -61,12 +52,10 @@ void clamping() noexcept {
           "fit: a window with 20 pixels on the screen moves in at the right edge");
     check(rect_is(window_rect_fit({100, -620, 900, 20}, work), 100, 0, 900, 640),
           "fit: a window above the work area moves down to its top");
-    // The monitor of the saved rectangle is gone: the nearest monitor's work area takes it.
     check(rect_is(window_rect_fit({2020, 100, 3020, 800}, work), 920, 100, 1920, 800),
           "fit: a window on a removed monitor to the right moves onto the nearest one");
     check(rect_is(window_rect_fit({-3000, -2000, -2000, -1300}, work), 0, 0, 1000, 700),
           "fit: a window far above and left goes to the top-left corner");
-    // A rectangle larger than the work area of a smaller monitor shrinks to it.
     check(rect_is(window_rect_fit({4000, 0, 6560, 1440}, {0, 40, 1280, 1024}), 0, 40, 1280, 1024),
           "fit: a window larger than the work area takes the whole work area");
     // A work area that does not start at zero: a taskbar at the top or left, a second monitor.
@@ -105,15 +94,11 @@ void codec() noexcept {
     }
     check(refused, "codec: a change to any byte refuses the record and keeps the output");
 
-    // Records with a valid checksum and a wrong field: a newer version, an unknown flag, a reserved byte, an invalid
-    // rectangle.
     const auto resealed = [&](u32 offset, u32 value, bool word) noexcept {
         u8 copy[kWindowPlacementRecordBytes];
         copy_bytes(copy, record, sizeof(copy));
-        if (word)
-            byte_store_le32(copy + offset, value);
-        else
-            copy[offset] = static_cast<u8>(value);
+        if (word) byte_store_le32(copy + offset, value);
+        else copy[offset] = static_cast<u8>(value);
         byte_store_le64(copy + 40, hash64_bytes(kHash64Seed, copy, 40));
         WindowPlacement output = sentinel;
         return !window_placement_decode({copy, sizeof(copy)}, &output) && same(output, sentinel);
@@ -133,8 +118,7 @@ bool write_file(const wchar_t* path, const void* bytes, u32 count) noexcept {
     // The atomic save leaves the file hidden: CREATE_ALWAYS must repeat the attribute to replace it.
     HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_TEMPORARY, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
     const bool ok = WriteFile(file, bytes, count, &written, nullptr) && written == count;
     CloseHandle(file);
@@ -146,8 +130,7 @@ void files() noexcept {
     const DWORD length = GetTempPathW(MAX_PATH, directory);
     const bool fixture = length && length < MAX_PATH && GetTempFileNameW(directory, L"MCW", 0, path);
     check(fixture, "files: a temporary file name");
-    if (!fixture)
-        return;
+    if (!fixture) return;
     const WindowPlacement sentinel{1, 2, 300, 400, 96, false};
 
     // A profile from a client before window.bin: no file. The window then takes today's default.
@@ -161,7 +144,6 @@ void files() noexcept {
               window_placement_load_file(path, &loaded) == WindowPlacementFileResult::ok && same(loaded, saved),
           "files: a saved placement loads back");
 
-    // Damaged files: empty, truncated, longer, and another file at that name.
     u8 record[kWindowPlacementRecordBytes + 1]{};
     window_placement_encode(saved, {record, kWindowPlacementRecordBytes});
     const u32 sizes[]{0, 16, kWindowPlacementRecordBytes - 1, kWindowPlacementRecordBytes + 1};

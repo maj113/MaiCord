@@ -8,4 +8,4 @@ namespace maicord {
 // synchronously; rest_take returns the response. The account module refuses a zero request_id first.
 RestClientSubmitResult account_settings_submit(RestClient*, const AccountSettingsRequest&,
                                                u64 request_id) noexcept;
-} // namespace maicord
+}

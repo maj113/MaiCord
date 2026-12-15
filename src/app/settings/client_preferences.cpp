@@ -10,9 +10,16 @@ namespace maicord {
 namespace {
 constexpr u8 kMagic[8] = {'M', 'A', 'I', 'C', 'P', 'R', 'E', 'F'};
 constexpr u32 kHeaderBytes = 16;
-constexpr u32 kChecksumOffset = 88, kVersion9Bytes = 80, kVersion9ChecksumOffset = 72;
+constexpr u32 kChecksumOffset = 88;
 constexpr u8 kKnownFlags = 127;
 constexpr u32 kBuiltInFlags = 63;
+// Byte 79: the title bar's channel tabs, and on a touch screen double tap to react off, Data Saving Mode, Video
+// Uploads (bits 3 and 4) and the External Browser (bit 5).
+#if defined(MAICORD_TOUCH_SHELL)
+constexpr u32 kKnown79 = 63;
+#else
+constexpr u32 kKnown79 = 1;
+#endif
 
 ClientPreferencesResult failure(ClientPreferencesError error, u32 native_error = 0) noexcept {
     return {native_error, error};
@@ -73,8 +80,6 @@ constexpr u8 kInverted60 = 0x01, kInverted65 = 0x01, kInverted66 = 0x57;
 // Bytes 72..75 (chat text size, desaturation, zoom, speech rate) are four consecutive members.
 static_assert(AT(desaturation) == AT(chat_font_size) + 1 && AT(zoom) == AT(chat_font_size) + 2 &&
               AT(speech_rate) == AT(chat_font_size) + 3 && AT(image_zoom_size) == AT(image_zoom_factor) + 1);
-// Bytes 72..87 as the defaults encode them: a version 9 record (which ends at byte 72) reads with them.
-constexpr u8 kVersion10Defaults[16]{0, 0, 100, kClientPreferencesSpeechRateDefault, 1, 0x3C};
 constexpr ClientPreferences kDefaults = client_preferences_defaults();
 static_assert(!kDefaults.chat_font_size && !kDefaults.desaturation && kDefaults.zoom == 100 &&
               kDefaults.reduced_motion_sync && !kDefaults.desaturate_user_colors && !kDefaults.underline_links &&
@@ -83,12 +88,11 @@ static_assert(!kDefaults.chat_font_size && !kDefaults.desaturation && kDefaults.
               kDefaults.streamer_hide_personal && kDefaults.streamer_hide_invites && kDefaults.streamer_disable_sounds &&
               kDefaults.streamer_disable_notifications && !kDefaults.streamer_hide_window && !kDefaults.speak_messages &&
               !kDefaults.tabs_enabled && !kDefaults.test_mode_application);
-} // namespace
+}
 
 bool client_preferences_valid(const ClientPreferences& preferences) noexcept {
     for (const auto profile : preferences.effect_profiles)
-        if (!background_effect_settings_valid(profile))
-            return false;
+        if (!background_effect_settings_valid(profile)) return false;
     return static_cast<u8>(preferences.theme) <= static_cast<u8>(ClientTheme::custom_light_gradient) &&
            static_cast<u8>(preferences.builtin_theme) <= static_cast<u8>(ClientTheme::custom_light_gradient) &&
            preferences.output_volume <= 200 &&
@@ -101,7 +105,11 @@ bool client_preferences_valid(const ClientPreferences& preferences) noexcept {
            preferences.zoom <= kClientPreferencesZoomMaximum &&
            preferences.speech_rate < kClientPreferencesSpeechRateCount &&
            preferences.role_style <= client_role_style_hidden &&
-           preferences.speak_messages <= client_speak_messages_all && background_theme_valid(preferences.gradient);
+           preferences.speak_messages <= client_speak_messages_all && background_theme_valid(preferences.gradient)
+#if defined(MAICORD_TOUCH_SHELL)
+           && preferences.video_uploads <= client_video_uploads_data_saver
+#endif
+        ;
 }
 
 ClientPreferencesResult client_preferences_encode(const ClientPreferences& preferences,
@@ -130,7 +138,13 @@ ClientPreferencesResult client_preferences_encode(const ClientPreferences& prefe
                               !preferences.display_name_styles << 5);
     out[77] = gather_switches(preferences, AT(streamer_mode), 7);
     out[78] = preferences.speak_messages;
+#if defined(MAICORD_TOUCH_SHELL)
+    out[79] = static_cast<u8>(preferences.tabs_enabled | !preferences.double_tap_react << 1 |
+                              preferences.data_saving << 2 | preferences.video_uploads << 3 |
+                              preferences.external_browser << 5);
+#else
     out[79] = preferences.tabs_enabled;
+#endif
     byte_store_le64(out + 80, preferences.test_mode_application);
     byte_store_le64(record.data + kChecksumOffset, hash64_bytes(kHash64Seed, record.data, kChecksumOffset));
     return {};
@@ -140,32 +154,26 @@ ClientPreferencesResult client_preferences_decode(ConstSlice<u8> record,
                                                   ClientPreferences* preferences) noexcept {
     if (record.count < kHeaderBytes || record.count > kClientPreferencesRecordBytes)
         return failure(ClientPreferencesError::size);
-    if (!bytes_equal(record.data, kMagic, sizeof(kMagic)))
-        return failure(ClientPreferencesError::format);
-    // Version 9 records decode with the fields added since at their defaults; older ones are not migrated and
-    // callers treat them like a missing file.
-    const u32 version = byte_load_le32(record.data + 8);
-    if (version != kClientPreferencesVersion && version != 9)
+    if (!bytes_equal(record.data, kMagic, sizeof(kMagic))) return failure(ClientPreferencesError::format);
+    // Only the current version loads; callers treat any other like a missing file.
+    if (byte_load_le32(record.data + 8) != kClientPreferencesVersion)
         return failure(ClientPreferencesError::version);
-    const bool current = version == kClientPreferencesVersion;
-    const u32 bytes = current ? kClientPreferencesRecordBytes : kVersion9Bytes;
-    const u32 checksum = current ? kChecksumOffset : kVersion9ChecksumOffset;
-    if (record.count != bytes)
-        return failure(ClientPreferencesError::size);
-    if (byte_load_le32(record.data + 12) != bytes)
+    if (record.count != kClientPreferencesRecordBytes) return failure(ClientPreferencesError::size);
+    if (byte_load_le32(record.data + 12) != kClientPreferencesRecordBytes)
         return failure(ClientPreferencesError::format);
-    // A version 9 record reads as a current one with the fields added since at their defaults.
-    u8 data[kChecksumOffset];
-    copy_bytes(data, record.data, kVersion9ChecksumOffset);
-    copy_bytes(data + kVersion9ChecksumOffset, current ? record.data + kVersion9ChecksumOffset : kVersion10Defaults,
-               sizeof(kVersion10Defaults));
+    const u8* data = record.data;
     if (data[16] > static_cast<u8>(ClientTheme::custom_light_gradient) || (data[17] & ~kKnownFlags) != 0 ||
+        !data[57] || data[57] > static_cast<u8>(ClientTheme::custom_light_gradient) + 1 ||
         data[18] > 200 || (data[66] & ~127u) || (data[65] & ~kBuiltInFlags) ||
         data[67] >= kClientPreferencesGroupSpacingCount || (data[60] & ~3u) ||
         (data[61] && (data[61] < 2 || data[61] > 100)) || (data[62] && (data[62] < 5 || data[62] > 100)) ||
-        (data[76] & ~63u) || (data[77] & ~127u) || data[78] > client_speak_messages_all || (data[79] & ~1u))
+        (data[76] & ~63u) || (data[77] & ~127u) || data[78] > client_speak_messages_all || (data[79] & ~kKnown79))
         return failure(ClientPreferencesError::format);
-    if (byte_load_le64(record.data + checksum) != hash64_bytes(kHash64Seed, record.data, checksum))
+#if defined(MAICORD_TOUCH_SHELL)
+    if ((data[79] >> 3 & 3) > client_video_uploads_data_saver)
+        return failure(ClientPreferencesError::format);
+#endif
+    if (byte_load_le64(record.data + kChecksumOffset) != hash64_bytes(kHash64Seed, record.data, kChecksumOffset))
         return failure(ClientPreferencesError::checksum);
     ClientPreferences decoded;
     // In member order: a switch group's eight-byte store reaches into the members after it, written after it.
@@ -181,25 +189,26 @@ ClientPreferencesResult client_preferences_decode(ConstSlice<u8> record,
     decoded.channel_pane_width = byte_load_le16(data + 68);
     decoded.member_pane_width = byte_load_le16(data + 70);
     decoded.expression_picker_width = byte_load_le16(data + 58);
-    // Records written before the last built-in theme existed restore the record's own theme.
-    decoded.builtin_theme = data[57] && data[57] <= static_cast<u8>(ClientTheme::custom_light_gradient) + 1
-                                ? static_cast<ClientTheme>(data[57] - 1)
-                                : decoded.theme;
+    decoded.builtin_theme = static_cast<ClientTheme>(data[57] - 1);
     copy_bytes(&decoded.chat_font_size, data + 72, 4);
     spread_switches(decoded, AT(reduced_motion_sync), data[76]);
     decoded.role_style = static_cast<u8>(data[76] >> 3 & 3);
     decoded.display_name_styles = !(data[76] & 32);
     spread_switches(decoded, AT(streamer_mode), data[77]);
     decoded.speak_messages = data[78];
+#if defined(MAICORD_TOUCH_SHELL)
+    decoded.tabs_enabled = (data[79] & 1) != 0;
+    decoded.double_tap_react = !(data[79] & 2);
+    decoded.data_saving = (data[79] & 4) != 0;
+    decoded.video_uploads = static_cast<u8>(data[79] >> 3 & 3);
+    decoded.external_browser = (data[79] & 32) != 0;
+#else
     decoded.tabs_enabled = data[79] != 0;
+#endif
     decoded.test_mode_application = byte_load_le64(data + 80);
-    // Image zoom and lens size: zero restores the default.
-    if (!decoded.image_zoom_factor)
-        decoded.image_zoom_factor = kClientPreferencesDefaultZoomFactor;
-    if (!decoded.image_zoom_size)
-        decoded.image_zoom_size = kClientPreferencesDefaultZoomSize;
-    if (!client_preferences_valid(decoded))
-        return failure(ClientPreferencesError::format);
+    if (!decoded.image_zoom_factor) decoded.image_zoom_factor = kClientPreferencesDefaultZoomFactor;
+    if (!decoded.image_zoom_size) decoded.image_zoom_size = kClientPreferencesDefaultZoomSize;
+    if (!client_preferences_valid(decoded)) return failure(ClientPreferencesError::format);
     *preferences = decoded;
     return {};
 }
@@ -207,21 +216,15 @@ ClientPreferencesResult client_preferences_decode(ConstSlice<u8> record,
 ClientPreferencesResult client_preferences_load_file(const wchar_t* path,
                                                      ClientPreferences* preferences) noexcept {
     u32 length = 0;
-    if (!valid_path(path, &length))
-        return failure(ClientPreferencesError::invalid_input);
+    if (!valid_path(path, &length)) return failure(ClientPreferencesError::invalid_input);
     u8 record[kClientPreferencesRecordBytes];
     const FileReadResult read = file_persistence_read_file(path, {record, sizeof(record)}, kHeaderBytes);
     switch (read.error) {
-    case FileReadError::none:
-        return client_preferences_decode({record, read.bytes}, preferences);
-    case FileReadError::missing:
-        return failure(ClientPreferencesError::missing, read.native_error);
-    case FileReadError::open:
-        return failure(ClientPreferencesError::open, read.native_error);
-    case FileReadError::size:
-        return failure(ClientPreferencesError::size, read.native_error);
-    case FileReadError::read:
-        break;
+    case FileReadError::none: return client_preferences_decode({record, read.bytes}, preferences);
+    case FileReadError::missing: return failure(ClientPreferencesError::missing, read.native_error);
+    case FileReadError::open: return failure(ClientPreferencesError::open, read.native_error);
+    case FileReadError::size: return failure(ClientPreferencesError::size, read.native_error);
+    case FileReadError::read: break;
     }
     return failure(ClientPreferencesError::read, read.native_error);
 }
@@ -229,18 +232,14 @@ ClientPreferencesResult client_preferences_load_file(const wchar_t* path,
 ClientPreferencesResult client_preferences_save_file(const wchar_t* path,
                                                      const ClientPreferences& preferences) noexcept {
     u32 length = 0;
-    if (!valid_path(path, &length))
-        return failure(ClientPreferencesError::invalid_input);
+    if (!valid_path(path, &length)) return failure(ClientPreferencesError::invalid_input);
     u8 record[kClientPreferencesRecordBytes];
     const auto encoded = client_preferences_encode(preferences, {record, sizeof(record)});
-    if (!encoded.ok())
-        return encoded;
+    if (!encoded.ok()) return encoded;
     const auto stored = file_persistence_write_atomic(path, length, {record, sizeof(record)});
     switch (stored.error) {
-    case FilePersistenceWriteError::none:
-        return {};
-    case FilePersistenceWriteError::open:
-        return failure(ClientPreferencesError::open, stored.native_error);
+    case FilePersistenceWriteError::none: return {};
+    case FilePersistenceWriteError::open: return failure(ClientPreferencesError::open, stored.native_error);
     case FilePersistenceWriteError::write:
         return failure(ClientPreferencesError::write, stored.native_error);
     case FilePersistenceWriteError::flush:
@@ -264,4 +263,4 @@ ClientPreferencesResult client_preferences_save(const ClientPreferences& prefere
 }
 
 #undef AT
-} // namespace maicord
+}

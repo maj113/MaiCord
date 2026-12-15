@@ -12,8 +12,11 @@ struct SettingsModal {
     UiSettingsScene scene;
     SettingsLayer layer;
     UiPageRegistry registry;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A dialog that pushes pages of its own as a section: the stack's pane its page lies in (root: the one in front).
+    UiTouchPage pane;
+#endif
 };
-// A dialog with one page (the page registry holds just `page`).
 struct SettingsDialog : SettingsModal {
     UiPage page;
     UiSettingsPageContent content;
@@ -50,23 +53,13 @@ inline void settings_modal_free(Owner*& owner) noexcept {
 // Layer hooks that forward to a modal's own functions (the layer's `close` hook, which closes with focus
 // restored, and its predicate/repaint hooks) or answer for a modal without text editors.
 template <void (*Close)(bool) noexcept>
-void settings_hook_close(SettingsLayer*) noexcept {
-    Close(true);
-}
+void settings_hook_close(SettingsLayer*) noexcept { Close(true); }
 template <bool (*Call)() noexcept>
-bool settings_hook(SettingsLayer*) noexcept {
-    return Call();
-}
+bool settings_hook(SettingsLayer*) noexcept { return Call(); }
 inline void settings_hook_ignore_choice(SettingsLayer*, u32) noexcept {}
-inline bool settings_hook_edited_none(SettingsLayer*, u64) noexcept {
-    return false;
-}
-inline SettingsLayerEditor settings_hook_editor_none(SettingsLayer*, u64) noexcept {
-    return {};
-}
-inline bool settings_hook_not_editable(SettingsLayer*) noexcept {
-    return false;
-}
+inline bool settings_hook_edited_none(SettingsLayer*, u64) noexcept { return false; }
+inline SettingsLayerEditor settings_hook_editor_none(SettingsLayer*, u64) noexcept { return {}; }
+inline bool settings_hook_not_editable(SettingsLayer*) noexcept { return false; }
 
 // The text-editor plumbing of a modal whose owner (the pointer variable `*Slot`) has `layer`, `lifetime`
 // and `models[]`, `bindings[]` and `editors[]` indexed by editor; `Editable` is the owner's own test of
@@ -86,7 +79,6 @@ struct SettingsEditors {
         message_composer_set_selection(&model, bytes, bytes);
         bounded_edit_bind(&o.bindings[index], &model, limit, multiline, o.lifetime, ready, &model);
     }
-    // The scene view of editor `index` for `control`.
     static const UiSettingsEditor* view(u32 index, u64 control, const Utf8View& placeholder, bool enabled) noexcept {
         auto& o = **Slot;
         o.editors[index] = settings_layer_editor_view(&o.layer, control, o.models[index], placeholder, enabled);
@@ -101,7 +93,6 @@ void settings_modal_take_input() noexcept;
 // Opens a one-page dialog titled `title`: resets the layer, registers `page` and takes input from the
 // composer. False when the registry refuses (the caller returns false).
 [[nodiscard]] bool settings_dialog_begin(SettingsDialog& dialog, UiPageKey page, Utf8View title) noexcept;
-// Shows the scene through the renderer, plays the layer entrance and gives the scene the focus.
 void settings_modal_bind(SettingsModal& modal) noexcept;
 // Makes the prepared modal visible: sets `focus` (a control id; zero none) on the scene and, with
 // `focus_layer`, on the input layer; updates the scene, builds its page with `project`, binds it to the
@@ -110,11 +101,9 @@ void settings_modal_bind(SettingsModal& modal) noexcept;
                                         bool (*project)() noexcept) noexcept;
 // The first half of closing: ends text input, the choice popup and pointer capture.
 void settings_modal_suspend(SettingsModal& modal) noexcept;
-// Unbinds the scene from the renderer and closes it.
 void settings_modal_unbind(SettingsModal& modal) noexcept;
 // Gives the shell the focus back (when `restore_focus`) and its attachment drop target.
 void settings_modal_restore_focus(bool restore_focus) noexcept;
-// Rebuilds the shell text and requests a frame after a close.
 void settings_modal_repaint_shell() noexcept;
 // The usual end of a close: unbind, restore focus, repaint the shell, at once.
 void settings_modal_leave(SettingsModal& modal, bool restore_focus) noexcept;
@@ -124,7 +113,6 @@ void settings_modal_leave(SettingsModal& modal, bool restore_focus) noexcept;
 // motion, a hidden window or a scene that is not the shown dialog leaves at once. The owner must keep the state
 // its page shows until then; its scene stays active meanwhile.
 void settings_modal_close(SettingsModal& modal, bool restore_focus) noexcept;
-// Frame time: advances the playing exit and requests the frames it needs.
 void settings_modal_exit_synchronize(u64 now_ms) noexcept;
 // The projection a repaint presents: false when `projected` failed; otherwise a frame and the page text.
 [[nodiscard]] bool settings_modal_present(bool projected) noexcept;
@@ -134,5 +122,13 @@ void settings_modal_exit_synchronize(u64 now_ms) noexcept;
 [[nodiscard]] bool settings_modal_sync_text(const SettingsModal& modal) noexcept;
 // Updates the scene and rebuilds the page text only when the scene changed it.
 [[nodiscard]] bool settings_modal_refresh(SettingsModal& modal) noexcept;
+// The touch shell's settings surfaces as pages: a modal (a dialog, a channel's or a server's settings) opening away
+// from the stack pushes the settings page before its first layout (the push is its one entrance), and lays out in the
+// pages' pane space while the stack shows them, else in the window: with `list` as Settings' list and section, else as
+// one page (settings_modal_pages_viewport). settings_modal_viewport lays a modal of more than one page out with its
+// list, a dialog as one page. Elsewhere a modal lays out in the window and opening pushes nothing.
+void settings_modal_open_page() noexcept;
+UiRect settings_modal_pages_viewport(SettingsModal& modal, bool list) noexcept;
+UiRect settings_modal_viewport(SettingsModal& modal) noexcept;
 
-} // namespace maicord::app_detail
+}

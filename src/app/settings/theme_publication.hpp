@@ -47,8 +47,7 @@ extern ThemePublication theme_publication;
 // Accessibility's Saturation (percent): the interface colours (palette, tokens and the background gradient) moved
 // toward their own luma; images, video and user colours keep theirs.
 inline void theme_desaturate(Theme* theme, u32 percent) noexcept {
-    if (percent >= 100)
-        return;
+    if (percent >= 100) return;
     static_assert(__builtin_offsetof(Theme, base_lowest) == 0 && __builtin_offsetof(Theme, tokens) % sizeof(Color) == 0 &&
                   sizeof(UiThemeTokens) % sizeof(Color) == 0);
     const float s = static_cast<float>(percent) / 100.f;
@@ -69,4 +68,4 @@ inline void theme_desaturate(Theme* theme, u32 percent) noexcept {
         background.colors[i] = mix(r) << 16 | mix(g) << 8 | mix(b);
     }
 }
-} // namespace maicord::app_detail
+}

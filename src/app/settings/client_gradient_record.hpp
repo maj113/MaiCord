@@ -35,4 +35,4 @@ inline void gradient_record_load(const u8* record, BackgroundTheme* gradient,
     }
 }
 
-} // namespace maicord
+}
