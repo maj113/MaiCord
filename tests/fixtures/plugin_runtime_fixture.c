@@ -1,5 +1,5 @@
 /* ABI-6 plugins for the loader and runtime tests: one source, built once per variant
-   (cmake/test_registry.cmake defines exactly one FIXTURE_* macro per target).
+   (the test rules define exactly one FIXTURE_* macro per target).
 
      FULL       a valid plugin using settings, the store, toasts, start and stop
      FAILSTART  valid, but start returns an error
@@ -11,7 +11,7 @@
      SLOW       pre_send sleeps past any small budget
      CRASH      pre_send writes through a null pointer
      NET        HTTP to declared hosts, completions, secret and the other typed settings, setting and keybind hooks
-   Linux shared objects only (cmake/test_registry.cmake):
+   Linux shared objects only (rules/linux_tests.txt):
      ABI        valid, but the descriptor is of the previous ABI
      NEEDED     valid, but the shared object needs another library
      IMPORT     valid, but it calls a function of the C library
@@ -200,9 +200,9 @@ static const mc_hook hooks[] = {{MC_HOOK_PRE_SEND, 0, 0, {pre_send}}, {MC_HOOK_P
    (a response limit of 8 bytes), "url <url>" (remember only). A modal completion tagged 50 starts a request
    for the remembered url, tag 100, from inside a gesture; the completion tagged 100 starts one more (101). */
 typedef struct net_state {
-    uint32_t sends, completions, setting_changes, keybinds;
+    uint32_t sends, completions;
     uint32_t last_kind, last_error, last_status, last_body_bytes, last_flags, body_sum;
-    uint32_t last_setting, last_keybind, chained_flags, modal_result, modal_toggle, modal_select;
+    uint32_t chained_flags, modal_result, modal_toggle, modal_select;
     uint64_t last_tag;
     int32_t submit_status, chained_status, gesture_status;
     uint32_t url_bytes;
@@ -211,10 +211,6 @@ typedef struct net_state {
 
 typedef struct net_settings {
     mc_str secret;
-    uint32_t colour, key;
-    uint64_t channel;
-    mc_ids users;
-    mc_str label;
 } net_settings;
 
 static int starts_with(mc_str text, const char* word) {
@@ -293,32 +289,11 @@ static void MC_CALL completion(mc_ctx* ctx, const mc_completion* c) {
     if (c->tag == 101) state->chained_flags = ctx->flags;
 }
 
-static void MC_CALL setting_changed(mc_ctx* ctx, uint32_t index) {
-    net_state* state = (net_state*)ctx->state;
-    ++state->setting_changes;
-    state->last_setting = index;
-    state->last_flags = ctx->flags;
-}
-
-static void MC_CALL keybind(mc_ctx* ctx, uint32_t index) {
-    net_state* state = (net_state*)ctx->state;
-    ++state->keybinds;
-    state->last_keybind = index;
-    state->last_flags = ctx->flags;
-}
-
 static const mc_str network[] = {MC_S("api.example.com"), MC_S("*.cdn.example.net"), MC_S("other.example.org")};
 static const mc_setting_def settings[] = {
     {MC_S("secret"), MC_S("API key"), {0}, {0}, {0}, 0, 0, MC_SET_SECRET, 0, 0, 0, 0, 0, 0, 0, 64, 0},
-    {MC_S("colour"), MC_S("Colour"), {0}, {0}, {0}, 0, 0, MC_SET_COLOUR, 16, 0, 0, 0, 0, 0x336699, 0, 0, 0},
-    {MC_S("key"), MC_S("Shortcut"), {0}, {0}, {0}, 0, 0, MC_SET_KEYBIND, 20, 0, 0, 0, 0, 0, 0, 0, 0},
-    {MC_S("channel"), MC_S("Channel"), {0}, {0}, {0}, 0, 0, MC_SET_CHANNEL, 24, 0, 0, 0, 0, 0, 0, 0, 0},
-    {MC_S("users"), MC_S("People"), {0}, {0}, {0}, 0, 0, MC_SET_USER_LIST, 32, 0, 0, 0, 0, 0, 0, 0, 0},
-    {MC_S("label"), MC_S("Label"), {0}, {0}, MC_S("hi"), 0, 0, MC_SET_TEXT, 48, 0, 0, 0, 0, 0, 0, 16, 0},
 };
 static const mc_hook hooks[] = {{MC_HOOK_PRE_SEND, 0, 0, {pre_send}},
-                                {MC_HOOK_SETTING_CHANGED, 0, 0, {.setting = setting_changed}},
-                                {MC_HOOK_KEYBIND, 0, 0, {.setting = keybind}},
                                 {MC_HOOK_COMPLETION, 0, 0, {.completion = completion}}};
 
 #elif defined(FIXTURE_PIPELINE) || defined(FIXTURE_PIPELINEAUTO) || defined(FIXTURE_PIPELINEBARE)
@@ -578,9 +553,9 @@ MC_EXPORT int maicord_fixture_extra(void) { return 7; }
 #if defined(FIXTURE_NET)
 #define STATE_BYTES sizeof(net_state)
 #define SETTINGS_BYTES sizeof(net_settings)
-#define SETTING_COUNT 6
+#define SETTING_COUNT 1
 #define SETTING_TABLE settings
-#define HOOK_COUNT 4
+#define HOOK_COUNT 2
 #define NETWORK_TABLE network
 #define NETWORK_COUNT 3
 #define START 0

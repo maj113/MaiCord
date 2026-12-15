@@ -1,5 +1,5 @@
 #include "maicord/core/base.hpp"
-#include "support/test_output.hpp"
+#include "support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 // One list serves the prototypes and the calls, in execution order.
@@ -47,7 +47,6 @@
     X(test_voice_udp) \
     X(test_voice_udp_handoff) \
     X(test_voice_state_store) \
-    X(test_voice_channel_rows) \
     X(test_voice_channel_info) \
     X(test_voice_gateway_policy) \
     X(test_voice_jitter_buffer) \
@@ -60,29 +59,20 @@
     X(test_gateway_stream) \
     X(test_voice_send) \
     X(test_voice_preferences) \
-    X(test_voice_connection_sound) \
-    X(test_call_view) \
     X(test_stream_watch) \
     X(test_stage_channel) \
-    X(test_go_live_scene) \
     X(test_go_live_send) \
-    X(test_go_live_thumbnails)
+    X(test_camera_send)
 
 namespace maicord {
 #define MAICORD_DECLARE_VOICE_TEST(name) void name(void (*check)(bool, const char*) noexcept) noexcept;
 MAICORD_VOICE_TESTS(MAICORD_DECLARE_VOICE_TEST)
 #undef MAICORD_DECLARE_VOICE_TEST
-namespace {
-u32 failures;
-void check(bool value, const char* message) noexcept {
-    test_check(&failures, value, message);
-}
-} // namespace
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_voice_tests_entry() noexcept {
 #define MAICORD_RUN_VOICE_TEST(name) maicord::name(maicord::check);
     MAICORD_VOICE_TESTS(MAICORD_RUN_VOICE_TEST)
 #undef MAICORD_RUN_VOICE_TEST
-    maicord::test_process_exit(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

@@ -4,12 +4,17 @@
 
 namespace maicord {
 // Elementary streams and reference pictures from tools/generate_video_fixtures.py (removed in 5d2c32982; libx264,
-// libx265 and libaom over a synthetic moving picture; libavcodec's h264 and libaom decoders as the oracle). Layout in
-// the generator's header.
+// libx265 and libaom over a synthetic moving picture; libavcodec's h264 and libaom decoders as the oracle), and
+// h264_baseline_96.bin from the ffmpeg command lines in README.md. Layout in README.md.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kVideoH264Baseline[]{
 #embed "h264_baseline.bin"
+};
+// 96x96: the smallest picture Qualcomm's H.264 decoders (c2.qti.avc.decoder, minimum 96x96) decode; MediaTek's
+// (c2.mtk.avc.decoder) need 64x64. Neither outputs anything of the 48x32 stream above.
+inline constexpr u8 kVideoH264Baseline96[]{
+#embed "h264_baseline_96.bin"
 };
 inline constexpr u8 kVideoH264MainBFrames[]{
 #embed "h264_main_bframes.bin"
@@ -49,8 +54,7 @@ inline u32 video_fixture_load32(const u8* at) noexcept {
 }
 
 inline bool video_fixture_parse(const char* name, const u8* data, usize bytes, VideoFixture* out) noexcept {
-    if (bytes < 24 || video_fixture_load32(data) != 0x4449564du)
-        return false;
+    if (bytes < 24 || video_fixture_load32(data) != 0x4449564du) return false;
     *out = {};
     out->name = name;
     out->codec = video_fixture_load32(data + 4);
@@ -58,12 +62,10 @@ inline bool video_fixture_parse(const char* name, const u8* data, usize bytes, V
     out->height = video_fixture_load32(data + 12);
     out->packet_count = video_fixture_load32(data + 16);
     out->picture_count = video_fixture_load32(data + 20);
-    if (out->packet_count > kVideoFixtureMaxPackets)
-        return false;
+    if (out->packet_count > kVideoFixtureMaxPackets) return false;
     usize at = 24;
     for (u32 i = 0; i < out->packet_count; ++i) {
-        if (at + 8 > bytes)
-            return false;
+        if (at + 8 > bytes) return false;
         out->packet_bytes[i] = video_fixture_load32(data + at);
         out->keyframe[i] = (video_fixture_load32(data + at + 4) & 1u) != 0;
         out->packet[i] = data + at + 8;

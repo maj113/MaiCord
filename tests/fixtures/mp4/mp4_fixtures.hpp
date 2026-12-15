@@ -3,8 +3,8 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-// Movies and what libavformat and libavcodec decode from them, from tools/generate_mp4_fixtures.py (removed in
-// 5d2c32982; libx264 and the native AAC encoder muxed by the mp4 muxer; layout of the .ref files in its header).
+// Movies from the ffmpeg command lines in README.md, and what libavformat and libavcodec decode from the H.264 ones.
+// Layout of the .ref files in README.md.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kMp4H264AacBFrames[]{
@@ -34,10 +34,6 @@ inline constexpr u8 kMp4H264FragmentedRef[]{
 inline constexpr u8 kMp4HevcMainAac[]{
 #embed "hevc_main_aac.mp4"
 };
-// Two grey 3840x2160 pictures, the size phones record, with no .ref file. FFmpeg 9.0.2 (gyan.dev essentials build):
-//   ffmpeg -f lavfi -i color=c=gray:size=3840x2160:rate=25 -frames:v 2 -pix_fmt yuv420p -c:v libx265 -profile:v main
-//          -x265-params keyint=2:min-keyint=2:bframes=0:log-level=none:frame-threads=1:pools=none
-//          -tag:v hvc1 -movflags +faststart hevc_main_4k.mp4
 inline constexpr u8 kMp4HevcMain4k[]{
 #embed "hevc_main_4k.mp4"
 };
@@ -73,8 +69,7 @@ inline const u8* mp4_reference_picture(const Mp4Reference& r, u32 index) noexcep
 }
 
 inline bool mp4_reference_parse(const u8* data, usize bytes, Mp4Reference* out) noexcept {
-    if (bytes < 28 || mp4_reference_load32(data) != 0x3450324du)
-        return false;
+    if (bytes < 28 || mp4_reference_load32(data) != 0x3450324du) return false;
     *out = {};
     out->width = mp4_reference_load32(data + 4);
     out->height = mp4_reference_load32(data + 8);

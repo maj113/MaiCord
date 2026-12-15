@@ -38,7 +38,7 @@ void write_hex(u64 value) noexcept {
     test_write_text(digits);
 }
 
-// Names the crashing module offset and the last check reached; CTest shows it.
+// Names the crashing module offset and the last check reached; the test run shows it.
 // A vectored handler: MaiCord code has no unwind tables, so frame-based
 // dispatch never reaches an unhandled-exception filter. It also sees exceptions
 // that system DLLs raise and handle themselves, so it names only error-status
@@ -54,8 +54,7 @@ LONG WINAPI report_crash(EXCEPTION_POINTERS* info) noexcept {
                            static_cast<LPCWSTR>(record.ExceptionAddress), &module)) {
         const DWORD length = GetModuleFileNameW(module, path, 260);
         u32 start = length < 260 ? length : 0;
-        while (start && path[start - 1] != L'\\')
-            --start;
+        while (start && path[start - 1] != L'\\') --start;
         for (u32 i = 0; i < 63 && start + i < length; ++i)
             name[i] = path[start + i] < 128 ? static_cast<char>(path[start + i]) : '?';
     }
@@ -86,8 +85,6 @@ extern "C" __declspec(noreturn) void WINAPI maicord_tests_entry() noexcept {
 #undef CORE_EXTERNAL_TEST
 #undef CORE_LOCAL_TEST
 
-    if (maicord::g_failures == 0) {
-        maicord::test_write_text("PASS maicord_core\r\n");
-    }
+    if (maicord::g_failures == 0) maicord::test_write_text("PASS maicord_core\r\n");
     maicord::test_process_exit(maicord::g_failures);
 }

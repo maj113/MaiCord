@@ -54,7 +54,6 @@ inline constexpr u8 kWebpLossy4x4[] = {
     0x22, 0x58, 0x00, 0x00,
 };
 
-
 // A multi-macroblock lossy VP8 vector (32 x 24) and a 33 x 19 frame (odd width and height, 3 x 2 macroblocks: the edge
 // columns and rows of the fancy upsampler), each with its RGBA oracle: libwebp 1.6.0's decode through Pillow 12.3.0.
 #pragma clang diagnostic push
@@ -72,6 +71,5 @@ inline constexpr u8 kWebpLossy33x19Rgba[]{
 #embed "webp_fixture_33x19_rgba.bin"
 };
 #pragma clang diagnostic pop
-
 
 } // namespace maicord
