@@ -20,20 +20,15 @@ namespace {
 constexpr u8 kStapA = 24, kFuA = 28, kH265Aggregation = 48, kH265Fragmentation = 49;
 constexpr u32 kAv1MaximumElements = 63; // The depacketizer reads at most 64 per packet.
 
-inline bool h265(const RtpVideoPacketizer& p) noexcept {
-    return p.codec == RtpVideoPacketCodec::h265;
-}
-inline u32 nal_header_bytes(const RtpVideoPacketizer& p) noexcept {
-    return h265(p) ? 2 : 1;
-}
+inline bool h265(const RtpVideoPacketizer& p) noexcept { return p.codec == RtpVideoPacketCodec::h265; }
+inline u32 nal_header_bytes(const RtpVideoPacketizer& p) noexcept { return h265(p) ? 2 : 1; }
 // Finds the unit at or after from into p; false when there is none (or the frame is malformed: failed).
 bool locate(RtpVideoPacketizer& p, u32 from) noexcept {
     const auto& frame = p.frame;
     if (p.codec != RtpVideoPacketCodec::av1) {
         u32 start = 0;
         const u32 begin = annexb_next_unit(frame, from, &start);
-        if (begin >= frame.count)
-            return false;
+        if (begin >= frame.count) return false;
         u32 end = 0;
         annexb_next_unit(frame, begin, &end);
         if (end - begin < nal_header_bytes(p) || (frame[begin] & 0x80)) {
@@ -67,12 +62,9 @@ bool locate(RtpVideoPacketizer& p, u32 from) noexcept {
 // Moves to the unit after the current one; at the end the cursor rests at frame.count.
 void advance(RtpVideoPacketizer& p) noexcept {
     p.sent = p.fragments = p.fragment = 0;
-    if (!locate(p, p.next_unit))
-        p.unit = p.payload = p.unit_end = p.next_unit = p.frame.count;
+    if (!locate(p, p.next_unit)) p.unit = p.payload = p.unit_end = p.next_unit = p.frame.count;
 }
-inline bool done(const RtpVideoPacketizer& p) noexcept {
-    return p.unit >= p.frame.count;
-}
+inline bool done(const RtpVideoPacketizer& p) noexcept { return p.unit >= p.frame.count; }
 
 u32 h26x_fragment(RtpVideoPacketizer& p, u8* out) noexcept {
     const u8* unit = p.frame.data + p.unit;
@@ -91,20 +83,17 @@ u32 h26x_fragment(RtpVideoPacketizer& p, u8* out) noexcept {
     copy_bytes(out + at, p.frame.data + p.payload + p.sent, bytes);
     p.sent += bytes;
     ++p.fragment;
-    if (end)
-        advance(p);
+    if (end) advance(p);
     return at + bytes;
 }
 
 inline u32 h26x_next(RtpVideoPacketizer& p, u8* out) noexcept {
-    if (p.fragments)
-        return h26x_fragment(p, out);
+    if (p.fragments) return h26x_fragment(p, out);
     const u32 size = p.unit_end - p.unit;
     if (size > p.max_payload) {
         const u32 overhead = h265(p) ? 3 : 2, per = p.max_payload - overhead, total = p.unit_end - p.payload;
         p.fragments = (total + per - 1) / per;
-        if (p.fragments < 2)
-            p.fragments = 2;
+        if (p.fragments < 2) p.fragments = 2;
         return h26x_fragment(p, out);
     }
     // Aggregate the following small units while they fit (STAP-A / AP).
@@ -119,8 +108,7 @@ inline u32 h26x_next(RtpVideoPacketizer& p, u8* out) noexcept {
         ++units;
         const u8* unit = p.frame.data + peek.unit;
         nri = maximum<u32>(nri, unit[0] & 0x60u);
-        if (h265(p))
-            tid = minimum<u32>(tid, unit[1] & 7u);
+        if (h265(p)) tid = minimum<u32>(tid, unit[1] & 7u);
     }
     if (peek.failed) {
         p.failed = true;
@@ -135,8 +123,7 @@ inline u32 h26x_next(RtpVideoPacketizer& p, u8* out) noexcept {
     if (h265(p)) {
         out[at++] = static_cast<u8>(kH265Aggregation << 1);
         out[at++] = static_cast<u8>(tid);
-    } else
-        out[at++] = static_cast<u8>(nri | kStapA);
+    } else out[at++] = static_cast<u8>(nri | kStapA);
     for (u32 i = 0; i != units; ++i) {
         const u32 bytes = p.unit_end - p.unit;
         out[at++] = static_cast<u8>(bytes >> 8);
@@ -173,11 +160,9 @@ inline u32 av1_next(RtpVideoPacketizer& p, u8* out) noexcept {
             continue;
         }
         // A fragment: worth starting only with a useful part of the packet left.
-        if (elements && room < 64)
-            break;
+        if (elements && room < 64) break;
         u32 take = room - leb128_bytes(room);
-        if (!take)
-            break;
+        if (!take) break;
         at += leb128_write(out + at, take);
         element_copy(p, out + at, p.sent, take);
         at += take;
@@ -193,8 +178,7 @@ inline u32 av1_next(RtpVideoPacketizer& p, u8* out) noexcept {
 
 bool rtp_packetizer_begin(RtpVideoPacketizer* packetizer, RtpVideoPacketCodec codec, ConstSlice<u8> frame,
                           bool keyframe, u32 max_payload) noexcept {
-    if (!frame.count || max_payload < 64)
-        return false;
+    if (!frame.count || max_payload < 64) return false;
     reset_value(packetizer);
     auto& p = *packetizer;
     p.frame = frame;
@@ -203,8 +187,7 @@ bool rtp_packetizer_begin(RtpVideoPacketizer* packetizer, RtpVideoPacketCodec co
     p.max_payload = max_payload;
     p.first = true;
     // Validate every unit before anything is sent. The packetizer starts at the walk's first unit.
-    if (!locate(p, 0))
-        return false;
+    if (!locate(p, 0)) return false;
     RtpVideoPacketizer walk = p;
     while (locate(walk, walk.next_unit)) {
     }
@@ -213,8 +196,7 @@ bool rtp_packetizer_begin(RtpVideoPacketizer* packetizer, RtpVideoPacketCodec co
 
 u32 rtp_packetizer_next(RtpVideoPacketizer* packetizer, Slice<u8> output, bool* marker) noexcept {
     auto& p = *packetizer;
-    if (p.failed || done(p) || output.count < p.max_payload)
-        return 0;
+    if (p.failed || done(p) || output.count < p.max_payload) return 0;
     const u32 bytes = p.codec == RtpVideoPacketCodec::av1 ? av1_next(p, output.data) : h26x_next(p, output.data);
     p.first = false;
     *marker = done(p) && !p.fragments && !p.sent;

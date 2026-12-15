@@ -8,8 +8,7 @@ struct HevcBits {
     u8 current{}, remaining{}, zeros{};
     HevcError error{};
     __declspec(noinline) u8 byte() noexcept {
-        if (error != HevcError::none)
-            return 0;
+        if (error != HevcError::none) return 0;
         if (cursor >= source.count) {
             error = HevcError::truncated;
             return 0;
@@ -55,8 +54,7 @@ struct HevcBits {
         return result;
     }
     bool bit() noexcept {
-        if (!remaining || error != HevcError::none)
-            return read(1) != 0;
+        if (!remaining || error != HevcError::none) return read(1) != 0;
         --remaining;
         ++position;
         return (current >> remaining) & 1u;
@@ -102,25 +100,19 @@ struct HevcBits {
         return static_cast<i32>(value);
     }
     void trailing() noexcept {
-        if (!bit())
-            error = HevcError::malformed;
+        if (!bit()) error = HevcError::malformed;
         while (remaining && error == HevcError::none)
-            if (bit())
-                error = HevcError::malformed;
-        if (cursor != source.count && error == HevcError::none)
-            error = HevcError::malformed;
+            if (bit()) error = HevcError::malformed;
+        if (cursor != source.count && error == HevcError::none) error = HevcError::malformed;
     }
 };
 inline HevcBits hevc_payload(ConstSlice<u8> nal, u8 type) noexcept {
     HevcBits b{};
-    if (!nal.data || nal.count < 3)
-        b.error = HevcError::invalid_input;
+    if (!nal.data || nal.count < 3) b.error = HevcError::invalid_input;
     else if ((nal[0] & 0x80u) || ((nal[0] >> 1) & 63u) != type || !(nal[1] & 7u))
         b.error = HevcError::malformed;
-    else if ((nal[0] & 1u) || (nal[1] & 0xf8u))
-        b.error = HevcError::unsupported;
-    else
-        b.source = {nal.data + 2, nal.count - 2};
+    else if ((nal[0] & 1u) || (nal[1] & 0xf8u)) b.error = HevcError::unsupported;
+    else b.source = {nal.data + 2, nal.count - 2};
     return b;
 }
 inline u32 hevc_ceil_log2(u32 value) noexcept {

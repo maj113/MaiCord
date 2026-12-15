@@ -18,12 +18,7 @@ inline constexpr u32 kAv1RefFrames = 8, kAv1RefsPerFrame = 7, kAv1MaxTileColumns
 inline constexpr u8 kAv1PrimaryRefNone = 7;
 inline constexpr u8 kAv1ObuSequenceHeader = 1, kAv1ObuTemporalDelimiter = 2, kAv1ObuFrameHeader = 3,
                     kAv1ObuTileGroup = 4, kAv1ObuFrame = 6;
-enum Av1FrameType : u8 {
-    av1_key_frame,
-    av1_inter_frame,
-    av1_intra_only_frame,
-    av1_switch_frame
-};
+enum Av1FrameType : u8 { av1_key_frame, av1_inter_frame, av1_intra_only_frame, av1_switch_frame };
 
 struct Av1Obu {
     ConstSlice<u8> payload;

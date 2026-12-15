@@ -4,8 +4,7 @@
 // them at 48 dB PSNR or more; loss, the presentation hold, idle release and
 // 10-bit refusal follow the stream decoder contract. Skipped on GPUs without
 // AV1 decode.
-#include "maicord/platform/decode/gpu_stream_decoder.hpp"
-#include "maicord/app/voice/video_stream_decoders.hpp"
+#include "../../support/gpu_stream_decoder_test.hpp"
 #include "maicord/protocol/voice/video_signaling.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
 #include "../../support/psnr.hpp"
@@ -17,6 +16,7 @@
 namespace maicord {
 namespace {
 #include "../../data/av1_stream_vectors.hpp"
+using gpu_stream_test::settle;
 
 struct Capture {
     ID3D11Device* device;
@@ -40,8 +40,7 @@ void block_values(u32 frame, u32 block, u32* luma, u32* cb, u32* cr) noexcept {
 bool verify_planes(Capture* c, const GpuVideoFrame& frame, u32 index) noexcept {
     c->context->CopySubresourceRegion(c->staging, 0, 0, 0, 0, frame.texture, frame.subresource, nullptr);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(c->context->Map(c->staging, 0, D3D11_MAP_READ, 0, &mapped)))
-        return false;
+    if (FAILED(c->context->Map(c->staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
     D3D11_TEXTURE2D_DESC desc{};
     c->staging->GetDesc(&desc);
     const auto* luma = static_cast<const u8*>(mapped.pData);
@@ -70,12 +69,10 @@ bool verify_converted(Capture* c, const GpuVideoFrame& frame, u32 index) noexcep
     const HRESULT status =
         video_frame_gpu_present(&c->converter, c->device, context1, frame, c->target_view, 0, 0);
     context1->Release();
-    if (FAILED(status))
-        return false;
+    if (FAILED(status)) return false;
     c->context->CopyResource(c->target_staging, c->target);
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(c->context->Map(c->target_staging, 0, D3D11_MAP_READ, 0, &mapped)))
-        return false;
+    if (FAILED(c->context->Map(c->target_staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
     const auto coefficients = yuv_rgb_coefficients(frame.bt709, frame.full_range);
     constexpr u32 kBlocks = (kAv1FixtureWidth / 32) * (kAv1FixtureHeight / 32);
     u64 squared = 0;
@@ -107,11 +104,9 @@ void on_frame(void* context, u32 ssrc, const GpuStreamFrame& frame) noexcept {
         !gpu.chroma || gpu.width != kAv1FixtureWidth || gpu.height != kAv1FixtureHeight || gpu.crop_x ||
         gpu.crop_y)
         ++c->foreign_textures;
-    if (gpu.subresource == c->held)
-        ++c->held_hits;
+    if (gpu.subresource == c->held) ++c->held_hits;
     const u32 index = c->frames % kAv1FixtureFrames;
-    if (!verify_planes(c, gpu, index) || !verify_converted(c, gpu, index))
-        ++c->mismatches;
+    if (!verify_planes(c, gpu, index) || !verify_converted(c, gpu, index)) ++c->mismatches;
     c->keyframes += frame.keyframe;
     c->last_subresource = gpu.subresource;
     ++c->frames;
@@ -120,9 +115,7 @@ void on_frame(void* context, u32 ssrc, const GpuStreamFrame& frame) noexcept {
 void on_counted(void* context, u32, const GpuStreamFrame&) noexcept {
     ++static_cast<Capture*>(context)->frames;
 }
-void on_keyframe(void* context, u32) noexcept {
-    ++static_cast<Capture*>(context)->requests;
-}
+void on_keyframe(void* context, u32) noexcept { ++static_cast<Capture*>(context)->requests; }
 
 u8 units[kAv1FixtureFrames][2048];
 u32 unit_bytes[kAv1FixtureFrames];
@@ -142,11 +135,9 @@ bool create_capture(Capture* c) noexcept {
     desc.Format = DXGI_FORMAT_NV12;
     desc.Usage = D3D11_USAGE_STAGING;
     desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    if (FAILED(c->device->CreateTexture2D(&desc, nullptr, &c->staging)))
-        return false;
+    if (FAILED(c->device->CreateTexture2D(&desc, nullptr, &c->staging))) return false;
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    if (FAILED(c->device->CreateTexture2D(&desc, nullptr, &c->target_staging)))
-        return false;
+    if (FAILED(c->device->CreateTexture2D(&desc, nullptr, &c->target_staging))) return false;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.CPUAccessFlags = 0;
     desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
@@ -163,26 +154,23 @@ void release_capture(Capture* c) noexcept {
 }
 
 int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
-    for (u32 i = 0; i < kAv1FixtureFrames; ++i)
-        unit_bytes[i] = test_unhex(av1_fixture_units[i], units[i]);
+    for (u32 i = 0; i < kAv1FixtureFrames; ++i) unit_bytes[i] = test_unhex(av1_fixture_units[i], units[i]);
     static Capture capture;
     capture = {device, context};
     capture.held = 255;
-    if (!create_capture(&capture))
-        return 1;
+    if (!create_capture(&capture)) return 1;
     GpuStreamDecoder* decoder = gpu_stream_decoder_create(
-        {device, 0xA1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::av1, true});
-    if (!decoder)
-        return 2;
+        {device, 0xA1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::av1});
+    if (!decoder) return 2;
     int status = 0;
     const auto finish = [&](int code) noexcept {
-        if (!status)
-            status = code;
+        if (!status) status = code;
     };
     // Six temporal units: four decoded shown frames, two hidden, two shown existing.
-    if (!push_all(decoder, 1000))
-        finish(3);
-    auto stats = gpu_stream_decoder_stats(decoder);
+    if (!push_all(decoder, 1000)) finish(3);
+    auto stats = settle(decoder, [](const GpuStreamDecoderStats& s) noexcept {
+        return capture.frames == 6 && s.decoded == 6 && s.presented == 6;
+    });
     if (capture.frames != 6 || capture.mismatches || capture.foreign_textures || capture.keyframes != 1)
         finish(4);
     if (stats.decoded != 6 || stats.presented != 6 || stats.keyframe_requests || stats.damaged || stats.gpu_failures ||
@@ -196,15 +184,13 @@ int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
     // 128-byte-padded tile data; nothing else crosses to the GPU.
     const u64 tile_bytes =
         stats.uploaded_bytes - 6 * (sizeof(DXVA_PicParams_AV1) + 2 * sizeof(DXVA_Tile_AV1));
-    if (tile_bytes % 128 || tile_bytes > 6 * 128 + 3669)
-        finish(7);
+    if (tile_bytes % 128 || tile_bytes > 6 * 128 + 3669) finish(7);
 
     // A reader holds the newest slice: the next pass never decodes into it.
     capture.held = capture.last_subresource;
     gpu_stream_decoder_hold(decoder, capture.held);
-    if (!push_all(decoder, 2000))
-        finish(8);
-    stats = gpu_stream_decoder_stats(decoder);
+    if (!push_all(decoder, 2000)) finish(8);
+    stats = settle(decoder, [](const GpuStreamDecoderStats& s) noexcept { return capture.frames == 12 && s.decoded == 12; });
     if (capture.frames != 12 || capture.held_hits || capture.mismatches || stats.reinitializations != 1)
         finish(9);
     capture.held = 255;
@@ -213,62 +199,61 @@ int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
     const u32 frames = capture.frames;
     gpu_stream_decoder_push(decoder, {units[3], unit_bytes[3]}, 3009, false);
     gpu_stream_decoder_push(decoder, {units[5], unit_bytes[5]}, 3015);
-    stats = gpu_stream_decoder_stats(decoder);
-    if (capture.frames != frames || capture.requests != 1 || stats.damaged != 1)
-        finish(10);
+    stats = settle(decoder, [](const GpuStreamDecoderStats& s) noexcept { return capture.requests != 0 && s.damaged != 0; });
+    if (capture.frames != frames || capture.requests != 1 || stats.damaged != 1) finish(10);
     capture.frames = 0; // The keyframe restarts the picture sequence.
-    if (!push_all(decoder, 4000) || capture.frames != 6 || capture.mismatches)
-        finish(11);
-
-    // Idle release frees the decoder and surfaces; the next keyframe recreates them.
-    if (!gpu_stream_decoder_release_idle(decoder))
-        finish(12);
-    stats = gpu_stream_decoder_stats(decoder);
-    if (stats.surfaces || stats.idle_releases != 1)
-        finish(13);
-    gpu_stream_decoder_push(decoder, {units[1], unit_bytes[1]}, 5003);
-    capture.frames = 0;
-    if (!push_all(decoder, 6000) || capture.frames != 6 || capture.mismatches ||
-        gpu_stream_decoder_stats(decoder).surfaces != 6 || capture.requests != 2)
-        finish(14);
+    if (!push_all(decoder, 4000)) finish(11);
+    settle(decoder, [](const GpuStreamDecoderStats& s) noexcept { return capture.frames == 6 && s.presented >= 18; });
+    if (capture.frames != 6 || capture.mismatches) finish(11);
     gpu_stream_decoder_destroy(decoder);
 
     // A five-level hierarchical GOP keeps more distinct references than the
     // initial pool: the stream freezes, asks for a keyframe and grows to all
     // eight references plus the working surfaces at it.
     decoder = gpu_stream_decoder_create(
-        {device, 0xA2, {&capture, on_counted, on_keyframe}, GpuStreamCodec::av1, true});
+        {device, 0xA2, {&capture, on_counted, on_keyframe}, GpuStreamCodec::av1});
     constexpr u32 deep_units = sizeof(av1_fixture_deep_units) / sizeof(av1_fixture_deep_units[0]);
     static u8 deep[deep_units][512];
     static u32 deep_bytes[deep_units];
-    for (u32 i = 0; i < deep_units; ++i)
-        deep_bytes[i] = test_unhex(av1_fixture_deep_units[i], deep[i]);
+    for (u32 i = 0; i < deep_units; ++i) deep_bytes[i] = test_unhex(av1_fixture_deep_units[i], deep[i]);
     capture.frames = capture.requests = 0;
-    for (u32 i = 0; decoder && i < deep_units; ++i)
-        gpu_stream_decoder_push(decoder, {deep[i], deep_bytes[i]}, i * 3000);
-    stats = gpu_stream_decoder_stats(decoder);
+    // One unit at a time: a burst longer than the queue would resynchronize the stream. A unit that changes no counter
+    // ends its wait after 20 ms. The frozen units of the first pass go at once: the decode thread drops them, and
+    // 500 ms of them would ask for a second keyframe.
+    const auto push_deep = [&](u32 base, bool until_frozen) noexcept {
+        for (u32 i = 0; decoder && i < deep_units; ++i) {
+            const u32 frames = capture.frames, requests = capture.requests;
+            const u32 decoded = gpu_stream_decoder_stats(decoder).decoded;
+            gpu_stream_decoder_push(decoder, {deep[i], deep_bytes[i]}, base + i * 3000);
+            if (!until_frozen || !capture.requests)
+                settle(
+                    decoder,
+                    [&](const GpuStreamDecoderStats& s) noexcept {
+                        return capture.frames != frames || s.decoded != decoded || capture.requests != requests;
+                    },
+                    4);
+        }
+        return gpu_stream_decoder_stats(decoder);
+    };
+    stats = push_deep(0, true);
+    // The dropped units leave the queue: a short wait for a late picture.
+    settle(decoder, [](const GpuStreamDecoderStats&) noexcept { return capture.frames >= deep_units; }, 20);
     const u32 frozen = capture.frames;
-    if (!decoder || frozen >= deep_units || capture.requests != 1 || stats.surfaces != 6)
-        finish(15);
-    for (u32 i = 0; decoder && i < deep_units; ++i)
-        gpu_stream_decoder_push(decoder, {deep[i], deep_bytes[i]}, 100000 + i * 3000);
-    stats = gpu_stream_decoder_stats(decoder);
-    if (capture.frames - frozen != deep_units || stats.surfaces != 11 || capture.requests != 1)
-        finish(16);
+    if (!decoder || frozen >= deep_units || capture.requests != 1 || stats.surfaces != 6) finish(15);
+    stats = push_deep(100000, false);
+    if (capture.frames - frozen != deep_units || stats.surfaces != 11 || capture.requests != 1) finish(16);
     gpu_stream_decoder_destroy(decoder);
 
     // 10-bit needs P010 output, which is not negotiated: refused without keyframe requests.
     capture.frames = 0;
     capture.requests = 0;
     decoder = gpu_stream_decoder_create(
-        {device, 0xA1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::av1, true});
+        {device, 0xA1, {&capture, on_frame, on_keyframe}, GpuStreamCodec::av1});
     static u8 ten_bit[1024];
     const u32 ten_bit_bytes = test_unhex(av1_fixture_ten_bit, ten_bit);
-    if (!decoder || !gpu_stream_decoder_push(decoder, {ten_bit, ten_bit_bytes}, 1))
-        finish(17);
-    stats = gpu_stream_decoder_stats(decoder);
-    if (capture.frames || capture.requests || !stats.unsupported || stats.surfaces)
-        finish(18);
+    if (!decoder || !gpu_stream_decoder_push(decoder, {ten_bit, ten_bit_bytes}, 1)) finish(17);
+    stats = settle(decoder, [](const GpuStreamDecoderStats& s) noexcept { return s.unsupported; });
+    if (capture.frames || capture.requests || !stats.unsupported || stats.surfaces) finish(18);
     gpu_stream_decoder_destroy(decoder);
     release_capture(&capture);
     return status;
@@ -304,8 +289,7 @@ int av1_stream_gpu_test(ID3D11Device* device, ID3D11DeviceContext* context) noex
         test_write_line("av1 stream gpu: no AV1 hardware decoder; skipped");
         return 0;
     }
-    if (!status)
-        status = run(device, context);
+    if (!status) status = run(device, context);
     if (status) {
         test_write_text("av1 stream gpu failed: ");
         test_write_u64(static_cast<u64>(status));

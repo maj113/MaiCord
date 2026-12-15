@@ -16,12 +16,9 @@ void profile_tier(HevcBits& b, u8 layers, u8* profile = nullptr, u8* level = nul
     b.read(32);
     b.read(16);
     const u32 lev = b.read(8);
-    if (space || (id != 1 && !(compatible & 0x40000000u)))
-        b.error = HevcError::unsupported;
-    if (profile)
-        *profile = static_cast<u8>(id);
-    if (level)
-        *level = static_cast<u8>(lev);
+    if (space || (id != 1 && !(compatible & 0x40000000u))) b.error = HevcError::unsupported;
+    if (profile) *profile = static_cast<u8>(id);
+    if (level) *level = static_cast<u8>(lev);
     bool profiles[7]{}, levels[7]{};
     for (u32 i = 0; i < layers; ++i) {
         profiles[i] = b.bit();
@@ -29,16 +26,14 @@ void profile_tier(HevcBits& b, u8 layers, u8* profile = nullptr, u8* level = nul
     }
     if (layers)
         for (u32 i = layers; i < 8; ++i)
-            if (b.read(2))
-                b.error = HevcError::malformed;
+            if (b.read(2)) b.error = HevcError::malformed;
     for (u32 i = 0; i < layers; ++i) {
         if (profiles[i]) {
             b.read(32);
             b.read(32);
             b.read(24);
         }
-        if (levels[i])
-            b.read(8);
+        if (levels[i]) b.read(8);
     }
 }
 constexpr u8 default_intra[64] = {16, 16, 16, 16, 17, 18, 21, 24, 16, 16, 16, 16, 17, 19, 22, 25,
@@ -57,8 +52,7 @@ u8* scaling_list(HevcScaling& s, u32 size, u32 matrix) noexcept {
 }
 inline void scaling_defaults(HevcScaling& s) noexcept {
     for (u32 m = 0; m < 6; ++m) {
-        for (auto& v : s.list4x4[m])
-            v = 16;
+        for (auto& v : s.list4x4[m]) v = 16;
         copy_bytes(s.list8x8[m], m < 3 ? default_intra : default_inter, 64);
         copy_bytes(s.list16x16[m], m < 3 ? default_intra : default_inter, 64);
         s.dc16[m] = 16;
@@ -81,25 +75,20 @@ void scaling_parse(HevcBits& b, HevcScaling& s) noexcept {
                         return;
                     }
                     copy_bytes(list, scaling_list(s, size, previous), length);
-                    if (size == 2)
-                        s.dc16[matrix] = s.dc16[previous];
-                    if (size == 3)
-                        s.dc32[matrix / 3] = s.dc32[previous / 3];
+                    if (size == 2) s.dc16[matrix] = s.dc16[previous];
+                    if (size == 3) s.dc32[matrix / 3] = s.dc32[previous / 3];
                 }
             } else {
                 i32 next = 8;
                 if (size > 1) {
                     next = b.se(-7, 247) + 8;
-                    if (size == 2)
-                        s.dc16[matrix] = static_cast<u8>(next);
-                    else
-                        s.dc32[matrix / 3] = static_cast<u8>(next);
+                    if (size == 2) s.dc16[matrix] = static_cast<u8>(next);
+                    else s.dc32[matrix / 3] = static_cast<u8>(next);
                 }
                 const u32 n = size ? 8 : 4;
                 for (u32 sum = 0; sum < 2 * n - 1; ++sum)
                     for (u32 x = 0; x < n; ++x) {
-                        if (sum < x || sum - x >= n)
-                            continue;
+                        if (sum < x || sum - x >= n) continue;
                         next = (next + b.se(-128, 127) + 256) & 255;
                         list[(sum - x) * n + x] = static_cast<u8>(next);
                     }
@@ -130,8 +119,7 @@ void hrd(HevcBits& b, u32 layers) noexcept {
         }
         b.read(4);
         b.read(4);
-        if (subpic)
-            b.read(4);
+        if (subpic) b.read(4);
         b.read(5);
         b.read(5);
         b.read(5);
@@ -140,15 +128,11 @@ void hrd(HevcBits& b, u32 layers) noexcept {
         const bool general = b.bit();
         const bool fixed = general || b.bit();
         bool low = false;
-        if (fixed)
-            b.ue();
-        else
-            low = b.bit();
+        if (fixed) b.ue();
+        else low = b.bit();
         const u32 count = low ? 0 : b.ue(31);
-        if (nal)
-            sub_hrd(b, count, subpic);
-        if (vcl)
-            sub_hrd(b, count, subpic);
+        if (nal) sub_hrd(b, count, subpic);
+        if (vcl) sub_hrd(b, count, subpic);
     }
 }
 void vui(HevcBits& b, HevcSps& s) noexcept {
@@ -164,11 +148,9 @@ void vui(HevcBits& b, HevcSps& s) noexcept {
             b.error = HevcError::malformed;
             return;
         }
-        if (!s.sar_width || !s.sar_height)
-            s.sar_width = s.sar_height = 1;
+        if (!s.sar_width || !s.sar_height) s.sar_width = s.sar_height = 1;
     }
-    if (b.bit())
-        b.bit();
+    if (b.bit()) b.bit();
     if (b.bit()) {
         b.read(3);
         s.full_range = b.bit();
@@ -196,12 +178,9 @@ void vui(HevcBits& b, HevcSps& s) noexcept {
     }
     if (b.bit()) {
         const u32 tick = b.read(32), scale = b.read(32);
-        if (!tick || !scale)
-            b.error = HevcError::malformed;
-        if (b.bit())
-            b.ue();
-        if (b.bit())
-            hrd(b, s.max_sub_layers);
+        if (!tick || !scale) b.error = HevcError::malformed;
+        if (b.bit()) b.ue();
+        if (b.bit()) hrd(b, s.max_sub_layers);
     }
     if (b.bit()) {
         b.bit();
@@ -220,40 +199,31 @@ HevcError parse_vps(ConstSlice<u8> nal, u8* id, u8* layers) noexcept {
     // Only the base layer is decoded, so the stream must carry it. Further
     // layers (vps_max_layers_minus1, e.g. Apple's alpha layer) are ignored.
     const bool base_internal = b.bit(), base_available = b.bit();
-    if (!base_internal || !base_available)
-        b.error = HevcError::unsupported;
+    if (!base_internal || !base_available) b.error = HevcError::unsupported;
     b.read(6);
     const u8 sub = static_cast<u8>(b.read(3));
-    if (sub > 6)
-        b.error = HevcError::malformed;
+    if (sub > 6) b.error = HevcError::malformed;
     b.bit();
-    if (b.read(16) != 0xffffu)
-        b.error = HevcError::malformed;
+    if (b.read(16) != 0xffffu) b.error = HevcError::malformed;
     profile_tier(b, sub);
     const bool all = b.bit();
     for (u32 i = all ? 0 : sub; i <= sub; ++i) {
         const u32 buffering = b.ue(14);
-        if (b.ue(14) > buffering)
-            b.error = HevcError::malformed;
+        if (b.ue(14) > buffering) b.error = HevcError::malformed;
         b.ue();
     }
     // Layer sets name which layers each operating point includes.
     const u32 max_layer_id = b.read(6), layer_sets = b.ue(1023);
-    for (u32 i = 0; i < layer_sets * (max_layer_id + 1) && b.error == HevcError::none; ++i)
-        b.bit();
+    for (u32 i = 0; i < layer_sets * (max_layer_id + 1) && b.error == HevcError::none; ++i) b.bit();
     if (b.bit()) {
-        if (!b.read(32) || !b.read(32))
-            b.error = HevcError::malformed;
-        if (b.bit())
-            b.ue();
-        if (b.ue(1024))
-            b.error = HevcError::unsupported;
+        if (!b.read(32) || !b.read(32)) b.error = HevcError::malformed;
+        if (b.bit()) b.ue();
+        if (b.ue(1024)) b.error = HevcError::unsupported;
     }
     // vps_extension describes the other layers only; the base layer's syntax
     // ends here.
     const bool extension = b.bit();
-    if (b.error == HevcError::none && !extension)
-        b.trailing();
+    if (b.error == HevcError::none && !extension) b.trailing();
     if (b.error == HevcError::none) {
         *id = parsed;
         *layers = sub;
@@ -278,8 +248,7 @@ HevcNal hevc_next_nal(HevcNalCursor* c) noexcept {
             return n;
         }
         u32 bytes{};
-        for (u32 i = 0; i < c->length_bytes; ++i)
-            bytes = (bytes << 8) | c->bytes[c->offset + i];
+        for (u32 i = 0; i < c->length_bytes; ++i) bytes = (bytes << 8) | c->bytes[c->offset + i];
         if (bytes < 2 || bytes > c->bytes.count - c->offset - c->length_bytes) {
             n.error = HevcError::truncated;
             return n;
@@ -293,8 +262,7 @@ HevcNal hevc_next_nal(HevcNalCursor* c) noexcept {
         c->offset += c->length_bytes + bytes;
         // A base-layer (Annex A) decoder ignores every NAL unit with
         // nuh_layer_id > 0, e.g. the alpha layer of Apple's HEVC with alpha.
-        if (hevc_nal_layer(n.bytes))
-            continue;
+        if (hevc_nal_layer(n.bytes)) continue;
         n.temporal_id = static_cast<u8>((n.bytes[1] & 7u) - 1);
         return n;
     }
@@ -306,8 +274,7 @@ HevcError hevc_parse_reference_set(HevcBits& b, const HevcReferenceSet* sets, u3
         const u32 back = index == count ? b.ue(index - 1) + 1 : 1;
         const auto& previous = sets[index - back];
         const u32 n = previous.negative + previous.positive;
-        if (reference_count)
-            *reference_count = static_cast<u8>(n);
+        if (reference_count) *reference_count = static_cast<u8>(n);
         const bool sign = b.bit();
         const i32 delta = static_cast<i32>(b.ue(32767) + 1) * (sign ? -1 : 1);
         i32 values[16]{};
@@ -319,8 +286,7 @@ HevcError hevc_parse_reference_set(HevcBits& b, const HevcReferenceSet* sets, u3
                 const i32 value = (j < n ? previous.delta[j] : 0) + delta;
                 // HEVC predicted S0/S1 append only strictly negative /
                 // positive deltas. A zero names the current picture, not a ref.
-                if (!value)
-                    continue;
+                if (!value) continue;
                 if (valid == 15) {
                     b.error = HevcError::unsupported;
                     return b.error;
@@ -349,12 +315,9 @@ HevcError hevc_parse_reference_set(HevcBits& b, const HevcReferenceSet* sets, u3
             }
         for (u32 i = 0; i < valid; ++i) {
             r.delta[i] = values[i];
-            if (used[i])
-                r.used |= static_cast<u16>(1u << i);
-            if (values[i] < 0)
-                ++r.negative;
-            else
-                ++r.positive;
+            if (used[i]) r.used |= static_cast<u16>(1u << i);
+            if (values[i] < 0) ++r.negative;
+            else ++r.positive;
         }
     } else {
         const u32 negative = b.ue(15), positive = b.ue(15);
@@ -368,19 +331,16 @@ HevcError hevc_parse_reference_set(HevcBits& b, const HevcReferenceSet* sets, u3
         for (u32 i = 0; i < negative; ++i) {
             value -= static_cast<i32>(b.ue(32767) + 1);
             r.delta[i] = value;
-            if (b.bit())
-                r.used |= static_cast<u16>(1u << i);
+            if (b.bit()) r.used |= static_cast<u16>(1u << i);
         }
         value = 0;
         for (u32 i = 0; i < positive; ++i) {
             value += static_cast<i32>(b.ue(32767) + 1);
             r.delta[negative + i] = value;
-            if (b.bit())
-                r.used |= static_cast<u16>(1u << (negative + i));
+            if (b.bit()) r.used |= static_cast<u16>(1u << (negative + i));
         }
     }
-    if (b.error == HevcError::none)
-        *out = r;
+    if (b.error == HevcError::none) *out = r;
     return b.error;
 }
 HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
@@ -393,18 +353,15 @@ HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
     auto b = hevc_payload(nal, 33);
     s.vps_id = static_cast<u8>(b.read(4));
     s.max_sub_layers = static_cast<u8>(b.read(3));
-    if (s.max_sub_layers > 6)
-        b.error = HevcError::malformed;
+    if (s.max_sub_layers > 6) b.error = HevcError::malformed;
     b.bit();
     profile_tier(b, s.max_sub_layers, &s.profile, &s.level);
     if (b.error != HevcError::none)
         return b.error; // Main10 and other profiles stay unsupported, not malformed.
     s.id = static_cast<u8>(b.ue(15));
     const u32 chroma = b.ue(3);
-    if (chroma == 3)
-        b.bit();
-    if (chroma != 1)
-        b.error = HevcError::unsupported;
+    if (chroma == 3) b.bit();
+    if (chroma != 1) b.error = HevcError::unsupported;
     s.coded_width = b.ue(4096);
     s.coded_height = b.ue(4096);
     // Live streams and movies reach 4K.
@@ -423,14 +380,12 @@ HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
     s.crop_y = top * 2;
     s.width = s.coded_width - (left + right) * 2;
     s.height = s.coded_height - (top + bottom) * 2;
-    if (b.ue(8) || b.ue(8))
-        b.error = HevcError::unsupported;
+    if (b.ue(8) || b.ue(8)) b.error = HevcError::unsupported;
     s.poc_bits = static_cast<u8>(b.ue(12) + 4);
     const bool ordering = b.bit();
     for (u32 i = ordering ? 0 : s.max_sub_layers; i <= s.max_sub_layers; ++i) {
         const u32 buffering = b.ue(14), reorder = b.ue(14);
-        if (reorder > buffering)
-            b.error = HevcError::malformed;
+        if (reorder > buffering) b.error = HevcError::malformed;
         b.ue();
         if (i == s.max_sub_layers) {
             s.max_buffering = static_cast<u8>(buffering + 1);
@@ -449,8 +404,7 @@ HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
     s.scaling_enabled = b.bit();
     if (s.scaling_enabled) {
         s.scaling_present = b.bit();
-        if (s.scaling_present)
-            scaling_parse(b, s.scaling);
+        if (s.scaling_present) scaling_parse(b, s.scaling);
     }
     s.amp = b.bit();
     s.sao = b.bit();
@@ -473,18 +427,14 @@ HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
         s.long_term_count = static_cast<u8>(b.ue(15));
         for (u32 i = 0; i < s.long_term_count; ++i) {
             s.long_term_lsb[i] = static_cast<u16>(b.read(s.poc_bits));
-            if (b.bit())
-                s.long_term_used |= static_cast<u16>(1u << i);
+            if (b.bit()) s.long_term_used |= static_cast<u16>(1u << i);
         }
     }
     s.temporal_mvp = b.bit();
     s.strong_intra_smoothing = b.bit();
-    if (b.bit())
-        vui(b, s);
-    if (b.bit())
-        b.error = HevcError::unsupported;
-    if (b.error == HevcError::none)
-        b.trailing();
+    if (b.bit()) vui(b, s);
+    if (b.bit()) b.error = HevcError::unsupported;
+    if (b.error == HevcError::none) b.trailing();
     return b.error;
 }
 HevcError hevc_sps_id(ConstSlice<u8> nal, u8* id) noexcept {
@@ -501,22 +451,18 @@ HevcError hevc_sps_id(ConstSlice<u8> nal, u8* id) noexcept {
         profiles[i] = b.bit();
         levels[i] = b.bit();
     }
-    if (layers)
-        b.read(2 * (8 - layers));
+    if (layers) b.read(2 * (8 - layers));
     for (u32 i = 0; i < layers && i < 7; ++i) {
         if (profiles[i]) {
             b.read(32);
             b.read(32);
             b.read(24);
         }
-        if (levels[i])
-            b.read(8);
+        if (levels[i]) b.read(8);
     }
     const u32 value = b.ue(15);
-    if (layers > 6)
-        b.error = HevcError::malformed;
-    if (b.error == HevcError::none)
-        *id = static_cast<u8>(value);
+    if (layers > 6) b.error = HevcError::malformed;
+    if (b.error == HevcError::none) *id = static_cast<u8>(value);
     return b.error;
 }
 HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) noexcept {
@@ -525,8 +471,7 @@ HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) 
     auto b = hevc_payload(nal, 34);
     p.id = static_cast<u8>(b.ue(63));
     p.sps_id = static_cast<u8>(b.ue(15));
-    if (p.sps_id != s.id)
-        b.error = HevcError::malformed;
+    if (p.sps_id != s.id) b.error = HevcError::malformed;
     p.dependent_slices = b.bit();
     p.output_flag_present = b.bit();
     p.extra_slice_bits = static_cast<u8>(b.read(3));
@@ -538,8 +483,7 @@ HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) 
     p.constrained_intra = b.bit();
     p.transform_skip = b.bit();
     p.cu_qp_delta = b.bit();
-    if (p.cu_qp_delta)
-        p.diff_cu_qp_depth = static_cast<u8>(b.ue(s.log2_diff_cb));
+    if (p.cu_qp_delta) p.diff_cu_qp_depth = static_cast<u8>(b.ue(s.log2_diff_cb));
     p.cb_qp_offset = static_cast<signed char>(b.se(-12, 12));
     p.cr_qp_offset = static_cast<signed char>(b.se(-12, 12));
     p.slice_chroma_offsets = b.bit();
@@ -554,8 +498,7 @@ HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) 
     if (p.tiles) {
         p.tile_columns_minus1 = static_cast<u8>(b.ue(19));
         p.tile_rows_minus1 = static_cast<u8>(b.ue(21));
-        if (p.tile_columns_minus1 >= columns || p.tile_rows_minus1 >= rows)
-            b.error = HevcError::malformed;
+        if (p.tile_columns_minus1 >= columns || p.tile_rows_minus1 >= rows) b.error = HevcError::malformed;
         p.uniform_spacing = b.bit();
         u32 width{}, height{};
         if (!p.uniform_spacing) {
@@ -567,8 +510,7 @@ HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) 
                 p.row_height_minus1[i] = static_cast<u16>(b.ue(rows - 1));
                 height += p.row_height_minus1[i] + 1;
             }
-            if (width >= columns || height >= rows)
-                b.error = HevcError::malformed;
+            if (width >= columns || height >= rows) b.error = HevcError::malformed;
         }
         p.loop_filter_tiles = b.bit();
     }
@@ -582,56 +524,43 @@ HevcError hevc_parse_pps(ConstSlice<u8> nal, const HevcSps& s, HevcPps* output) 
         }
     }
     p.scaling_present = b.bit();
-    if (p.scaling_present)
-        scaling_parse(b, p.scaling);
+    if (p.scaling_present) scaling_parse(b, p.scaling);
     p.lists_modification = b.bit();
     p.log2_parallel_merge_minus2 = static_cast<u8>(b.ue(4));
     p.slice_header_extension = b.bit();
-    if (b.bit())
-        b.error = HevcError::unsupported;
-    if (b.error == HevcError::none)
-        b.trailing();
-    if (b.error == HevcError::none)
-        copy_value(output, p);
+    if (b.bit()) b.error = HevcError::unsupported;
+    if (b.error == HevcError::none) b.trailing();
+    if (b.error == HevcError::none) copy_value(output, p);
     return b.error;
 }
 HevcError hevc_select_parameters(ConstSlice<u8> config, u8 pps_id, HevcConfiguration* output) noexcept {
     if (!config.data || config.count < 23 || config.count > 65536 || pps_id > 63)
         return HevcError::invalid_input;
-    if (config[0] != 1 || (config[1] & 31u) != 1)
-        return HevcError::unsupported;
+    if (config[0] != 1 || (config[1] & 31u) != 1) return HevcError::unsupported;
     if ((config[13] & 0xf0u) != 0xf0u || (config[15] & 0xfcu) != 0xfcu || (config[16] & 0xfcu) != 0xfcu ||
         (config[17] & 0xf8u) != 0xf8u || (config[18] & 0xf8u) != 0xf8u)
         return HevcError::malformed;
-    if ((config[16] & 3u) != 1 || (config[17] & 7u) || (config[18] & 7u))
-        return HevcError::unsupported;
+    if ((config[16] & 3u) != 1 || (config[17] & 7u) || (config[18] & 7u)) return HevcError::unsupported;
     ConstSlice<u8> vps{}, sps{}, pps{};
     u8 wanted_sps = 255, wanted_vps = 255;
     u32 array_total{};
     for (u32 pass = 0; pass < 3; ++pass) {
         u32 offset = 23;
         for (u32 a = 0; a < config[22]; ++a) {
-            if (config.count - offset < 3)
-                return HevcError::truncated;
+            if (config.count - offset < 3) return HevcError::truncated;
             const u8 type = config[offset] & 63u;
-            if (config[offset] & 0x40u)
-                return HevcError::malformed;
+            if (config[offset] & 0x40u) return HevcError::malformed;
             const u32 count = (u32{config[offset + 1]} << 8) | config[offset + 2];
             offset += 3;
-            if (count > 64)
-                return HevcError::unsupported;
-            if (pass == 0 && (array_total += count) > 128)
-                return HevcError::unsupported;
+            if (count > 64) return HevcError::unsupported;
+            if (pass == 0 && (array_total += count) > 128) return HevcError::unsupported;
             for (u32 i = 0; i < count; ++i) {
-                if (config.count - offset < 2)
-                    return HevcError::truncated;
+                if (config.count - offset < 2) return HevcError::truncated;
                 const u32 bytes = (u32{config[offset]} << 8) | config[offset + 1];
                 offset += 2;
-                if (bytes < 3 || bytes > config.count - offset)
-                    return HevcError::truncated;
+                if (bytes < 3 || bytes > config.count - offset) return HevcError::truncated;
                 ConstSlice<u8> nal{config.data + offset, bytes};
-                if (((nal[0] >> 1) & 63u) != type)
-                    return HevcError::malformed;
+                if (((nal[0] >> 1) & 63u) != type) return HevcError::malformed;
                 // Another layer's parameter sets (HEVC with alpha) are not
                 // part of the base-layer chain.
                 if (hevc_nal_layer(nal)) {
@@ -641,8 +570,7 @@ HevcError hevc_select_parameters(ConstSlice<u8> config, u8 pps_id, HevcConfigura
                 if (pass == 0 && type == 34) {
                     auto b = hevc_payload(nal, 34);
                     const u32 id = b.ue(63), sid = b.ue(15);
-                    if (b.error != HevcError::none)
-                        return b.error;
+                    if (b.error != HevcError::none) return b.error;
                     if (id == pps_id) {
                         if (pps.data &&
                             (pps.count != nal.count || !bytes_equal(pps.data, nal.data, nal.count)))
@@ -658,11 +586,9 @@ HevcError hevc_select_parameters(ConstSlice<u8> config, u8 pps_id, HevcConfigura
                     b.bit();
                     profile_tier(b, layers);
                     const u32 id = b.ue(15);
-                    if (b.error != HevcError::none)
-                        return b.error;
+                    if (b.error != HevcError::none) return b.error;
                     if (id == wanted_sps) {
-                        if (sps.data)
-                            return HevcError::malformed;
+                        if (sps.data) return HevcError::malformed;
                         sps = nal;
                         wanted_vps = vid;
                     }
@@ -670,44 +596,34 @@ HevcError hevc_select_parameters(ConstSlice<u8> config, u8 pps_id, HevcConfigura
                 if (pass == 2 && type == 32) {
                     auto b = hevc_payload(nal, 32);
                     const u32 id = b.read(4);
-                    if (b.error != HevcError::none)
-                        return b.error;
+                    if (b.error != HevcError::none) return b.error;
                     if (id == wanted_vps) {
-                        if (vps.data)
-                            return HevcError::malformed;
+                        if (vps.data) return HevcError::malformed;
                         vps = nal;
                     }
                 }
                 offset += bytes;
             }
         }
-        if (offset != config.count)
-            return HevcError::malformed;
+        if (offset != config.count) return HevcError::malformed;
     }
-    if (!vps.data || !sps.data || !pps.data)
-        return HevcError::malformed;
+    if (!vps.data || !sps.data || !pps.data) return HevcError::malformed;
     HevcConfiguration c{};
     u8 vid{}, layers{};
     auto e = parse_vps(vps, &vid, &layers);
-    if (e != HevcError::none)
-        return e;
+    if (e != HevcError::none) return e;
     e = hevc_parse_sps(sps, &c.sps);
-    if (e != HevcError::none)
-        return e;
-    if (c.sps.vps_id != vid || c.sps.max_sub_layers > layers)
-        return HevcError::malformed;
+    if (e != HevcError::none) return e;
+    if (c.sps.vps_id != vid || c.sps.max_sub_layers > layers) return HevcError::malformed;
     e = hevc_parse_pps(pps, c.sps, &c.pps);
-    if (e != HevcError::none)
-        return e;
+    if (e != HevcError::none) return e;
     c.nal_length_bytes = static_cast<u8>((config[21] & 3u) + 1);
-    if (c.nal_length_bytes == 3)
-        return HevcError::unsupported;
+    if (c.nal_length_bytes == 3) return HevcError::unsupported;
     *output = c;
     return HevcError::none;
 }
 HevcError hevc_validate_parameter(ConstSlice<u8> nal, const HevcConfiguration& c) noexcept {
-    if (!nal.data || nal.count < 3)
-        return HevcError::invalid_input;
+    if (!nal.data || nal.count < 3) return HevcError::invalid_input;
     const u8 type = static_cast<u8>((nal[0] >> 1) & 63u);
     if (type == 32) {
         u8 id{}, layers{};

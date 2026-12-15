@@ -25,9 +25,7 @@ constexpr NalCodec kH264{1, 0, 0x1f, 24, 28, 1, 23, 0xe0, 1, 5, u64{0xf} << 6};
 // H.265: types 0-47; F and the layer id's high bit kept; slices 0-31; VPS, SPS, PPS, AUD (32-35) and prefix SEI (39).
 constexpr NalCodec kH265{2, 1, 0x3f, 48, 49, 0, 47, 0x81, 0, 31, u64{0xf} << 32 | u64{1} << 39};
 
-inline u32 type_of(const NalCodec& c, u8 byte) noexcept {
-    return (byte >> c.type_shift) & c.type_mask;
-}
+inline u32 type_of(const NalCodec& c, u8 byte) noexcept { return (byte >> c.type_shift) & c.type_mask; }
 bool plain_type(const NalCodec& c, u32 type) noexcept {
     return type >= c.first_plain && type <= c.last_plain;
 }
@@ -40,8 +38,7 @@ bool plain_nal(const NalCodec& c, const u8* header) noexcept {
     return valid_header(c, header) && plain_type(c, type_of(c, header[0]));
 }
 bool starts_nal(const NalCodec& c, u32 type, const u8* rest, u32 rest_bytes) noexcept {
-    if ((c.starts >> type) & 1)
-        return true;
+    if ((c.starts >> type) & 1) return true;
     // first_mb_in_slice ue(v) is zero exactly when its first bit is one; H.265's first_slice_segment_in_pic_flag.
     return type >= c.first_slice && type <= c.last_slice && rest_bytes && (rest[0] & 0x80);
 }
@@ -59,8 +56,7 @@ __declspec(noinline) RtpDepacketize append_aggregate(RtpVideoAssembly& assembly,
                                                      ConstSlice<u8> payload) noexcept {
     u32 offset = c.header_bytes, total = 0, units = 0;
     while (offset != payload.count) {
-        if (payload.count - offset < 2)
-            return reject(assembly, RtpDepacketize::damaged);
+        if (payload.count - offset < 2) return reject(assembly, RtpDepacketize::damaged);
         const u32 size = byte_load_be16(payload.data + offset);
         offset += 2;
         if (size < c.header_bytes || size > payload.count - offset || !plain_nal(c, payload.data + offset))
@@ -69,10 +65,8 @@ __declspec(noinline) RtpDepacketize append_aggregate(RtpVideoAssembly& assembly,
         offset += size;
         ++units;
     }
-    if (!units)
-        return reject(assembly, RtpDepacketize::damaged);
-    if (!fits(assembly, total))
-        return reject(assembly, RtpDepacketize::overflow);
+    if (!units) return reject(assembly, RtpDepacketize::damaged);
+    if (!fits(assembly, total)) return reject(assembly, RtpDepacketize::overflow);
     offset = c.header_bytes;
     while (offset != payload.count) {
         const u32 size = byte_load_be16(payload.data + offset);
@@ -93,16 +87,14 @@ __declspec(noinline) RtpDepacketize append_fragment(RtpVideoAssembly& assembly, 
     const u32 skip = c.header_bytes + 1, data = payload.count - skip;
     if (start) {
         drop_fragment(assembly); // A start before the previous end: that NAL is lost.
-        if (!fits(assembly, data + 4 + c.header_bytes))
-            return reject(assembly, RtpDepacketize::overflow);
+        if (!fits(assembly, data + 4 + c.header_bytes)) return reject(assembly, RtpDepacketize::overflow);
         assembly.fu_offset = assembly.bytes;
         assembly.fu_type = type;
         assembly.fu_active = true;
         start_code(assembly);
         put(assembly, header, c.header_bytes);
     } else {
-        if (!assembly.fu_active)
-            return reject(assembly, RtpDepacketize::damaged);
+        if (!assembly.fu_active) return reject(assembly, RtpDepacketize::damaged);
         if (assembly.fu_type != type) {
             drop_fragment(assembly);
             return reject(assembly, RtpDepacketize::damaged);
@@ -138,8 +130,7 @@ __forceinline RtpDepacketize push(const NalCodec& c, RtpVideoAssembly* assembly,
         return RtpDepacketize::appended;
     }
     // An H.265 aggregate carries at least two units (RFC 7798 4.4.2); one is accepted, its bytes being a NAL unit.
-    if (type == c.aggregation)
-        return append_aggregate(a, c, payload);
+    if (type == c.aggregation) return append_aggregate(a, c, payload);
     if (type != c.fragmentation)
         return reject(a, RtpDepacketize::damaged); // STAP-B, MTAP, FU-B, PACI and reserved types.
     if (payload.count < c.header_bytes + 2u) {
@@ -161,18 +152,14 @@ __forceinline RtpDepacketize push(const NalCodec& c, RtpVideoAssembly* assembly,
 
 __declspec(noinline) bool starts_access_unit(const NalCodec& c, ConstSlice<u8> payload) noexcept {
     const u32 header = c.header_bytes;
-    if (!payload.data || payload.count < header || !valid_header(c, payload.data))
-        return false;
+    if (!payload.data || payload.count < header || !valid_header(c, payload.data)) return false;
     const u8 type = static_cast<u8>(type_of(c, payload[0]));
-    if (plain_type(c, type))
-        return starts_nal(c, type, payload.data + header, payload.count - header);
+    if (plain_type(c, type)) return starts_nal(c, type, payload.data + header, payload.count - header);
     if (type == c.aggregation) {
-        if (payload.count < 2 * header + 2)
-            return false;
+        if (payload.count < 2 * header + 2) return false;
         const u32 size = byte_load_be16(payload.data + header);
         const u8* unit = payload.data + header + 2;
-        if (size < header || size > payload.count - header - 2 || !plain_nal(c, unit))
-            return false;
+        if (size < header || size > payload.count - header - 2 || !plain_nal(c, unit)) return false;
         return starts_nal(c, type_of(c, unit[0]), unit + header, size - header);
     }
     if (type == c.fragmentation && payload.count > header && (payload[header] & 0x80) && !(payload[header] & 0x40))

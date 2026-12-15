@@ -68,12 +68,10 @@ constexpr StreamQuality stream_preset_quality(StreamPreset preset, StreamQuality
     using namespace stream_quality_detail;
     if (preset == StreamPreset::video)
         for (const StreamQuality& rung : kVideoLadder)
-            if (stream_quality_allowed(preset, rung, premium_type, guild_premium_tier))
-                return rung;
+            if (stream_quality_allowed(preset, rung, premium_type, guild_premium_tier)) return rung;
     if (preset == StreamPreset::text)
         for (const StreamQuality& rung : kTextLadder)
-            if (stream_quality_allowed(preset, rung, premium_type, guild_premium_tier))
-                return rung;
+            if (stream_quality_allowed(preset, rung, premium_type, guild_premium_tier)) return rung;
     if (preset == StreamPreset::custom && stream_quality_allowed(preset, custom, premium_type, guild_premium_tier))
         return custom;
     return kStreamDefaultQuality;
@@ -88,8 +86,7 @@ struct StreamExtent {
 // even; resolution 0 keeps the source's size (made even). Sources past 4096 x 2304 pixels, the largest picture a
 // stream's decoders take, fit into that. {0, 0} for an empty source.
 constexpr StreamExtent stream_encode_extent(u16 resolution, u32 source_width, u32 source_height) noexcept {
-    if (!source_width || !source_height)
-        return {0, 0};
+    if (!source_width || !source_height) return {0, 0};
     u64 box_width = 4096, box_height = 2304;
     if (resolution) {
         box_height = resolution;
@@ -97,7 +94,6 @@ constexpr StreamExtent stream_encode_extent(u16 resolution, u32 source_width, u3
     }
     u64 width = source_width, height = source_height;
     if (width > box_width || height > box_height) {
-        // Scale by the tighter of the two ratios, compared without division.
         if (width * box_height >= height * box_width) {
             height = (height * box_width + width / 2) / width;
             width = box_width;

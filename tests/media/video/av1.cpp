@@ -4,16 +4,11 @@
 #include "maicord/media/video/av1.hpp"
 #include "maicord/core/memory.hpp"
 #include "decode/av1_dxva_parameters.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
 #include "../../data/av1_stream_vectors.hpp"
-
-u32 failures = 0;
-void check(bool ok, const char* what) noexcept {
-    test_check(&failures, ok, what);
-}
 
 u8 unit_storage[kAv1FixtureFrames][2048];
 u32 unit_bytes[kAv1FixtureFrames];
@@ -34,14 +29,12 @@ bool walk_unit(Walk* w, ConstSlice<u8> unit) noexcept {
     bool open = false;
     while (offset < unit.count) {
         Av1Obu obu{};
-        if (av1_next_obu(unit, &offset, &obu) != Av1Status::ok)
-            return false;
+        if (av1_next_obu(unit, &offset, &obu) != Av1Status::ok) return false;
         if (obu.payload.data < unit.data || obu.payload.count > unit.count ||
             obu.payload.data + obu.payload.count > unit.data + unit.count)
             return false;
         if (obu.type == kAv1ObuSequenceHeader) {
-            if (av1_parse_sequence_header(obu.payload, &w->sequence) != Av1Status::ok)
-                return false;
+            if (av1_parse_sequence_header(obu.payload, &w->sequence) != Av1Status::ok) return false;
             w->have_sequence = true;
             continue;
         }
@@ -51,8 +44,7 @@ bool walk_unit(Walk* w, ConstSlice<u8> unit) noexcept {
                 av1_parse_frame_header(w->sequence, w->references, obu.payload, obu.temporal_id,
                                        obu.spatial_id, &w->header) != Av1Status::ok)
                 return false;
-            if (w->header.header_bytes > obu.payload.count)
-                return false;
+            if (w->header.header_bytes > obu.payload.count) return false;
             if (w->header.show_existing_frame) {
                 av1_update_references(w->references, w->header);
                 ++w->existing;
@@ -61,8 +53,7 @@ bool walk_unit(Walk* w, ConstSlice<u8> unit) noexcept {
             }
             open = true;
             tile_count = 0;
-            if (obu.type == kAv1ObuFrameHeader)
-                continue;
+            if (obu.type == kAv1ObuFrameHeader) continue;
             group = {obu.payload.data + w->header.header_bytes, obu.payload.count - w->header.header_bytes};
         } else if (obu.type != kAv1ObuTileGroup) {
             continue;
@@ -135,13 +126,11 @@ void fixture_tests() noexcept {
           "AV1 tile group: more tiles than the caller holds is unsupported");
 
     u8 slots[kAv1RefFrames];
-    for (auto& slot : slots)
-        slot = 255;
+    for (auto& slot : slots) slot = 255;
     DXVA_PicParams_AV1 parameters;
     av1_dxva_picture_parameters(sequence, header, slots, references, 3, &parameters);
     bool refs_empty = true;
-    for (const auto& entry : parameters.frame_refs)
-        refs_empty = refs_empty && entry.Index == 0xff;
+    for (const auto& entry : parameters.frame_refs) refs_empty = refs_empty && entry.Index == 0xff;
     check(parameters.width == kAv1FixtureWidth && parameters.height == kAv1FixtureHeight &&
               parameters.CurrPicTextureIndex == 3 && parameters.tiles.cols == 2 &&
               parameters.tiles.widths[1] == 2 && parameters.superres_denom == 8 &&
@@ -160,8 +149,7 @@ void fixture_tests() noexcept {
         parsed = walk_unit(&walk, {unit_storage[i], unit_bytes[i]});
         if (i == 1 && parsed) {
             // The shown inter frame: every reference names a decoded slot.
-            for (u32 r = 0; r < kAv1RefsPerFrame; ++r)
-                slots[r] = static_cast<u8>(r);
+            for (u32 r = 0; r < kAv1RefsPerFrame; ++r) slots[r] = static_cast<u8>(r);
             slots[7] = 7;
             av1_dxva_picture_parameters(walk.sequence, walk.header, slots, walk.references, 2, &parameters);
             bool refs = true;
@@ -189,7 +177,6 @@ void unit_tests() noexcept {
     check(av1_warp_valid(identity) && !av1_warp_valid(sheared) && !av1_warp_valid(degenerate) &&
               av1_warp_valid(rotation),
           "AV1 warp validity follows setup_shear");
-    // OBU framing errors.
     const u8 forbidden[]{0x80, 0x00}, short_size[]{0x0a, 0x05, 0x00}, endless_leb[]{0x0a, 0x80, 0x80},
         extension_only[]{0x0c};
     u32 offset = 0;
@@ -228,8 +215,7 @@ void fuzz_tests() noexcept {
         for (u32 length = 0; length <= unit_bytes[unit]; ++length) {
             walk = {};
             // The key unit primes the sequence and references for later units.
-            if (unit && !walk_unit(&walk, {unit_storage[0], unit_bytes[0]}))
-                continue;
+            if (unit && !walk_unit(&walk, {unit_storage[0], unit_bytes[0]})) continue;
             for (u32 previous = 1; previous < unit; ++previous)
                 walk_unit(&walk, {unit_storage[previous], unit_bytes[previous]});
             walk_unit(&walk, {unit_storage[unit], length}) ? ++survived : ++rejected;
@@ -248,8 +234,7 @@ void fuzz_tests() noexcept {
             mutated[state % span] ^= static_cast<u8>(1u << (state >> 29));
         }
         walk = {};
-        if (unit)
-            walk_unit(&walk, {unit_storage[0], unit_bytes[0]});
+        if (unit) walk_unit(&walk, {unit_storage[0], unit_bytes[0]});
         walk_unit(&walk, {mutated, unit_bytes[unit]}) ? ++survived : ++rejected;
     }
     check(survived && rejected, "AV1 fuzzing: truncated and mutated units parse or fail cleanly");
@@ -261,5 +246,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_av1_tests_entry() noexcept {
     maicord::fixture_tests();
     maicord::unit_tests();
     maicord::fuzz_tests();
-    maicord::test_exit(maicord::failures, "av1");
+    maicord::test_exit(maicord::g_failures, "av1");
 }

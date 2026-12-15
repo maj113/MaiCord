@@ -24,8 +24,7 @@ bool read_leb128(ConstSlice<u8> data, u32* offset, u32* value) noexcept {
         const u8 byte = data[(*offset)++];
         result |= u64{byte & 0x7fu} << (7 * i);
         if (!(byte & 0x80)) {
-            if (result > ~u32{0})
-                return false;
+            if (result > ~u32{0}) return false;
             *value = static_cast<u32>(result);
             return true;
         }
@@ -36,24 +35,20 @@ bool read_leb128(ConstSlice<u8> data, u32* offset, u32* value) noexcept {
 // Gives the open OBU a minimal obu_size unless it already carries one, which
 // must then match its payload. An empty or truncated OBU damages the unit.
 bool close_obu(RtpVideoAssembly& a) noexcept {
-    if (a.fu_type != kOpen)
-        return true;
+    if (a.fu_type != kOpen) return true;
     a.fu_type = 0;
     u8* obu = a.output.data + a.fu_offset;
     const u32 total = a.bytes - a.fu_offset;
-    if (!total)
-        return false;
+    if (!total) return false;
     const u32 header = 1u + ((obu[0] & kExtensionBit) ? 1u : 0u);
-    if (total < header)
-        return false;
+    if (total < header) return false;
     u32 payload = total - header;
     if (obu[0] & kSizeBit) {
         u32 at = a.fu_offset + header, size = 0;
         return read_leb128({a.output.data, a.bytes}, &at, &size) && size == a.bytes - at;
     }
     const u32 extra = leb128_bytes(payload);
-    if (!fits(a, extra))
-        return false;
+    if (!fits(a, extra)) return false;
     copy_bytes(obu + header + extra, obu + header, payload); // memmove.
     leb128_write(obu + header, payload);
     obu[0] |= kSizeBit;
@@ -62,8 +57,7 @@ bool close_obu(RtpVideoAssembly& a) noexcept {
 }
 
 void append(RtpVideoAssembly& a, const u8* data, u32 bytes) noexcept {
-    if (!bytes)
-        return;
+    if (!bytes) return;
     if (a.bytes == a.fu_offset)
         complete(a, (data[0] >> 3) & 15); // The OBU header byte.
     put(a, data, bytes);
@@ -74,8 +68,7 @@ inline u32 elements(ConstSlice<u8> payload, Element* list, u32 capacity) noexcep
     const u32 declared = (payload[0] >> 4) & 3;
     u32 offset = 1, count = 0;
     while (offset < payload.count) {
-        if (count == capacity)
-            return ~u32{0};
+        if (count == capacity) return ~u32{0};
         u32 size = payload.count - offset;
         if (count + 1 != declared &&
             (!read_leb128(payload, &offset, &size) || size > payload.count - offset))
@@ -111,17 +104,14 @@ RtpDepacketize rtp_av1_push(RtpVideoAssembly* assembly, ConstSlice<u8> payload) 
         drop_fragment(a);
         return reject(a, RtpDepacketize::overflow);
     }
-    if (aggregation & kN)
-        a.nal_types |= kRtpAv1NewSequence;
+    if (aggregation & kN) a.nal_types |= kRtpAv1NewSequence;
     for (u32 i = 0; i < count || (!count && !continues); ++i) {
         if (i || !continues) {
-            if (!close_obu(a))
-                return reject(a, RtpDepacketize::damaged);
+            if (!close_obu(a)) return reject(a, RtpDepacketize::damaged);
             a.fu_offset = a.bytes;
             a.fu_type = kOpen;
         }
-        if (!count)
-            break;
+        if (!count) break;
         const u8* data = payload.data + list[i].offset;
         if (a.bytes == a.fu_offset && list[i].size && (data[0] & 0x80))
             return reject(a, RtpDepacketize::damaged); // obu_forbidden_bit.
@@ -132,16 +122,13 @@ RtpDepacketize rtp_av1_push(RtpVideoAssembly* assembly, ConstSlice<u8> payload) 
 }
 
 bool rtp_av1_starts_temporal_unit(ConstSlice<u8> payload) noexcept {
-    if (!payload.data || payload.count < 2 || (payload[0] & kZ))
-        return false;
-    if (payload[0] & kN)
-        return true;
+    if (!payload.data || payload.count < 2 || (payload[0] & kZ)) return false;
+    if (payload[0] & kN) return true;
     u32 offset = 1, size = payload.count - 1;
     if (((payload[0] >> 4) & 3) != 1 &&
         (!read_leb128(payload, &offset, &size) || size > payload.count - offset))
         return false;
-    if (!size)
-        return false;
+    if (!size) return false;
     const u8 type = (payload[offset] >> 3) & 15;
     return type == kAv1ObuSequenceHeader || type == kAv1ObuTemporalDelimiter ||
            type == kAv1ObuFrameHeader || type == kAv1ObuFrame;

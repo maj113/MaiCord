@@ -14,11 +14,7 @@ namespace maicord {
 // Input: Annex B with start codes of any length (H.264/H.265), AV1 OBUs with
 // obu_size (the last may lack it and runs to the end). Payloads are cut to at
 // most max_payload bytes, fragments of one unit evened out as WebRTC does.
-enum class RtpVideoPacketCodec : u8 {
-    h264,
-    h265,
-    av1
-};
+enum class RtpVideoPacketCodec : u8 { h264, h265, av1 };
 // RTP header (12), one-byte extensions (up to 16) and transport AEAD (20) stay under a 1200-byte datagram.
 inline constexpr u32 kRtpVideoMaximumPayload = 1100;
 struct RtpVideoPacketizer {

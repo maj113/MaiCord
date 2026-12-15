@@ -56,11 +56,7 @@ struct HevcStreamScanner {
     H264Nal pending;
     bool has_pending;
 };
-enum class HevcScanStatus : u8 {
-    end,
-    picture,
-    damaged
-};
+enum class HevcScanStatus : u8 { end, picture, damaged };
 inline HevcStreamScanner hevc_stream_scanner(ConstSlice<u8> annexb) noexcept {
     return {{annexb, 0}, {}, false};
 }

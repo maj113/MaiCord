@@ -5,18 +5,15 @@ namespace maicord {
 // hevc_reference_plan keeps at most 15 references, each on a surface below 32.
 u32 hevc_reference_surfaces(const HevcReferenceState& s) noexcept {
     u32 mask{};
-    for (u32 i = 0; i < s.count; ++i)
-        mask |= 1u << s.pictures[i].surface;
+    for (u32 i = 0; i < s.count; ++i) mask |= 1u << s.pictures[i].surface;
     return mask;
 }
 HevcError hevc_reference_plan(const HevcReferenceState& s, const HevcSps& a, const HevcPictureHeader& p,
                               u8 surface, HevcReferencePlan* output) noexcept {
     // The SPS parse bounds poc_bits to 4-16 and the DPB to 1-15 pictures, the slice parse the header's reference
     // counts to 15, and a plan leaves at most 15 references.
-    if (surface >= 32)
-        return HevcError::invalid_input;
-    if (!s.ready && !p.irap)
-        return HevcError::unsupported;
+    if (surface >= 32) return HevcError::invalid_input;
+    if (!s.ready && !p.irap) return HevcError::unsupported;
     for (u32 i = 0; i < s.count; ++i) {
         if (s.pictures[i].surface >= 32 || (!p.idr && s.pictures[i].surface == surface))
             return HevcError::invalid_input;
@@ -25,15 +22,12 @@ HevcError hevc_reference_plan(const HevcReferenceState& s, const HevcSps& a, con
                 return HevcError::invalid_input;
     }
     const i64 modulus = i64{1} << a.poc_bits;
-    if (p.poc_lsb >= modulus)
-        return HevcError::malformed;
+    if (p.poc_lsb >= modulus) return HevcError::malformed;
     const bool reset = p.idr || (p.nal_type >= 16 && p.nal_type <= 18);
     i64 msb = reset || !s.ready ? 0 : s.previous_msb;
     if (!reset && s.ready) {
-        if (p.poc_lsb < s.previous_lsb && s.previous_lsb - p.poc_lsb >= modulus / 2)
-            msb += modulus;
-        else if (p.poc_lsb > s.previous_lsb && p.poc_lsb - s.previous_lsb > modulus / 2)
-            msb -= modulus;
+        if (p.poc_lsb < s.previous_lsb && s.previous_lsb - p.poc_lsb >= modulus / 2) msb += modulus;
+        else if (p.poc_lsb > s.previous_lsb && p.poc_lsb - s.previous_lsb > modulus / 2) msb -= modulus;
     }
     const i64 poc = p.idr ? 0 : msb + p.poc_lsb;
     if (poc < (-2147483647ll - 1) || poc > 2147483647ll || msb < (-2147483647ll - 1) || msb > 2147483647ll)
@@ -50,18 +44,15 @@ HevcError hevc_reference_plan(const HevcReferenceState& s, const HevcSps& a, con
             const bool matches =
                 lsb_only ? ((current % modulus + modulus) % modulus == wanted) : current == wanted;
             if (matches) {
-                if (found >= 0)
-                    return false;
+                if (found >= 0) return false;
                 found = static_cast<i32>(i);
             }
         }
         if (found < 0)
             return !used; // Unused unavailable preroll may be omitted.
         const u32 index = static_cast<u32>(found);
-        if (retained & (1u << index))
-            return false;
-        if (plan.after.count >= 15)
-            return false;
+        if (retained & (1u << index)) return false;
+        if (plan.after.count >= 15) return false;
         retained |= 1u << index;
         auto entry = s.pictures[index];
         entry.long_term = long_term;
@@ -71,8 +62,7 @@ HevcError hevc_reference_plan(const HevcReferenceState& s, const HevcSps& a, con
                         : group == 1 ? &plan.following_count
                                      : &plan.long_count;
             u8* array = group == 0 ? plan.before : group == 1 ? plan.following : plan.long_term;
-            if (*count >= 8)
-                return false;
+            if (*count >= 8) return false;
             array[(*count)++] = static_cast<u8>(index);
         }
         return true;
@@ -88,18 +78,15 @@ HevcError hevc_reference_plan(const HevcReferenceState& s, const HevcSps& a, con
         }
         for (u32 i = 0; i < p.long_term_count; ++i) {
             const auto& r = p.long_term[i];
-            if (r.poc_lsb >= modulus)
-                return HevcError::malformed;
+            if (r.poc_lsb >= modulus) return HevcError::malformed;
             const i64 wanted = r.delta_msb_present
                                    ? poc - i64{r.delta_msb_cycles} * modulus - p.poc_lsb + r.poc_lsb
                                    : r.poc_lsb;
-            if (!admit(wanted, !r.delta_msb_present, r.used, true, 2))
-                return HevcError::malformed;
+            if (!admit(wanted, !r.delta_msb_present, r.used, true, 2)) return HevcError::malformed;
         }
     }
     if (p.reference) {
-        if (plan.after.count >= a.max_buffering)
-            return HevcError::unsupported;
+        if (plan.after.count >= a.max_buffering) return HevcError::unsupported;
         plan.after.pictures[plan.after.count++] = {plan.poc, surface, false};
     }
     // HEVC prevTid0Pic excludes RADL/RASL and sub-layer non-reference pictures.

@@ -38,8 +38,7 @@ bool pps_matches(const H264StreamPps& slot, u8 id) noexcept { return slot.id == 
 // h264_reference_plan keeps at most 16 references, each on a surface below 32.
 inline u32 reference_mask(const H264ReferenceState& references) noexcept {
     u32 mask = 0;
-    for (u32 i = 0; i < references.count; ++i)
-        mask |= 1u << references.pictures[i].surface;
+    for (u32 i = 0; i < references.count; ++i) mask |= 1u << references.pictures[i].surface;
     return mask;
 }
 
@@ -69,12 +68,10 @@ MAICORD_HASWELL u32 h264_annexb_zeros(const u8* data, u32 from, u32 count) noexc
         const __m256i found = _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_or_si256(load(0), load(1)), zero),
                                                _mm256_cmpeq_epi8(_mm256_min_epu8(third, one), third));
         const u32 mask = static_cast<u32>(_mm256_movemask_epi8(found));
-        if (mask)
-            return j + static_cast<u32>(__builtin_ctz(mask));
+        if (mask) return j + static_cast<u32>(__builtin_ctz(mask));
     }
     for (; j + 2 < count; ++j)
-        if (!data[j] && !data[j + 1] && data[j + 2] <= 1)
-            return j;
+        if (!data[j] && !data[j + 1] && data[j + 2] <= 1) return j;
     return count;
 }
 
@@ -332,8 +329,7 @@ H264StreamAction h264_stream_prepare(H264StreamState* state, const H264StreamPic
                             sps.coded_height != state->sps.coded_height ||
                             next.surfaces_needed > state->surfaces;
     } else {
-        if (state->waiting || !state->active)
-            return H264StreamAction::request_keyframe;
+        if (state->waiting || !state->active) return H264StreamAction::request_keyframe;
         if (!h264_sps_decode_compatible(state->sps, sps)) {
             h264_stream_reset(state);
             return H264StreamAction::request_keyframe;
@@ -358,16 +354,14 @@ H264StreamAction h264_stream_prepare(H264StreamState* state, const H264StreamPic
     if (next.reinitialize) {
         const H264OutputQueue drained{}; // Drained before new surfaces replace theirs.
         surface = h264_free_surface(drained, busy, capacity);
-    } else
-        surface = h264_free_surface(state->output, busy, capacity);
+    } else surface = h264_free_surface(state->output, busy, capacity);
     if (surface == 255) {
         h264_stream_reset(state);
         return H264StreamAction::request_keyframe;
     }
     const H264Error error = h264_reference_plan(state->references, sps, first, surface, &next.plan);
     if (error != H264Error::none) {
-        if (first.idr)
-            ++state->damaged;
+        if (first.idr) ++state->damaged;
         h264_stream_reset(state);
         return H264StreamAction::request_keyframe;
     }

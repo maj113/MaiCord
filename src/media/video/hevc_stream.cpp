@@ -11,36 +11,29 @@ namespace {
 
 constexpr u8 kEos = 36, kEob = 37, kPrefixSei = 39;
 
-inline u8 nal_type(ConstSlice<u8> nal) noexcept {
-    return static_cast<u8>((nal[0] >> 1) & 63u);
-}
+inline u8 nal_type(ConstSlice<u8> nal) noexcept { return static_cast<u8>((nal[0] >> 1) & 63u); }
 
 template <class Slot, u32 Count> Slot* select_slot(Slot (&slots)[Count], u8 id) noexcept {
     Slot* free_slot = nullptr;
     Slot* oldest = &slots[0];
     for (auto& slot : slots) {
-        if (slot.valid && slot.id == id)
-            return &slot;
-        if (!slot.valid && !free_slot)
-            free_slot = &slot;
-        if (slot.stored < oldest->stored)
-            oldest = &slot;
+        if (slot.valid && slot.id == id) return &slot;
+        if (!slot.valid && !free_slot) free_slot = &slot;
+        if (slot.stored < oldest->stored) oldest = &slot;
     }
     return free_slot ? free_slot : oldest;
 }
 
 template <class Slot, u32 Count> void invalidate(Slot (&slots)[Count], u8 id) noexcept {
     for (auto& slot : slots)
-        if (slot.valid && slot.id == id)
-            slot.valid = false;
+        if (slot.valid && slot.id == id) slot.valid = false;
 }
 
 // first_slice_segment_in_pic_flag and slice_pic_parameter_set_id.
 bool slice_start(ConstSlice<u8> nal, u8 type, bool* first, u8* pps_id) noexcept {
     auto b = hevc_payload(nal, type);
     *first = b.bit();
-    if (type >= 16 && type <= 23)
-        b.bit();
+    if (type >= 16 && type <= 23) b.bit();
     *pps_id = static_cast<u8>(b.ue(63));
     return b.error == HevcError::none;
 }
@@ -52,14 +45,12 @@ inline bool stream_supported(const HevcSps& sps) noexcept {
 
 // SPS (33) or PPS (34) NAL. A failing set invalidates a stored set of the same id.
 inline HevcError hevc_parameter_sets_store(HevcParameterSets* sets, ConstSlice<u8> nal) noexcept {
-    if (nal.count < 3)
-        return HevcError::invalid_input;
+    if (nal.count < 3) return HevcError::invalid_input;
     const u8 type = nal_type(nal);
     if (type == 33) {
         u8 id = 0;
         HevcError error = hevc_sps_id(nal, &id);
-        if (error != HevcError::none)
-            return sets->last_sps_error = error;
+        if (error != HevcError::none) return sets->last_sps_error = error;
         // Validated now so an unsupported stream (Main10, 4:4:4) is known at
         // once. The parse goes straight into the active chain, which it replaces:
         // a picture that activates this SPS then parses only its PPS.
@@ -80,12 +71,10 @@ inline HevcError hevc_parameter_sets_store(HevcParameterSets* sets, ConstSlice<u
         sets->last_sps_error = HevcError::none;
         return HevcError::none;
     }
-    if (type != 34)
-        return HevcError::invalid_input;
+    if (type != 34) return HevcError::invalid_input;
     auto b = hevc_payload(nal, 34);
     const u32 id = b.ue(63), sps_id = b.ue(15);
-    if (b.error != HevcError::none)
-        return b.error;
+    if (b.error != HevcError::none) return b.error;
     if (nal.count > kHevcStreamMaximumPpsBytes) {
         invalidate(sets->pps, static_cast<u8>(id));
         return HevcError::unsupported;
@@ -105,32 +94,26 @@ inline HevcError hevc_parameter_sets_store(HevcParameterSets* sets, ConstSlice<u
 HevcError hevc_parameter_sets_resolve(HevcParameterSets* sets, u8 pps_id) noexcept {
     const HevcStreamPps* picture = nullptr;
     for (const auto& slot : sets->pps)
-        if (slot.valid && slot.id == pps_id)
-            picture = &slot;
-    if (!picture)
-        return HevcError::malformed;
+        if (slot.valid && slot.id == pps_id) picture = &slot;
+    if (!picture) return HevcError::malformed;
     const HevcStreamSps* sequence = nullptr;
     for (const auto& slot : sets->sps)
-        if (slot.valid && slot.id == picture->sps_id)
-            sequence = &slot;
+        if (slot.valid && slot.id == picture->sps_id) sequence = &slot;
     if (!sequence)
         return sets->last_sps_error == HevcError::unsupported ? HevcError::unsupported
                                                               : HevcError::malformed;
-    if (sets->active_sps == sequence->stored && sets->active_pps == picture->stored)
-        return HevcError::none;
+    if (sets->active_sps == sequence->stored && sets->active_pps == picture->stored) return HevcError::none;
     HevcError error = HevcError::none;
     auto& active = sets->active;
     sets->active_pps = 0;
     if (sets->active_sps != sequence->stored) {
         sets->active_sps = 0;
         error = hevc_parse_sps({sequence->raw, sequence->bytes}, &active.sps);
-        if (error == HevcError::none)
-            sets->active_sps = sequence->stored;
+        if (error == HevcError::none) sets->active_sps = sequence->stored;
     }
     if (error == HevcError::none)
         error = hevc_parse_pps({picture->raw, picture->bytes}, active.sps, &active.pps);
-    if (error != HevcError::none)
-        return error;
+    if (error != HevcError::none) return error;
     sets->active_pps = picture->stored;
     return HevcError::none;
 }
@@ -145,8 +128,7 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
     const u8* base = scanner->cursor.bytes.data;
     bool vcl = false, damaged = false;
     const auto damage = [&](HevcError error) noexcept {
-        if (!damaged)
-            picture->error = error == HevcError::none ? HevcError::malformed : error;
+        if (!damaged) picture->error = error == HevcError::none ? HevcError::malformed : error;
         damaged = true;
         vcl = true;
     };
@@ -158,10 +140,8 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
         if (scanner->has_pending) {
             nal = scanner->pending;
             scanner->has_pending = false;
-        } else
-            nal = h264_annexb_next(&scanner->cursor);
-        if (nal.error == H264Error::end)
-            break;
+        } else nal = h264_annexb_next(&scanner->cursor);
+        if (nal.error == H264Error::end) break;
         if (nal.error != H264Error::none || nal.bytes.count < 2 || !(nal.bytes[1] & 7u)) {
             damage(HevcError::malformed); // Corrupt NAL of unknown role.
             continue;
@@ -178,8 +158,7 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
                 scanner->has_pending = true;
                 return result();
             }
-            if (damaged)
-                continue;
+            if (damaged) continue;
             if (!started) {
                 damage(HevcError::malformed);
                 continue;
@@ -194,8 +173,7 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
                 continue;
             }
             HevcError error = HevcError::none;
-            if (leading)
-                error = hevc_parameter_sets_resolve(sets, pps_id);
+            if (leading) error = hevc_parameter_sets_resolve(sets, pps_id);
             else if (pps_id != picture->header.pps_id)
                 error = HevcError::malformed; // One PPS per picture.
             HevcSlice slice;
@@ -217,8 +195,7 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
                 damage(error);
                 continue;
             }
-            if (leading)
-                picture->header = slice.header;
+            if (leading) picture->header = slice.header;
             vcl = true;
             picture->last_address = slice.address;
             picture->intra &= slice.header.slice_type == 2;
@@ -228,23 +205,20 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
             continue;
         }
         if (type == kEos || type == kEob) {
-            if (vcl)
-                return result();
+            if (vcl) return result();
             continue;
         }
         // VPS/SPS/PPS, AUD, prefix SEI and types 41-44 and 48-55 start the next
         // access unit; suffix SEI, filler data and the rest are skipped.
         const bool starts_unit = (type >= 32 && type <= 35) || type == kPrefixSei ||
                                  (type >= 41 && type <= 44) || (type >= 48 && type <= 55);
-        if (!starts_unit)
-            continue;
+        if (!starts_unit) continue;
         if (vcl) {
             scanner->pending = nal;
             scanner->has_pending = true;
             return result();
         }
-        if (type == 33 || type == 34)
-            hevc_parameter_sets_store(sets, nal.bytes);
+        if (type == 33 || type == 34) hevc_parameter_sets_store(sets, nal.bytes);
     }
     return vcl ? result() : HevcScanStatus::end;
 }
@@ -278,11 +252,9 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
         // IDR and BLA always restart; a CRA restarts when decoding begins there.
         next.restart = header.idr || type <= 18 || state->waiting || !state->active || next.reinitialize;
     } else {
-        if (state->waiting || !state->active)
-            return HevcStreamAction::request_keyframe;
+        if (state->waiting || !state->active) return HevcStreamAction::request_keyframe;
         if (type == 8 || type == 9) {
-            if (state->skip_rasl)
-                return HevcStreamAction::skip;
+            if (state->skip_rasl) return HevcStreamAction::skip;
         } else if (type <= 5)
             state->skip_rasl = false; // Trailing pictures follow every leading one.
         if (sps.coded_width != state->coded_width || sps.coded_height != state->coded_height ||
@@ -304,8 +276,7 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
     if (discard || next.reinitialize) {
         const H264OutputQueue emptied{};
         surface = h264_free_surface(emptied, busy, capacity);
-    } else
-        surface = h264_free_surface(state->output, busy, capacity);
+    } else surface = h264_free_surface(state->output, busy, capacity);
     if (surface == 255) {
         hevc_stream_reset(state);
         return HevcStreamAction::request_keyframe;
@@ -313,18 +284,15 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
     const HevcError error = hevc_reference_plan(references, sps, header, surface, &next.plan);
     if (error != HevcError::none) {
         // Missing references: freezing beats showing corrupt motion until the next IRAP.
-        if (header.irap)
-            ++state->damaged;
-        else
-            ++state->gaps;
+        if (header.irap) ++state->damaged;
+        else ++state->gaps;
         hevc_stream_reset(state);
         return HevcStreamAction::request_keyframe;
     }
     if (next.restart && state->output.count) {
         if (discard) {
             reset_value(&state->output);
-        } else
-            state->drain = true;
+        } else state->drain = true;
     }
     next.surface = surface;
     return HevcStreamAction::decode;
@@ -346,13 +314,11 @@ void hevc_stream_commit(HevcStreamState* state, const HevcStreamPicture& picture
         state->active = true;
         state->waiting = false;
         state->unsupported = false;
-        if (decode.restart)
-            state->skip_rasl = !header.idr;
+        if (decode.restart) state->skip_rasl = !header.idr;
     }
     state->references = decode.plan.after;
     ++state->decoded;
-    if (!header.output)
-        return;
+    if (!header.output) return;
     if (!h264_output_push(&state->output, {0, decode.plan.poc, decode.surface, 0})) {
         hevc_stream_reset(state);
         return;

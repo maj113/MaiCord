@@ -8,8 +8,8 @@ using namespace hevc_fixture;
 
 u8 g_bits[64 * 1024];
 u8 g_stream[128 * 1024];
-HevcStreamState g_state;
-HevcStreamPicture g_picture;
+HevcStreamState g_state{};
+HevcStreamPicture g_picture{};
 
 struct Writer {
     Bits bits{g_bits, sizeof(g_bits), 0, true};
@@ -18,9 +18,7 @@ struct Writer {
         out.count = 0;
         out.ok = true;
     }
-    ConstSlice<u8> view() const noexcept {
-        return {out.data, out.count};
-    }
+    ConstSlice<u8> view() const noexcept { return {out.data, out.count}; }
 };
 
 constexpr Sps kSmall{0, 64, 48, 0, 4, 8, 2};
@@ -36,8 +34,7 @@ Scanned scan_all(ConstSlice<u8> bytes) noexcept {
     auto scanner = hevc_stream_scanner(bytes);
     for (;;) {
         const auto status = hevc_stream_scan(&g_state.sets, &scanner, &g_picture);
-        if (status == HevcScanStatus::end)
-            return result;
+        if (status == HevcScanStatus::end) return result;
         ++result.pictures;
         if (status == HevcScanStatus::damaged) {
             ++result.damaged;
@@ -59,18 +56,15 @@ Decoded decode(ConstSlice<u8> bytes, u32 rtp) noexcept {
     H264StreamOutput output{};
     for (;;) {
         const auto status = hevc_stream_scan(&g_state.sets, &scanner, &g_picture);
-        if (status == HevcScanStatus::end)
-            break;
+        if (status == HevcScanStatus::end) break;
         if (status == HevcScanStatus::damaged) {
             result.action = HevcStreamAction::request_keyframe;
             continue;
         }
         HevcStreamDecode plan{};
         result.action = hevc_stream_prepare(&g_state, g_picture, &plan);
-        if (result.action != HevcStreamAction::decode)
-            continue;
-        while (hevc_stream_pop(&g_state, &output))
-            ++result.presented;
+        if (result.action != HevcStreamAction::decode) continue;
+        while (hevc_stream_pop(&g_state, &output)) ++result.presented;
         if (plan.reinitialize) {
             hevc_stream_set_surfaces(&g_state, plan.surfaces_needed);
             ++result.reinitialized;
@@ -78,8 +72,7 @@ Decoded decode(ConstSlice<u8> bytes, u32 rtp) noexcept {
         hevc_stream_commit(&g_state, g_picture, plan, rtp);
         result.surface = plan.surface;
         ++result.decoded;
-        while (hevc_stream_pop(&g_state, &output))
-            ++result.presented;
+        while (hevc_stream_pop(&g_state, &output)) ++result.presented;
     }
     return result;
 }
@@ -90,8 +83,7 @@ int parameter_tests() noexcept {
     hevc_stream_reset(&g_state);
     write_hevc_sps(&w.out, &w.bits, kSmall);
     write_hevc_pps(&w.out, &w.bits, kSmallPps);
-    if (scan_all(w.view()).pictures)
-        return 600;
+    if (scan_all(w.view()).pictures) return 600;
     if (hevc_parameter_sets_resolve(&g_state.sets, 0) != HevcError::none ||
         g_state.sets.active.sps.width != 64 || g_state.sets.active.sps.height != 48 ||
         g_state.sets.active.sps.max_buffering != 2)
@@ -129,10 +121,8 @@ int parameter_tests() noexcept {
         scan_all(w.view());
     }
     u32 valid = 0;
-    for (const auto& slot : g_state.sets.sps)
-        valid += slot.valid && slot.id != 0;
-    if (valid != kHevcStreamSpsSlots)
-        return 605;
+    for (const auto& slot : g_state.sets.sps) valid += slot.valid && slot.id != 0;
+    if (valid != kHevcStreamSpsSlots) return 605;
     return 0;
 }
 
@@ -159,16 +149,14 @@ int scan_tests() noexcept {
     write_slice(&w.out, &w.bits, kSmall, kSmallPps, {kTrailR, 2, 4, 2, 0});
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 3, 0);
     auto scanned = scan_all(w.view());
-    if (scanned.pictures != 2 || scanned.damaged != 1 || scanned.error != HevcError::truncated)
-        return 612;
+    if (scanned.pictures != 2 || scanned.damaged != 1 || scanned.error != HevcError::truncated) return 612;
     // Segments out of address order, and a reserved VCL type.
     w.clear();
     write_slice(&w.out, &w.bits, kSmall, kSmallPps, {kTrailR, 0, 4, 4, 0});
     write_slice(&w.out, &w.bits, kSmall, kSmallPps, {kTrailR, 8, 4, 4, 0});
     write_slice(&w.out, &w.bits, kSmall, kSmallPps, {kTrailR, 4, 4, 4, 0});
     scanned = scan_all(w.view());
-    if (scanned.pictures != 1 || scanned.damaged != 1 || scanned.error != HevcError::malformed)
-        return 613;
+    if (scanned.pictures != 1 || scanned.damaged != 1 || scanned.error != HevcError::malformed) return 613;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, 22, 5, 0);
     scanned = scan_all(w.view());
@@ -178,8 +166,7 @@ int scan_tests() noexcept {
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, {7, 0}, kTrailR, 6, 0);
     scanned = scan_all(w.view());
-    if (scanned.pictures != 1 || scanned.damaged != 1)
-        return 615;
+    if (scanned.pictures != 1 || scanned.damaged != 1) return 615;
     return 0;
 }
 
@@ -191,8 +178,7 @@ int state_tests() noexcept {
     write_hevc_sps(&w.out, &w.bits, kSmall);
     write_hevc_pps(&w.out, &w.bits, kSmallPps);
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 1, 0);
-    if (decode(w.view(), 10).action != HevcStreamAction::request_keyframe || !g_state.waiting)
-        return 620;
+    if (decode(w.view(), 10).action != HevcStreamAction::request_keyframe || !g_state.waiting) return 620;
     // IDR then P pictures: presented at once (no reordering), surfaces sized
     // to the DPB plus the presented and held slices.
     w.clear();
@@ -208,23 +194,19 @@ int state_tests() noexcept {
         g_state.held = 1u << d.surface; // The GPU layer presents the previous picture.
         const u8 previous = d.surface;
         d = decode(w.view(), 100u + poc);
-        if (d.action != HevcStreamAction::decode || d.presented != 1 || d.surface == previous)
-            return 622;
+        if (d.action != HevcStreamAction::decode || d.presented != 1 || d.surface == previous) return 622;
         used |= 1u << d.surface;
     }
-    if (g_state.decoded != 4 || used >= 1u << g_state.surfaces)
-        return 623;
+    if (g_state.decoded != 4 || used >= 1u << g_state.surfaces) return 623;
     // Held slices are never chosen: hold every free slice but the highest.
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 4, 0);
     const u32 free = ((1u << g_state.surfaces) - 1u) & ~hevc_reference_surfaces(g_state.references);
     u32 expected = free;
-    while (expected & (expected - 1u))
-        expected &= expected - 1u;
+    while (expected & (expected - 1u)) expected &= expected - 1u;
     g_state.held = free & ~expected;
     d = decode(w.view(), 104);
-    if (d.action != HevcStreamAction::decode || (1u << d.surface) != expected)
-        return 624;
+    if (d.action != HevcStreamAction::decode || (1u << d.surface) != expected) return 624;
     g_state.held = 0;
     // A lost reference (POC 5 missing): no decode, one gap, a keyframe request;
     // later pictures wait for the next IRAP.
@@ -235,8 +217,7 @@ int state_tests() noexcept {
         return 625;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 7, 0);
-    if (decode(w.view(), 107).action != HevcStreamAction::request_keyframe)
-        return 626;
+    if (decode(w.view(), 107).action != HevcStreamAction::request_keyframe) return 626;
     // Resolution change at the next IDR (a resized window): new surfaces.
     w.clear();
     Sps resized = kSmall;
@@ -251,29 +232,24 @@ int state_tests() noexcept {
     // Same geometry at the next IDR keeps the surfaces.
     w.clear();
     write_idr(&w.out, &w.bits, resized, kSmallPps, 3);
-    if (decode(w.view(), 300).reinitialized)
-        return 628;
+    if (decode(w.view(), 300).reinitialized) return 628;
     // A non-IRAP picture whose PPS switches to an SPS of other geometry.
     w.clear();
     write_hevc_sps(&w.out, &w.bits, {1, 64, 64, 0, 4, 8, 2});
     write_hevc_pps(&w.out, &w.bits, {1, 1});
     write_picture(&w.out, &w.bits, {1, 64, 64, 0, 4, 8, 2}, {1, 1}, kTrailR, 1, 0);
-    if (decode(w.view(), 301).action != HevcStreamAction::request_keyframe || !g_state.waiting)
-        return 629;
+    if (decode(w.view(), 301).action != HevcStreamAction::request_keyframe || !g_state.waiting) return 629;
     // Decoding starting at a CRA skips its RASL pictures silently.
     w.clear();
     write_idr(&w.out, &w.bits, kSmall, kSmallPps, 4, 0, kCra);
     d = decode(w.view(), 400);
-    if (d.action != HevcStreamAction::decode || !g_state.skip_rasl)
-        return 630;
+    if (d.action != HevcStreamAction::decode || !g_state.skip_rasl) return 630;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kRaslN, 255, 0);
-    if (decode(w.view(), 401).action != HevcStreamAction::skip)
-        return 631;
+    if (decode(w.view(), 401).action != HevcStreamAction::skip) return 631;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 1, 0);
-    if (decode(w.view(), 402).action != HevcStreamAction::decode || g_state.skip_rasl)
-        return 632;
+    if (decode(w.view(), 402).action != HevcStreamAction::decode || g_state.skip_rasl) return 632;
     return 0;
 }
 
@@ -281,10 +257,8 @@ int state_tests() noexcept {
 
 int hevc_stream_tests() noexcept {
     int status = parameter_tests();
-    if (!status)
-        status = scan_tests();
-    if (!status)
-        status = state_tests();
+    if (!status) status = scan_tests();
+    if (!status) status = state_tests();
     return status;
 }
 

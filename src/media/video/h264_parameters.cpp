@@ -26,8 +26,7 @@ constexpr u8 default_large[2][64] = {
 H264Bits payload(ConstSlice<u8> nal, u8 type) noexcept {
     H264Bits bits{};
     if (!nal.data || nal.count < 2) bits.error = H264Error::invalid_input;
-    else if ((nal.data[0] & 0x9Fu) != type || (nal.data[0] & 0x60u) == 0)
-        bits.error = H264Error::malformed;
+    else if ((nal.data[0] & 0x9Fu) != type || (nal.data[0] & 0x60u) == 0) bits.error = H264Error::malformed;
     else bits.source = {nal.data + 1, nal.count - 1};
     return bits;
 }
@@ -220,8 +219,7 @@ H264Error h264_parse_pps(ConstSlice<u8> nal, const H264Sps& sps, H264Pps* output
         if (pps.scaling_present) scaling(&bits, &pps.scaling,
             sps.scaling_present ? &sps.scaling : nullptr, pps.transform_8x8);
         pps.second_chroma_qp = static_cast<signed char>(bits.se(-12, 12));
-        if (sps.profile != 100 && (pps.transform_8x8 || pps.scaling_present))
-            return H264Error::unsupported;
+        if (sps.profile != 100 && (pps.transform_8x8 || pps.scaling_present)) return H264Error::unsupported;
     }
     if (!bits.finish()) return bits.error;
     copy_value(output, pps);
@@ -232,8 +230,7 @@ H264Error h264_parse_pps(ConstSlice<u8> nal, const H264Sps& sps, H264Pps* output
 // macroblock.
 u8 h264_sps_dpb_frames(const H264Sps& sps) noexcept {
     const u8 references = sps.max_references ? sps.max_references : 1;
-    if (sps.restriction)
-        return maximum<u8>(sps.max_buffering, references);
+    if (sps.restriction) return maximum<u8>(sps.max_buffering, references);
     u32 dpb_mbs = 0;
     switch (sps.level) {
     case 9: case 10: dpb_mbs = 396; break;

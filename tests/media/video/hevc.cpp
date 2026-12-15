@@ -1,12 +1,83 @@
 #include "maicord/media/video/hevc.hpp"
+#include "maicord/media/video/hevc_references.hpp"
 #include "maicord/core/memory.hpp"
 #include "../../../src/media/video/hevc_bits.hpp"
 #include "../../../src/platform/decode/hevc_gpu_geometry.hpp"
 #include "../../../src/platform/decode/hevc_gpu_references.hpp"
 
 namespace maicord {
-int hevc_reference_tests() noexcept;
 namespace {
+int hevc_reference_tests() noexcept {
+    HevcSps sps{};
+    sps.poc_bits = 4;
+    sps.max_buffering = 4;
+    HevcPicture picture{};
+    picture.idr = picture.irap = picture.reference = true;
+    picture.nal_type = 19;
+    HevcReferenceState state{};
+    HevcReferencePlan plan{};
+    if (hevc_reference_plan(state, sps, picture, 0, &plan) != HevcError::none || plan.poc ||
+        plan.after.count != 1)
+        return 1;
+    state = plan.after;
+    picture = {};
+    picture.nal_type = 1;
+    picture.reference = true;
+    picture.poc_lsb = 4;
+    picture.short_term.negative = 1;
+    picture.short_term.delta[0] = -4;
+    picture.short_term.used = 1;
+    if (hevc_reference_plan(state, sps, picture, 1, &plan) != HevcError::none || plan.poc != 4 ||
+        plan.before_count != 1 || plan.before[0] != 0 || plan.after.count != 2)
+        return 2;
+    state = plan.after;
+    picture.reference = false;
+    picture.poc_lsb = 2;
+    picture.short_term.positive = 1;
+    picture.short_term.delta[0] = -2;
+    picture.short_term.delta[1] = 2;
+    picture.short_term.used = 3;
+    if (hevc_reference_plan(state, sps, picture, 2, &plan) != HevcError::none || plan.poc != 2 ||
+        plan.before_count != 1 || plan.following_count != 1 || plan.following[0] != 1 ||
+        plan.after.count != 2)
+        return 3;
+    const auto saved = plan;
+    picture.short_term.delta[1] = 3;
+    if (hevc_reference_plan(state, sps, picture, 2, &plan) != HevcError::malformed ||
+        !bytes_equal(&saved, &plan, sizeof(plan)))
+        return 4;
+    picture = {};
+    picture.nal_type = 1;
+    picture.reference = true;
+    picture.poc_lsb = 1;
+    state = {};
+    state.ready = true;
+    state.previous_lsb = 14;
+    state.pictures[0] = {14, 0, false};
+    state.count = 1;
+    picture.short_term.negative = 1;
+    picture.short_term.delta[0] = -3;
+    picture.short_term.used = 1;
+    if (hevc_reference_plan(state, sps, picture, 1, &plan) != HevcError::none || plan.poc != 17 ||
+        plan.after.previous_msb != 16)
+        return 5;
+    picture = {};
+    picture.nal_type = 1;
+    picture.poc_lsb = 3;
+    picture.long_term_count = 1;
+    picture.long_term[0] = {1, 14, true, true};
+    state.previous_lsb = 1;
+    state.previous_msb = 16;
+    if (hevc_reference_plan(state, sps, picture, 2, &plan) != HevcError::none || plan.poc != 19 ||
+        plan.long_count != 1 || !plan.after.pictures[0].long_term)
+        return 6;
+    picture.long_term[0].delta_msb_present = false;
+    state.pictures[1] = {30, 1, true};
+    state.count = 2;
+    if (hevc_reference_plan(state, sps, picture, 2, &plan) != HevcError::malformed) return 7;
+    return 0;
+}
+
 u32 reference_hevc_read(HevcBits& b, u32 count) noexcept {
     if (count > 32) {
         b.error = HevcError::invalid_input;
@@ -33,8 +104,7 @@ bool hevc_reader_state_regression() noexcept {
     };
     u8 bytes[64];
     for (u32 sample = 0; sample < 1024; ++sample) {
-        for (auto& value : bytes)
-            value = static_cast<u8>(next());
+        for (auto& value : bytes) value = static_cast<u8>(next());
         if (sample % 3 == 0) {
             bytes[0] = bytes[1] = 0;
             bytes[2] = static_cast<u8>(sample % 8);
@@ -55,25 +125,29 @@ struct TestBits {
     u32 bits{};
     void write(u32 value, u32 count) noexcept {
         for (u32 i = count; i; --i) {
-            if ((value >> (i - 1)) & 1u)
-                data[bits / 8] |= static_cast<u8>(1u << (7 - bits % 8));
+            if ((value >> (i - 1)) & 1u) data[bits / 8] |= static_cast<u8>(1u << (7 - bits % 8));
             ++bits;
         }
     }
     void ue(u32 value) noexcept {
         u32 n = value + 1, width{};
-        for (u32 v = n; v; v >>= 1)
-            ++width;
+        for (u32 v = n; v; v >>= 1) ++width;
         write(0, width - 1);
         write(n, width);
     }
     void se(i32 value) noexcept {
         ue(value <= 0 ? static_cast<u32>(-value) * 2 : static_cast<u32>(value) * 2 - 1);
     }
+    // Each {value, bits} field in order; a field of 0 bits is ue(value).
+    template <u32 N> void fields(const u32 (&list)[N][2]) noexcept {
+        for (const auto& field : list) {
+            if (field[1]) write(field[0], field[1]);
+            else ue(field[0]);
+        }
+    }
     void align() noexcept {
         write(1, 1);
-        while (bits % 8)
-            write(0, 1);
+        while (bits % 8) write(0, 1);
     }
 };
 u32 nal(u8* out, u8 type, const TestBits& b) noexcept {
@@ -157,10 +231,8 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
           "HEVC DXVA references: negative, positive, and long-term current lists share one compact DPB "
           "authority");
     u8 raster4[16]{}, raster8[64]{}, diagonal4[16]{}, diagonal8[64]{};
-    for (u32 i = 0; i < 16; ++i)
-        raster4[i] = static_cast<u8>(i);
-    for (u32 i = 0; i < 64; ++i)
-        raster8[i] = static_cast<u8>(i + 64);
+    for (u32 i = 0; i < 16; ++i) raster4[i] = static_cast<u8>(i);
+    for (u32 i = 0; i < 64; ++i) raster8[i] = static_cast<u8>(i + 64);
     hevc_gpu_scaling_diagonal<4>(raster4, diagonal4);
     hevc_gpu_scaling_diagonal<8>(raster8, diagonal8);
     constexpr u8 expected4[]{0, 4, 1, 8, 5, 2, 12, 9, 6, 3, 13, 10, 7, 14, 11, 15};
@@ -169,8 +241,7 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
                              28, 21, 14, 7,  57, 50, 43, 36, 29, 22, 15, 58, 51, 44, 37, 30,
                              23, 59, 52, 45, 38, 31, 60, 53, 46, 39, 61, 54, 47, 62, 55, 63};
     bool diagonal_order = bytes_equal(diagonal4, expected4, sizeof(expected4));
-    for (u32 i = 0; i < 64; ++i)
-        diagonal_order = diagonal_order && diagonal8[i] == expected8[i] + 64;
+    for (u32 i = 0; i < 64; ++i) diagonal_order = diagonal_order && diagonal8[i] == expected8[i] + 64;
     check(diagonal_order && raster4[4] == 4 && raster8[8] == 72,
           "HEVC DXVA scaling: asymmetric raster coefficients become diagonal syntax sequences without "
           "mutating authority");
@@ -190,37 +261,10 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
           "HEVC DXVA bitstream: positive zero tail and checked 64-bit capacity survive aligned and maximum "
           "input");
     TestBits unspecified{};
-    unspecified.write(0, 4);
-    unspecified.write(0, 3);
-    unspecified.write(1, 1);
-    unspecified.write(0, 2);
-    unspecified.write(0, 1);
-    unspecified.write(1, 5);
-    unspecified.write(0, 32);
-    unspecified.write(0, 32);
-    unspecified.write(0, 16);
-    unspecified.write(120, 8);
-    unspecified.ue(0);
-    unspecified.ue(1);
-    unspecified.ue(64);
-    unspecified.ue(64);
-    unspecified.write(0, 1);
-    unspecified.ue(0);
-    unspecified.ue(0);
-    unspecified.ue(4);
-    unspecified.write(0, 1);
-    unspecified.ue(3);
-    unspecified.ue(0);
-    unspecified.ue(0);
-    unspecified.ue(0);
-    unspecified.ue(3);
-    unspecified.ue(0);
-    unspecified.ue(3);
-    unspecified.ue(0);
-    unspecified.ue(0);
-    unspecified.write(0, 4);
-    unspecified.ue(0);
-    unspecified.write(0, 5);
+    unspecified.fields({{0, 4}, {0, 3}, {1, 1}, {0, 2}, {0, 1}, {1, 5}, {0, 32}, {0, 32}, {0, 16}, {120, 8},
+                       {0, 0}, {1, 0}, {64, 0}, {64, 0}, {0, 1}, {0, 0}, {0, 0}, {4, 0}, {0, 1}, {3, 0},
+                       {0, 0}, {0, 0}, {0, 0}, {3, 0}, {0, 0}, {3, 0}, {0, 0}, {0, 0}, {0, 4}, {0, 0},
+                       {0, 5}});
     unspecified.align();
     u8 unspecified_nal[512]{};
     const u32 unspecified_bytes = nal(unspecified_nal, 33, unspecified);
@@ -279,30 +323,9 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
     // Its VPS: two layers, a layer set naming both, and a vps_extension.
     const auto layered_vps = [](bool base_internal) noexcept {
         TestBits v{};
-        v.write(0, 4);
-        v.write(base_internal, 1);
-        v.write(1, 1);
-        v.write(1, 6);
-        v.write(0, 3);
-        v.write(1, 1);
-        v.write(0xffff, 16);
-        v.write(0, 2);
-        v.write(0, 1);
-        v.write(1, 5);
-        v.write(0x60000000u, 32);
-        v.write(0, 32);
-        v.write(0, 16);
-        v.write(93, 8);
-        v.write(1, 1);
-        v.ue(4);
-        v.ue(2);
-        v.ue(0);
-        v.write(1, 6);
-        v.ue(1);
-        v.write(3, 2);
-        v.write(0, 1);
-        v.write(1, 1);
-        v.write(5, 3);
+        v.fields({{0, 4}, {base_internal, 1}, {1, 1}, {1, 6}, {0, 3}, {1, 1}, {0xffff, 16}, {0, 2}, {0, 1},
+                 {1, 5}, {0x60000000u, 32}, {0, 32}, {0, 16}, {93, 8}, {1, 1}, {4, 0}, {2, 0}, {0, 0},
+                 {1, 6}, {1, 0}, {3, 2}, {0, 1}, {1, 1}, {5, 3}});
         v.align();
         return v;
     };
@@ -316,14 +339,7 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
           "layer is not");
     HevcBits rps_bits{};
     TestBits explicit_rps{};
-    explicit_rps.ue(2);
-    explicit_rps.ue(1);
-    explicit_rps.ue(0);
-    explicit_rps.write(1, 1);
-    explicit_rps.ue(1);
-    explicit_rps.write(0, 1);
-    explicit_rps.ue(1);
-    explicit_rps.write(1, 1);
+    explicit_rps.fields({{2, 0}, {1, 0}, {0, 0}, {1, 1}, {1, 0}, {0, 1}, {1, 0}, {1, 1}});
     rps_bits.source = {explicit_rps.data, (explicit_rps.bits + 7) / 8};
     HevcReferenceSet references[2]{};
     check(hevc_parse_reference_set(rps_bits, references, 0, 1, &references[0]) == HevcError::none &&
@@ -331,14 +347,7 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
               references[0].delta[1] == -3 && references[0].delta[2] == 2 && references[0].used == 5,
           "HEVC reference syntax: explicit RPS retains used and unused negative and positive pictures");
     TestBits predicted{};
-    predicted.write(1, 1);
-    predicted.write(0, 1);
-    predicted.ue(0);
-    predicted.write(1, 1);
-    predicted.write(0, 1);
-    predicted.write(1, 1);
-    predicted.write(1, 1);
-    predicted.write(1, 1);
+    predicted.fields({{1, 1}, {0, 1}, {0, 0}, {1, 1}, {0, 1}, {1, 1}, {1, 1}, {1, 1}});
     rps_bits = {};
     rps_bits.source = {predicted.data, (predicted.bits + 7) / 8};
     u8 delta_count{};
@@ -372,10 +381,7 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
     simple.sps.log2_diff_cb = 3;
     simple.pps.references_l0 = simple.pps.references_l1 = 1;
     TestBits intra{};
-    intra.write(1, 1);
-    intra.write(0, 1);
-    intra.ue(0);
-    intra.ue(2);
+    intra.fields({{1, 1}, {0, 1}, {0, 0}, {2, 0}});
     intra.se(0);
     intra.align();
     intra.write(0x80, 8);

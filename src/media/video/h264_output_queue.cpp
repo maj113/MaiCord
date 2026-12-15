@@ -7,8 +7,7 @@ namespace maicord {
 // push keeps count at 17 at most and every queued surface below 32.
 static u32 h264_pending_surfaces(const H264OutputQueue& queue) noexcept {
     u32 mask = 0;
-    for (u32 i = 0; i < queue.count; ++i)
-        mask |= 1u << queue.pictures[i].surface;
+    for (u32 i = 0; i < queue.count; ++i) mask |= 1u << queue.pictures[i].surface;
     return mask;
 }
 // Every caller's capacity is its surface pool, 32 at most.

@@ -27,8 +27,7 @@ inline void rtp_video_assembly_begin(RtpVideoAssembly* assembly, Slice<u8> outpu
 namespace rtp_detail {
 // Removes a fragment whose remaining pieces can no longer arrive in order.
 inline void drop_fragment(RtpVideoAssembly& assembly) noexcept {
-    if (!assembly.fu_active)
-        return;
+    if (!assembly.fu_active) return;
     assembly.bytes = assembly.fu_offset;
     assembly.fu_active = false;
     assembly.damaged = true;

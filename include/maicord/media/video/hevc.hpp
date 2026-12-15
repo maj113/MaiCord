@@ -2,14 +2,7 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-enum class HevcError : u8 {
-    none,
-    end,
-    invalid_input,
-    truncated,
-    malformed,
-    unsupported
-};
+enum class HevcError : u8 { none, end, invalid_input, truncated, malformed, unsupported };
 inline constexpr u32 kHevcMaximumSlices = 128;
 struct HevcNalCursor {
     ConstSlice<u8> bytes{};
