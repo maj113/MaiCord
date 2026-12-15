@@ -1,8 +1,6 @@
 #pragma once
 
 namespace maicord {
-// A shader phase has no media identity/viewport publication. All causes that
-// can change those sources retain the ordinary bounded completion/scan path.
 struct BackgroundFrameWork {
     bool background_requested;
     bool previous_damage;
@@ -19,4 +17,10 @@ constexpr bool background_frame_reuses_static_media(BackgroundFrameWork work) no
            !work.dispatched_messages && !work.media_animation_due && !work.video_due &&
            !work.smooth_scrolling && !work.other_visual_due && !work.media_scan_pending;
 }
-} // namespace maicord
+// A scroll, a video wake, an effect or a pending scan changes what a media scan sees by itself. Any other turn (an
+// animation tick, a media completion, an account event, an input) may reuse the last complete scan when the pump's
+// inputs equal those of that scan: every scene and store the scan reads is in them.
+constexpr bool frame_reuses_media_scan(BackgroundFrameWork work) noexcept {
+    return !work.video_due && !work.smooth_scrolling && !work.other_visual_due && !work.media_scan_pending;
+}
+}

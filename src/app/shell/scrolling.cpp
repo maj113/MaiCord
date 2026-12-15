@@ -25,28 +25,20 @@ bool observe_read_after_scroll() noexcept {
     }
     return true;
 }
-} // namespace
+}
 
 static void invalidate_if_scrolled(bool changed) noexcept {
-    if (changed && g_app.window && refresh_account_text(true)) {
-        application_request_frame();
-    }
+    if (changed && g_app.window && refresh_account_text(true)) application_request_frame();
 }
 
 bool request_older_history_if_near_start() noexcept {
-    if (!g_app.account_ui || !message_history_browsing_ready(g_app.message_catchup.state)) {
-        return true;
-    }
+    if (!g_app.account_ui || !message_history_browsing_ready(g_app.message_catchup.state)) return true;
     const MessageTimeline& timeline = g_app.message_view.timeline;
-    if (!message_history_older_prefetch_needed(timeline)) {
-        return true;
-    }
+    if (!message_history_older_prefetch_needed(timeline)) return true;
     const ChatStateStore& state = g_app.account_ui->chat_state;
     const ChannelRecord* channel =
         chat_state_store_find_channel(state, state.selected_channel_id);
-    if (!channel || (channel->actions & channel_action_read_history) == 0) {
-        return true;
-    }
+    if (!channel || (channel->actions & channel_action_read_history) == 0) return true;
     if (!message_history_older_demand(&g_app.message_older, &timeline, channel->id,
                                       kMessageHistoryRequestLimit)) {
         log_write(LogLevel::error, "rest", "message_history_older_demand_failed");
@@ -57,15 +49,12 @@ bool request_older_history_if_near_start() noexcept {
 
 bool scroll_message_view_by(i64 delta_units, bool repaint) noexcept {
     bool changed = false;
-    if (!message_scene_scroll_by(&g_app.message_scene, delta_units, ui_extent_units(1.0f), &changed)) {
+    if (!message_scene_scroll_by(&g_app.message_scene, delta_units, ui_extent_units(1.0f), &changed))
         return false;
-    }
     if (repaint) invalidate_if_scrolled(changed);
     if (delta_units < 0 && g_app.message_view.timeline.newer_refetch_required)
         g_app.message_catchup.incremental = true;
-    if (delta_units < 0 && !request_older_history_if_near_start()) {
-        return false;
-    }
+    if (delta_units < 0 && !request_older_history_if_near_start()) return false;
     if (delta_units > 0 && message_history_newer_prefetch_needed(g_app.message_view.timeline)) {
         // The resident edge is not the live edge. Keep the visible anchor while
         // loading the next page instead of enabling live-tail following here.
@@ -77,16 +66,10 @@ bool scroll_message_view_by(i64 delta_units, bool repaint) noexcept {
 
 bool scroll_message_view_to(bool bottom) noexcept {
     bool changed = false;
-    const bool ok = bottom ? message_scene_scroll_to_bottom(&g_app.message_scene, &changed)
-                           : message_scene_scroll_to_start(&g_app.message_scene, &changed);
-    if (!ok) {
-        return false;
-    }
+    if (!message_scene_scroll_to_edge(&g_app.message_scene, bottom, &changed)) return false;
     invalidate_if_scrolled(changed);
     if (bottom) g_app.message_catchup.incremental = false;
-    if (!bottom && !request_older_history_if_near_start()) {
-        return false;
-    }
+    if (!bottom && !request_older_history_if_near_start()) return false;
     if (bottom && !pump_message_history()) return false;
     return observe_read_after_scroll();
 }
@@ -101,8 +84,7 @@ bool application_message_jump_to_present() noexcept {
         reset_value<AttachmentRefresh>(&g_app.attachment_refresh);
         reset_value<ReplyReferenceRefresh>(&g_app.reply_refresh);
         g_app.message_scene.dirty = true;
-        if (g_app.window && refresh_account_text(true))
-            application_request_frame();
+        if (g_app.window && refresh_account_text(true)) application_request_frame();
     }
     return scroll_message_view_to(true);
 }
@@ -138,20 +120,15 @@ static UiScrollbarGeometry application_scrollbar_geometry(ScrollbarDragKind kind
 static bool apply_scrollbar_pointer(float pointer_y) noexcept {
     const ScrollbarDragKind kind = g_app.scrollbar_drag;
     const UiScrollbarGeometry geometry = application_scrollbar_geometry(kind);
-    if (!geometry.visible) {
-        return false;
-    }
+    if (!geometry.visible) return false;
     const float target =
         ui_scrollbar_scroll_from_pointer(geometry, pointer_y, g_app.scrollbar_thumb_grab_offset);
-    // The thumb tracks the pointer directly, in every list.
     ui_scroll_host_cancel(&g_app.scroll_host);
     if (kind == ScrollbarDragKind::messages) {
         const u64 current = g_app.message_view.timeline.scroll_units;
         const u64 desired = minimum(static_cast<u64>(ui_extent_units(target)),
                                     g_app.message_view.timeline.list->total_units);
-        if (desired == current) {
-            return true;
-        }
+        if (desired == current) return true;
         const i64 delta =
             desired > current
                 ? static_cast<i64>(minimum(desired - current, static_cast<u64>(~0ull >> 1u)))
@@ -161,48 +138,37 @@ static bool apply_scrollbar_pointer(float pointer_y) noexcept {
     bool changed = false;
     if (kind == ScrollbarDragKind::popup) {
         if (g_app.popup_scene.picker_scroll_extent > 0) {
-            if (!application_commands_scroll(false, target, &changed))
-                return false;
+            if (!application_commands_scroll(false, target, &changed)) return false;
         } else if (!popup_scene_scroll(&g_app.popup_scene, target - g_app.popup_scene.scroll_offset, &changed))
             return false;
     } else if (kind == ScrollbarDragKind::channels) {
-        if (!g_app.account_ui) {
-            return false;
-        }
+        if (!g_app.account_ui) return false;
         const ShellNavigationSceneResult result =
             shell_navigation_scene_scroll(&g_app.shell_navigation_scene, &g_app.account_ui->navigation_view,
                                           target - g_app.shell_navigation_scene.scroll_dips);
-        if (!result.ok()) {
-            return false;
-        }
+        if (!result.ok()) return false;
         changed = result.changed;
     } else {
         const MemberListSceneResult result = member_list_scene_scroll(
             &g_app.member_list_scene, target - g_app.member_list_scene.scroll_dips);
-        if (!result.ok()) {
-            return false;
-        }
+        if (!result.ok()) return false;
         changed = result.changed;
     }
     if (changed &&
-        (!refresh_account_text(true) || (g_app.window && !application_request_frame()))) {
+        (!refresh_account_text(true) || (g_app.window && !application_request_frame())))
         return false;
-    }
     return true;
 }
 
 bool handle_scrollbar_begin(float pointer_x, float pointer_y) noexcept {
-    if (g_app.login.visible || g_app.scrollbar_drag != ScrollbarDragKind::none) {
+    if (kUiTouchShell || g_app.login.visible || g_app.scrollbar_drag != ScrollbarDragKind::none)
         return false;
-    }
     // An open menu floats above the panes, so its bar wins.
     const ScrollbarDragKind order[]{ScrollbarDragKind::popup, ScrollbarDragKind::members,
                                     ScrollbarDragKind::channels, ScrollbarDragKind::messages};
     for (u32 index = 0; index < 4; ++index) {
         const UiScrollbarGeometry geometry = application_scrollbar_geometry(order[index]);
-        if (!ui_scrollbar_track_hit(geometry, pointer_x, pointer_y)) {
-            continue;
-        }
+        if (!ui_scrollbar_track_hit(geometry, pointer_x, pointer_y)) continue;
         g_app.scrollbar_drag = order[index];
         g_app.scrollbar_thumb_grab_offset = ui_scrollbar_thumb_hit(geometry, pointer_x, pointer_y)
                                                 ? pointer_y - geometry.thumb.top
@@ -214,12 +180,8 @@ bool handle_scrollbar_begin(float pointer_x, float pointer_y) noexcept {
 }
 
 bool handle_scrollbar_drag(bool primary_held, float pointer_y) noexcept {
-    if (g_app.scrollbar_drag == ScrollbarDragKind::none) {
-        return false;
-    }
-    if (primary_held) {
-        return apply_scrollbar_pointer(pointer_y);
-    }
+    if (kUiTouchShell || g_app.scrollbar_drag == ScrollbarDragKind::none) return false;
+    if (primary_held) return apply_scrollbar_pointer(pointer_y);
     end_scrollbar_drag();
     return true;
 }
@@ -228,8 +190,7 @@ void end_scrollbar_drag() noexcept {
     const bool held = g_app.scrollbar_drag != ScrollbarDragKind::none;
     g_app.scrollbar_drag = ScrollbarDragKind::none;
     g_app.scrollbar_thumb_grab_offset = 0.0f;
-    if (held)
-        application_release_capture();
+    if (held) application_release_capture();
 }
 
 bool handle_message_key(u32 key) noexcept {
@@ -243,18 +204,13 @@ bool handle_message_key(u32 key) noexcept {
         return scroll_message_view_by(-static_cast<i64>(g_app.message_view.timeline.default_item_units));
     case key::down:
         return scroll_message_view_by(static_cast<i64>(g_app.message_view.timeline.default_item_units));
-    case key::page_up:
-        return scroll_message_view_by(-static_cast<i64>(bounded_page));
-    case key::page_down:
-        return scroll_message_view_by(static_cast<i64>(bounded_page));
-    case key::home:
-        return scroll_message_view_to(false);
-    case key::end:
-        return scroll_message_view_to(true);
-    default:
-        return false;
+    case key::page_up: return scroll_message_view_by(-static_cast<i64>(bounded_page));
+    case key::page_down: return scroll_message_view_by(static_cast<i64>(bounded_page));
+    case key::home: return scroll_message_view_to(false);
+    case key::end: return scroll_message_view_to(true);
+    default: return false;
     }
 }
 
-} // namespace maicord::app_detail
+}
 

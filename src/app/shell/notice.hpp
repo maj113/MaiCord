@@ -17,4 +17,4 @@ const UiNoticeBand* application_notice_band() noexcept;
 bool application_notice_click(float x, float y) noexcept;
 // The same parts by name (screen readers): false when the shown notice has no such part.
 bool application_notice_activate(UiNoticeBandPart part) noexcept;
-} // namespace maicord::app_detail
+}

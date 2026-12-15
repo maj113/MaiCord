@@ -7,6 +7,8 @@
 #include "../guild/channels_roles.hpp"
 #include "../guild/community.hpp"
 #include "../guild/hub.hpp"
+#include "../guild/guide.hpp"
+#include "../guild/servers_page.hpp"
 #include "../guild/settings/settings.hpp"
 #include "../guild/channel_overview.hpp"
 #include "../guild/menu.hpp"
@@ -19,6 +21,9 @@
 #include "../chat/polls/poll.hpp"
 #include "../media/image_viewer.hpp"
 #include "../media/gif_favorite_star.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../media/picker.hpp"
+#endif
 #include "../account/profile.hpp"
 #include "content_input.hpp"
 #include "tabs.hpp"
@@ -36,6 +41,12 @@
 #include "../chat/composer/composer.hpp"
 #include "../chat/messages/history.hpp"
 #include "../chat/messages/interaction.hpp"
+#if defined(__ANDROID__)
+#include "../voice/call.hpp"
+#include "touch_shell.hpp"
+#include "maicord/app/voice/call_phone.hpp"
+#include "maicord/app/gateway/client_voice.hpp"
+#endif
 #include "../chat/messages/components.hpp"
 #include "maicord/ui/chat/messages/component_layout.hpp"
 #include "../guild/invite_cards.hpp"
@@ -62,7 +73,6 @@
 #include "maicord/ui/chat/messages/action_bar.hpp"
 #include "maicord/ui/chat/messages/author.hpp"
 #include "maicord/ui/chat/messages/interaction.hpp"
-
 
 namespace maicord::app_detail {
 namespace {
@@ -106,8 +116,7 @@ bool received_attachment_source(const ReceivedAttachmentOpenIdentity& id, Utf8Vi
 void publish_received_attachment_notice(ReceivedAttachmentOpenResult result,
                                         const ReceivedAttachmentOpenIdentity& id, bool beginning) noexcept {
     constexpr auto kind = ApplicationMessageMutationKind::attachment_open;
-    if (beginning)
-        application_message_mutation_notice_begin(kind, id.channel_id, id.message_id);
+    if (beginning) application_message_mutation_notice_begin(kind, id.channel_id, id.message_id);
     if (result == ReceivedAttachmentOpenResult::pending)
         application_message_mutation_notice_pending(kind, id.channel_id, id.message_id);
     else if (result == ReceivedAttachmentOpenResult::failed ||
@@ -115,8 +124,6 @@ void publish_received_attachment_notice(ReceivedAttachmentOpenResult result,
         application_message_mutation_notice_failed(kind, id.channel_id, id.message_id, {});
     else if (result == ReceivedAttachmentOpenResult::ready || result == ReceivedAttachmentOpenResult::stale)
         application_message_mutation_notice_succeeded(kind, id.channel_id, id.message_id);
-    // The accessor drops an obsolete account/channel owner. Rebuild only on an
-    // intent transition, never on each unresolved URL observation.
     application_message_mutation_notice_text();
     if (!refresh_message_composer_ui())
         log_write(LogLevel::warning, "ui", "attachment_open_notice_refresh_failed");
@@ -130,9 +137,7 @@ UiRect file_card(const UiLayoutNode& node) noexcept {
 }
 
 bool select_content_channel(u64 channel_id) noexcept {
-    if (!g_app.account_ui || channel_id == 0) {
-        return false;
-    }
+    if (!g_app.account_ui || channel_id == 0) return false;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     if (channel && (channel->type == 15 || channel->type == 16))
         return application_thread_browser_open(channel_id);
@@ -141,9 +146,7 @@ bool select_content_channel(u64 channel_id) noexcept {
     const bool was_browser = application_thread_browser_read_blocked();
     const ChatStateSelectionResult selected =
         chat_state_store_select_channel(&g_app.account_ui->chat_state, channel_id);
-    if (!selected.ok()) {
-        return false;
-    }
+    if (!selected.ok()) return false;
     application_thread_browser_close();
     application_content_page_close();
     application_guild_hub_forget(g_app.account_ui->chat_state.selected_guild_id);
@@ -158,8 +161,7 @@ bool select_content_channel(u64 channel_id) noexcept {
         return false;
     }
     if (selected.changed || was_friends || was_browser) {
-        if (!pump_message_history())
-            return false;
+        if (!pump_message_history()) return false;
         application_request_frame();
     }
     return true;
@@ -170,7 +172,6 @@ void clear_pending_jump() noexcept {
     g_app.pending_message_jump_message_id = 0;
 }
 
-// A channel the sidebar could select: readable and message-capable.
 bool channel_navigable(const ChannelRecord& channel) noexcept {
     constexpr u32 read_actions = channel_action_view | channel_action_read_history;
     return channel.occupied && channel_is_message_capable(channel.type) && !(channel.flags & kChannelObfuscatedFlag) &&
@@ -181,17 +182,14 @@ bool channel_navigable(const ChannelRecord& channel) noexcept {
 }
 
 bool navigate_content_message(u64 channel_id, u64 message_id) noexcept {
-    if (!g_app.account_ui || channel_id == 0) {
-        return false;
-    }
+    if (!g_app.account_ui || channel_id == 0) return false;
     const ChannelRecord* channel =
         chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     if (!channel) {
         log_write(LogLevel::info, "ui", "message_link_channel_unavailable");
         return false;
     }
-    if (!channel_navigable(*channel))
-        return false;
+    if (!channel_navigable(*channel)) return false;
     if (!message_id) {
         clear_pending_jump();
         return select_content_channel(channel_id) && g_app.account_ui &&
@@ -207,10 +205,8 @@ bool navigate_content_message(u64 channel_id, u64 message_id) noexcept {
     }
     if (scroll_to_resident_message(message_id)) {
         clear_pending_jump();
-        if (!refresh_account_text(true))
-            return false;
-        if (g_app.window)
-            application_request_frame();
+        if (!refresh_account_text(true)) return false;
+        if (g_app.window) application_request_frame();
         return true;
     }
     if (!pump_message_history()) {
@@ -228,31 +224,22 @@ bool open_thread_starter(u64 parent_id, u64 thread_id) noexcept {
 
 inline bool navigate_content_message_link(const Utf8View& url) noexcept {
     MessageLink link{};
-    if (!message_markdown_message_link(url, &link))
-        return false;
+    if (!message_markdown_message_link(url, &link)) return false;
     // Recognition owns consumption, even when this account cannot navigate.
     // Internal permission/history failures must never launch an external URL.
-    if (!g_app.account_ui)
-        return true;
+    if (!g_app.account_ui) return true;
     const auto* channel =
         chat_state_store_find_channel(g_app.account_ui->chat_state, link.channel_id);
-    if (!channel || channel->guild_id != link.guild_id)
-        return true;
+    if (!channel || channel->guild_id != link.guild_id) return true;
     navigate_content_message(link.channel_id, link.message_id);
     return true;
 }
 
 bool open_content_url_impl(const Utf8View& url, const ReceivedAttachmentOpenIdentity* attachment = nullptr,
                            u64 attachment_source_fingerprint = 0, bool trusted_text = false) noexcept {
-    if (navigate_content_message_link(url)) {
-        return true;
-    }
-    // Invites open the native join dialog instead of the browser.
-    if (!attachment && application_guild_invite_open_url(url))
-        return true;
-    if (!message_markdown_url_valid(url) || url.bytes > 2'047) {
-        return true;
-    }
+    if (navigate_content_message_link(url)) return true;
+    if (!attachment && application_guild_invite_open_url(url)) return true;
+    if (!message_markdown_url_valid(url) || url.bytes > 2'047) return true;
     // A deferred attachment opens only while its message still carries the
     // source it was resolved from (no switched account, edit or delete).
     Utf8View source{};
@@ -261,15 +248,14 @@ bool open_content_url_impl(const Utf8View& url, const ReceivedAttachmentOpenIden
          hash64_bytes(kHash64Seed, source.data, source.bytes) != attachment_source_fingerprint))
         return true;
     // Every link leaves through the official trust rules and the themed
-    // "Leaving Discord" warning; attachment links are never trusted text.
+    // "Leaving MaiCord" warning; attachment links are never trusted text.
     return application_link_open(url, !attachment && trusted_text);
 }
 // Markdown link rule: a link is trusted when its text is its URL,
 // unless it is in a DM with someone who is not a friend. Embed titles, authors
 // and providers are named links, never their URL text.
 inline bool content_link_trusted_text(const MessageTextHit& hit, const Utf8View& url) noexcept {
-    if (!g_app.account_ui || !url.bytes)
-        return false;
+    if (!g_app.account_ui || !url.bytes) return false;
     const auto* message = application_message_record(hit.message_id);
     if (!message || message->revision != hit.message_revision ||
         !application_link_channel_trusted(message->channel_id))
@@ -279,14 +265,14 @@ inline bool content_link_trusted_text(const MessageTextHit& hit, const Utf8View&
         const auto& command = presentation.commands[c];
         if (command.message_id != hit.message_id || command.message_revision != hit.message_revision)
             continue;
-        for (u32 s = 0; s < command.semantics.count; ++s) {
-            const auto& semantic = command.semantics[s];
+        for (u32 s = 0; s < command.semantics_count; ++s) {
+            const auto& semantic = command.semantics_data[s];
             if (semantic.kind != hit.kind || semantic.source_offset != hit.source_offset ||
-                semantic.source_bytes != hit.source_bytes || semantic.byte_offset > command.text.bytes ||
-                semantic.byte_count > command.text.bytes - semantic.byte_offset)
+                semantic.source_bytes != hit.source_bytes || semantic.byte_offset > command.text_bytes ||
+                semantic.byte_count > command.text_bytes - semantic.byte_offset)
                 continue;
             return semantic.byte_count == url.bytes &&
-                   bytes_equal(command.text.data + semantic.byte_offset, url.data, url.bytes);
+                   bytes_equal(command.text_data + semantic.byte_offset, url.data, url.bytes);
         }
     }
     return false;
@@ -310,8 +296,7 @@ Utf8View content_attachment_source(const MessageTextHit& hit) noexcept {
 }
 
 inline void finish_content_attachment(Utf8View url, bool copy) noexcept {
-    if (!copy)
-        open_content_url_impl(url);
+    if (!copy) open_content_url_impl(url);
     else if (!application_copy_text(url, kToastLinkCopied, kToastLinkCopyFailed))
         log_write(LogLevel::warning, "message", "copy_link_failed");
 }
@@ -333,16 +318,14 @@ bool resolve_content_attachment(const Utf8View& source) noexcept {
 
 bool activate_content_attachment(const MessageTextHit& hit, bool copy) noexcept {
     const Utf8View source = content_attachment_source(hit);
-    if (!message_markdown_attachment_link(source).bytes)
-        return true;
+    if (!message_markdown_attachment_link(source).bytes) return true;
     content_attachment = {hit, application_account_scope(), hash64_bytes(kHash64Seed, source.data, source.bytes),
                           false, copy};
     return resolve_content_attachment(source);
 }
 
 inline void content_attachment_pump() noexcept {
-    if (!content_attachment.pending)
-        return;
+    if (!content_attachment.pending) return;
     // An edited, deleted or switched-away source drops the intent.
     const Utf8View source = content_attachment_source(content_attachment.hit);
     if (application_account_scope() != content_attachment.account_scope || !source.bytes ||
@@ -354,8 +337,7 @@ inline void content_attachment_pump() noexcept {
 }
 
 bool open_content_link(const MessageTextHit& hit) noexcept {
-    if (hit.reserved & kMessageMarkdownAttachmentChip)
-        return activate_content_attachment(hit, false);
+    if (hit.reserved & kMessageMarkdownAttachmentChip) return activate_content_attachment(hit, false);
     const auto url = message_text_presentation_hit_source(
         g_app.message_view.store, g_app.account_ui ? &g_app.account_ui->message_rich_store : nullptr, hit);
     MessageLink target{};
@@ -377,21 +359,18 @@ bool open_content_link(const MessageTextHit& hit) noexcept {
 // A clicked command mention </name sub:id> selects that command in the chat
 // input by id (asking first when the draft has text).
 bool insert_command_mention(const MessageTextHit& hit) noexcept {
-    if (!g_app.account_ui)
-        return true;
+    if (!g_app.account_ui) return true;
     const Utf8View source = message_text_presentation_hit_source(
         g_app.message_view.store, &g_app.account_ui->message_rich_store, hit);
     u32 separator = source.bytes;
-    while (separator > 2 && source.data[separator - 1] != ':')
-        --separator;
+    while (separator > 2 && source.data[separator - 1] != ':') --separator;
     if (source.bytes < 6 || source.data[0] != '<' || source.data[1] != '/' || separator <= 3 ||
         source.data[source.bytes - 1] != '>')
         return true;
     u64 command_id = 0;
     for (u32 at = separator; at + 1 < source.bytes; ++at) {
         const char digit = source.data[at];
-        if (digit < '0' || digit > '9' || command_id > (~0ull - 9) / 10)
-            return true;
+        if (digit < '0' || digit > '9' || command_id > (~0ull - 9) / 10) return true;
         command_id = command_id * 10 + static_cast<u64>(digit - '0');
     }
     return application_commands_insert(0, command_id, {source.data + 2, separator - 3}) || true;
@@ -400,7 +379,7 @@ bool insert_command_mention(const MessageTextHit& hit) noexcept {
 // The chevron of the category toggled last turns over 100 ms, linearly (the official client's "transition:
 // transform .1s linear"): 0 points down (expanded), 1 right (collapsed).
 constexpr UiMotionStyle kChevronMotion{100, UiMotionCurve::linear};
-UiMotionTransition g_chevron;
+UiMotionTransition g_chevron{};
 u64 g_chevron_category, g_chevron_generation;
 inline void start_chevron_turn(u64 category, bool collapsed) noexcept {
     // A toggle while it still turns reverses it from where it is.
@@ -414,10 +393,8 @@ inline void start_chevron_turn(u64 category, bool collapsed) noexcept {
 bool home_shows_conversation;
 
 bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexcept {
-    if (!g_app.account_ui)
-        return false;
-    if (home && g_app.preferences.folders_close_on_home)
-        application_guild_folders_close_all();
+    if (!g_app.account_ui) return false;
+    if (home && g_app.preferences.folders_close_on_home) application_guild_folders_close_all();
     if (home && (!home_shows_conversation || !g_app.account_ui->chat_state.last_private_channel_id))
         return application_friends_show();
     if (!guild && navigation_events_row(id))
@@ -427,10 +404,11 @@ bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexc
         return (id == kNavigationHubRowId &&
                 application_guild_hub_open(g_app.account_ui->chat_state.selected_guild_id)) ||
                true;
+    if (!guild && id == kNavigationGuideRowId)
+        return application_guild_guide_open(g_app.account_ui->chat_state.selected_guild_id) || true;
     if (!guild && id == kNavigationChannelsRolesRowId)
         return application_guild_channels_roles_open(g_app.account_ui->chat_state.selected_guild_id) || true;
-    if (!guild && navigation_requests_row(id))
-        return application_friends_show_requests() || true;
+    if (!guild && navigation_requests_row(id)) return application_friends_show_requests() || true;
     const bool was_friends = application_friends_active();
     auto& state = g_app.account_ui->chat_state;
     const auto* category = !home && !guild ? chat_state_store_find_channel(state, id) : nullptr;
@@ -465,8 +443,7 @@ bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexc
         log_u64(LogLevel::warning, "ui", "navigation_selection_error", static_cast<u64>(selected.error));
         return true;
     }
-    if (leaving_home)
-        home_shows_conversation = !was_friends;
+    if (leaving_home) home_shows_conversation = !was_friends;
     application_thread_browser_close();
     application_content_page_close();
     if (!guild && !home) {
@@ -484,7 +461,6 @@ bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexc
             return true;
         }
     }
-    // Selection scrolls the rail into view with the wheel curve.
     const float rail_before = g_app.guild_rail_scene.scroll_dips;
     if (reveal) {
         const auto& view = g_app.account_ui->navigation_view;
@@ -496,8 +472,7 @@ bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexc
         const bool channel_ready =
             !selected_channel_id || !g_app.shell_navigation_scene.active ||
             shell_navigation_scene_reveal_channel(&g_app.shell_navigation_scene, view, selected_channel_id);
-        if (!guild_ready || !channel_ready)
-            log_write(LogLevel::warning, "ui", "navigation_reveal_failed");
+        if (!guild_ready || !channel_ready) log_write(LogLevel::warning, "ui", "navigation_reveal_failed");
     }
     if (selected.changed || reveal || was_friends || was_browser) {
         if (!refresh_account_text(reveal)) {
@@ -516,14 +491,13 @@ bool select_navigation(bool guild, u64 id, bool reveal, bool home = false) noexc
                           : guild ? &g_app.guild_rail_scene.widgets
                                   : &g_app.shell_navigation_scene.widgets;
     // A server whose hub or Channels & Roles was its last view shows it again.
-    if (guild && application_guild_hub_remembered(id))
-        application_guild_hub_open(id);
+    if (guild && application_guild_hub_remembered(id)) application_guild_hub_open(id);
     else if (guild && application_guild_channels_roles_remembered(id))
         application_guild_channels_roles_open(id);
     return true;
 }
 
-} // namespace
+}
 bool application_navigate_known_message(u64 channel_id, u64 message_id) noexcept {
     return navigate_content_message(channel_id, message_id);
 }
@@ -532,9 +506,7 @@ bool application_channel_navigable(u64 channel_id) noexcept {
         g_app.account_ui ? chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id) : nullptr;
     return channel && channel_navigable(*channel);
 }
-bool application_open_content_url(const Utf8View& url) noexcept {
-    return open_content_url_impl(url);
-}
+bool application_open_content_url(const Utf8View& url) noexcept { return open_content_url_impl(url); }
 bool application_open_content_link(const MessageTextHit& hit) noexcept {
     return hit.valid &&
            (hit.kind == MessageMarkdownSemanticKind::link || hit.kind == MessageMarkdownSemanticKind::message_link) &&
@@ -546,8 +518,7 @@ bool application_copy_content_attachment_link(const MessageTextHit& hit) noexcep
 }
 void application_received_attachment_pump() noexcept {
     content_attachment_pump();
-    if (!received_attachment_open.pending)
-        return;
+    if (!received_attachment_open.pending) return;
     const auto identity = received_attachment_open.identity;
     Utf8View source{}, ready{};
     if (!received_attachment_source(identity, &source)) {
@@ -566,30 +537,31 @@ void application_received_attachment_pump() noexcept {
         open_content_url_impl(ready, &identity, hash64_bytes(kHash64Seed, source.data, source.bytes));
 }
 
-bool select_content_guild(u64 guild) noexcept {
-    return select_navigation(true, guild, true);
-}
+bool select_content_guild(u64 guild) noexcept { return select_navigation(true, guild, true); }
 
 // Guild voice and stage channels are joined, not selected. A stage is joined
-// in the audience (suppressed by the server).
+// in the audience (suppressed by the server). A phone previews the channel
+// first, as Discord's (call_phone.hpp); the call you are in shows its page.
 static bool join_voice_channel(u64 channel_id) noexcept {
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     if (!channel || (channel->type != 2 && channel->type != 13) || !channel->guild_id ||
         chat_state_store_channel_hidden(g_app.account_ui->chat_state, *channel))
         return false;
+#if defined(__ANDROID__)
+    const auto* call = application_voice_call();
+    if (call_phone_open(call ? call->channel_id : 0, channel->id) == CallPhoneOpen::preview)
+        return application_call_preview(channel->id);
+#endif
     return application_voice_join(channel->guild_id, channel->id);
 }
 
-// Create Invite and Edit Channel on a channel row, Create Channel on a
-// category: the controls the row shows under the pointer.
 inline static bool activate_channel_row_control(u64 channel_id, float x, float y) noexcept {
     const auto& scene = g_app.shell_navigation_scene;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     for (u32 i = 0; channel && i < scene.count; ++i) {
         const auto& row = scene.rows[i];
         const auto* layout = row.view.id == channel_id ? shell_navigation_scene_layout_node(scene, row) : nullptr;
-        if (!layout)
-            continue;
+        if (!layout) continue;
         const u8 shown = shell_navigation_row_controls(row.view, true, row.view.selected);
         const auto under = [&](ChannelRowControl control) noexcept {
             return (shown & control) &&
@@ -597,8 +569,7 @@ inline static bool activate_channel_row_control(u64 channel_id, float x, float y
         };
         if (under(channel_row_invite))
             return application_guild_lifecycle_open_invite(channel->guild_id, channel_id) || true;
-        if (under(channel_row_settings))
-            return application_channel_overview_open(channel_id) || true;
+        if (under(channel_row_settings)) return application_channel_overview_open(channel_id) || true;
         if (under(channel_row_create))
             return application_guild_settings_create_channel(0, channel_id, 0) || true;
         return false;
@@ -608,8 +579,7 @@ inline static bool activate_channel_row_control(u64 channel_id, float x, float y
 
 bool handle_navigation_click(const WindowEvent& event) noexcept {
     // Draggable rows act on release so a drag never also clicks them.
-    if (application_navigation_drag_press(event))
-        return true;
+    if (application_navigation_drag_press(event)) return true;
     return activate_navigation_press(event);
 }
 
@@ -617,8 +587,13 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
     const POINT point{static_cast<short>(event.pointer.x), static_cast<short>(event.pointer.y)};
     if (renderer_guild_rail_hit_test(g_app.renderer, point.x, point.y)) {
         const auto rail = guild_rail_scene_hit_test(g_app.guild_rail_scene, client_dip_x(event), client_dip_y(event));
-        if (rail.add_server)
+        if (rail.add_server) {
+#if defined(MAICORD_TOUCH_SHELL)
+            // A phone shows the Servers page instead of the create dialog.
+            if (g_app.popup_scene.sheets) return application_guild_servers_open() || true;
+#endif
             return application_guild_lifecycle_open_create() || true;
+        }
         if (rail.folder) {
             guild_rail_scene_focus_guild(&g_app.guild_rail_scene, rail.id);
             g_app.context_focus = &g_app.guild_rail_scene.widgets;
@@ -632,8 +607,7 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
         }
     }
     const auto hit = renderer_navigation_hit_test(g_app.renderer, point.x, point.y);
-    if (hit.kind == RendererNavigationHitKind::none)
-        return false;
+    if (hit.kind == RendererNavigationHitKind::none) return false;
     // A participant under a voice channel opens their profile (a phone's sheet), as in the official client; the
     // channel's own line joins it.
     if (g_app.account_ui && hit.kind == RendererNavigationHitKind::channel) {
@@ -651,7 +625,7 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
     }
     if (g_app.account_ui && hit.kind == RendererNavigationHitKind::channel &&
         (hit.id == kNavigationHubRowId || hit.id == kNavigationBoostRowId ||
-         hit.id == kNavigationChannelsRolesRowId)) {
+         hit.id == kNavigationChannelsRolesRowId || hit.id == kNavigationGuideRowId)) {
         shell_navigation_scene_focus_channel(&g_app.shell_navigation_scene, hit.id);
         return select_navigation(false, hit.id, false);
     }
@@ -667,8 +641,7 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
                true;
     if (g_app.account_ui && !hit.selectable && hit.kind == RendererNavigationHitKind::channel)
         join_voice_channel(hit.id);
-    if (!hit.selectable || !g_app.account_ui)
-        return true;
+    if (!hit.selectable || !g_app.account_ui) return true;
     if (hit.kind == RendererNavigationHitKind::channel &&
         application_private_channel_row_close(hit.id, client_dip_x(event), client_dip_y(event)))
         return true;
@@ -685,8 +658,7 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
 }
 
 bool application_navigation_middle_click(const WindowEvent& event) noexcept {
-    if (!application_tabs_visible())
-        return false;
+    if (!application_tabs_visible()) return false;
     const auto hit = renderer_navigation_hit_test(g_app.renderer, static_cast<short>(event.pointer.x),
                                                   static_cast<short>(event.pointer.y));
     return hit.kind == RendererNavigationHitKind::channel && hit.selectable &&
@@ -694,8 +666,7 @@ bool application_navigation_middle_click(const WindowEvent& event) noexcept {
 }
 
 bool activate_focused_navigation() noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     if (g_app.context_focus == &g_app.shell_scene.widgets) {
         const auto* widget = ui_widget_manager_resolve(g_app.shell_scene.widgets, g_app.shell_scene.widgets.focused);
         if (widget && widget->id == static_cast<u32>(UiSemantic::guild_menu) + 1u)
@@ -705,38 +676,27 @@ bool activate_focused_navigation() noexcept {
     const bool guild = g_app.context_focus == &g_app.guild_rail_scene.widgets;
     const u64 id =
         guild ? g_app.guild_rail_scene.focused_guild_id : g_app.shell_navigation_scene.focused_channel_id;
-    if (guild && guild_folder_row_id(id))
-        return application_guild_folders_toggle(id) || true;
-    // A pinned conversation in the rail opens like its conversation row.
+    if (guild && guild_folder_row_id(id)) return application_guild_folders_toggle(id) || true;
     const bool conversation = guild && id && chat_state_store_find_channel(g_app.account_ui->chat_state, id);
     return !id || select_navigation(guild && !conversation, id, conversation);
 }
 
 bool handle_navigation_shortcut(NavigationShortcut shortcut) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || shortcut.mode == NavigationMode::none)
-        return false;
+    if (!g_app.account_ui || g_app.login.visible || shortcut.mode == NavigationMode::none) return false;
     const auto target = navigation_target(g_app.account_ui->navigation_view, shortcut);
-    if (!target.id && !target.home)
-        return true;
+    if (!target.id && !target.home) return true;
     if (g_app.popup_scene.active && g_app.popup_scene.kind == PopupKind::autocomplete && !dismiss_popup())
         return true;
     return select_navigation(target.guild, target.id, true, target.home);
 }
 
 bool handle_message_action_bar_click(const WindowEvent& event) noexcept {
-    if (application_thread_browser_read_blocked())
-        return false;
-    if (!g_app.account_ui || !g_app.message_action_bar.active || g_app.login.visible) {
-        return false;
-    }
+    if (application_thread_browser_read_blocked()) return false;
+    if (!g_app.account_ui || kUiTouchShell || !g_app.message_action_bar.active || g_app.login.visible) return false;
     const MessageActionBarHit hit =
         message_action_bar_hit_test(g_app.message_action_bar, client_dip_x(event), client_dip_y(event));
-    if (!hit.inside) {
-        return false;
-    }
-    if (hit.action == MessageActionBarAction::none) {
-        return true;
-    }
+    if (!hit.inside) return false;
+    if (hit.action == MessageActionBarAction::none) return true;
     window_focus(g_app.window);
     if (message_scene_focus_message(&g_app.message_scene, hit.message_id))
         g_app.context_focus = &g_app.message_scene.widgets;
@@ -774,8 +734,7 @@ static bool begin_received_attachment_open(const MessageRecord& record, u64 atta
                                                   record.revision,
                                                   snapshot_origin_channel};
     Utf8View source{}, ready{};
-    if (!received_attachment_source(identity, &source))
-        return false;
+    if (!received_attachment_source(identity, &source)) return false;
     received_attachment_status = received_attachment_open_begin(
         &received_attachment_open, identity, source, &g_app.media_urls, clock_monotonic_milliseconds(),
         clock_unix_milliseconds() / 1000, &ready);
@@ -788,25 +747,19 @@ static bool begin_received_attachment_open(const MessageRecord& record, u64 atta
 
 bool application_received_attachment_open(u64 message_id, u64 attachment_id,
                                           u64 snapshot_origin_channel) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || !message_id || !attachment_id)
-        return false;
+    if (!g_app.account_ui || g_app.login.visible || !message_id || !attachment_id) return false;
     const auto* record = application_message_record(message_id);
     return record && begin_received_attachment_open(*record, attachment_id, snapshot_origin_channel);
 }
 
 bool handle_message_click(const WindowEvent& event) noexcept {
-    if (application_thread_browser_read_blocked())
-        return false;
-    if (!g_app.account_ui || !g_app.message_scene.active || g_app.login.visible) {
-        return false;
-    }
+    if (application_thread_browser_read_blocked()) return false;
+    if (!g_app.account_ui || !g_app.message_scene.active || g_app.login.visible) return false;
     const float x = client_dip_x(event), y = client_dip_y(event);
-    if (application_downloads_save_press(x, y))
-        return true;
+    if (application_downloads_save_press(x, y)) return true;
     const auto reply = message_scene_reply_hit_test(g_app.message_scene, x, y);
     if (reply.message_id != 0) {
         window_focus(g_app.window);
-        // The quoted author's avatar and name open their profile; the rest of the line jumps.
         if (const auto author = application_message_profile_hit_test(x, y); author.user_id)
             return application_profile_open(author.user_id, author.anchor);
         return navigate_content_message(reply.channel_id, reply.message_id);
@@ -858,34 +811,30 @@ bool handle_message_click(const WindowEvent& event) noexcept {
                     continue;
                 const auto* node = message_scene_layout_node(g_app.message_scene, hit.widget);
                 const auto* row_node = message_scene_layout_node(g_app.message_scene, row->widget);
-                if (!node || !row_node)
-                    return true;
+                if (!node || !row_node) return true;
                 const auto clip = ui_rect_intersection(
                     file_card(*node), ui_rect_intersection(row_node->rectangle, g_app.message_scene.viewport));
-                if (!ui_rect_contains(clip, x, y))
-                    return false;
+                if (!ui_rect_contains(clip, x, y)) return false;
                 begin_received_attachment_open(*record, attachment.id,
                                                content_scope ? outer_rich->reference.channel_id : 0);
                 return true;
             }
         }
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (message_scene_reaction_add(g_app.message_scene, hit))
+        return application_media_picker_open_reaction(hit.message_id, {x, y, x, y});
+#endif
     const u32 reaction_index = message_scene_reaction_index(g_app.message_scene, hit);
-    if (reaction_index == kMessageSceneNoReaction)
-        return false;
+    if (reaction_index == kMessageSceneNoReaction) return false;
     window_focus(g_app.window);
-    if (!queue_message_reaction(hit.message_id, reaction_index)) {
-        return false;
-    }
-    if (!pump_message_history()) {
-        log_write(LogLevel::error, "rest", "message_reaction_initial_pump_failed");
-    }
+    if (!queue_message_reaction(hit.message_id, reaction_index)) return false;
+    if (!pump_message_history()) log_write(LogLevel::error, "rest", "message_reaction_initial_pump_failed");
     return true;
 }
 
 bool application_received_attachment_activate_focused() noexcept {
-    if (application_video_open_focused())
-        return true;
+    if (application_video_open_focused()) return true;
     const auto& scene = g_app.message_scene;
     if (g_app.context_focus != &scene.widgets || !scene.active || !g_app.account_ui || g_app.login.visible)
         return false;
@@ -894,8 +843,7 @@ bool application_received_attachment_activate_focused() noexcept {
     const auto* message = row ? message_store_resolve(g_app.message_view.store, row->message) : nullptr;
     const auto& store = g_app.account_ui->message_rich_store;
     const auto* rich = message ? message_rich_store_find(store, message->id) : nullptr;
-    if (!rich || rich->message_revision != message->revision)
-        return false;
+    if (!rich || rich->message_revision != message->revision) return false;
     if (rich->thread.id && ui_widget_handle_equal(handle, row->thread))
         return open_thread_starter(message->channel_id, rich->thread.id);
     const auto* outer_row = row;
@@ -903,8 +851,7 @@ bool application_received_attachment_activate_focused() noexcept {
         if (content_scope) {
             row = message_scene_snapshot_row(scene, *outer_row);
             rich = message_rich_store_snapshot(store, message->id);
-            if (!row || !rich)
-                continue;
+            if (!row || !rich) continue;
         }
         for (u32 i = 0; i < rich->attachment_count; ++i) {
             const auto widget =
@@ -916,12 +863,10 @@ bool application_received_attachment_activate_focused() noexcept {
                 continue;
             const auto* node = message_scene_layout_node(scene, handle);
             const auto* row_node = message_scene_layout_node(scene, row->widget);
-            if (!node || !row_node)
-                return false;
+            if (!node || !row_node) return false;
             const auto clip = ui_rect_intersection(
                 file_card(*node), ui_rect_intersection(row_node->rectangle, scene.viewport));
-            if (!ui_rect_has_area(clip))
-                return false;
+            if (!ui_rect_has_area(clip)) return false;
             const float scale = static_cast<float>(maximum(g_app.renderer.dpi, 1u)) / 96.f;
             WindowEvent press{};
             press.type = EventType::pointer_down;
@@ -957,15 +902,11 @@ bool author_text_ready() noexcept {
 }
 MessageProfileHit profile_hit(HeaderHit& header) noexcept {
     const auto& renderer = g_app.renderer;
-    if (!author_text_ready())
-        return {};
+    if (!author_text_ready()) return {};
     const auto author = message_author_hit_test(g_app.message_scene, *renderer.message_text, *renderer.chat_state,
                                                 *renderer.user_store, renderer.message_measure_cache,
                                                 application_theme(), header.x, header.y);
-    if (author.user_id)
-        return author;
-    // The "<user> used <command>" header and a reply's quoted author: the
-    // avatar and name open that user.
+    if (author.user_id) return author;
     const auto& hit = header.get();
     if (hit.target == MessageInteractionTarget::avatar || hit.target == MessageInteractionTarget::name)
         return {hit.user_id, hit.anchor};
@@ -973,18 +914,14 @@ MessageProfileHit profile_hit(HeaderHit& header) noexcept {
                                                       renderer.message_measure_cache, header.x, header.y);
     return quoted.user_id ? MessageProfileHit{quoted.user_id, quoted.anchor} : MessageProfileHit{};
 }
-// A server tag chip on an author line (it opens the server tag popout).
 MessageGuildTagHit guild_tag_hit(HeaderHit& header) noexcept {
     const auto& renderer = g_app.renderer;
-    if (!author_text_ready())
-        return {};
+    if (!author_text_ready()) return {};
     const auto tag = message_author_guild_tag_hit_test(g_app.message_scene, *renderer.message_text,
                                                        *renderer.chat_state, *renderer.user_store,
                                                        renderer.message_measure_cache, application_theme(), header.x,
                                                        header.y);
-    if (tag.guild_id)
-        return tag;
-    // The interaction header has its own server tag chip.
+    if (tag.guild_id) return tag;
     const auto& hit = header.get();
     return hit.target == MessageInteractionTarget::tag ? MessageGuildTagHit{hit.guild_id, hit.anchor}
                                                        : MessageGuildTagHit{};
@@ -1000,7 +937,7 @@ u64 command_chip_hit(HeaderHit& header) noexcept {
                                                                        : nullptr;
     return record && message_interaction_chip(record->type) ? record->id : 0;
 }
-} // namespace
+}
 
 MessageProfileHit application_message_profile_hit_test(float x, float y) noexcept {
     HeaderHit header{x, y};
@@ -1028,8 +965,7 @@ bool application_message_media_reveal_at(float x, float y) noexcept {
     for (u32 scope = 0; scope < 2; ++scope) {
         row = scope ? message_scene_snapshot_row(scene, *outer_row) : outer_row;
         const auto* rich = scope ? message_rich_store_snapshot(store, record->id) : outer_rich;
-        if (!row || !rich || rich->message_revision != record->revision)
-            continue;
+        if (!row || !rich || rich->message_revision != record->revision) continue;
         const auto same = [&](MessageSceneRichItemKind kind, u32 index) noexcept {
             const auto widget = message_scene_rich_item_widget(*row, kind, index);
             return ui_widget_handle_matches(widget, hit.widget);
@@ -1050,8 +986,7 @@ bool application_message_media_reveal_at(float x, float y) noexcept {
                 if (message_rich_embed_gallery(store, *rich, i, &gallery)) {
                     const auto* node = message_scene_rich_item_layout_node(
                         scene, *row, MessageSceneRichItemKind::embed, i);
-                    if (!node)
-                        return false;
+                    if (!node) return false;
                     const auto block = message_rich_embed_media_rect(
                         row->rich_item_layout, i, node->content_rectangle,
                         message_rich_embed_media_only(rich->embeds[i]));
@@ -1065,8 +1000,7 @@ bool application_message_media_reveal_at(float x, float y) noexcept {
                             found = true;
                             break;
                         }
-                    if (!found)
-                        return false;
+                    if (!found) return false;
                 }
                 key = message_media_reveal_key(record->id, MessageMediaSource::embed, member, scope != 0);
                 explicit_media = message_rich_embed_explicit(rich->embeds[member]);
@@ -1094,8 +1028,7 @@ bool application_message_media_reveal_at(float x, float y) noexcept {
 }
 
 bool handle_content_click(const WindowEvent& event) noexcept {
-    if (application_thread_browser_read_blocked())
-        return false;
+    if (application_thread_browser_read_blocked()) return false;
     const POINT point{static_cast<short>(event.pointer.x), static_cast<short>(event.pointer.y)};
     const float x = client_dip_x(event), y = client_dip_y(event);
     HeaderHit header{x, y};
@@ -1108,24 +1041,16 @@ bool handle_content_click(const WindowEvent& event) noexcept {
                 {kUiPluginSlotMessageAccessory, slot.channel_id, slot.message_id, 0, 0}, slot.action_id);
             return true;
         }
-        // A server tag chip opens the server tag popout, not the profile.
         const auto tag = guild_tag_hit(header);
-        if (tag.guild_id)
-            return application_guild_card_open(tag.guild_id, tag.chip) || true;
-        // A slash command chip opens (or closes) the command card.
+        if (tag.guild_id) return application_guild_card_open(tag.guild_id, tag.chip) || true;
         if (const u64 chip_message = command_chip_hit(header))
             return application_interaction_card_toggle(chip_message);
     }
     const auto profile = profile_hit(header);
-    if (profile.user_id)
-        return application_profile_open(profile.user_id, profile.anchor);
+    if (profile.user_id) return application_profile_open(profile.user_id, profile.anchor);
     const MessageTextHit hit = renderer_content_hit_test(g_app.renderer, point.x, point.y);
-    if (!hit.valid) {
-        return false;
-    }
-    // Plugin decoration text: the collapsed row's Show link and accessories.
-    if (application_plugin_surfaces_text_click(hit))
-        return true;
+    if (!hit.valid) return false;
+    if (application_plugin_surfaces_text_click(hit)) return true;
     // Generated rows carry their actions in semantic targets: system rows
     // (referenced message, pinned messages, created thread) and the ephemeral
     // "Dismiss message" link, which targets its own message.
@@ -1154,9 +1079,7 @@ bool handle_content_click(const WindowEvent& event) noexcept {
     }
     switch (hit.kind) {
     case MessageMarkdownSemanticKind::spoiler: {
-        if (!g_app.account_ui) {
-            return true;
-        }
+        if (!g_app.account_ui) return true;
         if (!message_text_presentation_toggle_spoiler(&g_app.account_ui->message_text, g_app.message_view.store,
                                                       &g_app.account_ui->message_rich_store, hit) ||
             !refresh_account_text(true))
@@ -1170,20 +1093,16 @@ bool handle_content_click(const WindowEvent& event) noexcept {
         // A voice or stage channel mention joins it instead of opening it.
         return join_voice_channel(hit.target) || select_content_channel(hit.target);
     case MessageMarkdownSemanticKind::message_link:
-    case MessageMarkdownSemanticKind::link:
-        return open_content_link(hit);
-    case MessageMarkdownSemanticKind::command_mention:
-        return insert_command_mention(hit);
-    case MessageMarkdownSemanticKind::game_mention:
-        return application_game_profile_open(hit.target);
+    case MessageMarkdownSemanticKind::link: return open_content_link(hit);
+    case MessageMarkdownSemanticKind::command_mention: return insert_command_mention(hit);
+    case MessageMarkdownSemanticKind::game_mention: return application_game_profile_open(hit.target);
     case MessageMarkdownSemanticKind::custom_emoji:
     case MessageMarkdownSemanticKind::regional_flag:
         // A press on an emoji may start a text selection (emoji images are not
         // draggable); a click without a drag opens its
         // popout on release (application_expression_card_pointer_up).
         return false;
-    default:
-        return true;
+    default: return true;
     }
 }
 
@@ -1193,9 +1112,7 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
         g_app.login.visible || !ui_rect_contains(scene.viewport, x, y))
         return false;
     const UiPoint point{x, y};
-    // Media players and polls refine their card to the controls a click activates.
-    if (application_video_cursor(point, cursor) || application_poll_cursor(point, cursor))
-        return true;
+    if (application_video_cursor(point, cursor) || application_poll_cursor(point, cursor)) return true;
     if (const auto& renderer = g_app.renderer;
         (renderer.message_text && renderer.chat_state && renderer.user_store &&
          message_author_plugin_hit_test(scene, *renderer.message_text, *renderer.chat_state,
@@ -1213,8 +1130,7 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
     // whose previews and links carry their own targets.
     const auto hit = message_scene_hit_test(scene, x, y);
     const auto* row = hit.message_id ? message_scene_find_row(scene, hit.source_index) : nullptr;
-    if (!row || ui_widget_cursor(scene.widgets, hit.widget) != UiCursor::hand)
-        return false;
+    if (!row || ui_widget_cursor(scene.widgets, hit.widget) != UiCursor::hand) return false;
     const auto same = [&](UiWidgetHandle widget) noexcept {
         return ui_widget_handle_matches(widget, hit.widget);
     };
@@ -1222,10 +1138,8 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
     const auto& store = g_app.account_ui->message_rich_store;
     for (u32 content_scope = 0; content_scope < 2; ++content_scope) {
         const auto* item_row = content_scope ? message_scene_snapshot_row(scene, *row) : row;
-        if (!item_row)
-            continue;
-        if (same(item_row->poll))
-            return false;
+        if (!item_row) continue;
+        if (same(item_row->poll)) return false;
         for (u32 i = 0; i < item_row->embed_item_count; ++i)
             if (same(message_scene_rich_item_widget(*item_row, MessageSceneRichItemKind::embed, i)))
                 return false;
@@ -1240,8 +1154,7 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
                 message_rich_attachment_audio_supported(store, rich->attachments[i]) ||
                 message_rich_attachment_format(store, rich->attachments[i]) != MediaAttachmentFormat::unknown)
                 return false;
-            if (!ui_rect_contains(file_card(*node), x, y))
-                return false;
+            if (!ui_rect_contains(file_card(*node), x, y)) return false;
             *cursor = UiCursor::hand;
             return true;
         }
@@ -1251,8 +1164,7 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
 }
 
 void handle_content_hover(const WindowEvent& event) noexcept {
-    if (application_thread_browser_read_blocked())
-        return;
+    if (application_thread_browser_read_blocked()) return;
     const POINT point{static_cast<short>(event.pointer.x), static_cast<short>(event.pointer.y)};
     const MessageTextHit hit = renderer_content_hit_test(g_app.renderer, point.x, point.y);
     if (g_app.account_ui && message_text_presentation_set_hover(&g_app.account_ui->message_text, hit) &&
@@ -1270,7 +1182,6 @@ void application_navigation_chevron_synchronize(u64 now_ms) noexcept {
         turn = application_motion_tick(&g_chevron, g_chevron.scope, category->collapsed ? 1.f : 0.f, now_ms,
                                        kChevronMotion);
     if (!category || !g_chevron.active) {
-        // Settled (or gone): the row paints its resting icon.
         g_chevron_category = 0;
         ui_motion_transition_cancel(&g_chevron);
         turn = 0;
@@ -1279,4 +1190,4 @@ void application_navigation_chevron_synchronize(u64 now_ms) noexcept {
     scene.chevron_turn = turn;
 }
 
-} // namespace maicord::app_detail
+}

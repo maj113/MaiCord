@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "maicord/platform/window/event.hpp"
 
 namespace maicord::app_detail {
@@ -11,4 +10,4 @@ void application_window_event(const WindowEvent& event, WindowEventResult* resul
 // Whether a modal (logout confirmation or retry) owns all input.
 bool application_input_blocked() noexcept;
 
-} // namespace maicord::app_detail
+}

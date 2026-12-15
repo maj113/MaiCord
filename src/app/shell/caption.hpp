@@ -18,6 +18,26 @@ namespace maicord::app_detail {
 // g_app.renderer.caption_height pixels below the client origin. Every offset is zero until
 // application_caption_enable, so other windows and test fixtures keep client coordinates.
 
+// A bar item as an accessibility node's item: the part, and for a tab, "+" or "..." the hit's kind and index.
+constexpr u64 application_caption_tab_item(UiTabHit hit) noexcept {
+    return static_cast<u64>(UiCaptionPart::tab) | static_cast<u64>(hit.kind) << 8 | static_cast<u64>(hit.index) << 16;
+}
+#if defined(__ANDROID__)
+// Android's window is full screen and never shows the bar (src/app/android/platform_window.cpp): the controller is not
+// built. The bar has no rows and takes no event, and every pixel is client.
+inline void application_caption_enable() noexcept {}
+inline bool application_caption_event(const WindowEvent&) noexcept { return false; }
+inline u32 application_caption_pixels(u32) noexcept { return 0; }
+inline void application_caption_synchronize() noexcept {}
+inline void application_caption_set_hidden(bool) noexcept {}
+inline bool application_caption_access(u64) noexcept { return false; }
+inline void application_caption_describe_tabs(UiAccessTree*, u32, u8) noexcept {}
+inline UiCaptionBarState application_caption_state() noexcept { return {}; }
+inline u64 application_caption_tooltip_wake() noexcept { return 0; }
+inline bool application_caption_spinner() noexcept { return false; }
+inline UiCaptionBarLayout application_caption_layout() noexcept { return {}; }
+inline FrameHit application_caption_hit(float, float) noexcept { return FrameHit::client; }
+#else
 // Before the window exists: the creation-time frame messages already apply it.
 void application_caption_enable() noexcept;
 // Every window event, first: pointer input over the bar's own items (update badge, Settings, the window buttons the
@@ -26,17 +46,12 @@ void application_caption_enable() noexcept;
 bool application_caption_event(const WindowEvent& event) noexcept;
 // The bar's height at a DPI, zero without a shown bar.
 u32 application_caption_pixels(u32 dpi) noexcept;
-// Whether fullscreen hides the bar.
 bool application_caption_hidden() noexcept;
 // Per frame: follows theme and DPI changes of the height and publishes the
 // caption state and title to the renderer.
 void application_caption_synchronize() noexcept;
 // Fullscreen hides the caption; leaving it restores it.
 void application_caption_set_hidden(bool hidden) noexcept;
-// A bar item as an accessibility node's item: the part, and for a tab, "+" or "..." the hit's kind and index.
-constexpr u64 application_caption_tab_item(UiTabHit hit) noexcept {
-    return static_cast<u64>(UiCaptionPart::tab) | static_cast<u64>(hit.kind) << 8 | static_cast<u64>(hit.index) << 16;
-}
 // Performs what an accessibility node of the bar was asked to: its command, or the tab strip's action.
 bool application_caption_access(u64 item) noexcept;
 // Adds the channel tabs under the bar's accessibility node `parent`: a tab list (each tab named by its label, selected
@@ -63,5 +78,6 @@ void application_caption_press(FrameHit part) noexcept;
 bool application_caption_release(FrameHit part) noexcept;
 // The bar in client pixels, for a platform that tells the system where the buttons are; false without a bar.
 bool application_caption_bar_rects(FrameBarRects* rectangles) noexcept;
+#endif
 
-} // namespace maicord::app_detail
+}

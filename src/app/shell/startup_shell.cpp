@@ -49,7 +49,6 @@ void sections(StartupShell& s, Section* out) noexcept {
     out[7] = {s.folders, 1, s.folder_bytes, kStartupShellFolderBytes};
     out[8] = {s.text, 1, s.text_bytes, kStartupShellTextBytes};
 }
-// Header and counts: everything before the first array.
 u32 prefix_bytes(const StartupShell& s) noexcept {
     return static_cast<u32>(reinterpret_cast<const u8*>(s.guilds) - reinterpret_cast<const u8*>(&s));
 }
@@ -57,8 +56,7 @@ u32 prefix_bytes(const StartupShell& s) noexcept {
 u32 body_bytes(const Section* list, u32 prefix) noexcept {
     u32 total = prefix;
     for (u32 i = 0; i < kSections; ++i) {
-        if (list[i].count > list[i].capacity)
-            return 0;
+        if (list[i].count > list[i].capacity) return 0;
         total += list[i].count * list[i].element;
     }
     return total;
@@ -77,7 +75,7 @@ void make_entropy(u64 profile_id, u8* output) noexcept {
     byte_store_le32(output + 20, kStartupShellVersion);
 }
 
-} // namespace
+}
 
 Utf8View startup_shell_text(const StartupShell& shell, StartupShellText text) noexcept {
     return text.offset <= shell.text_bytes && text.bytes <= shell.text_bytes - text.offset
@@ -88,8 +86,7 @@ Utf8View startup_shell_text(const StartupShell& shell, StartupShellText text) no
 bool startup_shell_add_text(StartupShell* shell, const Utf8View& text_view, StartupShellText* output) noexcept {
     const Utf8View text = text_view; // *output is cleared first
     *output = {};
-    if (!text.bytes)
-        return true;
+    if (!text.bytes) return true;
     if (!text.data || text.bytes > kTextMaximumBytes || text.bytes > kStartupShellTextBytes - shell->text_bytes)
         return false;
     copy_bytes(shell->text + shell->text_bytes, text.data, text.bytes);
@@ -103,8 +100,7 @@ u32 startup_shell_encode(const StartupShell& shell, Slice<u8> output) noexcept {
     sections(const_cast<StartupShell&>(shell), list);
     const u32 prefix = prefix_bytes(shell);
     const u32 total = body_bytes(list, prefix);
-    if (!total)
-        return 0;
+    if (!total) return 0;
     copy_bytes(output.data, &shell, prefix);
     u32 used = prefix;
     for (const Section& section : list) {
@@ -117,8 +113,7 @@ u32 startup_shell_encode(const StartupShell& shell, Slice<u8> output) noexcept {
 bool startup_shell_decode(ConstSlice<u8> input, StartupShell* shell) noexcept {
     StartupShell& s = *shell;
     const u32 prefix = prefix_bytes(s);
-    if (input.count < prefix)
-        return false;
+    if (input.count < prefix) return false;
     copy_bytes(&s, input.data, prefix);
     Section list[kSections];
     sections(s, list);
@@ -145,8 +140,7 @@ bool startup_shell_decode(ConstSlice<u8> input, StartupShell* shell) noexcept {
                 c.recipient_count <= s.recipient_count - c.first_recipient && text_valid(s, c.name) &&
                 text_valid(s, c.icon);
     }
-    for (u32 i = 0; valid && i < s.recipient_count; ++i)
-        valid = s.recipients[i] != 0;
+    for (u32 i = 0; valid && i < s.recipient_count; ++i) valid = s.recipients[i] != 0;
     for (u32 i = 0; valid && i < s.user_count; ++i) {
         const auto& u = s.users[i];
         valid = u.id && text_valid(s, u.name) && text_valid(s, u.username) && text_valid(s, u.avatar);
@@ -160,8 +154,7 @@ bool startup_shell_key_create(StartupShellKey* key, u64 profile_id) noexcept {
     SecureBuffer secret{};
     bool ok = secure_buffer_initialize(&secret, kKeyBytes).ok() &&
               secure_random_fill({secret.data, kKeyBytes}).ok();
-    if (ok)
-        secret.bytes = kKeyBytes;
+    if (ok) secret.bytes = kKeyBytes;
     u8 entropy[24];
     make_entropy(profile_id, entropy);
     const SecureBufferResult wrapped =
@@ -196,8 +189,7 @@ u32 startup_shell_seal(const StartupShellKey& key, ConstSlice<u8> plaintext, Sli
     byte_store_le32(header + 20, plaintext.count);
     copy_bytes(header + kHeaderBytes, key.wrapped, wrapped);
     u8* nonce = header + kHeaderBytes + wrapped;
-    if (!secure_random_fill({nonce, kAesGcmNonceBytes}).ok())
-        return 0;
+    if (!secure_random_fill({nonce, kAesGcmNonceBytes}).ok()) return 0;
     const auto sealed = aes_gcm_encrypt(key.aead, {nonce, kAesGcmNonceBytes}, {header, aad_bytes}, plaintext,
                                         {header + aad_bytes, plaintext.count},
                                         {header + aad_bytes + plaintext.count, kAesGcmTagBytes});
@@ -208,12 +200,9 @@ StartupShellOpenError startup_shell_open(ConstSlice<u8> image, u64 profile_id, u
                                          StartupShellKey* key, Slice<u8> plaintext,
                                          StartupShell* shell) noexcept {
     using E = StartupShellOpenError;
-    if (image.count < kHeaderBytes || !bytes_equal(image.data, kMagic, 4))
-        return E::format;
-    if (byte_load_le32(image.data + 4) != kStartupShellVersion)
-        return E::version;
-    if (byte_load_le64(image.data + 8) != profile_id)
-        return E::account;
+    if (image.count < kHeaderBytes || !bytes_equal(image.data, kMagic, 4)) return E::format;
+    if (byte_load_le32(image.data + 4) != kStartupShellVersion) return E::version;
+    if (byte_load_le64(image.data + 8) != profile_id) return E::account;
     const u32 wrapped = byte_load_le32(image.data + 16);
     const u32 ciphertext = byte_load_le32(image.data + 20);
     if (!wrapped || wrapped > kStartupShellWrappedKeyBytes || !ciphertext || ciphertext > kStartupShellPlaintextBytes ||
@@ -245,12 +234,9 @@ StartupShellOpenError startup_shell_open(ConstSlice<u8> image, u64 profile_id, u
                         {image.data, aad_bytes}, {image.data + aad_bytes, ciphertext},
                         {image.data + aad_bytes + ciphertext, kAesGcmTagBytes}, {plaintext.data, ciphertext});
     E result = E::none;
-    if (!opened.ok())
-        result = E::tamper;
-    else if (!startup_shell_decode({plaintext.data, ciphertext}, shell))
-        result = E::malformed;
-    else if (shell->profile_id != profile_id)
-        result = E::account;
+    if (!opened.ok()) result = E::tamper;
+    else if (!startup_shell_decode({plaintext.data, ciphertext}, shell)) result = E::malformed;
+    else if (shell->profile_id != profile_id) result = E::account;
     else if (shell->saved_unix_ms > now_unix_ms + kFutureSkewMs ||
              now_unix_ms - minimum(now_unix_ms, shell->saved_unix_ms) > kStartupShellMaximumAgeMs)
         result = E::expired;
@@ -262,8 +248,7 @@ StartupShellOpenError startup_shell_load_file(const wchar_t* path, u64 profile_i
                                               StartupShellKey* key, StartupShell* shell) noexcept {
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead | kFileShareDelete,
                                              kFileSequential});
-    if (file == INVALID_HANDLE_VALUE)
-        return StartupShellOpenError::format;
+    if (file == INVALID_HANDLE_VALUE) return StartupShellOpenError::format;
     u64 size = 0;
     u32 native_error = 0;
     u8* image = nullptr;
@@ -271,21 +256,22 @@ StartupShellOpenError startup_shell_load_file(const wchar_t* path, u64 profile_i
     if (file_size(file, &size) && size > 0 && size <= kStartupShellFileBytes) {
         bytes = static_cast<u32>(size);
         image = commit_pages<u8>(bytes);
+        // The image holds the file's bytes, sealed: nothing to wipe.
         if (image && !file_persistence_read_complete(file, {image, bytes}, &native_error)) {
-            file_persistence_secure_release(image, bytes);
+            pages_release(image, bytes);
             image = nullptr;
         }
     }
     file_close(file);
-    if (!image)
-        return StartupShellOpenError::format;
+    if (!image) return StartupShellOpenError::format;
     u8* plaintext = commit_pages<u8>(kStartupShellPlaintextBytes);
     const StartupShellOpenError result =
         plaintext ? startup_shell_open({image, bytes}, profile_id, now_unix_ms, key,
                                        {plaintext, kStartupShellPlaintextBytes}, shell)
                   : StartupShellOpenError::format;
-    file_persistence_secure_release(plaintext, kStartupShellPlaintextBytes);
-    file_persistence_secure_release(image, bytes);
+    // startup_shell_open wiped the plaintext it wrote.
+    if (plaintext) pages_release(plaintext, kStartupShellPlaintextBytes);
+    pages_release(image, bytes);
     return result;
 }
 
@@ -293,18 +279,21 @@ bool startup_shell_save_file(const wchar_t* path, StartupShellKey* key, const St
     const u32 length = wide_length(path, kAccountProfileMaximumPathCharacters);
     if (!key->aead.storage.data || key->profile_id != shell.profile_id) {
         startup_shell_key_release(key);
-        if (!startup_shell_key_create(key, shell.profile_id))
-            return false;
+        if (!startup_shell_key_create(key, shell.profile_id)) return false;
     }
     u8* plaintext = commit_pages<u8>(kStartupShellPlaintextBytes);
     u8* image = commit_pages<u8>(kStartupShellFileBytes);
     const u32 encoded = plaintext ? startup_shell_encode(shell, {plaintext, kStartupShellPlaintextBytes}) : 0;
     const u32 sealed = encoded && image ? startup_shell_seal(*key, {plaintext, encoded}, {image, kStartupShellFileBytes})
                                         : 0;
-    const bool saved = sealed && file_persistence_write_atomic(path, length, {image, sealed}).ok();
-    file_persistence_secure_release(plaintext, kStartupShellPlaintextBytes);
-    file_persistence_secure_release(image, kStartupShellFileBytes);
+    const bool saved = sealed && file_persistence_write_atomic(path, length, {image, sealed}, false).ok();
+    // Only the encoded plaintext is a secret; the image holds the sealed bytes of the file.
+    if (plaintext) {
+        secure_clear_bytes(plaintext, encoded);
+        pages_release(plaintext, kStartupShellPlaintextBytes);
+    }
+    if (image) pages_release(image, kStartupShellFileBytes);
     return saved;
 }
 
-} // namespace maicord
+}

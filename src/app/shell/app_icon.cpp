@@ -12,8 +12,7 @@ namespace maicord {
 
 #if !defined(_WIN32)
 bool app_icon_decode(u32 extent, u32* pixels) noexcept {
-    if (!extent || extent > kAppIconLargestExtent)
-        return false;
+    if (!extent || extent > kAppIconLargestExtent) return false;
     tray_mark_render(tray_icon_brand_palette({}), extent, {pixels, extent * extent});
     for (u32 i = 0; i < extent * extent; ++i) {
         const u32 p = pixels[i], alpha = p >> 24;
@@ -27,16 +26,14 @@ bool app_icon_decode(u32 extent, u32* pixels) noexcept {
     constexpr u32 kLargest = kAppIconLargestExtent;
     u32 best = 0;
     const ConstSlice<u8> encoded = window_app_icon_png(extent, kLargest, &best);
-    if (!encoded.data || !extent || extent > kLargest)
-        return false;
+    if (!encoded.data || !extent || extent > kLargest) return false;
     struct Scratch {
         PngImage png;
         DeflateWorkspace workspace;
         u8 scanlines[(kLargest + 1) * kLargest];
     };
     ScratchPages<Scratch> scratch;
-    if (!scratch.data)
-        return false;
+    if (!scratch.data) return false;
     PngImage& png = scratch.data->png;
     const u8* scanlines = scratch.data->scanlines;
     const auto decoded = png_decode_scanlines(encoded, &png,
@@ -46,7 +43,6 @@ bool app_icon_decode(u32 extent, u32* pixels) noexcept {
         png.bit_depth != 8)
         return false;
     if (extent == best) {
-        // Reuse the decoded palette: exact-size icons need no averaging.
         for (u32 i = 0; i < png.palette_count; ++i) {
             const auto* rgba = reinterpret_cast<const u8*>(png.palette_rgba + i);
             const u32 alpha = rgba[3];
@@ -62,7 +58,6 @@ bool app_icon_decode(u32 extent, u32* pixels) noexcept {
     const u32 step = best;
     for (u32 y = 0; y < extent; ++y)
         for (u32 x = 0; x < extent; ++x) {
-            // Source rows and columns covering this pixel.
             const u32 x0 = x * step / extent, x1 = maximum(x0 + 1, (x + 1) * step / extent);
             const u32 y0 = y * step / extent, y1 = maximum(y0 + 1, (y + 1) * step / extent);
             u32 sum[4]{};
@@ -85,4 +80,4 @@ bool app_icon_decode(u32 extent, u32* pixels) noexcept {
 }
 #endif
 
-} // namespace maicord
+}

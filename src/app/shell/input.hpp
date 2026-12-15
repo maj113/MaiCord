@@ -17,18 +17,15 @@ inline float client_dip_y(const WindowEvent& event) noexcept {
 }
 // A cursor query's point in DIPs; false when the system could not tell where the pointer is.
 inline bool client_cursor_dip(const WindowEvent& event, UiPoint* point) noexcept {
-    if (event.pointer.x != event.pointer.x)
-        return false;
+    if (event.pointer.x != event.pointer.x) return false;
     const float scale = 96.f / static_cast<float>(g_app.renderer.dpi ? g_app.renderer.dpi : 96u);
     *point = {event.pointer.x * scale, event.pointer.y * scale};
     return true;
 }
-// The point under a wheel notch in DIPs (computed in double, as the screen-point conversion was).
 inline UiPoint client_wheel_dip(const WindowEvent& event) noexcept {
     const double scale = 96.0 / maximum(g_app.renderer.dpi, 1u);
     return {static_cast<float>(event.wheel.x * scale), static_cast<float>(event.wheel.y * scale)};
 }
-// The point of a context-menu event in DIPs, converted the way the wheel's screen point was.
 inline UiPoint client_context_dip(const WindowEvent& event) noexcept {
     const double scale = 96.0 / maximum(g_app.renderer.dpi, 1u);
     return {static_cast<float>(event.pointer.x * scale), static_cast<float>(event.pointer.y * scale)};
@@ -36,7 +33,7 @@ inline UiPoint client_context_dip(const WindowEvent& event) noexcept {
 // The point of any event with a position, each kind converted by its function above. False when a cursor query has
 // no position.
 inline bool client_event_dip(const WindowEvent& event, UiPoint* point) noexcept {
-    if (event.type == EventType::cursor_query)
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query)
         return client_cursor_dip(event, point);
     *point = event.type == EventType::wheel          ? client_wheel_dip(event)
              : event.type == EventType::context_menu ? client_context_dip(event)
@@ -67,4 +64,4 @@ bool application_message_hover_observe_scroll() noexcept;
 bool application_message_hover_leave() noexcept;
 bool handle_member_click(const WindowEvent& event) noexcept;
 
-} // namespace maicord::app_detail
+}

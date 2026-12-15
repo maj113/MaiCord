@@ -28,12 +28,11 @@ inline void application_end_window_resize() noexcept {
     application_request_frame();
 }
 inline bool application_present_resize_projection(bool prepared) noexcept {
-    if (!prepared)
-        return false;
+    if (!prepared) return false;
     // Normal native dispatch publishes geometry without waiting for a display
     // slot. The outer loop acquires that slot after input; Windows' sizing
     // modal loop and startup still need a synchronous resize image.
     return g_app.frame_loop_active && !g_app.renderer.live_resize ? application_request_frame()
                                                                   : application_present_frame();
 }
-} // namespace maicord::app_detail
+}

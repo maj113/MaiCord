@@ -17,6 +17,24 @@ struct MediaPageSource;
 // strip until its animation ends, and no call acts on it. Everything is a no-op, and the keys fall through, while the
 // strip is hidden; hiding it (or signing out) closes the pages with their tabs.
 
+#if defined(__ANDROID__)
+// Android has no title bar, and on touch the settings row of the tabs is Double tap to react: the strip never shows,
+// so the tabs are not built. Every call is the no-op of a hidden strip.
+inline bool application_tabs_visible() noexcept { return false; }
+inline bool application_tabs_open_channel(u64, bool) noexcept { return false; }
+inline bool application_tabs_open_media(const MediaPageSource&) noexcept { return false; }
+inline bool application_tabs_close_page(u8) noexcept { return false; }
+inline void application_tabs_note_navigation() noexcept {}
+inline bool application_tabs_activate(u32) noexcept { return false; }
+inline bool application_tabs_shortcut(ShortcutAction, bool) noexcept { return false; }
+inline bool application_tabs_contains(u64) noexcept { return false; }
+inline u32 application_tabs_count() noexcept { return 0; }
+inline u64 application_tabs_key(u32) noexcept { return 0; }
+inline bool application_tabs_active(u32) noexcept { return false; }
+inline Utf8View application_tabs_label(u32) noexcept { return {}; }
+inline UiIcon application_tabs_icon(u32) noexcept { return UiIcon::count; }
+inline bool application_tabs_menu_action(u32, u64) noexcept { return false; }
+#else
 // The strip shows: the setting is on and an account is signed in.
 bool application_tabs_visible() noexcept;
 // The strip for this frame (animation advanced, labels current) with the pointer's hover and press, null while hidden.
@@ -46,7 +64,6 @@ bool application_tabs_activate(u32 index) noexcept;
 bool application_tabs_close(u32 index) noexcept;
 // A media tab's icon while its page owns the player: pauses or resumes it.
 bool application_tabs_toggle_playback(u32 index) noexcept;
-// Moves a tab to another slot; the other tabs slide.
 bool application_tabs_move(u32 from, u32 to) noexcept;
 // A drag: it returns the tab's index (tabs still closing are dropped first) and remembers the tab itself, so a change
 // meanwhile (a channel deleted) cannot move another one; `drag_index` is where the dragged tab is now (kUiTabCapacity
@@ -67,9 +84,11 @@ bool application_tabs_contains(u64 channel_id) noexcept;
 u32 application_tabs_count() noexcept;
 // A tab's identity: the channel of a channel tab (0 for a closing one), else a value no channel has.
 u64 application_tabs_key(u32 index) noexcept;
+// The slot's state; `index` is a slot below the count whose key is not 0.
 bool application_tabs_active(u32 index) noexcept;
 Utf8View application_tabs_label(u32 index) noexcept;
 UiIcon application_tabs_icon(u32 index) noexcept;
 // A tab menu action (popup_action_tab_close, _close_others, _close_right) on the tab with the owner's key.
 bool application_tabs_menu_action(u32 action, u64 key) noexcept;
-} // namespace maicord::app_detail
+#endif
+}

@@ -74,4 +74,4 @@ bool quick_switcher_current(const QuickSwitcherController& controller, QuickSwit
     QuickSwitcherSources sources, u32 revision) noexcept;
 bool quick_switcher_resolve(const QuickSwitcherController& controller, QuickSwitcherScope scope,
     QuickSwitcherSources sources, u32 index, u32 revision, QuickSwitcherTarget* target) noexcept;
-} // namespace maicord
+}

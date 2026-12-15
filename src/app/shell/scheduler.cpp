@@ -11,7 +11,6 @@
 #include "../chat/composer/commands.hpp"
 #include "../account/friends.hpp"
 #include "scheduler.hpp"
-#include "shortcuts.hpp"
 #include "../settings/custom_theme.hpp"
 #include "../voice/stream.hpp"
 #include "../voice/stage.hpp"
@@ -24,6 +23,9 @@
 #include "../media/video.hpp"
 #include "tooltip.hpp"
 #include "toast.hpp"
+#if defined(__ANDROID__)
+#include "../android/in_app_notice.hpp"
+#endif
 #include "../chat/search/search.hpp"
 #include "../chat/search/navigation.hpp"
 #include "../chat/messages/pinned_messages.hpp"
@@ -53,6 +55,7 @@
 #include "../notifications/controls.hpp"
 #include "../account/custom_status.hpp"
 #include "../chat/inbox.hpp"
+#include "../chat/for_later.hpp"
 #include "../chat/game_lookup.hpp"
 #include "frame_presentation.hpp"
 
@@ -75,10 +78,8 @@ namespace {
 
 // Bounds `timeout` by a wake time; zero means no wake.
 void limit_timeout(u32& timeout, u64 now_ms, u64 wake) noexcept {
-    if (wake)
-        timeout = minimum(timeout, wait_milliseconds_until(now_ms, wake));
+    if (wake) timeout = minimum(timeout, wait_milliseconds_until(now_ms, wake));
 }
-// The frame-rate title refreshes when its next sample is due.
 void limit_frame_rate(u32& timeout, u64 now_us) noexcept {
     const u64 next = g_app.frame_rate.next_update_us;
     if (next)
@@ -101,42 +102,44 @@ constexpr WakeSource kWakeSources[]{
     application_thread_actions_next_wake, application_search_navigation_next_wake,
     application_channel_prefetch_next_wake, application_startup_history_next_wake,
     application_startup_shell_next_wake, application_author_hydration_next_wake,
-    application_mention_member_query_next_wake};
+    application_mention_member_query_next_wake, application_navigation_next_wake,
+#if defined(MAICORD_TOUCH_SHELL)
+    application_for_later_clock_wake,
+#endif
+};
 constexpr WakeSource kDetailsWakeSources[]{
     application_pinned_messages_next_wake, application_thread_browser_next_wake, application_thread_creation_next_wake,
     application_forum_post_next_wake,      application_poll_next_wake,            application_member_moderation_next_wake,
     application_account_settings_next_wake, application_game_lookup_next_wake,   application_inbox_next_wake,
-    application_stream_preview_next_wake,  application_private_channel_next_wake};
+    application_stream_preview_next_wake,  application_private_channel_next_wake,
+#if defined(MAICORD_TOUCH_SHELL)
+    application_for_later_next_wake,
+#endif
+};
 
 u64 application_next_wake_at_ms() noexcept {
-    if (application_account_logout_blocked())
-        return application_account_logout_next_wake();
+    if (application_account_logout_blocked()) return application_account_logout_next_wake();
     u64 wake_at = 0;
     const auto add = [&](u64 wake) noexcept { wake_at = earliest_deadline(wake_at, wake); };
     const bool details_idle = g_app.details_request_owner == MessageHistoryRequestOwner::none;
-    for (const WakeSource wake : kWakeSources)
-        add(wake());
+    for (const WakeSource wake : kWakeSources) add(wake());
     // The detail lanes' owners wait while a details request is in flight; a queued DM action (accepting a message
     // request, renaming a group) goes out on the details lane once free.
     if (details_idle) {
-        for (const WakeSource wake : kDetailsWakeSources)
-            add(wake());
+        for (const WakeSource wake : kDetailsWakeSources) add(wake());
         add(g_app.dm_profile_wake_ms);
     }
     add(composer_spellcheck_next_wake(g_app.composer_spellcheck));
     add(application_stage_next_wake(details_idle));
     add(application_soundboard_next_wake(details_idle));
     add(application_notifications_next_wake(&g_app));
-    if (!application_thread_browser_active())
-        add(media_url_next_wake(g_app.media_urls));
+    if (!application_thread_browser_active()) add(media_url_next_wake(g_app.media_urls));
     if (g_app.account_ui) {
         add(application_account_text_retry_wake());
         const auto& request = g_app.account_ui->private_conversation;
         if (g_app.message_history_request_owner == MessageHistoryRequestOwner::none) {
-            if (request.phase == PrivateConversationPhase::queued)
-                add(1);
-            if (request.phase == PrivateConversationPhase::retry_wait)
-                add(request.retry_at_ms);
+            if (request.phase == PrivateConversationPhase::queued) add(1);
+            if (request.phase == PrivateConversationPhase::retry_wait) add(request.retry_at_ms);
         }
         add(g_app.account_ui->chat_state.restore_deadline_ms);
         add(g_app.account_ui->message_draft_session.persist_at_ms);
@@ -152,15 +155,13 @@ u64 application_next_wake_at_ms() noexcept {
         add(g_app.attachment_refresh.retry_at_ms);
     if (g_app.reply_refresh.state == AttachmentRefreshState::waiting_retry)
         add(g_app.reply_refresh.retry_at_ms);
-    if (g_app.message_delete.message_id != 0)
-        add(g_app.message_delete.retry_at_ms);
+    if (g_app.message_delete.message_id != 0) add(g_app.message_delete.retry_at_ms);
     if (g_app.message_edit.message_id != 0 && g_app.message_edit.phase == MessageEditRequestPhase::retry_wait)
         add(g_app.message_edit.retry_at_ms);
     add(g_app.member_list_subscription.retry_at_ms);
     add(g_app.thread_member_list_subscription.retry_at_ms);
     add(reaction_viewer_controller_next_wake_at(g_app.reaction_viewer_controller));
-    if (!application_thread_browser_active())
-        add(g_app.message_media.retry_at_ms);
+    if (!application_thread_browser_active()) add(g_app.message_media.retry_at_ms);
     return wake_at;
 }
 
@@ -171,7 +172,11 @@ constexpr WakeSource kVisualWakeSources[]{
     application_guild_banner_next_wake,  application_voice_invite_next_wake,     application_surface_motion_next_wake,
     application_search_edit_next_wake,   application_media_picker_caret_wake,    application_downloads_next_wake,
     application_message_forward_caret_wake, application_quick_switcher_caret_wake, application_channel_overview_caret_wake,
-    application_connection_indicator_next_wake};
+    application_connection_indicator_next_wake
+#if defined(__ANDROID__)
+    , application_in_app_notice_next_wake
+#endif
+};
 constexpr WakeSource kLogoutVisualWakeSources[]{application_surface_motion_next_wake, application_downloads_next_wake};
 
 // The earliest visual deadline from the background's (its wake retires a paused clock, so the caller reads it first).
@@ -180,13 +185,15 @@ constexpr WakeSource kLogoutVisualWakeSources[]{application_surface_motion_next_
 u64 visual_deadlines(u64 now_ms, u64 background, bool logout_blocked) noexcept {
     u64 wake_at = logout_blocked ? background : earliest_deadline(background, g_app.dm_profile_clock_ms);
     const ConstSlice<WakeSource> sources = logout_blocked ? ConstSlice<WakeSource>{kLogoutVisualWakeSources, 2}
-                                                          : ConstSlice<WakeSource>{kVisualWakeSources, 13};
+                                                          : ConstSlice<WakeSource>{kVisualWakeSources,
+                                                                                   sizeof(kVisualWakeSources) /
+                                                                                       sizeof(kVisualWakeSources[0])};
     for (u32 i = 0; i < sources.count && !deadline_due(now_ms, wake_at); ++i)
         wake_at = earliest_deadline(wake_at, sources.data[i]());
     return wake_at;
 }
 
-} // namespace
+}
 
 void application_frame_retry_schedule(u64 now_ms) noexcept {
     constexpr u32 kImmediate = 3, kMinimumMilliseconds = 16, kMaximumMilliseconds = 250;
@@ -217,15 +224,12 @@ u32 application_wait_timeout(u64 now_ms, u64 now_us, bool frame_clock_armed, boo
         limit_timeout(timeout, now_ms, application_text_form_next_wake());
         limit_timeout(timeout, now_ms, downloads_or_visual);
         if (!frame_clock_armed) {
-            if (application_effect_frame_due(now_ms))
-                timeout = 0;
+            if (application_effect_frame_due(now_ms)) timeout = 0;
             else if (g_app.renderer.text_effect_animated)
                 timeout =
                     minimum(timeout, wait_milliseconds_until(now_ms, g_app.renderer.text_effect_next_ms));
-            if (g_app.frame_pending)
-                timeout = 0;
-            if (application_theme_transition_active())
-                timeout = minimum(timeout, 16u);
+            if (g_app.frame_pending) timeout = 0;
+            if (application_theme_transition_active()) timeout = minimum(timeout, 16u);
         }
         limit_frame_rate(timeout, now_us);
         limit_timeout(timeout, now_ms, frame_retry_at);
@@ -237,7 +241,6 @@ u32 application_wait_timeout(u64 now_ms, u64 now_us, bool frame_clock_armed, boo
     }
     u32 timeout = account_host_wait_timeout(&g_app.account, now_ms);
     limit_timeout(timeout, now_ms, application_login_browser_deadline());
-    // One wake per media upload burst: the idle atlas/frame-cache trim.
     limit_timeout(timeout, now_ms, renderer_media_next_trim_ms(g_app.renderer));
     // Account deadlines are served by the pump, which needs a running instance
     // (application_nonvisual_wake_due); a stopped account waits for its reconnect.
@@ -274,11 +277,8 @@ u32 application_wait_timeout(u64 now_ms, u64 now_us, bool frame_clock_armed, boo
     limit_timeout(timeout, now_ms, application_login_phone_deadline());
     limit_timeout(timeout, now_ms, application_login_reset_deadline());
     limit_timeout(timeout, now_ms, application_login_captcha_deadline());
-    if (g_app.login.status == LoginStatus::mfa_backup_acknowledgement &&
-        g_app.login.backup_acknowledgement_at_ms != 0) {
-        const u64 remaining = g_app.login.backup_acknowledgement_at_ms <= now_ms
-                                  ? 0
-                                  : g_app.login.backup_acknowledgement_at_ms - now_ms;
+    if (const u64 backup_at_ms = application_login_backup_deadline()) {
+        const u64 remaining = backup_at_ms <= now_ms ? 0 : backup_at_ms - now_ms;
         const u64 next_second = remaining == 0 ? 0 : remaining % 1'000 == 0 ? 1'000 : remaining % 1'000;
         timeout = minimum(timeout, next_second >= INFINITE ? INFINITE - 1 : static_cast<u32>(next_second));
     }
@@ -288,25 +288,19 @@ u32 application_wait_timeout(u64 now_ms, u64 now_us, bool frame_clock_armed, boo
     if ((application_smooth_scroll_active() || application_theme_transition_active()) && !frame_clock_armed)
         timeout = minimum(timeout, 16u);
     limit_timeout(timeout, now_ms, application_text_form_next_wake());
-    // The background keybind sample: a loop turn, not account work (see application_shortcuts_pump).
-    limit_timeout(timeout, now_ms, application_shortcuts_next_wake());
-    // A voice volume save that waits for the pointer: also a loop turn (application_voice_save_tick).
+    // A voice volume save that waits for the pointer: a loop turn, not account work (application_voice_save_tick).
     limit_timeout(timeout, now_ms, application_voice_save_next_wake());
     limit_timeout(timeout, now_ms, application_theme_schedule_wake());
     limit_timeout(timeout, now_ms, application_message_interaction_next_wake(now_ms));
     limit_timeout(timeout, now_ms, application_forum_form_next_wake());
-    if (!frame_clock_armed)
-        limit_timeout(timeout, now_ms, application_friends_search_next_wake());
+    if (!frame_clock_armed) limit_timeout(timeout, now_ms, application_friends_search_next_wake());
     // A dirty frame must also run when no DXGI waitable clock is available.
-    if (g_app.frame_pending && !frame_clock_armed)
-        timeout = 0;
+    if (g_app.frame_pending && !frame_clock_armed) timeout = 0;
     limit_timeout(timeout, now_ms, frame_retry_at);
     return timeout;
 }
 
-bool application_smooth_scroll_active() noexcept {
-    return ui_scroll_host_active(g_app.scroll_host);
-}
+bool application_smooth_scroll_active() noexcept { return ui_scroll_host_active(g_app.scroll_host); }
 
 bool application_animation_frame_due(u64 now_us) noexcept {
     const u64 wake = animation_timeline_next_wake_at_us(&g_app.animations.timeline);
@@ -314,8 +308,6 @@ bool application_animation_frame_due(u64 now_us) noexcept {
 }
 
 bool application_effect_frame_due(u64 now_ms) noexcept {
-    // Loading spinners share the procedural-effect frame path: a due step
-    // requests one paced frame, which samples the next phase and deadline.
     return (now_ms >= g_app.renderer.text_effect_next_ms &&
             (g_app.renderer.text_effect_animated ||
              profile_scene_animating(g_app.renderer.profile_scene, now_ms))) ||
@@ -323,8 +315,7 @@ bool application_effect_frame_due(u64 now_ms) noexcept {
 }
 
 bool application_visual_frame_requested(u64 now_ms, u64 now_us, u64* visual_wake) noexcept {
-    if (application_frame_retry_waiting(now_ms))
-        return false;
+    if (application_frame_retry_waiting(now_ms)) return false;
     const bool logout_blocked = application_account_logout_blocked();
     if (g_app.frame_pending || application_effect_frame_due(now_ms) ||
         (logout_blocked && application_theme_transition_active()))
@@ -334,8 +325,7 @@ bool application_visual_frame_requested(u64 now_ms, u64 now_us, u64* visual_wake
         (!logout_blocked && (application_smooth_scroll_active() || application_animation_frame_due(now_us))))
         return true;
     const u64 wake = visual_deadlines(now_ms, background, logout_blocked);
-    if (visual_wake)
-        *visual_wake = wake;
+    if (visual_wake) *visual_wake = wake;
     return deadline_due(now_ms, wake);
 }
 
@@ -354,8 +344,7 @@ Waitable application_draft_save_notification() noexcept {
                : nullptr;
 }
 u64 application_login_browser_deadline() noexcept {
-    if (application_account_logout_blocked())
-        return 0;
+    if (application_account_logout_blocked()) return 0;
     const auto& host = g_app.account;
     const auto phase = host.login_status.phase;
     const bool active = phase == AccountLoginPhase::browser_starting ||
@@ -365,19 +354,15 @@ u64 application_login_browser_deadline() noexcept {
 }
 
 bool application_refresh_relative_timestamps_if_due() noexcept {
-    if (application_account_logout_blocked())
-        return true;
+    if (application_account_logout_blocked()) return true;
     const MessageTextPresentation* text = g_app.account_ui ? &g_app.account_ui->message_text : nullptr;
     if (!application_account_timestamp_refresh_eligible(clock_monotonic_milliseconds()) || !text ||
         text->next_timestamp_update_unix_seconds == 0 ||
-        clock_unix_milliseconds() / 1'000 < text->next_timestamp_update_unix_seconds) {
+        clock_unix_milliseconds() / 1'000 < text->next_timestamp_update_unix_seconds)
         return true;
-    }
-    if (!refresh_account_text(true)) {
-        return false;
-    }
+    if (!refresh_account_text(true)) return false;
     application_request_frame();
     return true;
 }
 
-} // namespace maicord::app_detail
+}

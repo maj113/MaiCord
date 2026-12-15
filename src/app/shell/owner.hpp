@@ -35,8 +35,7 @@ __declspec(noinline) inline void owner_wipe_written(void* base, usize bytes) noe
             u8* const page = static_cast<u8*>(pages[index]);
             secure_clear_bytes(page, minimum<usize>(page_bytes, static_cast<usize>(start + bytes - page)));
         }
-        if (count < 64)
-            return;
+        if (count < 64) return;
         cursor = static_cast<u8*>(pages[63]) + page_bytes;
     }
 #else
@@ -73,8 +72,7 @@ template <typename T>
 // is left alone.
 template <typename T>
 inline void owner_release(T*& owner) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     owner_wipe_written(owner, sizeof(T));
     pages_release(owner);
     owner = nullptr;
@@ -83,9 +81,8 @@ inline void owner_release(T*& owner) noexcept {
 // `owner` once it exists, allocated on first use; null when the system refuses.
 template <typename T>
 [[nodiscard]] inline T* owner_ensure(T*& owner) noexcept {
-    if (!owner)
-        owner = owner_allocate<T>();
+    if (!owner) owner = owner_allocate<T>();
     return owner;
 }
 
-} // namespace maicord::app_detail
+}

@@ -22,4 +22,4 @@ inline u8 application_click_count(const WindowEvent& event, const void* owner, f
                                   double_click_message);
 }
 
-} // namespace maicord::app_detail
+}

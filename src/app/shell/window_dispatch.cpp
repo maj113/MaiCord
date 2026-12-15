@@ -3,6 +3,7 @@
 // app/windows/platform_window.cpp.
 #include "../account/dm_profile.hpp"
 #include "../account/application_account_module.hpp"
+#include "../account/mfa_verification.hpp"
 #include "../plugins/pipeline_host.hpp"
 #include "../effects/effects.hpp"
 #include "../packages/packages.hpp"
@@ -111,8 +112,12 @@ inline void observe_window_state(const WindowEvent& event) noexcept {
         break;
     case EventType::state_changed:
         // Creation-time events see a window not yet handed back to the application. The event carries the show state.
-        if (g_app.window)
+        if (g_app.window) {
             application_window_observe_position(g_app.window, event.window_state.state);
+#if defined(__ANDROID__)
+            application_effects_note_stopped(!g_window_state.visible);
+#endif
+        }
         break;
     case EventType::activation_changed:
         application_window_observe_activation(event.focus.gained, clock_monotonic_milliseconds());
@@ -123,8 +128,7 @@ inline void observe_window_state(const WindowEvent& event) noexcept {
     case EventType::scale_changed:
         g_window_state.dpi = input_dpi(event);
         break;
-    default:
-        break;
+    default: break;
     }
 }
 void update_keyboard_focus_visible(const WindowEvent& event) noexcept {
@@ -139,32 +143,26 @@ void update_keyboard_focus_visible(const WindowEvent& event) noexcept {
 // procedure on Windows).
 bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
     const EventType type = event.type;
-    // A query: where a pixel of the frame the app draws lies.
-    if (type == EventType::hit_test) {
+    if (window_event_sent(EventType::hit_test) && type == EventType::hit_test) {
         answer->value = static_cast<i32>(application_caption_hit(event.pointer.x, event.pointer.y));
         return true;
     }
-    if (application_video_discard_character(event))
-        return true;
-    // The bar's own items, and the bar's follow-up of scale and size changes, before content coordinates apply.
-    if (application_caption_event(event))
-        return true;
+    if (application_video_discard_character(event)) return true;
+    if (application_caption_event(event)) return true;
     // The backend sized the client before the window's new origin is committed: prepare the composition surface for
     // it, so a left-edge drag never shows the old width at the new origin. The content is what lies below the bar.
-    if (type == EventType::resize && (event.flags & ev_provisional)) {
+    if (window_event_sent(EventType::resize) && type == EventType::resize && (event.flags & ev_provisional)) {
         const u32 caption = g_app.renderer.caption_height;
         if (g_app.renderer_ready && event.resize.height_px > caption)
             application_resize_surface(event.resize.width_px, event.resize.height_px - caption);
         return true;
     }
-    if (type == EventType::activation_changed)
-        application_animation_window_active(event.focus.gained);
+    if (type == EventType::activation_changed) application_animation_window_active(event.focus.gained);
     // The same event with the position in content pixels: the caption's rows come off the client point once.
     WindowEvent content = event;
     if (g_app.renderer.caption_height && input_has_position(event) && !(event.flags & ev_keyboard)) {
         const auto caption = static_cast<float>(g_app.renderer.caption_height);
-        if (type == EventType::wheel)
-            content.wheel.y -= caption;
+        if (type == EventType::wheel) content.wheel.y -= caption;
         else if (type == EventType::pointer_move || type == EventType::pointer_down || type == EventType::pointer_up ||
                  type == EventType::cursor_query || type == EventType::context_menu)
             content.pointer.y -= caption;
@@ -175,8 +173,7 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
     if (logout_blocked) {
         // The current confirmation/retry owner receives native input before
         // any account selection, read activity, tooltip or login observer.
-        if (application_text_form_window_event(content))
-            return true;
+        if (application_text_form_window_event(content)) return true;
         // Generic form keys normally arrive through the application router.
         // Dispatch them directly here so locked Retry remains keyboard usable
         // while every account/login route is fenced below.
@@ -188,10 +185,9 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             update_keyboard_focus_visible(content);
             const bool repeated = type == EventType::key_down && input_repeated(event);
             const u32 code = type == EventType::character ? event.character.unit : event.key.key;
-            if (application_text_form_input(kind, code, repeated))
-                return true;
+            if (application_text_form_input(kind, code, repeated)) return true;
         }
-        if (type == EventType::drop_files) {
+        if (window_event_sent(EventType::drop_files) && type == EventType::drop_files) {
             dropped_files_release(event.drop.files);
             return true;
         }
@@ -204,7 +200,7 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             type == EventType::focus_changed || type == EventType::capture_lost || type == EventType::cancel_input ||
             type == EventType::pointer_leave)
             return true;
-        if (type == EventType::cursor_query) {
+        if (window_event_sent(EventType::cursor_query) && type == EventType::cursor_query) {
             application_set_cursor(UiCursor::arrow);
             return true;
         }
@@ -220,10 +216,8 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         case EventType::scale_changed:
         case EventType::paint:
         case EventType::close_requested:
-        case EventType::destroyed:
-            break;
-        default:
-            return false;
+        case EventType::destroyed: break;
+        default: return false;
         }
     }
     if (type == EventType::wake && event.wake.cause == wake_notifications) {
@@ -241,12 +235,10 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
     } notification_selection{!logout_blocked && (input_release(event) || input_plain_key_up(event) ||
                                                  type == EventType::activation_changed ||
                                                  type == EventType::focus_changed)};
-    // Every scrollbar's hover and drag look follows the pointer once the message's owner handled it.
     struct ScrollbarPointer {
         const WindowEvent* event;
         ~ScrollbarPointer() {
-            if (event)
-                track_scrollbar_pointer(*event);
+            if (event) track_scrollbar_pointer(*event);
         }
     } scrollbar_pointer{logout_blocked ? nullptr : &content};
     if (!logout_blocked) {
@@ -271,7 +263,7 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         application_guild_banner_pointer(content);
         // An active splitter drag owns the pointer until release, whichever
         // panel (thread browser, search, pins) lies under it.
-        if (g_app.pane_resize != PaneResizeKind::none) {
+        if (!kUiTouchShell && g_app.pane_resize != PaneResizeKind::none) {
             if (type == EventType::pointer_move) {
                 handle_pane_resize_drag(content);
                 return true;
@@ -286,90 +278,61 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             }
         }
         // A rail or channel-list drag owns the pointer and Esc until release.
-        if (application_navigation_drag_window_event(content))
-            return true;
+        if (application_navigation_drag_window_event(content)) return true;
         // Leaving the client retires video hover even when a modal owns the event.
         // The observer preserves an active seek/volume capture and never consumes it.
         if (type == EventType::pointer_leave) {
             application_video_pointer(content);
             if (g_app.renderer_ready && !application_message_hover_leave())
                 log_write(LogLevel::error, "ui", "message_hover_leave_failed");
-            // The DM profile's name effect animates only under the pointer.
             application_dm_profile_hover({-1, -1});
         }
-        if (input_focus_lost(event))
-            application_video_blur();
+        if (input_focus_lost(event)) application_video_blur();
         // The image magnifier watches the pointer, Ctrl and focus; only the wheel over a shown lens is its own.
-        if (g_app.renderer_ready && application_image_zoom_message(content))
-            return true;
+        if (g_app.renderer_ready && application_image_zoom_message(content)) return true;
         // A layer that consumes a cursor query must choose a shape. If it did
         // not, present the arrow rather than leaving the previous cursor stuck.
         const u32 cursor_serial = g_application_cursor_serial;
         const auto consumed = [&]() noexcept -> bool {
-            if (type == EventType::cursor_query && g_application_cursor_serial == cursor_serial)
+            if (window_event_sent(EventType::cursor_query) && type == EventType::cursor_query &&
+                g_application_cursor_serial == cursor_serial)
                 application_set_cursor(UiCursor::arrow);
             return true;
         };
+        if (application_custom_keybind_button(content)) return consumed();
         if (g_app.text_form && application_forum_form_active() && application_text_form_window_event(content))
             return consumed();
-        if (application_forum_form_window_event(content))
-            return consumed();
-        if (application_text_form_window_event(content))
-            return consumed();
-        if (application_theme_editor_window_event(content))
-            return consumed();
-        if (application_settings_window_event(content))
-            return consumed();
-        if (application_shortcuts_overlay_window_event(content))
-            return consumed();
-        if (application_downloads_window_event(content))
-            return consumed();
-        if (application_go_live_modal_window_event(content))
-            return consumed();
-        if (application_image_viewer_event(content))
-            return consumed();
-        if (application_message_forward_window_event(content))
-            return consumed();
-        if (application_quick_switcher_window_event(content))
-            return consumed();
-        if (application_inbox_window_event(content))
-            return consumed();
+        if (application_forum_form_window_event(content)) return consumed();
+        if (application_text_form_window_event(content)) return consumed();
+        if (application_theme_editor_window_event(content)) return consumed();
+        if (application_settings_window_event(content)) return consumed();
+        if (application_shortcuts_overlay_window_event(content)) return consumed();
+        if (application_downloads_window_event(content)) return consumed();
+        if (application_go_live_modal_window_event(content)) return consumed();
+        if (application_image_viewer_event(content)) return consumed();
+        if (application_message_forward_window_event(content)) return consumed();
+        if (application_quick_switcher_window_event(content)) return consumed();
+        if (application_inbox_window_event(content)) return consumed();
         // The server tag popout traps clicks outside it while open.
-        if (application_guild_card_window_event(content))
-            return consumed();
+        if (application_guild_card_window_event(content)) return consumed();
         // The emoji/sticker popout; a click outside closes it and still acts.
-        if (application_expression_card_window_event(content))
-            return consumed();
-        // Go Live preview card over voice channel rows (and LIVE badge clicks).
-        if (application_stream_window_event(content))
-            return consumed();
-        // The DM header's avatar and name: click for the full profile, hover for the names popout.
-        if (application_private_header_window_event(content))
-            return consumed();
-        // The call view covers the content column (and friends) when shown.
-        if (application_call_window_event(content))
-            return consumed();
-        if (application_friends_window_event(content))
-            return consumed();
-        if (application_media_picker_window_event(content))
-            return consumed();
+        if (application_expression_card_window_event(content)) return consumed();
+        if (application_stream_window_event(content)) return consumed();
+        if (application_private_header_window_event(content)) return consumed();
+        if (application_call_window_event(content)) return consumed();
+        if (application_friends_window_event(content)) return consumed();
+        if (application_media_picker_window_event(content)) return consumed();
         // Splitter grips sit on panel borders (the channel splitter is the
         // thread browser's left edge), so they win over the panels below.
         if (input_press(content) && g_app.renderer_ready && handle_pane_resize_begin(content)) {
             application_focus_window();
             return true;
         }
-        // A media page over the content column; the sidebar and member list route as usual.
-        if (application_media_page_window_event(content))
-            return consumed();
-        if (application_thread_browser_window_event(content))
-            return consumed();
-        if (application_content_page_window_event(content))
-            return consumed();
-        if (application_poll_window_event(content))
-            return consumed();
-        if (application_pinned_messages_window_event(content))
-            return consumed();
+        if (application_media_page_window_event(content)) return consumed();
+        if (application_thread_browser_window_event(content)) return consumed();
+        if (application_content_page_window_event(content)) return consumed();
+        if (application_poll_window_event(content)) return consumed();
+        if (application_pinned_messages_window_event(content)) return consumed();
         if (input_press(content) && !application_video_search_active() &&
             g_app.renderer.search_scene &&
             ui_search_scene_contains(*g_app.renderer.search_scene, client_dip_x(content),
@@ -379,15 +342,12 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             (input_press(content) || input_release(content) || input_move(content)) &&
             application_video_pointer(content))
             return true;
-        if (application_search_window_event(content))
-            return consumed();
-        if (application_unread_banner_window_event(content))
-            return consumed();
+        if (application_search_window_event(content)) return consumed();
+        if (application_unread_banner_window_event(content)) return consumed();
         if ((input_press(content) || input_release(content) || input_move(content)) &&
             application_video_pointer(content))
             return true;
-        if (application_button_pointer(content))
-            return true;
+        if (application_button_pointer(content)) return true;
     }
     switch (type) {
     case EventType::settings_changed:
@@ -404,56 +364,63 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
 #if !defined(_WIN32)
             // The ceremony's worker wakes the loop with b = 1 (the key wants a PIN) or 2 (it ended): the same cause as the begin.
             if (event.wake.b != 0) {
-                // A ceremony of the account settings (a key being registered or verified) carries its own token.
-                if (application_account_settings_webauthn_progress(event.wake.a, event.wake.b))
+                // A ceremony of an MFA verification or of the account settings (a key being registered) carries its
+                // own token.
+                if (application_mfa_verification_webauthn_progress(event.wake.a, event.wake.b) ||
+                    application_account_settings_webauthn_progress(event.wake.a, event.wake.b))
                     return true;
                 if (!application_login_webauthn_progress(event.wake.a, event.wake.b))
                     log_write(LogLevel::error, "auth", "webauthn_progress_failed");
                 return true;
             }
 #endif
-            if (!application_login_run_webauthn(event.wake.a)) {
+            if (!application_login_run_webauthn(event.wake.a))
                 log_write(LogLevel::error, "auth", "webauthn_flow_failed");
-            }
             return true;
         }
         if (event.wake.cause == wake_phone_verify) {
-            if (!application_login_run_phone_verify(event.wake.a, static_cast<u32>(event.wake.b))) {
+            if (!application_login_run_phone_verify(event.wake.a, static_cast<u32>(event.wake.b)))
                 log_write(LogLevel::error, "auth", "phone_verify_flow_failed");
-            }
             return true;
         }
         break;
     case EventType::size_limits:
+        if (!window_event_sent(EventType::size_limits)) break;
         application_minimum_client_size(&answer->width_px, &answer->height_px);
         return true;
     case EventType::resize_begin:
+        if (!window_event_sent(EventType::resize_begin)) break;
         application_begin_window_resize();
         return true;
     case EventType::state_changed:
-        if (event.window_state.changed & state_geometry)
-            application_resize_client();
+        if (event.window_state.changed & state_geometry) application_resize_client();
         return true;
     case EventType::resize_end:
+        if (!window_event_sent(EventType::resize_end)) break;
         application_end_window_resize();
         return true;
     case EventType::scale_changed:
         popup_scene_close(&g_app.popup_scene);
-        if (!logout_blocked)
-            application_plugins_menu_dismissed();
+        if (!logout_blocked) application_plugins_menu_dismissed();
         g_app.popup_owner_kind = PopupOwnerKind::none;
+#if defined(__ANDROID__)
+        // A new density keeps the window's pixel size, so no resize follows to lay the interface out in the new DIPs:
+        // Zoom's relayout does it.
+        application_zoom_apply();
+#else
         renderer_set_dpi(&g_app.renderer, application_zoomed_dpi(input_dpi(event)));
+#endif
         return true;
     case EventType::paint: {
+        if (!window_event_sent(EventType::paint)) break;
         if (g_app.frame_loop_active && !g_app.renderer.live_resize) {
             // Never block input dispatch waiting for a GIF-triggered present.
-            g_app.frame_pending = true;
+            application_request_frame();
             return true;
         }
         // In Windows' sizing loop each resize step presents its own frame (application_resize_surface). A paint there
         // presents only what changed since: application_request_frame invalidates the window for it.
-        if (g_app.renderer.live_resize && !g_app.frame_pending)
-            return true;
+        if (g_app.renderer.live_resize && !g_app.frame_pending) return true;
         g_app.frame_pending = false;
         const bool ok = application_present_frame();
         if (!ok) {
@@ -464,34 +431,27 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         return true;
     }
     case EventType::wheel:
-        if (g_app.renderer_ready && handle_scroll_wheel(content))
-            return true;
+        if (g_app.renderer_ready && handle_scroll_wheel(content)) return true;
         break;
     case EventType::cursor_query:
-        if (g_app.renderer_ready) {
+        if (window_event_sent(EventType::cursor_query) && g_app.renderer_ready) {
             POINT point{};
-            if (application_cursor_content(&point) && set_client_cursor(point.x, point.y))
-                return true;
+            if (application_cursor_content(&point) && set_client_cursor(point.x, point.y)) return true;
         }
         break;
     case EventType::pointer_move: {
         // No handler of a pointer event changes the scale: the point in DIPs holds for the whole event.
         const UiPoint dip{client_dip_x(content), client_dip_y(content)};
-        if (application_profile_pointer(UiButtonPointerEvent::move, dip))
-            return true;
-        if (!g_app.renderer_ready)
-            break;
+        if (application_profile_pointer(UiButtonPointerEvent::move, dip)) return true;
+        if (!g_app.renderer_ready) break;
         update_scrollbar_hover(dip.x, dip.y);
         if (handle_reaction_viewer_hover(dip.x, dip.y) || handle_message_text_selection_drag(content) ||
             handle_scrollbar_drag(input_held(content), dip.y) || handle_popup_hover(content) ||
             application_login_handle_drag(content) || handle_composer_drag(content))
             return true;
         handle_message_hover(content);
-        if (message_action_bar_hit_test(g_app.message_action_bar, dip.x, dip.y).inside)
-            return true;
-        // The DM profile panel tracks the pointer leaving it as well.
-        if (!g_app.login.visible && application_dm_profile_hover(dip))
-            return true;
+        if (message_action_bar_hit_test(g_app.message_action_bar, dip.x, dip.y).inside) return true;
+        if (!g_app.login.visible && application_dm_profile_hover(dip)) return true;
         if (g_app.login.visible || handle_shell_hover(content) || handle_navigation_hover(content) ||
             handle_composer_hover(content) || handle_member_hover(content))
             return true;
@@ -499,16 +459,14 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         break;
     }
     case EventType::pointer_up: {
-        if (!input_release(event))
-            break;
+        if (!input_release(event)) break;
         const UiPoint dip{client_dip_x(content), client_dip_y(content)};
         if (application_profile_pointer(UiButtonPointerEvent::release, dip) ||
             application_dm_profile_pointer(UiButtonPointerEvent::release, dip))
             return true;
         // A click on an emoji or sticker without a drag opens its popout; the
         // release still ends a text selection begun on it.
-        if (g_app.renderer_ready)
-            application_expression_card_pointer_up(dip);
+        if (g_app.renderer_ready) application_expression_card_pointer_up(dip);
         if (g_app.message_text_pointer_selection) {
             end_message_text_selection();
             return true;
@@ -542,18 +500,15 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
     case EventType::pointer_down:
         if (input_press(event)) {
             const UiPoint dip{client_dip_x(content), client_dip_y(content)};
-            if (application_profile_pointer(UiButtonPointerEvent::press, dip))
-                return true;
+            if (application_profile_pointer(UiButtonPointerEvent::press, dip)) return true;
             ui_button_keyboard_cancel(&g_app.button_keyboard);
             if (g_app.renderer_ready && handle_reaction_viewer_click(dip.x, dip.y)) {
                 application_focus_window();
                 return true;
             }
-            if (message_text_selection_active(g_app.message_text_selection) && !clear_message_text_selection(true)) {
+            if (message_text_selection_active(g_app.message_text_selection) && !clear_message_text_selection(true))
                 log_write(LogLevel::warning, "ui", "message_text_selection_clear_failed");
-            }
-            if (!g_app.renderer_ready)
-                break;
+            if (!g_app.renderer_ready) break;
             if (handle_popup_click(content) || handle_message_action_bar_click(content) ||
                 application_login_handle_click(content) || application_notice_click(dip.x, dip.y) ||
                 handle_scrollbar_begin(dip.x, dip.y)) {
@@ -585,8 +540,7 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         } else if (input_double(event)) {
             if (application_profile_double_click({client_dip_x(content), client_dip_y(content)}))
                 return true;
-            if (route_application_input(UiInputKind::primary_double_click, 0))
-                return true;
+            if (route_application_input(UiInputKind::primary_double_click, 0)) return true;
             if (g_app.renderer_ready && application_login_handle_click(content)) {
                 application_focus_window();
                 return true;
@@ -596,9 +550,7 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
                 return true;
             }
             // A plugin may take a double click on a message before the word selection does.
-            if (g_app.renderer_ready && application_plugins_message_click(content, false, 2))
-                return true;
-            // Message text: double click selects the word under the pointer.
+            if (g_app.renderer_ready && application_plugins_message_click(content, false, 2)) return true;
             if (g_app.renderer_ready && begin_message_text_selection(content, true)) {
                 application_focus_window();
                 return true;
@@ -609,21 +561,16 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
         const u32 code = event.key.key;
         const bool repeated = input_repeated(event);
         if (system_key) {
-            if (route_application_input(UiInputKind::system_key_down, code, repeated))
-                return true;
+            if (route_application_input(UiInputKind::system_key_down, code, repeated)) return true;
             break;
         }
-        if (application_quick_switcher_input(UiInputKind::key_down, code, repeated))
-            return true;
-        if (application_video_key(code, application_shift_down(), repeated))
-            return true;
-        if (route_application_input(UiInputKind::key_down, code, repeated))
-            return true;
+        if (application_quick_switcher_input(UiInputKind::key_down, code, repeated)) return true;
+        if (application_video_key(code, application_shift_down(), repeated)) return true;
+        if (route_application_input(UiInputKind::key_down, code, repeated)) return true;
         break;
     }
     case EventType::key_up:
-        if (!system_key && route_application_input(UiInputKind::key_up, event.key.key))
-            return true;
+        if (!system_key && route_application_input(UiInputKind::key_up, event.key.key)) return true;
         break;
     case EventType::cancel_input:
         application_video_cancel_pointer();
@@ -647,10 +594,8 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             return true;
         }
         if ((event.flags & ev_owned_focus) == 0) {
-            if (g_app.popup_scene.active)
-                dismiss_popup();
-            else
-                application_profile_close();
+            if (g_app.popup_scene.active) dismiss_popup();
+            else application_profile_close();
             // As in the official client, a recording stops when the client stops being active.
             application_voice_message_deactivated();
         }
@@ -673,57 +618,49 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
     case EventType::ime_preedit:
     case EventType::ime_commit:
     case EventType::ime_delete_surrounding:
+        if (!window_event_sent(EventType::ime_commit)) break;
         return secure_text_store_ime_event(event);
     case EventType::context_menu: {
-        if (!g_app.renderer_ready)
-            break;
-        if (g_app.reaction_viewer.active)
-            return true;
+        if (!g_app.renderer_ready) break;
+        if (g_app.reaction_viewer.active) return true;
         if ((event.flags & ev_keyboard) != 0) {
             if (!open_focused_context_popup())
                 log_write(LogLevel::warning, "ui", "focused_context_popup_open_failed");
             return true;
         }
-        if (!open_context_popup(static_cast<i32>(content.pointer.x), static_cast<i32>(content.pointer.y))) {
+        if (!open_context_popup(static_cast<i32>(content.pointer.x), static_cast<i32>(content.pointer.y)))
             log_write(LogLevel::warning, "ui", "context_popup_open_failed");
-        }
         return true;
     }
     case EventType::activation_changed:
         application_account_report_focus(event.focus.gained && (event.flags & ev_minimized) == 0);
-        if (event.focus.gained)
-            application_read_state_activity();
+        if (event.focus.gained) application_read_state_activity();
         // Never while minimized: the taskbar's SC_RESTORE is queued behind
         // this activation, and the refresh's COM call would discard it.
         if (event.focus.gained && (event.flags & ev_minimized) == 0)
             application_notifications_settings_refresh(&g_app);
         return true;
     case EventType::close_requested: {
-        // Minimize to tray: the close button hides the window instead.
-        if (application_desktop_close_to_tray())
-            return true;
+        if (application_desktop_close_to_tray()) return true;
         const bool downloads_pending = application_downloads_defer_close();
         const bool attachments_pending = application_attachments_defer_close();
         const bool forum_pending = application_forum_attachments_defer_close();
-        if (downloads_pending || attachments_pending || forum_pending)
-            return true;
+        if (downloads_pending || attachments_pending || forum_pending) return true;
         break;
     }
     case EventType::drop_files:
-        if (application_packages_drop(event.drop.files))
-            return true;
+        if (!window_event_sent(EventType::drop_files)) break;
+        if (application_packages_drop(event.drop.files)) return true;
         if (!application_drop_attachments(event.drop.files))
             log_write(LogLevel::error, "attachment", "file_drop_accept_failed");
         return true;
-    case EventType::destroyed:
-        return true;
-    default:
-        break;
+    case EventType::destroyed: return true;
+    default: break;
     }
     return false;
 }
 
-} // namespace
+}
 
 bool application_input_blocked() noexcept {
     return application_account_logout_blocked() || application_account_logout_host_owned();
@@ -733,8 +670,7 @@ void application_window_event(const WindowEvent& event, WindowEventResult* resul
     observe_window_state(event);
     // Every close, also one to the tray or one that waits for downloads, saves the placement: the window is still
     // where the user left it. A handler of the chain may take the event, so the save comes first.
-    if (event.type == EventType::close_requested)
-        application_window_save_placement();
+    if (event.type == EventType::close_requested) application_window_save_placement();
 #if !defined(_WIN32)
     // The AT-SPI requests the accessibility host deferred arrive as wake events (UI Automation's are window messages that
     // the Windows shell hook takes before this sink).
@@ -746,4 +682,4 @@ void application_window_event(const WindowEvent& event, WindowEventResult* resul
     result->handled = chain(event, result);
 }
 
-} // namespace maicord::app_detail
+}

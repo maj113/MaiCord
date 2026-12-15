@@ -188,8 +188,6 @@ void insert(QuickSwitcherController* c, QuickSwitcherRow& row, u32 limit) noexce
     }
     u32 position = 0;
     bool first = false;
-    // Results are already ranked. Avoid folding every tied name for an
-    // outside-tail candidate, and reuse the first comparison for new leaders.
     if (c->count == limit) {
         first = better(row, c->rows[0]);
         if (!first) {
@@ -238,8 +236,6 @@ void resolve_cached_friend_routes(QuickSwitcherController* c, QuickSwitcherSourc
     for (u32 i = 0; i < c->count; ++i)
         if (c->rows[i].target.kind == QuickSwitcherKind::user) pending[count++] = i;
     bool changed = false;
-    // Only retained results need this lookup: at most one hundred small IDs,
-    // rather than a private-channel scan for every friend in the account.
     for (u32 i = 0; i < priv->count && count; ++i) {
         const auto& record = priv->records[i];
         const auto recipients = private_channel_store_recipients(*priv, record);
@@ -262,7 +258,6 @@ void resolve_cached_friend_routes(QuickSwitcherController* c, QuickSwitcherSourc
             pending[j] = pending[--count]; changed = true; break;
         }
     }
-    // Keep score/name/identity ordering deterministic after changing route IDs.
     if (changed) for (u32 i = 1; i < c->count; ++i) {
         u32 position = i;
         while (position && better(c->rows[i], c->rows[position - 1])) --position;
@@ -273,7 +268,7 @@ void resolve_cached_friend_routes(QuickSwitcherController* c, QuickSwitcherSourc
         copy_value(&c->rows[position], row);
     }
 }
-} // namespace
+}
 
 bool quick_switcher_channel_forwardable(QuickSwitcherSources sources, const ChannelRecord& channel,
     bool source_age_restricted) noexcept {
@@ -381,7 +376,6 @@ bool quick_switcher_visit(QuickSwitcherController* c, QuickSwitcherScope scope,
     if (found == c->recent_count && c->recent_count < kQuickSwitcherRecentMaximum) ++c->recent_count;
     for (u32 i = minimum(found, kQuickSwitcherRecentMaximum - 1); i; --i) c->recent_channels[i] = c->recent_channels[i - 1];
     c->recent_channels[0] = channel_id;
-    // Force the next synchronization without publishing a partial result set.
     c->initialized = false;
     return true;
 }
@@ -396,4 +390,4 @@ bool quick_switcher_resolve(const QuickSwitcherController& c, QuickSwitcherScope
     if (index >= c.count || !quick_switcher_current(c, scope, sources, revision) || !target_current(sources, c.rows[index].target)) return false;
     *target = c.rows[index].target; return true;
 }
-} // namespace maicord
+}

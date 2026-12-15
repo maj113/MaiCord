@@ -35,4 +35,4 @@ inline bool frame_rate_update(FrameRateCounter& counter, u64 now_us) noexcept {
     return changed;
 }
 
-} // namespace maicord
+}

@@ -89,14 +89,11 @@ bool viewer_available() noexcept {
 }
 bool widget_target(const UiWidgetManager& manager, UiWidgetHandle handle, u64 scope, u64 identity,
                    u64 revision, u32 action, const Utf8View& label, UiTooltipTarget* target) noexcept {
-    if (!label.bytes || !ui_widget_manager_input_enabled(manager, handle))
-        return false;
+    if (!label.bytes || !ui_widget_manager_input_enabled(manager, handle)) return false;
     const auto* node = ui_widget_manager_layout_node(manager, handle);
-    if (!node)
-        return false;
+    if (!node) return false;
     const auto anchor = ui_rect_intersection(node->rectangle, node->clip_rectangle);
-    if (!ui_rect_has_area(anchor))
-        return false;
+    if (!ui_rect_has_area(anchor)) return false;
     *target = {{{&manager, handle}, scope, identity, revision, action}, anchor, label};
     return true;
 }
@@ -115,19 +112,16 @@ bool shell_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* targ
     }
     const auto handle = keyboard ? manager.focused : ui_widget_manager_hit_test(manager, point.x, point.y);
     const auto* widget = ui_widget_manager_resolve(manager, handle);
-    if (!widget)
-        return false;
+    if (!widget) return false;
     Utf8View label{};
-    if (widget->id == static_cast<u32>(UiSemantic::settings) + 1)
-        label = utf8_literal("User settings");
+    if (widget->id == static_cast<u32>(UiSemantic::settings) + 1) label = utf8_literal("User settings");
     else if (widget->id == static_cast<u32>(UiSemantic::member_toggle) + 1)
         label = ui_side_panel_toggle_label(g_app.shell_scene.side_panel_profile, g_app.shell_scene.side_panel_unavailable,
                                            g_app.shell_scene.side_panel_profile ? g_app.preferences.dm_profile_visible
                                                                                 : g_app.preferences.member_pane_visible);
     else if (widget->id == static_cast<u32>(UiSemantic::pins_toggle) + 1)
         label = utf8_literal("Pinned messages");
-    else if (widget->id == static_cast<u32>(UiSemantic::inbox_toggle) + 1)
-        label = utf8_literal("Inbox");
+    else if (widget->id == static_cast<u32>(UiSemantic::inbox_toggle) + 1) label = utf8_literal("Inbox");
     else if (widget->id == static_cast<u32>(UiSemantic::threads_toggle) + 1)
         label = utf8_literal("Browse threads");
     else if (widget->id == static_cast<u32>(UiSemantic::friends_button) + 1)
@@ -137,7 +131,7 @@ bool shell_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* targ
     else if (widget->id == static_cast<u32>(UiSemantic::private_create) + 1)
         label = utf8_literal("Create DM");
     else if (widget->id == static_cast<u32>(UiSemantic::private_add) + 1)
-        label = utf8_literal("Add friends to DM");
+        label = utf8_literal("Add friends");
     else if (widget->id == static_cast<u32>(UiSemantic::private_call) + 1)
         label = utf8_literal("Start voice call");
     else if (widget->id == static_cast<u32>(UiSemantic::home_button) + 1)
@@ -158,21 +152,18 @@ bool shell_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* targ
                                                               : g_app.preferences.member_pane_visible,
                          widget->id, label, target);
 }
-// Call view controls; the scene owns its labels and state (mute, fullscreen).
 bool call_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = g_app.renderer.call_scene;
     UiRect anchor{};
     u32 identity = 0;
     const Utf8View label = scene ? ui_call_scene_tooltip(*scene, point.x, point.y, &anchor, &identity) : Utf8View{};
-    if (!label.bytes || !ui_rect_has_area(anchor))
-        return false;
+    if (!label.bytes || !ui_rect_has_area(anchor)) return false;
     *target = {{scene->owner, scope, 0xca00u + identity, identity, 0xca00u + identity}, anchor, label};
     return true;
 }
 bool friends_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = g_app.renderer.friends_scene;
-    if (!scene || !application_friends_active())
-        return false;
+    if (!scene || !application_friends_active()) return false;
     UiWidgetHandle widget{};
     UiFriendsTarget source{};
     Utf8View label{};
@@ -182,8 +173,7 @@ bool friends_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* ta
 }
 bool guild_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto& scene = g_app.guild_rail_scene;
-    if (!scene.active)
-        return false;
+    if (!scene.active) return false;
     const auto handle = keyboard ? scene.widgets.focused : ui_widget_manager_hit_test(scene.widgets, point.x, point.y);
     const auto* row = guild_rail_scene_resolve(scene, handle);
     if (!row && ui_widget_handle_matches(scene.add_button, handle)) {
@@ -230,6 +220,7 @@ bool composer_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* t
         handle = scene.emoji;
         break;
     case MessageComposerControl::send:
+        if (scene.follow != MessageComposerFollow::none) return false;
         label = g_app.message_edit.editor_active          ? utf8_literal("Save edit")
                 : voice == UiComposerVoiceMode::available ? utf8_literal("Record Voice Message")
                 : voice_bar                               ? utf8_literal("Send Voice Message")
@@ -245,14 +236,13 @@ bool composer_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* t
         handle = scene.command_close;
         break;
     case MessageComposerControl::reply_mention:
-        label = scene.mention_reply_author ? utf8_literal("Click to disable pinging the original author.")
-                                          : utf8_literal("Click to enable pinging the original author.");
+        label = scene.mention_reply_author ? utf8_literal("Click to stop mentioning the author.")
+                                          : utf8_literal("Click to mention the author.");
         handle = scene.reply_mention;
         break;
     case MessageComposerControl::attachments: {
         // Upload tile action bar: the official client's per-button labels.
-        if (keyboard)
-            return false;
+        if (keyboard) return false;
         const auto hit = message_composer_scene_attachment_hit(scene, point.x, point.y);
         const auto tiles = message_composer_scene_attachment_tiles(scene);
         if (hit.index >= tiles.count || hit.part == UiComposerAttachmentPart::tile ||
@@ -289,8 +279,7 @@ bool composer_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* t
                              g_plugin_surface_revision, 0x180u + index,
                              nodes[index].tooltip.bytes ? nodes[index].tooltip : nodes[index].text, target);
     }
-    default:
-        return false;
+    default: return false;
     }
     return widget_target(scene.widgets, handle, scope, g_app.account_ui->active_channel_id,
                          scene.reply_message_id, 0x100u + static_cast<u32>(control), label, target);
@@ -326,21 +315,18 @@ bool message_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept 
             ? application_plugins_hover_label(hit.catalog_index)
             : name_list_at(kActionBarLabels,
                            static_cast<u32>(hit.action) - static_cast<u32>(MessageActionBarAction::add_reaction));
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     const auto* message = application_message_record(bar.message_id);
     if (!message || message->channel_id != g_app.account_ui->active_channel_id ||
         !ui_widget_manager_resolve(g_app.message_scene.widgets, bar.owner.handle))
         return false;
     const auto anchor = ui_rect_intersection(hit.rectangle, bar.clip);
-    if (!ui_rect_has_area(anchor))
-        return false;
+    if (!ui_rect_has_area(anchor)) return false;
     *target = {{bar.owner, scope, message->id, message->revision, 0x200u + static_cast<u32>(hit.action)},
                anchor,
                label};
     return true;
 }
-// The check of a verified app's APP tag beside a message's author.
 bool app_check_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     const auto& renderer = g_app.renderer;
     if (application_friends_active() || !renderer.message_text || !renderer.chat_state || !renderer.user_store)
@@ -348,20 +334,16 @@ bool app_check_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcep
     const auto hit = message_author_app_check_hit_test(g_app.message_scene, *renderer.message_text, *renderer.chat_state,
                                                        *renderer.user_store, renderer.message_measure_cache,
                                                        application_theme(), point.x, point.y);
-    if (!hit.message_id || !ui_rect_has_area(hit.check))
-        return false;
+    if (!hit.message_id || !ui_rect_has_area(hit.check)) return false;
     *target = {{hit.owner, scope, hit.message_id, hit.revision, 0x5900u}, hit.check, kUiAppBadgeVerifiedHint};
     return true;
 }
-// The "(edited)" label after a message's text, in the timeline or a search result: when it was edited, in full.
 char g_edited_label[kMessageMarkdownTimestampMaximumBytes];
 bool edited_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     const auto& renderer = g_app.renderer;
-    if (application_friends_active())
-        return false;
+    if (application_friends_active()) return false;
     const auto hit = renderer_edited_label_hit_test(renderer, point.x, point.y);
-    if (!hit.valid)
-        return false;
+    if (!hit.valid) return false;
     UiWidgetReference owner{};
     if (hit.search) {
         owner = {&renderer.search_scene->widgets, renderer.search_scene->root};
@@ -374,8 +356,7 @@ bool edited_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     }
     const auto formatted = format_timestamp_local(hit.edited_unix_seconds, 'F', clock_unix_milliseconds() / 1'000u,
                                                   {g_edited_label, sizeof(g_edited_label)});
-    if (!formatted.ok || !formatted.bytes)
-        return false;
+    if (!formatted.ok || !formatted.bytes) return false;
     *target = {{owner, scope, hit.message_id, hit.message_revision, 0x5a00u}, hit.rectangle,
                {g_edited_label, formatted.bytes}};
     return true;
@@ -385,8 +366,7 @@ bool edited_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
 char g_game_label[6 + kGuildAdminGameNameBytes];
 bool game_mention_target(UiPoint point, u64 scope, UiTooltipTarget* target, UiTooltipStyle* style) noexcept {
     const auto* text = g_app.renderer.content_text;
-    if (application_friends_active() || !text || !g_app.renderer.game_store)
-        return false;
+    if (application_friends_active() || !text || !g_app.renderer.game_store) return false;
     for (u32 i = text->content_hit_region_count; i; --i) {
         const TextHitRegion& region = text->content_hit_regions[i - 1];
         if (point.x < region.left || point.x >= region.right || point.y < region.top || point.y >= region.bottom ||
@@ -397,8 +377,7 @@ bool game_mention_target(UiPoint point, u64 scope, UiTooltipTarget* target, UiTo
             (semantic.reserved & kRendererSearchSemanticFlag))
             continue;
         const Utf8View name = game_store_name(*g_app.renderer.game_store, semantic.target);
-        if (!name.bytes)
-            return false;
+        if (!name.bytes) return false;
         copy_bytes(g_game_label, "@game ", 6);
         copy_bytes(g_game_label + 6, name.data, name.bytes);
         *target = {{{&g_app.message_scene.widgets, g_app.message_scene.root}, scope, semantic.message_id,
@@ -423,12 +402,10 @@ char g_alt_label[32 + 2048];
 // `point` is null.
 const TextHitRegion* alt_region(const UiPoint* point, const MessageTextSemantic** found) noexcept {
     const auto* text = g_app.renderer.content_text;
-    if (application_friends_active() || !g_app.account_ui || !text)
-        return nullptr;
+    if (application_friends_active() || !g_app.account_ui || !text) return nullptr;
     for (u32 i = text->content_hit_region_count; i; --i) {
         const TextHitRegion& region = text->content_hit_regions[i - 1];
-        if (region.semantic_index >= text->content_semantic_count)
-            continue;
+        if (region.semantic_index >= text->content_semantic_count) continue;
         const auto& semantic = text->content_semantics[region.semantic_index];
         if (semantic.kind != MessageMarkdownSemanticKind::alt_text || (semantic.reserved & kRendererSearchSemanticFlag))
             continue;
@@ -452,22 +429,19 @@ bool alt_text(const MessageTextSemantic& semantic, Utf8View* label) noexcept {
         return false;
     const Utf8View description = message_rich_store_string(store, rich->attachments[index].description);
     constexpr Utf8View title = utf8_literal("Image Description (Alt Text)\n");
-    if (!description.bytes)
-        return false;
+    if (!description.bytes) return false;
     copy_bytes(g_alt_label, title.data, title.bytes);
     *label = {g_alt_label, title.bytes + utf8_copy_truncated(g_alt_label + title.bytes, sizeof(g_alt_label) - title.bytes,
                                                             description)};
     return true;
 }
 void alt_close() noexcept {
-    if (!g_alt.open)
-        return;
+    if (!g_alt.open) return;
     g_alt.open = false;
     application_request_frame();
 }
 bool alt_card_target(u64 scope, UiTooltipTarget* target, UiTooltipStyle* style) noexcept {
-    if (!g_alt.open)
-        return false;
+    if (!g_alt.open) return false;
     const MessageTextSemantic* semantic = nullptr;
     const auto* region = alt_region(nullptr, &semantic);
     Utf8View label{};
@@ -488,31 +462,26 @@ bool alt_card_target(u64 scope, UiTooltipTarget* target, UiTooltipStyle* style) 
     style->maximum_height = 240;
     return true;
 }
-// The same check on a member row's APP tag.
 bool member_app_check_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     const auto& s = g_app.member_list_scene;
     u64 user = 0;
     UiWidgetHandle row{};
     const auto check = s.active ? member_list_app_check_hit(s, point.x, point.y, &user, &row) : UiRect{};
-    if (!user || !ui_rect_has_area(check))
-        return false;
+    if (!user || !ui_rect_has_area(check)) return false;
     *target = {{{&s.widgets, row}, scope, user, 0, 0x5901u}, check, kUiAppBadgeVerifiedHint};
     return true;
 }
 bool search_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = g_app.renderer.search_scene;
-    if (!scene || !scene->active)
-        return false;
+    if (!scene || !scene->active) return false;
     const auto& manager = scene->widgets;
     const auto handle = keyboard ? manager.focused : ui_widget_manager_hit_test(manager, point.x, point.y);
-    if (!handle.generation || handle.slot >= 48)
-        return false;
+    if (!handle.generation || handle.slot >= 48) return false;
     const auto source = scene->targets[handle.slot];
     const Utf8View label = source.action == UiSearchAction::scope
                 ? utf8_literal("Search the whole server")
                 : name_list_at(kSearchLabels, static_cast<u32>(source.action) - static_cast<u32>(UiSearchAction::edit));
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     return widget_target(manager, handle, scope,
                          source.message_id ? source.message_id : static_cast<u64>(source.action),
                          scene->source_revision, 0x400u + static_cast<u32>(source.action), label, target);
@@ -524,8 +493,7 @@ bool pinned_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* tar
                                 : ui_widget_manager_hit_test(scene->widgets, point.x, point.y);
     const auto source = ui_pinned_messages_scene_target(*scene, handle);
     const Utf8View label = name_list_at(kPinnedLabels, static_cast<u32>(source.action) - static_cast<u32>(UiPinnedMessagesAction::close));
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     return widget_target(scene->widgets, handle, scope,
                          source.message_id ? source.message_id : source.channel_id,
                          scene->source_revision, 0x900u + static_cast<u32>(source.action), label, target);
@@ -542,21 +510,18 @@ bool browser_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* ta
             : source.action >= UiThreadBrowserAction::forum_sort
                 ? name_list_at(kForumLabels, static_cast<u32>(source.action) - static_cast<u32>(UiThreadBrowserAction::forum_sort))
                 : name_list_at(kBrowserLabels, static_cast<u32>(source.action) - static_cast<u32>(UiThreadBrowserAction::close));
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     return widget_target(scene->widgets, handle, scope,
                          source.thread_id ? source.thread_id : static_cast<u64>(source.action),
                          source.source_publication, 0xb00u + static_cast<u32>(source.action), label, target);
 }
 bool gallery_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = g_app.renderer.media_picker_scene;
-    // Inline /gif and /sticker results carry no tooltips.
     if (!scene || !ui_media_picker_scene_current(*scene) || scene->variant == UiMediaPickerVariant::inline_results)
         return false;
     const auto handle =
         keyboard ? scene->widgets.focused : ui_widget_manager_hit_test(scene->widgets, point.x, point.y);
-    if (!handle.generation || handle.slot >= kUiMediaPickerWidgetCapacity)
-        return false;
+    if (!handle.generation || handle.slot >= kUiMediaPickerWidgetCapacity) return false;
     const auto source = scene->projection->targets[handle.slot];
     Utf8View label{};
     auto action = source.action;
@@ -586,8 +551,7 @@ bool gallery_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* ta
                                 ? utf8_literal("Couldn't update favorite. Try again (F)")
                             : cell.item.favorite ? utf8_literal("Remove from favorites (F)")
                                                  : utf8_literal("Add to favorites (F)");
-                } else
-                    label = cell.item.detail.bytes ? cell.item.detail : cell.item.label;
+                } else label = cell.item.detail.bytes ? cell.item.detail : cell.item.label;
                 break;
             }
         }
@@ -597,26 +561,22 @@ bool gallery_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* ta
         if (source.section_index < scene->source->sections.count)
             label = scene->source->sections[source.section_index].label;
         break;
-    default:
-        return false;
+    default: return false;
     }
     if (!label.bytes ||
         !widget_target(scene->widgets, handle, scope, source.source_index + 1, scene->source_revision,
                        0x600u + static_cast<u32>(action), label, target))
         return false;
-    if (action == UiMediaPickerAction::favorite)
-        target->anchor = favorite_anchor;
+    if (action == UiMediaPickerAction::favorite) target->anchor = favorite_anchor;
     return true;
 }
 bool theme_editor_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = g_app.renderer.theme_editor_scene;
-    if (!scene || !renderer_theme_editor_visible(g_app.renderer))
-        return false;
+    if (!scene || !renderer_theme_editor_visible(g_app.renderer)) return false;
     const auto handle =
         keyboard ? scene->widgets.focused : ui_widget_manager_hit_test(scene->widgets, point.x, point.y);
     for (u32 i = 0; i < kUiThemeEditorElements; ++i) {
-        if (!ui_widget_handle_equal(handle, scene->elements[i]))
-            continue;
+        if (!ui_widget_handle_equal(handle, scene->elements[i])) continue;
         const auto element = static_cast<UiThemeEditorElement>(i);
         Utf8View label{};
         switch (element) {
@@ -644,15 +604,13 @@ bool theme_editor_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarge
         case UiThemeEditorElement::reset:
             label = utf8_literal("Reset your gradient");
             break;
-        default:
-            return false;
+        default: return false;
         }
         return widget_target(scene->widgets, handle, scope, g_app.theme_editor_lifetime_serial,
                              scene->generation, 0x700u + i, label, target);
     }
     return false;
 }
-// Plugin badges on channel/DM rows and server icons, account panel buttons.
 bool plugin_surface_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
     ApplicationPluginSurfaceHit hit{};
     if (!application_plugins_surface_hit(point.x, point.y, &hit) || !hit.label.bytes || !hit.manager ||
@@ -676,8 +634,7 @@ bool viewer_target(const UiImageViewer& scene, u64 identity, UiPoint point, bool
                         : scene.keyboard_focus ? scene.widgets.focused
                                                : ui_widget_invalid_handle();
     const auto* widget = ui_widget_manager_resolve(scene.widgets, handle);
-    if (!widget || widget->kind != UiWidgetKind::button || widget->id < 10)
-        return false;
+    if (!widget || widget->kind != UiWidgetKind::button || widget->id < 10) return false;
     const u32 index = widget->id - 10;
     return widget_target(scene.widgets, handle, scope, identity, 0, index, ui_image_viewer_tooltip(scene, index),
                          target);
@@ -699,8 +656,7 @@ bool profile_hint_target(const ProfileScene& scene, UiPoint point, bool keyboard
     const auto handle = keyboard ? scene.widgets.focused : profile_scene_hit_test(scene, point.x, point.y);
     UiRect anchor{};
     const Utf8View label = profile_scene_hint(scene, handle, &anchor);
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     const auto* part = profile_scene_part(scene, handle);
     const u32 action = part && part->media == ProfileMediaKind::badge ? kProfileBadgeTooltip : plain_action;
     *target = {{{&scene.widgets, handle}, scope, scene.opens, handle.slot, action}, anchor, label};
@@ -720,7 +676,6 @@ bool command_rail_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarge
     target->placement = UiTooltipPlacement::right;
     return true;
 }
-// The settings modal's close button names its key.
 bool settings_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto* scene = application_settings_scene();
     if (!scene || g_app.text_form || g_app.popup_scene.active || renderer_theme_editor_visible(g_app.renderer))
@@ -736,8 +691,7 @@ bool settings_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* t
 bool guild_card_target(UiPoint point, u64 scope, UiTooltipTarget* target, UiTooltipStyle* style) noexcept {
     const auto* card = g_app.renderer.guild_card_scene;
     UiGuildCardHint hint{};
-    if (!card || !ui_guild_card_hint(*card, point.x, point.y, &hint))
-        return false;
+    if (!card || !ui_guild_card_hint(*card, point.x, point.y, &hint)) return false;
     const u32 action = 0x4743'0000u | static_cast<u32>(hint.kind) << 8 | hint.index;
     *target = {{card->owner, scope, card->identity, card->revision, action}, hint.anchor, hint.text};
     target->placement =
@@ -747,14 +701,16 @@ bool guild_card_target(UiPoint point, u64 scope, UiTooltipTarget* target, UiTool
                      : hint.kind == UiGuildCardHintKind::games        ? UiTooltipLayout::rows
                                                                       : UiTooltipLayout::label;
     target->row_media = hint.media;
-    // A card's lines, rows of chips or of games.
     style->maximum_height = 240;
     return true;
 }
 // The resolver chooses the style; reactions also report themselves so their
-// reactor fetch keeps its interest.
+// reactor fetch keeps its interest. The touch shell has no hover or focus
+// tooltips: only the pinned cards show there.
 bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiTooltipStyle* style,
                     bool* reaction) noexcept {
+    if constexpr (kUiTouchShell)
+        return false;
     const u64 scope = application_account_scope();
     if (g_app.image_viewer.scene.active)
         return viewer_available() && !window_pointer_captured(g_app.window) && scope &&
@@ -765,7 +721,6 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
         return profile_available() && !window_pointer_captured(g_app.window) && scope &&
                (!keyboard || g_app.keyboard_focus_visible) &&
                profile_hint_target(*g_app.renderer.profile_scene, point, keyboard, scope, 0x5800u, target);
-    // The command picker's rail entries name their sections at the right.
     if (g_app.popup_scene.active && g_app.popup_owner_kind == PopupOwnerKind::commands)
         return g_app.renderer_ready && scope && !window_pointer_captured(g_app.window) && !application_window_minimized() &&
                command_rail_target(point, keyboard, scope, target);
@@ -774,8 +729,7 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
                !application_window_minimized() && (!keyboard || g_app.keyboard_focus_visible) &&
                settings_target(point, keyboard, scope, target);
     // Check current host ownership before touching any old scene descriptor.
-    if (!content_available() || window_pointer_captured(g_app.window) || !scope)
-        return false;
+    if (!content_available() || window_pointer_captured(g_app.window) || !scope) return false;
     if (renderer_theme_editor_visible(g_app.renderer))
         return (!keyboard || g_app.keyboard_focus_visible) &&
                theme_editor_target(point, keyboard, scope, target);
@@ -787,10 +741,8 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
                              target) ||
                (!keyboard && application_video_tooltip_target(point, false, scope, target));
     if (keyboard) {
-        if (!g_app.keyboard_focus_visible)
-            return false;
-        if (application_friends_active())
-            return friends_target(point, true, scope, target);
+        if (!g_app.keyboard_focus_visible) return false;
+        if (application_friends_active()) return friends_target(point, true, scope, target);
         if (g_app.renderer.media_picker_scene &&
             g_app.context_focus == &g_app.renderer.media_picker_scene->widgets)
             return gallery_target(point, true, scope, target);
@@ -820,12 +772,10 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
         return gallery_target(point, false, scope, target);
     if (const auto* call = g_app.renderer.call_scene; call && ui_call_scene_contains(*call, point.x, point.y))
         return call_target(point, scope, target);
-    if (friends_target(point, false, scope, target))
-        return true;
+    if (friends_target(point, false, scope, target)) return true;
     if (const auto* browser = application_thread_browser_scene();
         browser && ui_thread_browser_scene_contains(*browser, point.x, point.y))
         return browser_target(point, false, scope, target);
-    // The page covers the chat beneath it: over the page only its own tooltips show.
     if (UiCursor cursor{}; application_content_page_cursor(point.x, point.y, &cursor))
         return application_content_page_tooltip(point, scope, target);
     if (g_app.renderer.search_scene &&
@@ -834,7 +784,6 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
     if (g_app.renderer.pinned_messages_scene &&
         ui_pinned_messages_scene_contains(*g_app.renderer.pinned_messages_scene, point.x, point.y))
         return pinned_target(point, false, scope, target);
-    // The DM profile panel's hints (badges, cut-off activity lines).
     if (const auto* panel = g_app.renderer.dm_profile_panel;
         panel && panel->active && ui_rect_contains(panel->rectangle, point.x, point.y))
         return profile_hint_target(*panel, point, false, scope, 0x5802u, target);
@@ -844,7 +793,6 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
             edited_target(point, scope, target) || game_mention_target(point, scope, target, style))
             return true;
         if (!application_friends_active() && application_reaction_tooltip_target(point, scope, target)) {
-            // Reaction pills lead with their emoji; their names wrap beside it.
             *reaction = media_asset_key_valid(target->emoji.media) || target->emoji.glyph.bytes;
             if (*reaction) {
                 style->maximum_width = 260;
@@ -859,11 +807,9 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
            guild_target(point, false, scope, target) || shell_target(point, false, scope, target);
 }
 ApplicationTooltip* ensure() noexcept {
-    if (g_app.tooltip)
-        return g_app.tooltip;
+    if (g_app.tooltip) return g_app.tooltip;
     auto* owner = commit_pages<ApplicationTooltip>();
-    if (!owner)
-        return nullptr;
+    if (!owner) return nullptr;
     UiWidgetReference root{};
     if (!ui_widget_manager_initialize_fill_root(&owner->widgets, {&owner->root, 1}, {&owner->root_layout, 1},
                                                 utf8_literal("Tooltip overlay"),
@@ -880,12 +826,9 @@ bool refresh(ApplicationTooltip& owner, u64 now_ms) noexcept {
     const bool old_visible = owner.published_visible;
     const u32 old_revision = owner.published_revision;
     const auto viewport = application_viewport_dips();
-    if (owner.viewport_failed && ui_rect_equal(viewport, owner.viewport))
-        return true;
+    if (owner.viewport_failed && ui_rect_equal(viewport, owner.viewport)) return true;
     if (!ui_rect_equal(viewport, owner.viewport)) {
         const bool observed = ui_rect_has_area(owner.viewport);
-        // A resize invalidates the old pointer/focus observation and its delay.
-        // A fresh native input event may offer the newly laid-out source.
         if (observed) {
             ui_tooltip_clear(&owner.scene);
             owner.pointer_valid = owner.keyboard = false;
@@ -914,8 +857,7 @@ bool refresh(ApplicationTooltip& owner, u64 now_ms) noexcept {
     const bool resolved = pinned || (!owner.pressed && (owner.keyboard || owner.pointer_valid) &&
                                      resolve_target(owner.point, owner.keyboard, &target, &style, &reaction));
     const bool badge_shown = owner.scene.visible && owner.scene.key.action == kProfileBadgeTooltip;
-    if (!reaction)
-        application_reaction_tooltip_leave();
+    if (!reaction) application_reaction_tooltip_leave();
     if (!resolved || (!pinned && (ui_tooltip_key_equal(owner.dismissed, target.key) ||
         (ui_tooltip_key_equal(owner.failed, target.key) &&
          ui_rect_equal(owner.failed_anchor, target.anchor))))) {
@@ -934,8 +876,7 @@ bool refresh(ApplicationTooltip& owner, u64 now_ms) noexcept {
         const bool due = owner.scene.pending && now_ms >= owner.scene.show_at_ms;
         ui_tooltip_tick(&owner.scene, now_ms,
                         g_app.account_ui ? &g_app.account_ui->text_measure_cache : nullptr);
-        if (due && !owner.scene.pending && !owner.scene.visible)
-            owner.dismissed = target.key;
+        if (due && !owner.scene.pending && !owner.scene.visible) owner.dismissed = target.key;
     }
     if (old_visible != owner.scene.visible || old_revision != owner.scene.revision) {
         g_app.renderer.retained_presentation.valid = false;
@@ -953,16 +894,15 @@ bool refresh(ApplicationTooltip& owner, u64 now_ms) noexcept {
         }
         application_request_frame();
     }
-    // A newly shown tooltip pops in on its spring: opacity and scale(.95) drawn by the renderer's form layer.
     if (owner.scene.visible) {
         if (!old_visible || !ui_tooltip_key_equal(owner.entrance_key, owner.scene.key)) {
             owner.entrance_key = owner.scene.key;
             ui_motion_transition_reset(&owner.entrance, {kTooltipMotionOwner, ++owner.entrance_generation}, 0);
         }
         const float shown =
-            application_motion_tick(&owner.entrance, owner.entrance.scope, 1, now_ms, kUiMotionTooltip);
-        if (renderer_set_tooltip_entrance(&g_app.renderer, 1 - shown))
-            application_request_frame();
+            application_motion_tick(&owner.entrance, owner.entrance.scope, 1, application_motion_now_ms(),
+                                    kUiMotionTooltip);
+        if (renderer_set_tooltip_entrance(&g_app.renderer, 1 - shown)) application_request_frame();
     } else {
         renderer_set_tooltip_entrance(&g_app.renderer, 0);
     }
@@ -973,48 +913,40 @@ bool refresh(ApplicationTooltip& owner, u64 now_ms) noexcept {
     application_reaction_tooltip_pump();
     return true;
 }
-} // namespace
+}
 bool application_alt_text_toggle(float x, float y) noexcept {
     const UiPoint point{x, y};
     const MessageTextSemantic* semantic = nullptr;
-    if (!alt_region(&point, &semantic))
-        return false;
+    if (!alt_region(&point, &semantic)) return false;
     // The press of this very click closed this badge's popout.
     const bool same = g_alt.closed_by_press == semantic->message_id && g_alt.target == semantic->target;
     g_alt.closed_by_press = 0;
     Utf8View label{};
-    if (same || !alt_text(*semantic, &label))
-        return true;
+    if (same || !alt_text(*semantic, &label)) return true;
     g_alt = {true, semantic->message_id, semantic->target, 0, g_alt.revision + 1};
-    if (ensure())
-        application_request_frame();
+    if (ensure()) application_request_frame();
     return true;
 }
 void application_tooltip_clear() noexcept {
     application_reaction_tooltip_leave();
-    if (!g_app.tooltip)
-        return;
+    if (!g_app.tooltip) return;
     auto& owner = *g_app.tooltip;
     const bool visible = owner.scene.visible;
     ui_tooltip_clear(&owner.scene);
     owner.pointer_valid = owner.keyboard = owner.pressed = false;
     reset_value(&owner.dismissed);
     reset_value(&owner.failed);
-    if (visible) {
-        application_repaint();
-    }
+    if (visible) application_repaint();
 }
 void application_tooltip_wake() noexcept {
-    if (ensure())
-        application_request_frame();
+    if (ensure()) application_request_frame();
 }
 void application_tooltip_release() noexcept {
     application_tooltip_clear();
     auto* owner = g_app.tooltip;
     g_app.tooltip = nullptr;
     g_app.renderer.tooltip_scene = nullptr;
-    if (owner)
-        pages_release(owner);
+    if (owner) pages_release(owner);
 }
 u64 application_tooltip_next_wake() noexcept {
     return earliest_deadline(g_app.tooltip ? ui_tooltip_next_wake(g_app.tooltip->scene) : 0,
@@ -1040,16 +972,14 @@ void application_tooltip_input(const WindowEvent& event) noexcept {
             return;
         }
         break;
-    default:
-        break;
+    default: break;
     }
-    const bool pointer = input_move(event);
+    const bool pointer = input_move(event) && !kUiTouchShell;
     const bool keyboard = input_key_down(event);
     const bool press = ((input_press(event, PointerButton::left) || input_press(event, PointerButton::right) ||
                          input_press(event, PointerButton::middle))) ||
                        event.type == EventType::wheel;
-    if (!pointer && !keyboard && !press)
-        return;
+    if (!pointer && !keyboard && !press) return;
     if (press) {
         application_reaction_tooltip_leave();
         application_interaction_card_press();
@@ -1080,11 +1010,10 @@ void application_tooltip_input(const WindowEvent& event) noexcept {
     const bool first_pointer = pointer && available;
     if (!g_app.tooltip && !first_pointer &&
         !resolve_target(point, keyboard, &candidate, &candidate_style, &candidate_reaction) &&
-        !(navigation && available))
+        !(navigation && available && !kUiTouchShell))
         return;
     auto* owner = ensure();
-    if (!owner)
-        return;
+    if (!owner) return;
     owner->keyboard = keyboard;
     owner->pressed = false;
     if (pointer) {
@@ -1094,14 +1023,12 @@ void application_tooltip_input(const WindowEvent& event) noexcept {
     }
     if (keyboard && (code == key::enter || code == key::space || code == key::escape)) {
         application_reaction_tooltip_leave();
-        if (code == key::escape)
-            application_interaction_card_close();
-        if (code == key::escape)
-            alt_close();
+        if (code == key::escape) application_interaction_card_close();
+        if (code == key::escape) alt_close();
         owner->dismissed = owner->scene.key;
         ui_tooltip_clear(&owner->scene);
         application_request_frame();
     }
     refresh(*owner, clock_monotonic_milliseconds());
 }
-} // namespace maicord::app_detail
+}

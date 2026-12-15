@@ -13,4 +13,4 @@ void application_log_start_display(Window window) noexcept;
 void application_log_start_gpu(GpuDevice* device) noexcept;
 // After application_updates_initialize: how this copy was installed, its update channel and whether it updates itself.
 void application_log_start_install() noexcept;
-} // namespace maicord::app_detail
+}

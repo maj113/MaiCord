@@ -50,8 +50,7 @@ UiPluginSlotBadge header_plugin_hit(float x, float y) noexcept {
     const auto* label = ui_scene_node(g_app.shell_scene, UiSemantic::title_label);
     const auto* title = ui_scene_node(g_app.shell_scene, UiSemantic::title_bar);
     UiPluginSlotBadge badge{};
-    if (!label || !title)
-        return badge;
+    if (!label || !title) return badge;
     UiRect line = label->rectangle;
     line.top = title->rectangle.top;
     line.bottom = title->rectangle.bottom;
@@ -80,8 +79,7 @@ bool account_identity_contains(float x, float y) noexcept {
     const auto& users = g_app.account_ui->user_store;
     const auto* self = user_store_find(users, g_app.account_ui->chat_state.self_user_id);
     if (!self) return false;
-    if (ui_rect_contains(ui_account_avatar_rectangle(footer->rectangle), x, y))
-        return true;
+    if (ui_rect_contains(ui_account_avatar_rectangle(footer->rectangle), x, y)) return true;
     const Utf8View labels[]{user_store_name(users, *self), user_store_username(users, *self)};
     for (u32 i = 0; i < 2; ++i) {
         const auto label = labels[i];
@@ -123,15 +121,13 @@ PaneResizeKind pane_resize_hit(float x, float y) noexcept {
 // input routing. Scenes report semantic shapes; application_set_cursor maps
 // them to native cursors.
 bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
-    if (!g_app.renderer_ready)
-        return false;
+    if (!g_app.renderer_ready) return false;
     const float scale = 96.0f / static_cast<float>(maximum(g_app.renderer.dpi, 1u));
     const float x = static_cast<float>(pixel_x) * scale;
     const float y = static_cast<float>(pixel_y) * scale;
     const UiPoint point{x, y};
     auto& cursor = *out;
     cursor = UiCursor::arrow;
-    // A splitter drag keeps the resize cursor over whatever it crosses.
     if (g_app.pane_resize != PaneResizeKind::none) {
         cursor = UiCursor::resize_we;
         return true;
@@ -185,7 +181,6 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
             return true;
         }
     }
-    // Splitter grips outrank the panels that border them (thread browser, pins).
     if (pane_resize_hit(x, y) != PaneResizeKind::none) {
         cursor = UiCursor::resize_we;
         return true;
@@ -200,8 +195,7 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
         cursor = ui_thread_browser_scene_cursor(*browser, x, y);
         return true;
     }
-    if (application_content_page_cursor(x, y, &cursor))
-        return true;
+    if (application_content_page_cursor(x, y, &cursor)) return true;
     cursor = UiCursor::hand;
     if (message_action_bar_hit_test(g_app.message_action_bar, x, y).action != MessageActionBarAction::none)
         return true;
@@ -215,33 +209,24 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
         (g_app.member_list_scene.active && member_list_plugin_hit(g_app.member_list_scene, x, y, nullptr).action_id))
         return true;
     const auto guild = guild_rail_scene_hit_test(g_app.guild_rail_scene, x, y);
-    if (guild.selectable || guild.folder || guild.add_server || guild.conversation)
-        return true;
+    if (guild.selectable || guild.folder || guild.add_server || guild.conversation) return true;
     // Nonselectable rows with an ID still occlude the lower-priority lists.
     if (!guild.id) {
         const auto channel = shell_navigation_scene_hit_test(g_app.shell_navigation_scene, x, y);
-        if (channel.selectable)
-            return true;
-        if (!channel.id && member_list_scene_hit_test(g_app.member_list_scene, x, y).user_id)
-            return true;
+        if (channel.selectable) return true;
+        if (!channel.id && member_list_scene_hit_test(g_app.member_list_scene, x, y).user_id) return true;
     }
-    // Inline players, polls, previews, replies and rich buttons own their cards
-    // before the text underneath can claim an I-beam.
-    if (application_message_content_cursor(x, y, &cursor))
-        return true;
+    if (application_message_content_cursor(x, y, &cursor)) return true;
     cursor = UiCursor::hand;
     const auto message = message_scene_hit_test(g_app.message_scene, x, y);
-    if (application_message_popout_target(x, y))
-        return true;
+    if (application_message_popout_target(x, y)) return true;
     // Every emoji in body text is clickable (its popout), Unicode included.
     if (message_scene_reaction_index(g_app.message_scene, message) != kMessageSceneNoReaction ||
         renderer_content_hit_test(g_app.renderer, pixel_x, pixel_y).valid ||
         renderer_message_emoji_hit_test(g_app.renderer, x, y).kind != MessageEmojiHitKind::none)
         return true;
-    if (application_voice_hand_cursor(x, y))
-        return true;
-    if (application_private_channel_title_hit(x, y))
-        return true;
+    if (application_voice_hand_cursor(x, y)) return true;
+    if (application_private_channel_title_hit(x, y)) return true;
     // Shell buttons declare themselves; the footer is a button only over the
     // account identity and voice disconnect targets.
     const auto shell_hit = ui_widget_manager_hit_test(g_app.shell_scene.widgets, x, y);
@@ -256,29 +241,23 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
                  : UiCursor::arrow;
     return true;
 }
-} // namespace
+}
 
 bool set_client_cursor(i32 pixel_x, i32 pixel_y) noexcept {
     UiCursor cursor{};
-    if (!select_client_cursor(pixel_x, pixel_y, &cursor))
-        return false;
+    if (!select_client_cursor(pixel_x, pixel_y, &cursor)) return false;
     application_set_cursor(cursor);
     return true;
 }
+// A mouse drag: the touch shell has no splitters.
 bool handle_pane_resize_begin(const WindowEvent& event) noexcept {
-    // Foreground overlays that own the pointer keep it even over a grip.
-    if (g_app.login.visible || g_app.pane_resize != PaneResizeKind::none ||
+    if (kUiTouchShell || g_app.login.visible || g_app.pane_resize != PaneResizeKind::none ||
         (g_app.profile && g_app.profile->scene.active) || g_app.image_viewer.scene.active ||
-        g_app.reaction_viewer.active) {
+        g_app.reaction_viewer.active)
         return false;
-    }
     const PaneResizeKind hit = pane_resize_hit(client_dip_x(event), client_dip_y(event));
-    if (hit == PaneResizeKind::none) {
-        return false;
-    }
-    if (g_app.popup_scene.active && !dismiss_popup()) {
-        return false;
-    }
+    if (hit == PaneResizeKind::none) return false;
+    if (g_app.popup_scene.active && !dismiss_popup()) return false;
     g_app.pane_resize = hit;
     g_app.pane_resize_origin_width =
         hit == PaneResizeKind::channels ? g_app.channel_pane_width : g_app.member_pane_width;
@@ -289,8 +268,7 @@ bool handle_pane_resize_begin(const WindowEvent& event) noexcept {
 bool handle_shell_hover(const WindowEvent& event) noexcept {
     const float x = client_dip_x(event);
     const float y = client_dip_y(event);
-    if (pane_resize_hit(x, y) != PaneResizeKind::none)
-        return true;
+    if (pane_resize_hit(x, y) != PaneResizeKind::none) return true;
     if (application_plugins_surface_hover(x, y) || application_voice_shell_hover(x, y)) {
         if (g_app.shell_scene.widgets.hovered.generation &&
             ui_widget_manager_hover(&g_app.shell_scene.widgets, ui_widget_invalid_handle()))
@@ -304,9 +282,7 @@ bool handle_shell_hover(const WindowEvent& event) noexcept {
         hit = ui_widget_invalid_handle();
         widget = nullptr;
     }
-    if (!ui_widget_manager_hover(&g_app.shell_scene.widgets, hit)) {
-        return false;
-    }
+    if (!ui_widget_manager_hover(&g_app.shell_scene.widgets, hit)) return false;
     if (widget && (widget->id == static_cast<u32>(UiSemantic::member_toggle) + 1u ||
                    widget->id == static_cast<u32>(UiSemantic::private_create) + 1u ||
                    widget->id == static_cast<u32>(UiSemantic::private_search) + 1u ||
@@ -321,14 +297,10 @@ bool handle_shell_hover(const WindowEvent& event) noexcept {
                    widget->id == static_cast<u32>(UiSemantic::guild_invite) + 1u ||
                    widget->id == static_cast<u32>(UiSemantic::channel_footer) + 1u ||
                    widget->id == static_cast<u32>(UiSemantic::home_button) + 1u)) {
-        if (!ui_widget_handle_equal(prior, hit)) {
-            application_request_frame();
-        }
+        if (!ui_widget_handle_equal(prior, hit)) application_request_frame();
         return true;
     }
-    if (prior.generation != 0) {
-        application_request_frame();
-    }
+    if (prior.generation != 0) application_request_frame();
     return false;
 }
 
@@ -344,14 +316,11 @@ bool handle_navigation_hover(const WindowEvent& event) noexcept {
     if (!ui_widget_manager_hover(&g_app.guild_rail_scene.widgets,
                                  guild.id != 0 || guild.add_server ? guild.widget : ui_widget_invalid_handle()) ||
         !ui_widget_manager_hover(&g_app.shell_navigation_scene.widgets,
-                                 channel.id != 0 ? channel.widget : ui_widget_invalid_handle())) {
+                                 channel.id != 0 ? channel.widget : ui_widget_invalid_handle()))
         return false;
-    }
     const bool changed = !ui_widget_handle_equal(prior_guild, g_app.guild_rail_scene.widgets.hovered) ||
                          !ui_widget_handle_equal(prior_channel, g_app.shell_navigation_scene.widgets.hovered);
     if (changed) {
-        // The hovered row's name brightens and leaves room for its controls,
-        // and a hovered text tile's initials take the accent ink.
         if (g_app.renderer_ready && g_app.account_ui &&
             !renderer_rebuild_content_text(&g_app.renderer, application_theme()))
             log_write(LogLevel::warning, "render", "navigation_hover_text_failed");
@@ -361,19 +330,14 @@ bool handle_navigation_hover(const WindowEvent& event) noexcept {
 }
 
 bool handle_shell_click(const WindowEvent& event) noexcept {
-    if (g_app.login.visible) {
-        return false;
-    }
+    if (g_app.login.visible) return false;
     const float x = client_dip_x(event), y = client_dip_y(event);
-    if (application_voice_shell_click(x, y))
-        return true;
+    if (application_voice_shell_click(x, y)) return true;
     if (const auto header = header_plugin_hit(x, y); header.action_id) {
         application_plugin_surfaces_activate(header.owner_id, {kUiPluginSlotHeaderToolbar, 0, 0, 0, 0}, header.action_id);
         return true;
     }
-    // Channel/DM row and server rail badges, account panel buttons.
-    if (application_plugins_surface_click(x, y))
-        return true;
+    if (application_plugins_surface_click(x, y)) return true;
     const UiWidgetHandle hit = ui_widget_manager_hit_test(g_app.shell_scene.widgets, x, y);
     const UiWidget* widget = ui_widget_manager_resolve(g_app.shell_scene.widgets, hit);
     if (widget && widget->id == static_cast<u32>(UiSemantic::settings) + 1u)
@@ -399,16 +363,13 @@ bool handle_shell_click(const WindowEvent& event) noexcept {
     if (widget && widget->id == static_cast<u32>(UiSemantic::threads_toggle) + 1u)
         return application_thread_browser_toggle();
     if (widget && widget->id == static_cast<u32>(UiSemantic::channel_footer) + 1u && g_app.account_ui) {
-        if (voice_disconnect_contains(x, y))
-            return leave_voice();
+        if (voice_disconnect_contains(x, y)) return leave_voice();
         if (!account_identity_contains(x, y)) return false;
         const auto* node = ui_widget_manager_layout_node(g_app.shell_scene.widgets, hit);
         return application_account_menu_open(
             hit, node ? ui_rect_intersection(node->rectangle, node->clip_rectangle) : UiRect{});
     }
-    if (!widget || widget->id != static_cast<u32>(UiSemantic::member_toggle) + 1u) {
-        return false;
-    }
+    if (!widget || widget->id != static_cast<u32>(UiSemantic::member_toggle) + 1u) return false;
     // A one-to-one DM toggles the recipient's profile instead (disabled while too narrow).
     if (g_app.shell_scene.side_panel_profile)
         return g_app.shell_scene.side_panel_unavailable ||
@@ -418,20 +379,16 @@ bool handle_shell_click(const WindowEvent& event) noexcept {
 
 bool handle_member_hover(const WindowEvent& event) noexcept {
     if (application_thread_browser_read_blocked()) return false;
-    if (!g_app.member_list_scene.active)
-        return false;
+    if (!g_app.member_list_scene.active) return false;
     const float x = client_dip_x(event);
     const float y = client_dip_y(event);
     const UiWidgetHandle prior = g_app.member_list_scene.widgets.hovered;
     const UiWidgetHandle hit = ui_widget_manager_hit_test(g_app.member_list_scene.widgets, x, y);
-    if (!ui_widget_manager_hover(&g_app.member_list_scene.widgets, hit)) {
-        return false;
-    }
+    if (!ui_widget_manager_hover(&g_app.member_list_scene.widgets, hit)) return false;
     const bool changed = !ui_widget_handle_equal(prior, hit);
-    const MemberListHit member = member_list_scene_hit_test(g_app.member_list_scene, x, y);
+    const MemberListHit member = member_list_scene_hit(g_app.member_list_scene, hit);
     if (changed) {
-        if (!refresh_retained_projection())
-            return false;
+        if (!refresh_retained_projection()) return false;
     }
     return member.user_id != 0;
 }
@@ -445,13 +402,11 @@ void set_message_avatar_hover(u64 message_id) noexcept {
 
 u64 message_avatar_at(float x, float y) noexcept {
     const MessageScene& scene = g_app.message_scene;
-    if (!scene.timeline || !scene.timeline->store || !ui_rect_contains(scene.viewport, x, y))
-        return 0;
+    if (!scene.timeline || !scene.timeline->store || !ui_rect_contains(scene.viewport, x, y)) return 0;
     for (u32 i = 0; i < scene.count; ++i) {
         const MessageSceneRowWidget& row = scene.rows[i];
         const UiLayoutNode* avatar = row.grouped ? nullptr : message_scene_layout_node(scene, row.avatar);
-        if (!avatar || !ui_rect_contains(avatar->rectangle, x, y))
-            continue;
+        if (!avatar || !ui_rect_contains(avatar->rectangle, x, y)) continue;
         const MessageRecord* record = message_store_resolve(*scene.timeline->store, row.message);
         return record ? record->id : 0;
     }
@@ -478,8 +433,7 @@ bool set_header_hover(float x, float y) noexcept {
             target = kMessageHoverQuote;
         }
     }
-    if (scene.header_hover_message_id == id && scene.header_hover_target == target)
-        return false;
+    if (scene.header_hover_message_id == id && scene.header_hover_target == target) return false;
     scene.header_hover_message_id = id;
     scene.header_hover_target = target;
     return true;
@@ -500,12 +454,11 @@ bool clear_message_hover() noexcept {
     }
     return !changed || refresh_retained_projection();
 }
-} // namespace
+}
 
 bool application_message_hover_observe_scroll() noexcept {
     const auto& timeline = g_app.message_view.timeline;
-    if (!g_app.message_scene.active || !timeline.list)
-        return true;
+    if (!g_app.message_scene.active || !timeline.list) return true;
     // Anchoring (history prepends, resizes, live-tail growth) moves the
     // origin with the content; only deliberate scrolling changes this offset.
     const double offset = static_cast<double>(timeline.scroll_units) - timeline.scroll_origin_units;
@@ -515,22 +468,18 @@ bool application_message_hover_observe_scroll() noexcept {
 }
 
 bool application_message_hover_leave() noexcept {
-    if (!g_app.account_ui || !g_app.message_scene.active)
-        return true;
+    if (!g_app.account_ui || !g_app.message_scene.active) return true;
     return clear_message_hover();
 }
 
 bool handle_message_hover(const WindowEvent& event) noexcept {
     if (application_thread_browser_read_blocked()) return false;
-    if (!g_app.message_scene.active || g_app.login.visible) {
-        return false;
-    }
+    if (!g_app.message_scene.active || g_app.login.visible) return false;
     const float x = client_dip_x(event);
     const float y = client_dip_y(event);
     // After a scroll the content moved under a still pointer; the official client keeps
     // the toolbar hidden until the pointer itself moves.
-    if (!message_hover_scroll_gate_pointer(&g_message_hover_gate, x, y))
-        return false;
+    if (!message_hover_scroll_gate_pointer(&g_message_hover_gate, x, y)) return false;
     set_message_avatar_hover(message_avatar_at(x, y));
     const bool header_changed = set_header_hover(x, y);
     const MessageActionBarPointerResult tracked = message_action_bar_track_pointer(
@@ -540,22 +489,17 @@ bool handle_message_hover(const WindowEvent& event) noexcept {
     // The header lights up in the retained text. The action-bar panel is paint geometry, but its quick reactions
     // are glyph instances in the retained content-text stream: one rebuild after both changes shows them together,
     // so a new panel can never be paired with glyphs retained at the previous row.
-    if ((header_changed || tracked.changed) && !refresh_retained_projection())
-        return false;
+    if ((header_changed || tracked.changed) && !refresh_retained_projection()) return false;
     return tracked.ok() && (tracked.action_bar.inside || tracked.hovered_message_id != 0);
 }
 
 bool handle_member_click(const WindowEvent& event) noexcept {
     if (application_thread_browser_read_blocked()) return false;
-    if (!g_app.member_list_scene.active || g_app.login.visible) {
-        return false;
-    }
+    if (!g_app.member_list_scene.active || g_app.login.visible) return false;
     const float x = client_dip_x(event);
     const float y = client_dip_y(event);
     const MemberListHit hit = member_list_scene_hit_test(g_app.member_list_scene, x, y);
-    if (hit.user_id == 0) {
-        return false;
-    }
+    if (hit.user_id == 0) return false;
     u64 badge_user = 0;
     const auto badge = member_list_plugin_hit(g_app.member_list_scene, x, y, &badge_user);
     if (badge.action_id) {
@@ -568,4 +512,4 @@ bool handle_member_click(const WindowEvent& event) noexcept {
                                     ProfileAnchor::member);
 }
 
-} // namespace maicord::app_detail
+}

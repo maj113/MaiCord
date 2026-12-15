@@ -18,7 +18,6 @@ void test_processor_check(void (*check)(bool, const char*) noexcept) noexcept {
     no_xsave.saved_state = 0;
     check(!processor_supported(no_xsave), "Haswell whose system does not use XSAVE: refused");
 
-    // One feature absent at a time.
     constexpr u32 basic_bits[]{1, 12, 22, 23, 25, 28, 29}, structured_bits[]{3, 5, 8};
     for (const u32 bit : basic_bits) {
         ProcessorFeatures features = haswell;

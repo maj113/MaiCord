@@ -1,9 +1,6 @@
 #include "state.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
-#include "maicord/core/memory.hpp"
 #include "../settings/theme_publication.hpp"
-
-#include "maicord/core/virtual_memory.hpp"
 
 namespace maicord::app_detail {
 
@@ -71,10 +68,10 @@ void application_theme_follow_preferences() noexcept {
 
 bool application_request_frame() noexcept {
     g_app.frame_pending = true;
+    g_app.renderer.keep_idle_permit = false;
     // The normal loop observes this flag and waits for a DXGI display slot.
     // Windows owns dispatch during modal sizing, so retain a paint wakeup there.
-    if (g_app.renderer.live_resize && g_app.window)
-        window_invalidate(g_app.window);
+    if (g_app.renderer.live_resize && g_app.window) window_invalidate(g_app.window);
     return true;
 }
 
@@ -88,4 +85,4 @@ void application_repaint() noexcept {
     application_request_frame();
 }
 
-} // namespace maicord::app_detail
+}

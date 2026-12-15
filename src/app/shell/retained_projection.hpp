@@ -14,4 +14,4 @@ inline bool refresh_retained_projection(bool message_viewport_changed = false) n
             renderer_rebuild_content_text(&g_app.renderer, application_theme())) &&
            application_request_frame();
 }
-} // namespace maicord::app_detail
+}

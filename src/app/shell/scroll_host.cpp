@@ -20,26 +20,12 @@
 #include "maicord/core/log.hpp"
 #include "maicord/ui/layout/scroll_host.hpp"
 #include "maicord/ui/chat/inbox_scene.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../chat/messages/forward.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
-// A moved message viewport takes the scroll-only account refresh; a step of a
-// continuing animation may move message glyphs by whole pixels.
-bool refresh_scrolled_projection(bool messages_changed, bool scroll_moving = false) noexcept {
-    return messages_changed ? refresh_account_scroll(scroll_moving) && application_request_frame()
-                            : refresh_retained_projection(false);
-}
-inline bool finish_immediate_scroll(bool messages_changed) noexcept {
-    if (!g_app.scroll_host.immediate)
-        return true;
-    if (g_app.reaction_viewer.active)
-        return refresh_account_frame();
-    if (application_thread_browser_active())
-        return application_thread_browser_refresh_after_scroll();
-    if (application_content_page_active())
-        return application_content_page_refresh();
-    return refresh_scrolled_projection(messages_changed);
-}
 enum Surface : u64 {
     messages,
     members,
@@ -58,18 +44,37 @@ enum Surface : u64 {
     dm_profile,
     content_pane
 };
+// The surfaces the scroll steps since the last refresh moved, a bit each (write_surface).
+u64 g_moved_surfaces;
+// A moved message viewport takes the scroll-only account refresh; a step of a
+// continuing animation may move message glyphs by whole pixels. Steps that
+// moved the member list alone keep the shell before its rows.
+bool refresh_scrolled_projection(bool messages_changed, bool scroll_moving = false) noexcept {
+    const bool members_only = g_moved_surfaces == u64{1} << members;
+    g_moved_surfaces = 0;
+    if (messages_changed) return refresh_account_scroll(scroll_moving) && application_request_frame();
+    return members_only ? refresh_account_member_scroll() && application_request_frame()
+                        : refresh_retained_projection(false);
+}
+// The surface a scroll moved, else the messages' projection.
+bool refresh_scrolled_surface(bool messages_changed, bool scroll_moving = false) noexcept {
+    if (g_app.reaction_viewer.active) return refresh_account_frame();
+    if (application_thread_browser_active()) return application_thread_browser_refresh_after_scroll();
+    if (application_content_page_active()) return application_content_page_refresh();
+    return refresh_scrolled_projection(messages_changed, scroll_moving);
+}
+inline bool finish_immediate_scroll(bool messages_changed) noexcept {
+    return !g_app.scroll_host.immediate || refresh_scrolled_surface(messages_changed);
+}
 
 // Virtualized surfaces describe their full range, not just materialized rows.
 // There is no wheel policy or animation state in these adapters.
 bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
-    if (!g_app.account_ui || g_app.login.visible)
-        return false;
+    if (!g_app.account_ui || g_app.login.visible) return false;
     const bool profile = g_app.profile && g_app.profile->scene.active;
-    if (profile && key != profile_details && key != profile_peers)
-        return false;
+    if (profile && key != profile_details && key != profile_peers) return false;
     if (key == profile_details || key == profile_peers) {
-        if (!profile)
-            return false;
+        if (!profile) return false;
         const auto binding = profile_scene_scroll_binding(&g_app.profile->scene, key == profile_peers);
         return binding.read(binding.context, binding.key, range);
     }
@@ -83,16 +88,13 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
     if (application_thread_browser_read_blocked() &&
         (key == messages || key == members || key == composer || key == pinned_messages))
         return false;
-    if (key <= composer && (g_app.reaction_viewer.active || g_app.popup_scene.active))
-        return false;
+    if (key <= composer && (g_app.reaction_viewer.active || g_app.popup_scene.active)) return false;
     switch (key) {
-    case inbox:
-        return application_inbox_scroll_range(range);
+    case inbox: return application_inbox_scroll_range(range);
     // The thread browser's surface serves a content page too: the two take the same panel, never at once.
     case thread_browser:
         return application_thread_browser_scroll_range(range) || application_content_page_scroll_range(range);
-    case content_pane:
-        return application_content_page_pane_range(range);
+    case content_pane: return application_content_page_pane_range(range);
     case pinned_messages:
         if (g_app.popup_scene.active || g_app.reaction_viewer.active ||
             g_app.image_viewer.scene.active || application_settings_active() || g_app.text_form)
@@ -117,8 +119,7 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
     case messages: {
         const auto& scene = g_app.message_scene;
         const auto& timeline = g_app.message_view.timeline;
-        if (!scene.active || !timeline.list)
-            return false;
+        if (!scene.active || !timeline.list) return false;
         *range = {scene.viewport,
                   static_cast<double>(timeline.scroll_units),
                   static_cast<double>(timeline.list->total_units > timeline.viewport_units
@@ -131,31 +132,27 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
         return true;
     }
     case members:
-        if (!g_app.member_list_scene.active)
-            return false;
+        if (!g_app.member_list_scene.active) return false;
         *range = {g_app.member_list_scene.viewport, g_app.member_list_scene.scroll_dips,
                   maximum(0.0f, g_app.member_list_scene.content_height -
                                     ui_rect_height(g_app.member_list_scene.viewport)),
-                  member_list_row_height(), 1};
+                  member_list_scene_row_height(g_app.member_list_scene), 1};
         return true;
     case guilds:
-        if (!g_app.guild_rail_scene.active)
-            return false;
+        if (!g_app.guild_rail_scene.active) return false;
         *range = {g_app.guild_rail_scene.viewport, g_app.guild_rail_scene.scroll_dips,
                   maximum(0.0f, g_app.guild_rail_scene.content_height -
                                     ui_rect_height(g_app.guild_rail_scene.viewport)),
                   32, 1};
         return true;
     case channels:
-        if (!g_app.shell_navigation_scene.active)
-            return false;
+        if (!g_app.shell_navigation_scene.active) return false;
         *range = {g_app.shell_navigation_scene.viewport, g_app.shell_navigation_scene.scroll_dips,
                   maximum(0.0f, g_app.shell_navigation_scene.content_height -
                                     ui_rect_height(g_app.shell_navigation_scene.viewport)),
                   32, 1};
         return true;
-    case command_categories:
-        return application_commands_scroll_range(true, range);
+    case command_categories: return application_commands_scroll_range(true, range);
     case suggestions:
         if (g_app.popup_owner_kind == PopupOwnerKind::commands)
             return application_commands_scroll_range(false, range);
@@ -169,22 +166,26 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
     case reaction_users:
     case reaction_types: {
         const auto& viewer = g_app.reaction_viewer;
-        if (!viewer.active)
-            return false;
+        if (!viewer.active) return false;
         const bool users = key == reaction_users;
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch sheet: its users scroll under a finger, its tabs sideways (the touch shell's own pan).
+        if (viewer.touch) {
+            *range = {viewer.body, viewer.user_scroll, reaction_viewer_scroll_maximum(viewer, true),
+                      kReactionViewerTouchRowHeight, 1};
+            return users;
+        }
+#endif
         UiRect viewport = viewer.body;
         const float split = viewer.panel.left + (ui_rect_width(viewer.panel) < 400 ? 112.0f : 138.0f);
-        if (users)
-            viewport.left = split;
-        else
-            viewport.right = split;
+        if (users) viewport.left = split;
+        else viewport.right = split;
         *range = {viewport, users ? viewer.user_scroll : viewer.aggregate_scroll,
                   reaction_viewer_scroll_maximum(viewer, users),
                   users ? kReactionViewerUserRowHeight : kReactionViewerAggregateRowHeight, 1};
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -192,16 +193,14 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
 bool scroll_panel(bool (*scroll_to)(double) noexcept, bool (*read_range)(UiScrollRange*) noexcept, double offset,
                   double before, bool* changed) noexcept {
     UiScrollRange after;
-    if (!scroll_to(offset) || !read_range(&after))
-        return false;
+    if (!scroll_to(offset) || !read_range(&after)) return false;
     *changed = before != after.offset;
     return true;
 }
 
-bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
+bool move_surface(u64 key, double offset, bool* changed) noexcept {
     UiScrollRange before;
-    if (!read_surface(nullptr, key, &before))
-        return false;
+    if (!read_surface(nullptr, key, &before)) return false;
     *changed = false;
     switch (key) {
     case inbox:
@@ -230,8 +229,7 @@ bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
     }
     case composer: {
         auto& edit = g_app.renderer.composer_layout;
-        if (!text_edit_layout_scroll(&edit, static_cast<float>(offset - before.offset)))
-            return false;
+        if (!text_edit_layout_scroll(&edit, static_cast<float>(offset - before.offset))) return false;
         *changed = before.offset != edit.scroll_y;
         return true;
     }
@@ -262,8 +260,7 @@ bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
         *changed = result.changed;
         return result.ok();
     }
-    case command_categories:
-        return application_commands_scroll(true, offset, changed);
+    case command_categories: return application_commands_scroll(true, offset, changed);
     case suggestions:
         if (g_app.popup_owner_kind == PopupOwnerKind::commands)
             return application_commands_scroll(false, offset, changed);
@@ -272,11 +269,15 @@ bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
     case reaction_types:
         return reaction_viewer_set_scroll(&g_app.reaction_viewer, key == reaction_users,
                                           static_cast<float>(offset), changed);
-    default:
-        return false;
+    default: return false;
     }
 }
-} // namespace
+bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
+    const bool written = move_surface(key, offset, changed);
+    if (*changed) g_moved_surfaces |= u64{1} << key;
+    return written;
+}
+}
 
 void update_scrollbar_hover(float x, float y) noexcept {
     UiRect viewport{};
@@ -294,25 +295,25 @@ void update_scrollbar_hover(float x, float y) noexcept {
     }
     if (!ui_rect_equal(viewport, g_app.renderer.scrollbar_viewport)) {
         g_app.renderer.scrollbar_viewport = viewport;
-        if (g_app.window)
-            application_request_frame();
+        if (g_app.window) application_request_frame();
     }
 }
 
+// The bars' hover and drag follow a mouse; the touch shell's bars only show the position.
 void track_scrollbar_pointer(const WindowEvent& input) noexcept {
+    if constexpr (kUiTouchShell)
+        return;
     UiScrollbarPointerEvent event{};
     switch (input.type) {
     case EventType::pointer_move:
         event = UiScrollbarPointerEvent::move;
         break;
     case EventType::pointer_down:
-        if (input.button != static_cast<u8>(PointerButton::left))
-            return;
+        if (input.button != static_cast<u8>(PointerButton::left)) return;
         event = UiScrollbarPointerEvent::press;
         break;
     case EventType::pointer_up:
-        if (input.button != static_cast<u8>(PointerButton::left))
-            return;
+        if (input.button != static_cast<u8>(PointerButton::left)) return;
         event = UiScrollbarPointerEvent::release;
         break;
     case EventType::capture_lost:
@@ -322,17 +323,14 @@ void track_scrollbar_pointer(const WindowEvent& input) noexcept {
     case EventType::pointer_leave:
         event = UiScrollbarPointerEvent::leave;
         break;
-    default:
-        return;
+    default: return;
     }
-    if (!g_app.renderer_ready)
-        return;
+    if (!g_app.renderer_ready) return;
     // Content pixels: the event's point, or (a lost drag has none) the cursor, so the bar falls back to
     // hovering where the pointer is.
     POINT point{};
     if (input.type == EventType::capture_lost || input.type == EventType::cancel_input) {
-        if (!application_cursor_content(&point))
-            point = {-1, -1};
+        if (!application_cursor_content(&point)) point = {-1, -1};
     } else if (input.type != EventType::pointer_leave) {
         point = {static_cast<LONG>(input.pointer.x), static_cast<LONG>(input.pointer.y)};
     }
@@ -350,16 +348,14 @@ void track_scrollbar_pointer(const WindowEvent& input) noexcept {
 }
 
 namespace {
-// Whether the message timeline's wheel animation continues after this step.
 inline bool messages_animating() noexcept {
-    if (g_app.scroll_host.immediate)
-        return false;
+    if (g_app.scroll_host.immediate) return false;
     for (const auto& entry : g_app.scroll_host.entries)
         if (entry.animation.active && entry.binding.read == read_surface && entry.binding.key == messages)
             return true;
     return false;
 }
-} // namespace
+}
 
 bool handle_scroll_wheel(const WindowEvent& event) noexcept {
     const u64 message_scroll_before = g_app.message_view.timeline.scroll_units;
@@ -373,8 +369,7 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
                                     delta, wheel_scroll.lines, wheel_scroll.page, now, scale);
     };
     const auto finish = [&](UiScrollDispatch result, const char* failure, bool messages_changed) noexcept {
-        if (result == UiScrollDispatch::failed)
-            log_write(LogLevel::error, "ui", failure);
+        if (result == UiScrollDispatch::failed) log_write(LogLevel::error, "ui", failure);
         if (!finish_immediate_scroll(messages_changed))
             log_write(LogLevel::error, "ui", "immediate_scroll_refresh_failed");
     };
@@ -438,14 +433,10 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
             return true;
         }
     }
-    // Modal wheel input cannot leak into the message timeline underneath.
-    if (g_app.profile && g_app.profile->scene.active)
-        return true;
-    if (g_app.reaction_viewer.active)
-        return true;
+    if (g_app.profile && g_app.profile->scene.active) return true;
+    if (g_app.reaction_viewer.active) return true;
     if (g_app.popup_scene.active) {
-        if (!ui_rect_contains(g_app.popup_scene.rectangle, point.x, point.y))
-            dismiss_popup();
+        if (!ui_rect_contains(g_app.popup_scene.rectangle, point.x, point.y)) dismiss_popup();
         return true;
     }
     return false;
@@ -461,8 +452,7 @@ bool reveal_command_row(float top, float bottom, bool rail) noexcept {
 bool queue_profile_scroll(bool right, i32 delta) noexcept {
     const auto surface = right ? profile_peers : profile_details;
     UiScrollRange range;
-    if (!read_surface(nullptr, surface, &range))
-        return false;
+    if (!read_surface(nullptr, surface, &range)) return false;
     const UiPoint point{range.viewport.left + 1, range.viewport.top + 1};
     return ui_scroll_host_wheel(&g_app.scroll_host, {nullptr, surface, read_surface, write_surface}, point,
                                 delta, 1, false, application_now_us(),
@@ -476,14 +466,11 @@ bool animate_guild_rail_scroll_from(float before) noexcept {
     const float after = rail.scroll_dips;
     const auto* view = &g_app.account_ui->navigation_view;
     // Restoring keeps the focused guild id; its row refocuses as it materializes.
-    if (!guild_rail_scene_update(&rail, view, rail.viewport, before).ok())
-        return false;
+    if (!guild_rail_scene_update(&rail, view, rail.viewport, before).ok()) return false;
     const auto result = ui_scroll_host_scroll_to(
         &g_app.scroll_host, {nullptr, guilds, read_surface, write_surface}, after, application_now_us(),
         96.0 / maximum(g_app.renderer.dpi, 1u));
-    if (result == UiScrollDispatch::handled)
-        return refresh_retained_projection(false);
-    // A covering surface owns scrolling right now: keep the jump.
+    if (result == UiScrollDispatch::handled) return refresh_retained_projection(false);
     return guild_rail_scene_update(&rail, view, rail.viewport, after).ok() &&
            result != UiScrollDispatch::failed;
 }
@@ -496,44 +483,74 @@ bool animate_popup_scroll_from(float before) noexcept {
         return true;
     const float after = popup.scroll_offset;
     bool changed = false;
-    if (!popup_scene_scroll(&popup, before - after, &changed))
-        return true;
+    if (!popup_scene_scroll(&popup, before - after, &changed)) return true;
     const auto result = ui_scroll_host_scroll_to(
         &g_app.scroll_host, {nullptr, suggestions, read_surface, write_surface}, after, application_now_us(),
         96.0 / maximum(g_app.renderer.dpi, 1u));
-    if (result == UiScrollDispatch::handled)
-        return true;
+    if (result == UiScrollDispatch::handled) return true;
     return popup_scene_scroll(&popup, after - popup.scroll_offset, &changed) && result != UiScrollDispatch::failed;
 }
 
 bool tick_smooth_scrolls(u64 now_us) noexcept {
     const u64 message_scroll_before = g_app.message_view.timeline.scroll_units;
     bool changed = false;
-    if (!ui_scroll_host_tick(&g_app.scroll_host, now_us, &changed))
-        return false;
+    if (!ui_scroll_host_tick(&g_app.scroll_host, now_us, &changed)) return false;
     if (g_app.reaction_viewer.active) {
         const auto more = reaction_viewer_controller_request_more(&g_app.reaction_viewer_controller);
         if (more.ok() && more.changed) {
             changed = true;
-            if (!pump_message_history())
-                return false;
+            if (!pump_message_history()) return false;
         }
     }
-    if (!changed)
-        return true;
+    if (!changed) return true;
     // Each glide step moves content under a still pointer; the next presented
     // frame resolves the cursor again so a hover affordance cannot keep it.
     application_cursor_invalidate();
     if (application_settings_active())
         return application_settings_synchronize() && application_theme_editor_synchronize() &&
                application_request_frame();
-    if (g_app.reaction_viewer.active)
-        return refresh_account_frame();
-    if (application_thread_browser_active())
-        return application_thread_browser_refresh_after_scroll();
-    if (application_content_page_active())
-        return application_content_page_refresh();
-    return refresh_scrolled_projection(g_app.message_view.timeline.scroll_units != message_scroll_before,
-                                       messages_animating());
+    return refresh_scrolled_surface(g_app.message_view.timeline.scroll_units != message_scroll_before,
+                                    messages_animating());
 }
-} // namespace maicord::app_detail
+
+#if defined(MAICORD_TOUCH_SHELL)
+UiScrollBinding application_touch_scroll_list(float x, float y) noexcept {
+    if (application_message_forward_active()) return application_message_forward_scroll_list(x, y);
+    // The lists a finger can hold, topmost first (handle_scroll_wheel's order); a content page's inner list (the hub's
+    // directory) before the page around it.
+    static constexpr Surface order[] = {inbox,          profile_peers,   profile_details, reaction_types,  reaction_users,
+                                        suggestions,    content_pane,    thread_browser,  pinned_messages, composer,
+                                        guilds,         channels,        members,         dm_profile,      messages};
+    UiScrollRange range;
+    for (const Surface surface : order)
+        if (read_surface(nullptr, surface, &range) && ui_rect_contains(range.viewport, x, y))
+            return {nullptr, surface, read_surface, write_surface};
+    return {};
+}
+
+bool application_touch_scroll_refresh(u64 message_units_before, bool moving, bool settle) noexcept {
+    const u64 units = g_app.message_view.timeline.scroll_units;
+    if (units < message_units_before && !request_older_history_if_near_start()) return false;
+    return refresh_scrolled_surface(units != message_units_before || settle, moving);
+}
+
+namespace {
+bool older_loading() noexcept {
+    const MessageHistoryOlder& older = g_app.message_older;
+    return g_app.account_ui && older.channel_id == g_app.account_ui->chat_state.selected_channel_id &&
+           (older.state == MessageHistoryOlderState::request_required ||
+            older.state == MessageHistoryOlderState::awaiting_page ||
+            older.state == MessageHistoryOlderState::waiting_retry);
+}
+}
+
+bool application_touch_scroll_load_before(UiScrollBinding list) noexcept {
+    return list.read == read_surface && list.key == messages && request_older_history_if_near_start() &&
+           older_loading();
+}
+
+bool application_touch_older_loading() noexcept {
+    return older_loading() && g_app.message_view.timeline.scroll_units == 0;
+}
+#endif
+}

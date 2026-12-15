@@ -14,7 +14,6 @@ inline void application_client_to_content(POINT* point) noexcept {
     point->y -= static_cast<LONG>(g_app.renderer.caption_height);
 }
 
-// Content pixels of the main window to a client point.
 inline void application_content_to_client(POINT* point) noexcept {
     point->y += static_cast<LONG>(g_app.renderer.caption_height);
 }
@@ -23,19 +22,16 @@ inline void application_content_to_client(POINT* point) noexcept {
 // dispatched, else read from the system (window_pointer_position).
 inline bool application_cursor_client(POINT* point) noexcept {
     float x = 0, y = 0;
-    if (!window_pointer_position(g_app.window, &x, &y))
-        return false;
+    if (!window_pointer_position(g_app.window, &x, &y)) return false;
     point->x = static_cast<LONG>(x);
     point->y = static_cast<LONG>(y);
     return true;
 }
 
-// The cursor in content pixels of the main window.
 inline bool application_cursor_content(POINT* point) noexcept {
-    if (!application_cursor_client(point))
-        return false;
+    if (!application_cursor_client(point)) return false;
     application_client_to_content(point);
     return true;
 }
 
-} // namespace maicord::app_detail
+}

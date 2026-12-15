@@ -17,7 +17,6 @@ constexpr u64 kNoticeMotionOwner = 0x4e4f'5449'4345'4231ull; // "NOTICEB1"
 struct Notice {
     UiNoticeBand band;
     ApplicationNoticeSource source;
-    // What the shown text was built from: a change rebuilds it.
     u64 signature;
     bool streamer_dismissed;
     UiMotionTransition expand;
@@ -25,21 +24,19 @@ struct Notice {
     float laid_out;
     char text[320];
 };
-Notice g_notice;
+Notice g_notice{};
 
 // The highest-priority notice that applies (ui_notice_band_select); none when none does.
 ApplicationNoticeSource choose(u64* signature) noexcept {
     const bool streamer = application_streamer_mode_active();
-    if (!streamer)
-        g_notice.streamer_dismissed = false;
+    if (!streamer) g_notice.streamer_dismissed = false;
     // In ApplicationNoticeSource order: the official client's priority.
     const UiNoticeRequest requests[]{{0, streamer, g_notice.streamer_dismissed},
                                      {1, g_app.preferences.test_mode_application != 0, false}};
     const u32 chosen = ui_notice_band_select({requests, 2});
     const auto source = chosen == 2 ? ApplicationNoticeSource::none : static_cast<ApplicationNoticeSource>(chosen + 1);
     *signature = 0;
-    if (source == ApplicationNoticeSource::streamer_mode)
-        *signature = 1;
+    if (source == ApplicationNoticeSource::streamer_mode) *signature = 1;
     else if (source == ApplicationNoticeSource::test_mode) {
         const Utf8View name = application_test_mode_name();
         *signature = hash64_bytes(g_app.preferences.test_mode_application, name.data, name.bytes) | 2;
@@ -70,18 +67,16 @@ void build(ApplicationNoticeSource source) noexcept {
 bool relayout() noexcept {
     return synchronize_shell_layout() && refresh_account_text(true) && application_request_frame();
 }
-} // namespace
+}
 
 void application_notice_synchronize(u64 now_ms) noexcept {
-    if (!g_app.account_ui || g_app.login.visible)
-        return;
+    if (!g_app.account_ui || g_app.login.visible) return;
     u64 signature = 0;
     const auto source = choose(&signature);
     const bool shown = source != ApplicationNoticeSource::none;
     if (source != g_notice.source || signature != g_notice.signature) {
         // A notice replacing another keeps the band open and swaps its content; none collapses the last one.
-        if (shown)
-            build(source);
+        if (shown) build(source);
         g_notice.source = source;
         g_notice.signature = signature;
     }
@@ -96,8 +91,7 @@ void application_notice_synchronize(u64 now_ms) noexcept {
     g_app.shell_scene.notice = application_notice_band();
     if (g_notice.band.height != g_notice.laid_out) {
         g_notice.laid_out = g_notice.band.height;
-        if (!relayout())
-            log_write(LogLevel::warning, "notice", "layout_failed");
+        if (!relayout()) log_write(LogLevel::warning, "notice", "layout_failed");
     }
 }
 
@@ -106,20 +100,15 @@ const UiNoticeBand* application_notice_band() noexcept {
 }
 
 bool application_notice_activate(UiNoticeBandPart part) noexcept {
-    if (!application_notice_band() || g_notice.source == ApplicationNoticeSource::none)
-        return false;
+    if (!application_notice_band() || g_notice.source == ApplicationNoticeSource::none) return false;
     // Disable turns the switch off; Streamer Mode a streaming tool turned on stays while it runs, so its notice hides.
     if (part == UiNoticeBandPart::action && g_notice.source == ApplicationNoticeSource::streamer_mode) {
-        if (g_app.preferences.streamer_mode)
-            return application_streamer_mode_toggle() || true;
+        if (g_app.preferences.streamer_mode) return application_streamer_mode_toggle() || true;
         part = UiNoticeBandPart::dismiss;
     }
-    if (part != UiNoticeBandPart::dismiss)
-        return part == UiNoticeBandPart::band;
-    if (g_notice.source == ApplicationNoticeSource::streamer_mode)
-        g_notice.streamer_dismissed = true;
-    else
-        application_test_mode_clear();
+    if (part != UiNoticeBandPart::dismiss) return part == UiNoticeBandPart::band;
+    if (g_notice.source == ApplicationNoticeSource::streamer_mode) g_notice.streamer_dismissed = true;
+    else application_test_mode_clear();
     application_request_frame();
     return true;
 }
@@ -128,11 +117,10 @@ bool application_notice_click(float x, float y) noexcept {
     // Settings and dialogs cover the band.
     const auto* band = application_settings_active() || g_app.text_form ? nullptr : application_notice_band();
     const auto* root = band ? ui_scene_node(g_app.shell_scene, UiSemantic::root) : nullptr;
-    if (!root)
-        return false;
+    if (!root) return false;
     const auto g = ui_notice_band_geometry(*band, root->rectangle,
                                            g_app.account_ui ? &g_app.account_ui->text_measure_cache : nullptr);
     const auto part = ui_notice_band_hit(g, x, y);
     return part != UiNoticeBandPart::none && application_notice_activate(part);
 }
-} // namespace maicord::app_detail
+}

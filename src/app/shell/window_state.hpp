@@ -29,38 +29,25 @@ inline ApplicationWindowState g_window_state{};
 inline void application_window_observe_position(Window window, u32 state) noexcept {
     g_window_state.minimized = (state & state_minimized) != 0;
     g_window_state.visible = (state & state_visible) != 0;
-    if (!(state & state_geometry))
-        return;
+    if (!(state & state_geometry)) return;
     const WindowMetrics client = window_metrics(window);
     g_window_state.client_width = static_cast<i32>(client.width_px);
     g_window_state.client_height = static_cast<i32>(client.height_px);
 }
 
-// Reads the activation an activation_changed event reports, at `now_ms`.
 inline void application_window_observe_activation(bool gained, u64 now_ms) noexcept {
     g_window_state.foreground = gained;
-    if (!gained)
-        g_window_state.deactivated_ms = now_ms;
+    if (!gained) g_window_state.deactivated_ms = now_ms;
 }
 
-inline bool application_window_minimized() noexcept {
-    return g_window_state.minimized;
-}
-inline bool application_window_visible() noexcept {
-    return g_window_state.visible;
-}
+inline bool application_window_minimized() noexcept { return g_window_state.minimized; }
+inline bool application_window_visible() noexcept { return g_window_state.visible; }
 // Visible and not minimized: the window can show a frame.
 inline bool application_window_shown() noexcept {
     return g_window_state.visible && !g_window_state.minimized;
 }
-// The window is the foreground window.
-inline bool application_window_foreground() noexcept {
-    return g_window_state.foreground;
-}
-// The window holds the keyboard focus.
-inline bool application_window_keyboard_focus() noexcept {
-    return g_window_state.keyboard_focus;
-}
+inline bool application_window_foreground() noexcept { return g_window_state.foreground; }
+inline bool application_window_keyboard_focus() noexcept { return g_window_state.keyboard_focus; }
 // Window focus as the official client sees it (its WINDOW_FOCUS state): a
 // background, minimized or tray-hidden window is unfocused.
 inline bool application_window_focused() noexcept {
@@ -73,10 +60,8 @@ inline DesktopTrayClick application_window_tray_click(bool tray_visible, u64 now
 }
 // The window's DPI; zero while the system cannot tell.
 inline u32 application_window_dpi(Window window) noexcept {
-    if (!g_window_state.dpi && window)
-        g_window_state.dpi = window_metrics(window).dpi;
+    if (!g_window_state.dpi && window) g_window_state.dpi = window_metrics(window).dpi;
     return g_window_state.dpi;
 }
 
-
-} // namespace maicord::app_detail
+}

@@ -19,4 +19,4 @@ bool application_loading_spinner_due(u64 now_ms) noexcept;
 // The spinners' phase of this frame (ui_spinner_phase).
 u8 application_loading_spinner_phase() noexcept;
 
-} // namespace maicord::app_detail
+}

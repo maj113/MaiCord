@@ -22,14 +22,7 @@ struct ShortcutChord {
 // The chord a key-down forms with the modifier keys currently held.
 ShortcutChord shortcut_chord_from_keyboard(u32 key) noexcept;
 
-enum class ShortcutGroup : u8 {
-    navigation,
-    chat,
-    messages,
-    voice,
-    misc,
-    count
-};
+enum class ShortcutGroup : u8 { navigation, chat, messages, voice, misc, count };
 enum class ShortcutAction : u8 {
     none,
     server_previous,
@@ -84,11 +77,10 @@ enum class ShortcutAction : u8 {
     count
 };
 
-// What holds keyboard focus in the main window.
 enum class ShortcutFocus : u8 {
     content,  // Panes and lists without a caret.
-    message,  // A keyboard-focused message.
-    composer, // The message composer's text.
+    message,
+    composer,
     text      // Any other text field (search, picker and switcher queries).
 };
 // Where a shortcut applies. Resolution tries the most specific scope first:
@@ -97,7 +89,7 @@ enum class ShortcutScope : u8 {
     global,         // Everywhere in the window, text fields included.
     content,        // Not while another text field owns the caret; the composer is allowed.
     empty_composer, // The composer with no text and no edit in progress.
-    message         // A keyboard-focused message.
+    message
 };
 struct ShortcutContext {
     ShortcutFocus focus;
@@ -139,17 +131,8 @@ u32 shortcut_listing(Utf8View query, Slice<ShortcutListingRow> output) noexcept;
 // Single-key mode takes the first key pressed (modifier keys included); chord
 // mode waits for a non-modifier key and records the modifiers held with it.
 // Esc cancels and Backspace or Delete clears, both without modifiers.
-enum class ShortcutRecordMode : u8 {
-    single_key,
-    chord
-};
-enum class ShortcutRecordStep : u8 {
-    ignored,
-    pending,
-    recorded,
-    cancelled,
-    cleared
-};
+enum class ShortcutRecordMode : u8 { single_key, chord };
+enum class ShortcutRecordStep : u8 { ignored, pending, recorded, cancelled, cleared };
 struct ShortcutRecorder {
     ShortcutRecordMode mode;
     bool active;
@@ -158,6 +141,8 @@ void shortcut_recorder_start(ShortcutRecorder*, ShortcutRecordMode) noexcept;
 ShortcutRecordStep shortcut_recorder_input(ShortcutRecorder*, bool down, u32 key, u8 modifiers,
                                            ShortcutChord* recorded) noexcept;
 bool shortcut_key_is_modifier(u32 key) noexcept;
+// The middle and side mouse buttons, which a custom keybind and push to talk can use as their key.
+bool shortcut_key_is_button(u32 key) noexcept;
 
 // Custom keybinds: user chords for voice actions and Toggle Streamer Mode that
 // also work while the window is in the background during a call. Push to talk
@@ -210,4 +195,4 @@ bool custom_keybinds_save_file(const wchar_t* path, const CustomKeybinds&) noexc
 bool custom_keybinds_load(CustomKeybinds*) noexcept;
 bool custom_keybinds_save(const CustomKeybinds&) noexcept;
 
-} // namespace maicord
+}

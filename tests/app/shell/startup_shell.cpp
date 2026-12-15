@@ -64,7 +64,8 @@ bool add_channel(Stores& s, u64 id, u64 guild, u8 type, u32 position, u64 parent
 }
 
 // Guild 20 is selected on 201: category 200 (collapsed) holds 201 (send) and
-// 202 (read only); 203 is hidden. Guilds 21 and an unavailable 22 sit beside it.
+// 202 (read only); 203 is hidden. Guilds 21 and 22 (in an outage) sit beside it; 23, which READY named only as
+// unavailable and whose data never came, takes no rail row and so no shell row.
 bool populate(Stores& s, MessageStore& messages) noexcept {
     s.state.self_user_id = kSelf;
     GuildInput alpha{20, utf8_literal("Alpha"), GuildMutationKind::create, 9};
@@ -72,7 +73,9 @@ bool populate(Stores& s, MessageStore& messages) noexcept {
     alpha.icon_known = true;
     bool ok = chat_state_store_upsert_guild(&s.state, alpha).ok() &&
               chat_state_store_upsert_guild(&s.state, {21, utf8_literal("Beta"), GuildMutationKind::create, 9}).ok() &&
-              chat_state_store_upsert_guild(&s.state, {22, {}, GuildMutationKind::unavailable, 0}).ok() &&
+              chat_state_store_upsert_guild(&s.state, {22, utf8_literal("Gamma"), GuildMutationKind::unavailable, 0})
+                  .ok() &&
+              chat_state_store_upsert_guild(&s.state, {23, {}, GuildMutationKind::unavailable, 0}).ok() &&
               add_channel(s, 200, 20, 4, 0, 0, utf8_literal("Text"), kRead) &&
               add_channel(s, 201, 20, 0, 0, 200, utf8_literal("general"), kSend) &&
               add_channel(s, 202, 20, 0, 1, 200, utf8_literal("announcements"), kRead) &&
@@ -105,16 +108,14 @@ StartupShell* allocate_shell() noexcept {
 bool temporary_path(wchar_t* path, u32 capacity) noexcept {
     const DWORD length = GetTempPathW(capacity, path);
     constexpr wchar_t name[] = L"maicord-startup-shell-test.shell";
-    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity)
-        return false;
+    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity) return false;
     copy_bytes(path + length, name, sizeof(name));
     return true;
 }
 
 bool ready(MessageEventPump& pump, ConstSlice<u64> guilds) noexcept {
     u8 payload[64];
-    for (u32 i = 0; i < guilds.count; ++i)
-        byte_store_le64(payload + i * 8, guilds[i]);
+    for (u32 i = 0; i < guilds.count; ++i) byte_store_le64(payload + i * 8, guilds[i]);
     GatewayClientEvent event{};
     event.kind = GatewayClientEventKind::ready;
     event.state.id = kSelf;
@@ -153,8 +154,7 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
     shell->saved_unix_ms = kNow;
     const auto* captured_201 = [&]() noexcept -> const StartupShellChannel* {
         for (u32 i = 0; i < shell->channel_count; ++i)
-            if (shell->channels[i].id == 201)
-                return &shell->channels[i];
+            if (shell->channels[i].id == 201) return &shell->channels[i];
         return nullptr;
     }();
     bool hidden_absent = true;
@@ -205,7 +205,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
           "startup shell: on Home the pinned conversations are captured first, then the newest");
     release(*target);
 
-    // Encode/decode round trip, byte for byte.
     const u32 encoded = startup_shell_encode(*shell, {plaintext, kStartupShellPlaintextBytes});
     check(encoded && startup_shell_decode({plaintext, encoded}, decoded) &&
               startup_shell_encode(*decoded, {again, kStartupShellPlaintextBytes}) == encoded &&
@@ -217,7 +216,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
     plaintext[encoded - 1] = 0xFF;
     check(!startup_shell_decode({plaintext, encoded}, decoded), "startup shell: invalid UTF-8 text is rejected");
 
-    // Sealed through the per-account key; a fresh key unwraps it.
     StartupShellKey key{};
     check(startup_shell_key_create(&key, kProfile), "startup shell: the account key is created and wrapped");
     const u32 body = startup_shell_encode(*shell, {plaintext, kStartupShellPlaintextBytes});
@@ -267,7 +265,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
     startup_shell_key_release(&foreign);
     startup_shell_key_release(&opened);
 
-    // Through the file: atomic write, then a fresh read unwraps the key.
     wchar_t path[512];
     StartupShellKey loaded{};
     check(temporary_path(path, 512) && startup_shell_save_file(path, &key, *shell) &&
@@ -280,7 +277,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
     startup_shell_key_release(&loaded);
     startup_shell_key_release(&key);
 
-    // Before READY: the stores READY fills hold the shell.
     check(initialize(*target), "startup shell: empty stores initialize");
     ChatStateStore& state = target->state;
     state.restore_channel_id = 201;
@@ -313,7 +309,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
               !chat_state_store_channel_unread(state, *general) && !alpha->unread_channels,
           "startup shell: a page applied before READY leaves its channel read");
 
-    // READY replaces the shell wholesale and lands on its selection.
     MessageTimeline timeline{};
     MessageEventPump pump{};
     u64 scratch[8]{};
@@ -336,7 +331,6 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
               chat_state_store_select_default(&state) && state.selected_channel_id == 201 && !state.restore_channel_id && !chat_state_store_find_channel(state, 202),
           "startup shell: READY's channels keep the shell's selection");
 
-    // A saved channel that no longer exists leaves its server pending.
     check(initialize(*target), "startup shell: second fixture initializes");
     shell->channel_count = 0;
     check(startup_shell_apply(*shell, target->view()) && target->state.selected_guild_id == 20 &&

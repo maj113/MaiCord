@@ -21,6 +21,9 @@
 #include "../settings/user_settings.hpp"
 #include "../chat/unread_banner.hpp"
 #include "toast.hpp"
+#if defined(__ANDROID__)
+#include "../android/in_app_notice.hpp"
+#endif
 #include "../media/downloads.hpp"
 #include "../media/gif_favorite_star.hpp"
 #include "../media/media_page.hpp"
@@ -49,6 +52,9 @@
 #include "../chat/composer/edit_menu.hpp"
 #include "../settings/settings.hpp"
 #include "../settings/modal.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../account/custom_status.hpp"
+#endif
 #include "content_input.hpp"
 #include "../settings/theme_editor.hpp"
 #include "../store/store_host.hpp"
@@ -72,6 +78,7 @@
 #include "../account/profile.hpp"
 #include "../account/dm_profile.hpp"
 
+#include "maicord/core/android/system_trace.hpp"
 #include "maicord/core/log_event.hpp"
 #include "memory_summary.hpp"
 #include "maicord/core/time.hpp"
@@ -82,7 +89,9 @@
 #include "../../render/d3d11/renderer_interaction_state.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/gpu/api.hpp"
-
+#if defined(__ANDROID__)
+#include "../android/android.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -100,8 +109,6 @@ bool frame_rate_title_enabled() noexcept {
 
 UiSpinnerClock g_loading_spinner{};
 
-// Each visible spinner paints the shared phase; a hidden panel or reduced
-// motion disarms the clock so nothing wakes while no spinner is on screen.
 void synchronize_loading_spinners(u64 now_ms) noexcept {
     auto& renderer = g_app.renderer;
     // The renderer borrows these app-owned scenes read-only; the phase is a
@@ -124,40 +131,39 @@ void synchronize_loading_spinners(u64 now_ms) noexcept {
                       ui_thread_browser_scene_spinner_visible(*renderer.thread_browser_scene)
                   ? renderer.thread_browser_scene
                   : nullptr),
-        // Stream tiles (connecting, reconnecting) and the stream card's thumbnail.
         phase((surfaces & d3d11_surface_call) && ui_call_scene_spinner_visible(*renderer.call_scene)
                   ? const_cast<UiCallScene*>(renderer.call_scene)
                   : nullptr),
         phase((surfaces & d3d11_surface_stream_card) ? application_stream_card_spinner_scene() : nullptr),
         phase((surfaces & d3d11_surface_guild_card) ? application_guild_card_spinner_scene() : nullptr),
-        // Settings pages' loading notices.
         phase((surfaces & d3d11_surface_settings_page) &&
                       ui_settings_scene_spinner_visible(*renderer.settings_scene)
                   ? const_cast<UiSettingsScene*>(renderer.settings_scene)
                   : nullptr),
-        // The Plugins, Themes and Effects pages' busy buttons and the install dialog's check.
         phase((surfaces & d3d11_surface_settings_page) ? application_store_spinner_scene() : nullptr),
-        // The media viewer while neither of its image tiers is resident.
         phase(ui_image_viewer_spinner_visible(g_app.image_viewer.scene) ? &g_app.image_viewer.scene : nullptr),
-        // A media page while its picture loads.
         phase(application_media_page_spinner()),
-        // The composer's inline /gif results while their search loads.
         phase((surfaces & d3d11_surface_media_picker) &&
                       ui_media_picker_scene_spinner_visible(*renderer.media_picker_scene)
                   ? const_cast<UiMediaPickerScene*>(renderer.media_picker_scene)
                   : nullptr),
+#if defined(MAICORD_TOUCH_SHELL)
+        phase(renderer.unread_banner_scene && renderer.unread_banner_scene->older_loading
+                  ? const_cast<UiUnreadBannerScene*>(renderer.unread_banner_scene)
+                  : nullptr),
+        phase(ui_composer_touch_strip_spinning(message_composer_scene_attachment_view(g_app.message_composer_scene, false))
+                  ? &g_ui_composer_touch_strip
+                  : nullptr),
+#endif
     };
-    // The caption's connection indicator while it connects.
     bool shown = application_caption_spinner();
-    for (const u8* at : phases)
-        shown = shown || at;
+    for (const u8* at : phases) shown = shown || at;
     ui_spinner_clock_tick(&g_loading_spinner, now_ms, g_app.renderer_ready && !renderer.live_resize && shown,
                           application_reduced_motion());
     // The phase is part of each panel's presentation stamp, so a new phase
     // repaints that panel without rebuilding its text or widgets.
     for (u8* at : phases)
-        if (at)
-            *at = g_loading_spinner.phase;
+        if (at) *at = g_loading_spinner.phase;
 }
 
 UiTypingDotsClock g_typing_dots{};
@@ -196,15 +202,14 @@ void synchronize_component_dots(u64 now_ms) noexcept {
                                    : nullptr;
             visible = node && ui_rect_intersects(node->rectangle, scene.viewport);
         }
-    // A local command message's or deferred response's status dots on screen
-    // step on the same clock.
     if (!visible && on_screen && g_app.account_ui && g_app.account_ui->message_text.status_dots) {
         const auto& text = g_app.account_ui->message_text;
         for (u32 i = 0; i < text.command_count && !visible; ++i) {
             const auto& command = text.commands[i];
-            for (u32 s = 0; s < command.semantics.count && !visible; ++s)
-                visible = command.semantics[s].kind == MessageMarkdownSemanticKind::chip_icon &&
-                          command.semantics[s].target == static_cast<u64>(MessageMarkdownChipIcon::pending_dots) &&
+            for (u32 s = 0; s < command.semantics_count && !visible; ++s)
+                visible = command.semantics_data[s].kind == MessageMarkdownSemanticKind::chip_icon &&
+                          command.semantics_data[s].target ==
+                              static_cast<u64>(MessageMarkdownChipIcon::pending_dots) &&
                           ui_rect_intersects(command.rectangle, scene.viewport);
         }
     }
@@ -224,7 +229,7 @@ void record_first_present() noexcept {
     }
 }
 
-} // namespace
+}
 
 u64 application_loading_spinner_wake() noexcept {
     return earliest_deadline(earliest_deadline(g_loading_spinner.visible ? g_loading_spinner.wake_ms : 0,
@@ -235,9 +240,7 @@ bool application_loading_spinner_due(u64 now_ms) noexcept {
     return ui_spinner_clock_due(g_loading_spinner, now_ms) || ui_typing_dots_clock_due(g_typing_dots, now_ms) ||
            ui_typing_dots_clock_due(g_component_dots, now_ms);
 }
-u8 application_loading_spinner_phase() noexcept {
-    return g_loading_spinner.phase;
-}
+u8 application_loading_spinner_phase() noexcept { return g_loading_spinner.phase; }
 
 namespace {
 // The step that rejected the last frame, logged with the failure count.
@@ -253,8 +256,7 @@ inline bool present_rejected(const char* stage) noexcept {
 __attribute__((minsize)) bool application_recover_device() noexcept {
     static u64 retry_ms = 0;
     const u64 now = clock_monotonic_milliseconds();
-    if (now < retry_ms)
-        return false;
+    if (now < retry_ms) return false;
     if (!renderer_recover_device(&g_app.renderer)) {
         retry_ms = now + 1000;
         return false;
@@ -263,21 +265,17 @@ __attribute__((minsize)) bool application_recover_device() noexcept {
     application_request_frame();
     return true;
 }
-} // namespace
+}
 
 bool application_present_frame() noexcept {
-    if (!g_app.renderer_ready) {
-        return true;
-    }
-    // A lost device waits for its recovery before anything draws.
-    if (g_app.renderer.device_lost && !application_recover_device())
-        return present_rejected("device_lost");
+    if (!g_app.renderer_ready) return true;
+    if (g_app.renderer.device_lost && !application_recover_device()) return present_rejected("device_lost");
     MAICORD_PERF_MARK("frame_begin");
+    SystemTraceSection layout("mc:layout");
     // The clock is sampled once per stage of the frame: before the scenes publish, before the panels do, before the
-    // shell's own surfaces do and once they all have. The shared motion scheduler's due wake is consumed first, so
-    // every tick of this frame (the caption's included) arms the next one, and only the next frame's start drops it.
-    u64 now_ms = clock_monotonic_milliseconds();
-    application_surface_motion_begin_frame(now_ms);
+    // shell's own surfaces do and once they all have. Transitions share the stage's sample of the motion clock
+    // (application_motion_now_ms).
+    u64 now_ms = clock_monotonic_milliseconds(), motion_ms = application_motion_now_ms();
     // Consume a due spinner step first: a rejected draw below must not leave
     // the expired deadline armed (it is re-sampled once scenes are published).
     // The caption below draws the step's phase.
@@ -292,29 +290,25 @@ bool application_present_frame() noexcept {
     // preparation rejects this draw. Retained permits cannot repeatedly wake
     // against the same past-due opacity sample. Reconcile final scene keys again
     // below, after the surfaces have published their current projections.
-    application_surface_motion_synchronize(now_ms);
-    // A closing settings dialog fades and shrinks out (settings_modal_close).
-    settings_modal_exit_synchronize(now_ms);
+    application_surface_motion_synchronize(motion_ms);
+    settings_modal_exit_synchronize(motion_ms);
+#if defined(__ANDROID__)
+    application_login_motion_synchronize(motion_ms);
+#endif
     // Consume the bounded background deadline before preparing other surfaces.
     // A rejected text/scene publication must not leave its expired visual wake
     // armed and turn retained DXGI permits into a tight retry loop.
     // The selected package effect (or the built-in fallback) decides whether the background clock runs.
     application_effects_synchronize();
-    if (!application_background_synchronize(now_ms))
-        return present_rejected("background");
+    if (!application_background_synchronize(now_ms)) return present_rejected("background");
     // Reduced motion, live resize, a minimized or inactive window: hold media
     // animations; resume them once none applies (restore, resize end).
     application_animation_activity_synchronize();
-    if (!apply_pending_pane_layout())
-        return present_rejected("pane_layout");
-    if (!application_settings_synchronize())
-        return present_rejected("settings");
-    if (!application_theme_editor_synchronize())
-        return present_rejected("theme_editor");
-    if (!application_theme_editor_publish_foreground())
-        return present_rejected("theme_foreground");
-    if (!application_friends_synchronize())
-        return present_rejected("friends");
+    if (!apply_pending_pane_layout()) return present_rejected("pane_layout");
+    if (!application_settings_synchronize()) return present_rejected("settings");
+    if (!application_theme_editor_synchronize()) return present_rejected("theme_editor");
+    if (!application_theme_editor_publish_foreground()) return present_rejected("theme_foreground");
+    if (!application_friends_synchronize()) return present_rejected("friends");
     application_dm_profile_synchronize();
     application_profile_synchronize();
     // The account's own status, for the account panel's avatar and the own member row. A change (one the user chose,
@@ -330,15 +324,19 @@ bool application_present_frame() noexcept {
             return present_rejected("self_status");
     }
     application_user_settings_synchronize();
-    if (!application_account_menu_synchronize())
-        return present_rejected("account_menu");
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch "Set your status" page: its preview card follows the page when the stack settles it.
+    if (!application_custom_status_synchronize()) return present_rejected("custom_status");
+#endif
+    if (!application_account_menu_synchronize()) return present_rejected("account_menu");
     now_ms = clock_monotonic_milliseconds();
+    motion_ms = application_motion_now_ms();
     application_message_forward_tick(now_ms);
     application_quick_switcher_tick(now_ms);
     application_shortcuts_overlay_synchronize();
-    if (!application_downloads_synchronize() ||
-        !application_go_live_modal_synchronize() ||
-        !application_message_forward_synchronize() ||
+    if (!application_downloads_synchronize()) return present_rejected("panels");
+    application_go_live_modal_synchronize();
+    if (!application_message_forward_synchronize() ||
         !application_quick_switcher_synchronize() || !application_search_synchronize() ||
         !application_pinned_messages_synchronize() || !application_inbox_synchronize() ||
         !application_media_picker_synchronize() ||
@@ -347,32 +345,25 @@ bool application_present_frame() noexcept {
     application_thread_creation_synchronize();
     application_forum_post_synchronize();
     application_forum_attachments_synchronize();
-    if (!application_image_viewer_synchronize())
-        return present_rejected("image_viewer");
-    if (!application_media_page_synchronize())
-        return present_rejected("media_page");
+    if (!application_image_viewer_synchronize()) return present_rejected("image_viewer");
+    if (!application_media_page_synchronize()) return present_rejected("media_page");
     application_gif_favorite_star_synchronize();
     // After search, pins and the thread browser published: they close the call view.
     application_call_synchronize();
     if (g_app.renderer.live_resize && !application_video_synchronize())
         return present_rejected("video_geometry");
     application_guild_card_synchronize(now_ms);
-    application_expression_card_synchronize(now_ms);
+    application_expression_card_synchronize(motion_ms);
     // Banner animation timing (5 s autoplay) and hover; scroll is current here.
     application_guild_banner_project(now_ms);
     if (g_app.login_scene.focus_visible != g_app.keyboard_focus_visible) {
         g_app.login_scene.focus_visible = g_app.keyboard_focus_visible;
-        if (g_app.login.visible)
-            g_app.renderer.retained_presentation.valid = false;
+        if (g_app.login.visible) g_app.renderer.retained_presentation.valid = false;
     }
-    if (!application_text_form_synchronize())
-        return present_rejected("text_form");
-    if (!application_forum_form_synchronize())
-        return present_rejected("forum_form");
-    if (!application_composer_edit_menu_synchronize())
-        return present_rejected("composer_menu");
-    if (!application_composer_text_input_synchronize())
-        return present_rejected("composer_input");
+    if (!application_text_form_synchronize()) return present_rejected("text_form");
+    if (!application_forum_form_synchronize()) return present_rejected("forum_form");
+    if (!application_composer_edit_menu_synchronize()) return present_rejected("composer_menu");
+    if (!application_composer_text_input_synchronize()) return present_rejected("composer_input");
     const auto* focus = !g_app.keyboard_focus_visible || g_app.login.visible ||
                                 (g_app.context_focus == &g_app.message_composer_scene.widgets &&
                                  message_composer_scene_focused_control(g_app.message_composer_scene) ==
@@ -381,36 +372,43 @@ bool application_present_frame() noexcept {
                             : g_app.context_focus;
     renderer_bind_focus_owner(&g_app.renderer, focus);
     now_ms = clock_monotonic_milliseconds();
+    motion_ms = application_motion_now_ms();
     application_navigation_drag_tick(now_ms);
     application_message_text_selection_tick(now_ms);
-    application_navigation_chevron_synchronize(now_ms);
-    if (!application_guild_folders_synchronize(now_ms))
-        return present_rejected("guild_folders");
+    application_navigation_chevron_synchronize(motion_ms);
+    if (!application_guild_folders_synchronize(motion_ms)) return present_rejected("guild_folders");
     application_guild_invite_synchronize();
     application_invite_cards_synchronize(now_ms);
     application_age_gate_synchronize();
     application_guild_lifecycle_frame();
     application_guild_community_frame();
-    // The server header shows its chevron or, while the popout is open, an X.
     application_guild_menu_synchronize();
     // A scrolled timeline retires the hover toolbar before the banner clips it
     // and before the interaction text suffix is refreshed below.
-    if (!application_message_hover_observe_scroll())
-        return present_rejected("message_hover");
-    application_unread_banner_synchronize(now_ms);
+    if (!application_message_hover_observe_scroll()) return present_rejected("message_hover");
+    application_unread_banner_synchronize(motion_ms);
     // A modal, popup or panel that opened over the picture under a still pointer ends the magnifier.
     application_image_zoom_synchronize();
-    application_toast_synchronize(now_ms);
+    application_toast_synchronize(motion_ms);
+#if defined(__ANDROID__)
+    application_in_app_notice_synchronize(motion_ms);
+#endif
     // Every surface has now published its final edit/focus/scroll projection.
     // Refresh a stale retained suffix before the draw guard can suppress it.
+    layout.end();
+    SystemTraceSection text("mc:text");
     if (!renderer_refresh_interaction_text(&g_app.renderer, application_theme()))
         return present_rejected("interaction_text");
+    text.end();
+#if defined(MAICORD_TOUCH_SHELL)
+    // New emoji the text left out (a fling's band): a frame once the next frame's interaction text check can draw more
+    // of them (the budget allows more, or a decode finished: the picker tick asks for that frame).
+    if (renderer_color_glyphs_due(g_app.renderer)) application_request_frame();
+#endif
     now_ms = clock_monotonic_milliseconds();
-    if (!application_thread_browser_read_blocked())
-        synchronize_visible_author_hydration(now_ms);
-    application_surface_motion_synchronize(now_ms);
-    // After every surface published its scene: sample the spinner phase for
-    // this frame and arm (or disarm) the next spinner step.
+    motion_ms = application_motion_now_ms();
+    if (!application_thread_browser_read_blocked()) synchronize_visible_author_hydration(now_ms);
+    application_surface_motion_synchronize(motion_ms);
     synchronize_loading_spinners(now_ms);
     synchronize_typing_dots(now_ms);
     synchronize_component_dots(now_ms);
@@ -418,16 +416,20 @@ bool application_present_frame() noexcept {
     const u64 before =
         static_cast<u64>(g_app.renderer.full_present_draws) + g_app.renderer.partial_present_draws;
     const bool presented = renderer_present(&g_app.renderer, application_theme());
+    g_app.renderer.keep_idle_permit = false;
+    // An animation the frame now draws, held while its clip cut it off, plays from the next scan.
+    if (g_app.renderer.drawn_media_changed) {
+        g_app.renderer.drawn_media_changed = false;
+        message_media_controller_defer_scan(&g_app.message_media);
+    }
     const u64 after =
         static_cast<u64>(g_app.renderer.full_present_draws) + g_app.renderer.partial_present_draws;
 #if defined(MAICORD_STARTUP_PROBE)
-    if (presented && after != before)
-        application_startup_probe_first_present();
+    if (presented && after != before) application_startup_probe_first_present();
 #endif
     if (g_app.local_poster_presentation.pending)
         application_media_posters_presented(g_app, presented, before, after);
     if (!presented) {
-        // The GPU was removed or reset during this frame: rebuild on a new device and draw again.
         if (renderer_device_lost(&g_app.renderer)) {
             application_recover_device();
             return true;
@@ -455,9 +457,8 @@ bool application_present_frame() noexcept {
     }
     // Only the diagnostic title consumes the counter; without it, its two
     // trailing samples would add wakes after every presented burst.
-    if (after != before && frame_rate_title_enabled()) {
+    if (after != before && frame_rate_title_enabled())
         frame_rate_presented(g_app.frame_rate, application_now_us());
-    }
     record_first_present();
     // A click or key may have moved a different target under a still pointer: the system asks for the cursor again.
     if (g_application_cursor_refresh) {
@@ -476,14 +477,12 @@ void application_update_frame_rate() noexcept {
         return;
     char title[48] = "MaiCord | ";
     u32 cursor = 10 + decimal_write(title + 10, g_app.frame_rate.fps);
-    for (char letter : " FPS")
-        title[cursor++] = letter;
+    for (char letter : " FPS") title[cursor++] = letter;
     window_set_title(g_app.window, {title, cursor - 1});
 }
 
 void application_present_pending_frame() noexcept {
-    if (!g_app.window || !g_app.renderer_ready)
-        return;
+    if (!g_app.window || !g_app.renderer_ready) return;
     // UI changes set frame_pending directly; WM_PAINT acknowledges OS damage.
     // Several worker completions/input events coalesce into this one frame.
     if (!g_app.frame_pending || (gpu_frame_clock_waitable(&g_app.renderer.graphics.surface) &&
@@ -495,6 +494,12 @@ void application_present_pending_frame() noexcept {
     // Pointer drags that move a pane follow the pointer once per frame here,
     // not once per WM_MOUSEMOVE.
     application_media_picker_drag_tick();
+#if defined(__ANDROID__)
+    // An input since the last vsync callback may have started a motion (a sheet that opens) or changed a
+    // layout under one (a panel dragged past its rest). The callback poses the motion; without this, such a
+    // frame showed the new layout unposed: the whole sheet for one frame before it slid in.
+    application_android_frame_pose();
+#endif
     g_app.frame_pending = false;
     if (!application_present_frame()) {
         application_record_presentation_failure("paint_frame_rejected");
@@ -510,9 +515,7 @@ void application_record_presentation_failure(const char* stage) noexcept {
     if (failure_log_due(count)) {
         LogEvent line(stage);
         line.field("presentation_failures", count);
-        // The frame step that rejected (call, panels, renderer, ...).
-        if (g_present_rejected_stage)
-            line.field("stage", g_present_rejected_stage);
+        if (g_present_rejected_stage) line.field("stage", g_present_rejected_stage);
         line.write(LogLevel::error, "render");
     }
     // A layout transition (the call's chat split closing, a pane change) can
@@ -523,8 +526,7 @@ void application_record_presentation_failure(const char* stage) noexcept {
         g_app.renderer.retained_presentation.valid = false;
         g_app.pane_layout_pending = true;
         const bool relaid = synchronize_shell_layout() && refresh_account_text(true);
-        if (!relaid)
-            log_write(LogLevel::warning, "render", "presentation_recovery_failed");
+        if (!relaid) log_write(LogLevel::warning, "render", "presentation_recovery_failed");
         application_request_frame();
     }
     // An overlay whose frame cannot be built (a paint stream overflow, a scene
@@ -537,10 +539,8 @@ void application_record_presentation_failure(const char* stage) noexcept {
         if (popup || profile) {
             log_u64(LogLevel::warning, "render", "presentation_recovery_overlays",
                     (popup ? 1u : 0u) | (profile ? 2u : 0u));
-            if (popup)
-                dismiss_popup();
-            if (profile)
-                application_profile_close();
+            if (popup) dismiss_popup();
+            if (profile) application_profile_close();
             application_repaint();
         }
     }
@@ -552,14 +552,10 @@ void application_record_presentation_success() noexcept {
 }
 
 void application_resize_client() noexcept {
-    if (!g_app.renderer_ready) {
-        return;
-    }
+    if (!g_app.renderer_ready) return;
     const LONG width = g_window_state.client_width;
     const LONG height = g_window_state.client_height - static_cast<LONG>(g_app.renderer.caption_height);
-    if (width <= 0 || height <= 0) {
-        return;
-    }
+    if (width <= 0 || height <= 0) return;
     application_resize_surface(static_cast<u32>(width), static_cast<u32>(height));
 }
 
@@ -586,4 +582,4 @@ void application_resize_surface(u32 width, u32 height) noexcept {
     secure_text_store_notify_layout(&g_app.login.text_store);
 }
 
-} // namespace maicord::app_detail
+}

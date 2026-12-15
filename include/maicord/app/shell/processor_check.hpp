@@ -6,10 +6,17 @@
 // (MAICORD_HASWELL) uses AVX2 and some of it (MAICORD_HASWELL_FMA) FMA, with no other version. So MaiCord needs an
 // Intel Haswell (2013), an AMD Excavator or Zen, or a later processor. Each client's entry calls processor_too_old()
 // before any other code and refuses to start on an older processor. The code that runs before the check returns is
-// MAICORD_ANY_PROCESSOR.
+// MAICORD_ANY_PROCESSOR. On AArch64 the baseline is Armv8.0-A with NEON, CRC32, AES and PMULL, again with no other
+// version.
 
 // The reason, shown after "MaiCord cannot start: ".
+#if defined(__aarch64__)
+#include "maicord/sys/linux/process.hpp"
+#define MAICORD_PROCESSOR_TOO_OLD                                                                                      \
+    "this processor is too old. MaiCord needs an Arm processor with the CRC32 and Cryptography Extensions."
+#else
 #define MAICORD_PROCESSOR_TOO_OLD "this processor is too old. MaiCord needs a processor from 2013 or later with AVX2."
+#endif
 
 namespace maicord {
 
@@ -28,6 +35,7 @@ MAICORD_ANY_PROCESSOR constexpr bool processor_supported(const ProcessorFeatures
            (features.extended & kExtended) != 0 && (features.saved_state & kSavedState) == kSavedState;
 }
 
+#if defined(__x86_64__)
 MAICORD_ANY_PROCESSOR inline void processor_identify(u32 leaf, u32 (&registers)[4]) noexcept {
     __asm__ volatile("cpuid"
                      : "=a"(registers[0]), "=b"(registers[1]), "=c"(registers[2]), "=d"(registers[3])
@@ -49,10 +57,16 @@ MAICORD_ANY_PROCESSOR __declspec(noinline) inline bool processor_too_old() noexc
     processor_identify(0x80000001u, registers);
     features.extended = registers[2];
     // XGETBV faults unless the system set OSXSAVE.
-    if (features.basic & 1u << 27) {
+    if (features.basic & 1u << 27)
         __asm__ volatile("xgetbv" : "=a"(features.saved_state), "=d"(registers[3]) : "c"(0u));
-    }
     return !processor_supported(features);
 }
+#else
+// AArch64: the kernel's AT_HWCAP bits HWCAP_ASIMD, HWCAP_AES, HWCAP_PMULL and HWCAP_CRC32.
+inline bool processor_too_old() noexcept {
+    constexpr u64 kRequired = 1u << 1 | 1u << 3 | 1u << 4 | 1u << 7;
+    return (auxiliary_value(kAuxHardwareCapabilities) & kRequired) != kRequired;
+}
+#endif
 
-} // namespace maicord
+}

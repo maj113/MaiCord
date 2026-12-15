@@ -101,8 +101,7 @@ constexpr bool definitions_valid() noexcept {
             ((a.chords[0].modifiers | a.chords[1].modifiers) & ~shortcut_modifier_mask) ||
             shortcut_chord_equal(a.chords[0], a.chords[1]))
             return false;
-        if (i && a.group < kDefinitions[i - 1].group)
-            return false;
+        if (i && a.group < kDefinitions[i - 1].group) return false;
         for (u32 j = i + 1; j < kDefinitionCount; ++j)
             for (const auto chord : a.chords)
                 if (chord.key && a.scope == kDefinitions[j].scope && binds(kDefinitions[j], chord))
@@ -112,20 +111,17 @@ constexpr bool definitions_valid() noexcept {
 }
 static_assert(definitions_valid());
 u32 put(const Slice<char>& output, u32 at, const Utf8View& text) noexcept {
-    if (at + text.bytes > output.count)
-        return at;
+    if (at + text.bytes > output.count) return at;
     copy_bytes(output.data + at, text.data, text.bytes);
     return at + text.bytes;
 }
 u32 put_char(const Slice<char>& output, u32 at, char value) noexcept {
-    if (at >= output.count)
-        return at;
+    if (at >= output.count) return at;
     output.data[at] = value;
     return at + 1;
 }
 u32 put_decimal(Slice<char> output, u32 at, u32 value) noexcept {
-    if (value >= 10)
-        at = put_char(output, at, static_cast<char>('0' + value / 10));
+    if (value >= 10) at = put_char(output, at, static_cast<char>('0' + value / 10));
     return put_char(output, at, static_cast<char>('0' + value % 10));
 }
 // The fixed key names, one blob: each entry is the key's code byte, its text and a NUL, a second NUL ends the list.
@@ -186,13 +182,12 @@ constexpr char kKeyNames[] =
 #undef KEY_NAME
 inline Utf8View named_key(u8 key) noexcept {
     if (key == key::left_super)
-        return MAICORD_OS_TEXT("Left Windows", "Left Super");
+        return MAICORD_OS_TEXT3("Left Windows", "Left Super", "Left Meta");
     if (key == key::right_super)
-        return MAICORD_OS_TEXT("Right Windows", "Right Super");
+        return MAICORD_OS_TEXT3("Right Windows", "Right Super", "Right Meta");
     for (const char* at = kKeyNames; *at;) {
         const u32 bytes = c_string_length(at + 1);
-        if (static_cast<u8>(*at) == key)
-            return {at + 1, bytes};
+        if (static_cast<u8>(*at) == key) return {at + 1, bytes};
         at += bytes + 2;
     }
     return {};
@@ -205,15 +200,12 @@ bool word_byte(char value) noexcept {
 }
 bool word_prefixes(Utf8View word, Utf8View text) noexcept {
     for (u32 i = 0; i < text.bytes;) {
-        while (i < text.bytes && !word_byte(text.data[i]))
-            ++i;
+        while (i < text.bytes && !word_byte(text.data[i])) ++i;
         u32 j = 0;
         while (j < word.bytes && i + j < text.bytes && ascii_lower(text.data[i + j]) == ascii_lower(word.data[j]))
             ++j;
-        if (j == word.bytes && word.bytes)
-            return true;
-        while (i < text.bytes && word_byte(text.data[i]))
-            ++i;
+        if (j == word.bytes && word.bytes) return true;
+        while (i < text.bytes && word_byte(text.data[i])) ++i;
     }
     return false;
 }
@@ -221,20 +213,15 @@ bool word_prefixes(Utf8View word, Utf8View text) noexcept {
 bool query_matches(Utf8View query, const Utf8View* texts, u32 count) noexcept {
     u32 words = 0;
     for (u32 i = 0; i < query.bytes;) {
-        while (i < query.bytes && query.data[i] == ' ')
-            ++i;
+        while (i < query.bytes && query.data[i] == ' ') ++i;
         const u32 start = i;
-        while (i < query.bytes && query.data[i] != ' ')
-            ++i;
-        if (i == start)
-            continue;
+        while (i < query.bytes && query.data[i] != ' ') ++i;
+        if (i == start) continue;
         ++words;
         const Utf8View word{query.data + start, i - start};
         bool found = false;
-        for (u32 t = 0; t < count && !found; ++t)
-            found = word_prefixes(word, texts[t]);
-        if (!found)
-            return false;
+        for (u32 t = 0; t < count && !found; ++t) found = word_prefixes(word, texts[t]);
+        if (!found) return false;
     }
     return words != 0;
 }
@@ -246,7 +233,8 @@ u64 checksum(const ConstSlice<u8>& record) noexcept {
     return hash64_bytes(hash, record.data + kCustomKeybindsHeaderBytes, record.count - kCustomKeybindsHeaderBytes);
 }
 inline bool standalone_key(u8 key) noexcept {
-    return (key >= key::f1 && key <= key::f24) || key == key::pause || key == key::scroll_lock;
+    return (key >= key::f1 && key <= key::f24) || key == key::pause || key == key::scroll_lock ||
+           shortcut_key_is_button(key);
 }
 // Chords every text field or Windows itself relies on; a global keybind there
 // would break typing or system commands.
@@ -265,7 +253,7 @@ inline bool system_chord(ShortcutChord chord) noexcept {
 bool user_path(wchar_t* path, bool create) noexcept {
     return data_path(path, kAccountProfileMaximumPathCharacters, L"keybinds.bin", create).ok();
 }
-} // namespace
+}
 
 static_assert(static_cast<u8>(shortcut_ctrl) == mod_ctrl && static_cast<u8>(shortcut_alt) == mod_alt &&
               static_cast<u8>(shortcut_shift) == mod_shift);
@@ -286,14 +274,11 @@ static Utf8View shortcut_group_label(ShortcutGroup group) noexcept {
 
 inline static bool shortcut_scope_active(ShortcutScope scope, ShortcutContext context) noexcept {
     switch (scope) {
-    case ShortcutScope::global:
-        return true;
-    case ShortcutScope::content:
-        return context.focus != ShortcutFocus::text;
+    case ShortcutScope::global: return true;
+    case ShortcutScope::content: return context.focus != ShortcutFocus::text;
     case ShortcutScope::empty_composer:
         return context.focus == ShortcutFocus::composer && context.composer_empty;
-    case ShortcutScope::message:
-        return context.focus == ShortcutFocus::message;
+    case ShortcutScope::message: return context.focus == ShortcutFocus::message;
     }
     return false;
 }
@@ -303,8 +288,7 @@ u32 shortcut_resolve(ShortcutContext context, ShortcutChord chord, Slice<Shortcu
     // A chord binds at most one definition per scope (definitions_valid), so one walk finds each scope's action.
     ShortcutAction bound[4]{};
     for (const auto& definition : kDefinitions)
-        if (binds(definition, chord))
-            bound[static_cast<u32>(definition.scope)] = definition.action;
+        if (binds(definition, chord)) bound[static_cast<u32>(definition.scope)] = definition.action;
     // The most specific scope first: message, empty composer, content, then global (the reverse of their values).
     for (u32 scope = 4; scope-- > 0;)
         if (bound[scope] != ShortcutAction::none && count < output.count &&
@@ -323,14 +307,12 @@ bool shortcut_matches(ShortcutAction action, ShortcutChord chord) noexcept {
 }
 inline static const ShortcutDefinition* shortcut_built_in(ShortcutChord chord) noexcept {
     for (const auto& definition : kDefinitions)
-        if (binds(definition, chord))
-            return &definition;
+        if (binds(definition, chord)) return &definition;
     return nullptr;
 }
 
 u32 shortcut_key_label(u8 key, const Slice<char>& output) noexcept {
-    if (!key)
-        return 0;
+    if (!key) return 0;
     if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))
         return put_char(output, 0, static_cast<char>(key));
     if (key >= key::f1 && key <= key::f24)
@@ -338,8 +320,7 @@ u32 shortcut_key_label(u8 key, const Slice<char>& output) noexcept {
     if (key >= key::numpad0 && key <= key::numpad9)
         return put_char(output, put(output, 0, utf8_literal("Num ")), static_cast<char>('0' + key - key::numpad0));
     const Utf8View name = named_key(key);
-    if (name.bytes)
-        return put(output, 0, name);
+    if (name.bytes) return put(output, 0, name);
     static constexpr char hex[] = "0123456789ABCDEF";
     u32 at = put(output, 0, utf8_literal("Key 0x"));
     at = put_char(output, at, hex[key >> 4]);
@@ -354,8 +335,7 @@ Utf8View shortcut_modifier_label(u8 modifier) noexcept {
     }
 }
 u32 shortcut_chord_label(ShortcutChord chord, Slice<char> output) noexcept {
-    if (!chord.key)
-        return 0;
+    if (!chord.key) return 0;
     u32 at = 0;
     // Ctrl, Alt, Shift: the bits in display order.
     for (u8 modifier = shortcut_ctrl; modifier <= shortcut_shift; modifier <<= 1)
@@ -368,15 +348,13 @@ u32 shortcut_chord_label(ShortcutChord chord, Slice<char> output) noexcept {
 
 u32 shortcut_listing(Utf8View query, Slice<ShortcutListingRow> output) noexcept {
     bool filtered = false;
-    for (u32 i = 0; i < query.bytes && !filtered; ++i)
-        filtered = query.data[i] != ' ';
+    for (u32 i = 0; i < query.bytes && !filtered; ++i) filtered = query.data[i] != ' ';
     u32 count = 0;
     ShortcutGroup headed = ShortcutGroup::count;
     for (u32 i = 0; i < kDefinitionCount && count < output.count; ++i) {
         const auto& definition = kDefinitions[i];
         const Utf8View label = name_list_at(kLabels, i);
         ShortcutListingRow row{definition.group, false, {definition.chords[0], definition.chords[1]}, label};
-        // Previous/next pairs share their label and one row.
         if (i + 1 < kDefinitionCount && !definition.chords[1].key &&
             utf8_equal(name_list_at(kLabels, i + 1), label)) {
             row.chords[1] = kDefinitions[i + 1].chords[0];
@@ -387,12 +365,10 @@ u32 shortcut_listing(Utf8View query, Slice<ShortcutListingRow> output) noexcept 
             const Utf8View texts[]{row.label, shortcut_group_label(row.group),
                                    {first, shortcut_chord_label(row.chords[0], {first, sizeof(first)})},
                                    {second, shortcut_chord_label(row.chords[1], {second, sizeof(second)})}};
-            if (!query_matches(query, texts, 4))
-                continue;
+            if (!query_matches(query, texts, 4)) continue;
         }
         if (headed != row.group) {
-            if (count + 2 > output.count)
-                break;
+            if (count + 2 > output.count) break;
             headed = row.group;
             output[count++] = {row.group, true, {}, shortcut_group_label(row.group)};
         }
@@ -409,12 +385,13 @@ bool shortcut_key_is_modifier(u32 key) noexcept {
            key == key::left_ctrl || key == key::right_ctrl || key == key::left_alt || key == key::right_alt || key == key::left_super ||
            key == key::right_super;
 }
+bool shortcut_key_is_button(u32 key) noexcept {
+    return key == key::mbutton || key == key::xbutton1 || key == key::xbutton2;
+}
 ShortcutRecordStep shortcut_recorder_input(ShortcutRecorder* recorder, bool down, u32 key, u8 modifiers,
                                            ShortcutChord* recorded) noexcept {
-    if (!recorder->active)
-        return ShortcutRecordStep::ignored;
-    if (!down || !key || key > 0xfe)
-        return ShortcutRecordStep::pending;
+    if (!recorder->active) return ShortcutRecordStep::ignored;
+    if (!down || !key || key > 0xfe) return ShortcutRecordStep::pending;
     modifiers &= shortcut_modifier_mask;
     if (!modifiers && key == key::escape) {
         recorder->active = false;
@@ -442,53 +419,44 @@ Utf8View custom_keybind_error_text(CustomKeybindError error) noexcept {
     case CustomKeybindError::needs_modifier:
         return utf8_literal("Add Ctrl or Alt, or use a function key, so typing doesn't trigger it.");
     case CustomKeybindError::reserved: return utf8_literal("A built-in shortcut already uses those keys.");
-    case CustomKeybindError::system: return MAICORD_OS_TEXT("Typing or Windows already uses those keys.",
-                                                            "Typing or your desktop already uses those keys.");
+    case CustomKeybindError::system: return MAICORD_OS_TEXT3("Typing or Windows already uses those keys.",
+                                                             "Typing or your desktop already uses those keys.",
+                                                             "Typing or Android already uses those keys.");
     case CustomKeybindError::duplicate: return utf8_literal("Another keybind already uses those keys.");
-    case CustomKeybindError::full: return utf8_literal("You've reached the keybind limit.");
+    case CustomKeybindError::full: return utf8_literal("No more keybinds can be added.");
     default: return {};
     }
 }
 CustomKeybindError custom_keybind_check(const CustomKeybinds& keybinds, CustomKeybind keybind) noexcept {
-    if (keybind.action == CustomKeybindAction::push_to_talk)
-        return CustomKeybindError::invalid;
+    if (keybind.action == CustomKeybindAction::push_to_talk) return CustomKeybindError::invalid;
     const auto chord = keybind.chord;
     if (!chord.key || chord.key == 0xff || (chord.modifiers & ~shortcut_modifier_mask) ||
-        shortcut_key_is_modifier(chord.key) || chord.key < key::backspace)
+        shortcut_key_is_modifier(chord.key) || (chord.key < key::backspace && !shortcut_key_is_button(chord.key)))
         return CustomKeybindError::invalid;
     if (!(chord.modifiers & (shortcut_ctrl | shortcut_alt)) && !standalone_key(chord.key))
         return CustomKeybindError::needs_modifier;
-    if (shortcut_built_in(chord))
-        return CustomKeybindError::reserved;
-    if (system_chord(chord))
-        return CustomKeybindError::system;
-    if (custom_keybinds_find(keybinds, chord) < kCustomKeybindMaximum)
-        return CustomKeybindError::duplicate;
-    if (keybinds.count >= kCustomKeybindMaximum)
-        return CustomKeybindError::full;
+    if (shortcut_built_in(chord)) return CustomKeybindError::reserved;
+    if (system_chord(chord)) return CustomKeybindError::system;
+    if (custom_keybinds_find(keybinds, chord) < kCustomKeybindMaximum) return CustomKeybindError::duplicate;
+    if (keybinds.count >= kCustomKeybindMaximum) return CustomKeybindError::full;
     return CustomKeybindError::none;
 }
 bool custom_keybinds_add(CustomKeybinds* keybinds, CustomKeybind keybind, CustomKeybindError* error) noexcept {
     const auto result = custom_keybind_check(*keybinds, keybind);
-    if (error)
-        *error = result;
-    if (result != CustomKeybindError::none)
-        return false;
+    if (error) *error = result;
+    if (result != CustomKeybindError::none) return false;
     keybinds->items[keybinds->count++] = keybind;
     return true;
 }
 bool custom_keybinds_remove(CustomKeybinds* keybinds, u32 index) noexcept {
-    if (index >= keybinds->count)
-        return false;
-    for (u32 i = index + 1; i < keybinds->count; ++i)
-        keybinds->items[i - 1] = keybinds->items[i];
+    if (index >= keybinds->count) return false;
+    for (u32 i = index + 1; i < keybinds->count; ++i) keybinds->items[i - 1] = keybinds->items[i];
     reset_value(&keybinds->items[--keybinds->count]);
     return true;
 }
 u32 custom_keybinds_find(const CustomKeybinds& keybinds, ShortcutChord chord) noexcept {
     for (u32 i = 0; i < keybinds.count; ++i)
-        if (shortcut_chord_equal(keybinds.items[i].chord, chord))
-            return i;
+        if (shortcut_chord_equal(keybinds.items[i].chord, chord)) return i;
     return kCustomKeybindMaximum;
 }
 u32 custom_keybinds_encode(const CustomKeybinds& keybinds, Slice<u8> output) noexcept {
@@ -518,8 +486,7 @@ bool custom_keybinds_decode(ConstSlice<u8> record, CustomKeybinds* keybinds) noe
     if (count > kCustomKeybindMaximum || kCustomKeybindsHeaderBytes + count * kCustomKeybindBytes != record.count)
         return false;
     for (u32 i = 18; i < kChecksumOffset; ++i)
-        if (r[i])
-            return false;
+        if (r[i]) return false;
     CustomKeybinds decoded{};
     for (u32 i = 0; i < count; ++i) {
         const u8* entry = r + kCustomKeybindsHeaderBytes + i * kCustomKeybindBytes;
@@ -550,4 +517,4 @@ bool custom_keybinds_save(const CustomKeybinds& keybinds) noexcept {
     return user_path(path, true) && custom_keybinds_save_file(path, keybinds);
 }
 
-} // namespace maicord
+}

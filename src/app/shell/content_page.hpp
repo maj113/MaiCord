@@ -38,9 +38,7 @@ bool application_content_page_active() noexcept;
 const ContentPageOwner* application_content_page() noexcept;
 // The owner's data changed: the page is built again at the next synchronization.
 void application_content_page_invalidate() noexcept;
-// Frame time: builds and lays the page out when needed and binds it to the renderer.
 bool application_content_page_synchronize() noexcept;
-// After a scroll step: lay out and refresh the retained projection.
 bool application_content_page_refresh() noexcept;
 bool application_content_page_window_event(const WindowEvent&) noexcept;
 bool application_content_page_input(UiInputKind kind, u32 code, bool repeated) noexcept;
@@ -56,4 +54,4 @@ bool application_content_page_cursor(float x, float y, UiCursor* cursor) noexcep
 // The tooltip a node of the page names under (x, y) (a game's name, what a game icon cluster played).
 bool application_content_page_tooltip(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept;
 void application_content_page_release() noexcept;
-} // namespace maicord::app_detail
+}

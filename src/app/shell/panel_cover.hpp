@@ -12,4 +12,4 @@ __declspec(noinline) inline bool application_panel_uncovered() noexcept {
            !g_app.image_viewer.scene.active && !g_app.reaction_viewer.active &&
            !(g_app.renderer.profile_scene && g_app.renderer.profile_scene->active);
 }
-} // namespace maicord::app_detail
+}

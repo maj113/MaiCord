@@ -1,7 +1,7 @@
 // The startup record (src/app/shell/startup_record.cpp) written to a fresh log: its lines start the file, each names
 // its fields, and nothing in it is a user name, a profile path or a token. The updater's build inputs are stand-ins
-// here (the real ones are compiled into src/app/update/entry.cpp from CMake).
-#include "../../support/test_output.hpp"
+// here (the real ones are compiled into src/app/update/entry.cpp from the build).
+#include "../../support/test_check.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/log.hpp"
 #include "shell/startup_record.hpp"
@@ -18,17 +18,12 @@
 namespace maicord::app_detail {
 u32 application_update_build_version_text(Slice<char> output) noexcept {
     constexpr char version[] = "0.7.0-dev.3+abc1234";
-    if (output.count < sizeof(version) - 1)
-        return 0;
+    if (output.count < sizeof(version) - 1) return 0;
     copy_bytes(output.data, version, sizeof(version) - 1);
     return sizeof(version) - 1;
 }
-Utf8View application_update_build_commit() noexcept {
-    return utf8_literal("abc1234");
-}
-const char* application_update_install_kind() noexcept {
-    return "portable";
-}
+Utf8View application_update_build_commit() noexcept { return utf8_literal("abc1234"); }
+const char* application_update_install_kind() noexcept { return "portable"; }
 const ApplicationUpdatesView& application_updates_view() noexcept {
     static constexpr ApplicationUpdatesView view{ApplicationUpdateState::idle, UpdateChannel::preview};
     return view;
@@ -37,18 +32,11 @@ const ApplicationUpdatesView& application_updates_view() noexcept {
 
 namespace maicord {
 namespace {
-u32 g_failures = 0;
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-// Where `needle` starts in `text`, or ~0u.
 u32 find(const char* text, const char* needle) noexcept {
     const u32 length = c_string_length(needle);
     for (u32 start = 0; length && text[start]; ++start)
-        if (bytes_equal(text + start, needle, length))
-            return start;
+        if (bytes_equal(text + start, needle, length)) return start;
     return ~0u;
 }
 
@@ -56,11 +44,9 @@ u32 find(const char* text, const char* needle) noexcept {
 bool line_has(const char* text, u32 index, const char* needle) noexcept {
     u32 start = 0;
     for (; index && text[start]; ++start)
-        if (text[start] == '\n')
-            --index;
+        if (text[start] == '\n') --index;
     u32 end = start;
-    while (text[end] && text[end] != '\n')
-        ++end;
+    while (text[end] && text[end] != '\n') ++end;
     char line[1024];
     const u32 length = minimum(end - start, static_cast<u32>(sizeof(line) - 1));
     copy_bytes(line, text + start, length);
@@ -79,8 +65,7 @@ MAICORD_TEST_ENTRY(maicord_startup_record_entry) {
     DWORD length = GetTempPathW(400, root);
     const wchar_t suffix[] = L"MaiCord-start-test";
     bool ok = length != 0 && length < 400;
-    for (u32 index = 0; ok && suffix[index]; ++index)
-        root[length++] = suffix[index];
+    for (u32 index = 0; ok && suffix[index]; ++index) root[length++] = suffix[index];
     ok = ok && (CreateDirectoryW(root, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) &&
          SetEnvironmentVariableW(L"LOCALAPPDATA", root);
     wchar_t wide_user[128]{};
@@ -134,19 +119,15 @@ MAICORD_TEST_ENTRY(maicord_startup_record_entry) {
     const char* root_text = environment_get("XDG_STATE_HOME");
 #endif
     ok = ok && read > 0;
-    char pid[16]{};
-    const char pid_key[] = "pid=";
-    copy_bytes(pid, pid_key, 4);
+    char pid[16]{"pid="};
     {
         u32 value = process_id(), digits = 1;
-        for (u32 rest = value; rest >= 10; rest /= 10)
-            ++digits;
+        for (u32 rest = value; rest >= 10; rest /= 10) ++digits;
         for (u32 index = digits; index; --index, value /= 10)
             pid[3 + index] = static_cast<char>('0' + value % 10);
     }
 
     check(ok, "startup_record_is_written");
-    // The banner names the system and the GPU backend: shared code logs the same event names on both systems.
 #if defined(_WIN32)
     constexpr char kBanner[] = "[I] [start] ==== MaiCord 0.7.0-dev.3+abc1234 start ==== system=windows backend=d3d11";
 #else
@@ -175,13 +156,10 @@ MAICORD_TEST_ENTRY(maicord_startup_record_entry) {
     check(user_absent && path_absent && find(text, "token") == ~0u && find(text, "Token") == ~0u,
           "startup_record_holds_no_user_name_path_or_token");
 #if defined(_WIN32)
-    // The log's directories, innermost first: <root>\MaiCord\logs, <root>\MaiCord, then the root.
     for (u32 level = 0; level < 2; ++level) {
         u32 end = 0;
-        while (file[end])
-            ++end;
-        while (end && file[end - 1] != L'\\')
-            --end;
+        while (file[end]) ++end;
+        while (end && file[end - 1] != L'\\') --end;
         file[end ? end - 1 : 0] = 0;
         RemoveDirectoryW(file);
     }

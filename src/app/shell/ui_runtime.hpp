@@ -11,4 +11,4 @@ void application_release_widget_storage(Application& application) noexcept;
 bool application_initialize_account_ui(Application& application) noexcept;
 void application_release_account_ui(Application& application) noexcept;
 
-} // namespace maicord::app_detail
+}

@@ -1,4 +1,3 @@
-// The GPU line of the startup record (startup_record.hpp), apart so the rest of the record builds without a GPU backend.
 #include "startup_record.hpp"
 #include "maicord/core/log_event.hpp"
 #if defined(_WIN32)
@@ -9,8 +8,7 @@
 namespace maicord::app_detail {
 
 void application_log_start_gpu(GpuDevice* device) noexcept {
-    if (!device)
-        return;
+    if (!device) return;
     LogEvent line("gpu");
 #if defined(_WIN32)
     line.field("backend", "d3d11");
@@ -31,8 +29,7 @@ void application_log_start_gpu(GpuDevice* device) noexcept {
             .hex("device", description.DeviceId)
             .field("vram_mib", description.DedicatedVideoMemory >> 20);
         // WARP, the software rasterizer ("Microsoft Basic Render Driver"): CI runners, machines without a GPU driver.
-        if (description.VendorId == 0x1414 && description.DeviceId == 0x8C)
-            line.field("warp", u64{1});
+        if (description.VendorId == 0x1414 && description.DeviceId == 0x8C) line.field("warp", u64{1});
         LARGE_INTEGER driver;
         if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver))) {
             // The user-mode driver's version, a.b.c.d in its four 16-bit parts.
@@ -40,8 +37,7 @@ void application_log_start_gpu(GpuDevice* device) noexcept {
             used = 0;
             const u64 value = static_cast<u64>(driver.QuadPart);
             for (u32 part = 0; part < 4; ++part) {
-                if (part)
-                    version[used++] = '.';
+                if (part) version[used++] = '.';
                 used += decimal_write(version + used, (value >> (48 - part * 16)) & 0xFFFFu);
             }
             version[used] = 0;
@@ -65,4 +61,4 @@ void application_log_start_gpu(GpuDevice* device) noexcept {
     line.write(LogLevel::info, "start");
 }
 
-} // namespace maicord::app_detail
+}

@@ -56,8 +56,7 @@ bool manage_channels(u64 guild_id) noexcept {
 }
 NavigationDragRowKind channel_kind(const ChannelViewRow& row, u64 guild_id) noexcept {
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, row.id);
-    if (!channel || channel->guild_id != guild_id || row.locked)
-        return NavigationDragRowKind::none;
+    if (!channel || channel->guild_id != guild_id || row.locked) return NavigationDragRowKind::none;
     // Home: the pinned conversations move among themselves.
     if (!guild_id) {
         const ConstSlice<u64> pinned = application_channel_memory_pinned();
@@ -65,16 +64,13 @@ NavigationDragRowKind channel_kind(const ChannelViewRow& row, u64 guild_id) noex
                                                                        : NavigationDragRowKind::none;
     }
     switch (channel_sort_group(row.type)) {
-    case ChannelSortGroup::text:
-        return NavigationDragRowKind::text;
-    case ChannelSortGroup::voice:
-        return NavigationDragRowKind::voice;
+    case ChannelSortGroup::text: return NavigationDragRowKind::text;
+    case ChannelSortGroup::voice: return NavigationDragRowKind::voice;
     case ChannelSortGroup::category:
         return guild_context_can_create_channel(g_app.account_ui->chat_state, 0, row.id)
                    ? NavigationDragRowKind::category
                    : NavigationDragRowKind::none;
-    default:
-        return NavigationDragRowKind::none;
+    default: return NavigationDragRowKind::none;
     }
 }
 ChannelReorderDrop reorder_drop(NavigationDropKind drop) noexcept {
@@ -88,8 +84,7 @@ u32 guild_rows() noexcept {
     for (u32 i = 0; i < scene.count && count < kRowCapacity; ++i) {
         const auto& row = scene.rows[i];
         const auto* layout = guild_rail_scene_layout_node(scene, row);
-        if (!layout || row.reveal <= 0)
-            continue;
+        if (!layout || row.reveal <= 0) continue;
         g_rows[count++] = {guild_item_id(row.view), layout->rectangle, guild_kind(row.view)};
     }
     return count;
@@ -100,8 +95,7 @@ u32 channel_rows() noexcept {
     for (u32 i = 0; i < scene.count && count < kRowCapacity; ++i) {
         const auto& row = scene.rows[i];
         const auto* layout = shell_navigation_scene_layout_node(scene, row);
-        if (!layout)
-            continue;
+        if (!layout) continue;
         g_rows[count++] = {row.view.id, layout->rectangle, channel_kind(row.view, g_drag.guild_id)};
     }
     return count;
@@ -109,10 +103,8 @@ u32 channel_rows() noexcept {
 void publish(const NavigationDragVisual& visual) noexcept {
     NavigationDragVisual painted = visual;
     painted.source_id = g_drag.visual_source;
-    if (g_drag.drag.list == NavigationDragList::guilds)
-        g_app.guild_rail_scene.drag = painted;
-    else
-        g_app.shell_navigation_scene.drag = painted;
+    if (g_drag.drag.list == NavigationDragList::guilds) g_app.guild_rail_scene.drag = painted;
+    else g_app.shell_navigation_scene.drag = painted;
     application_repaint();
 }
 void clear_visuals() noexcept {
@@ -121,8 +113,7 @@ void clear_visuals() noexcept {
     application_repaint();
 }
 void retarget() noexcept {
-    if (!navigation_drag_dragging(g_drag.drag) || !g_app.account_ui)
-        return;
+    if (!navigation_drag_dragging(g_drag.drag) || !g_app.account_ui) return;
     const float y = g_drag.drag.pointer.y;
     NavigationDragTarget target{};
     if (g_drag.drag.list == NavigationDragList::guilds) {
@@ -147,8 +138,7 @@ void end_capture() noexcept {
 }
 void commit(const NavigationDragTarget& target, NavigationDragList list, u64 source, NavigationDragRowKind kind,
             u64 guild_id) noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     if (list == NavigationDragList::guilds) {
         const auto drop = target.drop == NavigationDropKind::combine ? GuildFolderDrop::combine
                           : target.drop == NavigationDropKind::before ? GuildFolderDrop::before
@@ -164,8 +154,7 @@ void commit(const NavigationDragTarget& target, NavigationDragList list, u64 sou
         application_channel_memory_move_pin(source, target.id, target.drop == NavigationDropKind::after);
         return;
     }
-    if (!manage_channels(guild_id))
-        return;
+    if (!manage_channels(guild_id)) return;
     static GuildAdminPosition positions[kGuildAdminMaximumPositions];
     const u32 count = channel_reorder_plan(g_app.account_ui->chat_state, source, target.id, reorder_drop(target.drop),
                                            {positions, kGuildAdminMaximumPositions});
@@ -173,23 +162,20 @@ void commit(const NavigationDragTarget& target, NavigationDragList list, u64 sou
         log_write(LogLevel::info, "navigation_drag", "channel_move_refused");
         return;
     }
-    if (count)
-        application_guild_lifecycle_reorder_channels(guild_id, {positions, count});
+    if (count) application_guild_lifecycle_reorder_channels(guild_id, {positions, count});
 }
 void cancel() noexcept {
-    if (g_drag.drag.phase == NavigationDragPhase::idle)
-        return;
+    if (g_drag.drag.phase == NavigationDragPhase::idle) return;
     const bool dragging = navigation_drag_dragging(g_drag.drag);
     end_capture();
     reset_value(&g_drag);
-    if (dragging)
-        clear_visuals();
+    if (dragging) clear_visuals();
 }
-} // namespace
+}
 
+// A mouse drag: the touch shell's lists do not reorder.
 bool application_navigation_drag_press(const WindowEvent& event) noexcept {
-    if (!account_ready() || g_drag.drag.phase != NavigationDragPhase::idle)
-        return false;
+    if (kUiTouchShell || !account_ready() || g_drag.drag.phase != NavigationDragPhase::idle) return false;
     const float x = client_dip_x(event), y = client_dip_y(event);
     u64 preload = 0;
     const UiPoint point{x, y};
@@ -197,8 +183,7 @@ bool application_navigation_drag_press(const WindowEvent& event) noexcept {
     if (rail.id && ui_rect_contains(g_app.guild_rail_scene.viewport, x, y)) {
         const auto* row = guild_rail_scene_resolve(g_app.guild_rail_scene, rail.widget);
         const auto kind = row ? guild_kind(row->view) : NavigationDragRowKind::none;
-        if (kind == NavigationDragRowKind::none)
-            return false;
+        if (kind == NavigationDragRowKind::none) return false;
         navigation_drag_press(&g_drag.drag, NavigationDragList::guilds, guild_item_id(row->view), kind, point);
         g_drag.visual_source = row->view.id;
     } else {
@@ -209,15 +194,13 @@ bool application_navigation_drag_press(const WindowEvent& event) noexcept {
         const auto hit = shell_navigation_scene_hit_test(g_app.shell_navigation_scene, x, y);
         const auto* row = hit.id ? shell_navigation_scene_resolve(g_app.shell_navigation_scene, hit.widget) : nullptr;
         // Presses on a voice row's connected users keep their own behaviour.
-        if (!row)
-            return false;
+        if (!row) return false;
         if (const auto* layout = shell_navigation_scene_layout_node(g_app.shell_navigation_scene, *row);
             !layout || (row->view.voice_count && y >= layout->rectangle.top + shell_navigation_voice_top(row->view)))
             return false;
         g_drag.guild_id = state.home_selected ? 0 : state.selected_guild_id;
         const auto kind = channel_kind(row->view, g_drag.guild_id);
-        if (kind == NavigationDragRowKind::none)
-            return false;
+        if (kind == NavigationDragRowKind::none) return false;
         navigation_drag_press(&g_drag.drag, NavigationDragList::channels, row->view.id, kind, point);
         g_drag.visual_source = row->view.id;
         preload = row->view.selectable ? row->view.id : 0;
@@ -233,8 +216,7 @@ bool application_navigation_drag_press(const WindowEvent& event) noexcept {
 }
 
 bool application_navigation_drag_window_event(const WindowEvent& event) noexcept {
-    if (g_drag.drag.phase == NavigationDragPhase::idle)
-        return false;
+    if (kUiTouchShell || g_drag.drag.phase == NavigationDragPhase::idle) return false;
     switch (event.type) {
     case EventType::pointer_move: {
         if (!input_held(event)) {
@@ -249,16 +231,13 @@ bool application_navigation_drag_window_event(const WindowEvent& event) noexcept
             g_drag.last_tick_ms = clock_monotonic_milliseconds();
             application_tooltip_clear();
         }
-        if (!navigation_drag_dragging(g_drag.drag))
-            return false;
+        if (!navigation_drag_dragging(g_drag.drag)) return false;
         retarget();
         return true;
     }
     case EventType::pointer_up: {
-        if (!input_release(event))
-            return false;
+        if (!input_release(event)) return false;
         if (!navigation_drag_dragging(g_drag.drag)) {
-            // A press without a drag is an ordinary click on its row.
             const WindowEvent press = g_drag.press;
             reset_value(&g_drag);
             activate_navigation_press(press);
@@ -274,21 +253,18 @@ bool application_navigation_drag_window_event(const WindowEvent& event) noexcept
         end_capture();
         reset_value(&g_drag);
         clear_visuals();
-        if (dropped)
-            commit(target, list, source, kind, guild);
+        if (dropped) commit(target, list, source, kind, guild);
         return true;
     }
     case EventType::key_down:
-        if (!input_plain_key_down(event))
-            return false;
+        if (!input_plain_key_down(event)) return false;
         if (event.key.key == key::escape && navigation_drag_dragging(g_drag.drag)) {
             cancel();
             return true;
         }
         return navigation_drag_dragging(g_drag.drag);
     case EventType::pointer_down:
-        if (!input_press(event, PointerButton::right))
-            return false;
+        if (!input_press(event, PointerButton::right)) return false;
         if (navigation_drag_dragging(g_drag.drag)) {
             cancel();
             return true;
@@ -301,17 +277,14 @@ bool application_navigation_drag_window_event(const WindowEvent& event) noexcept
         }
         return false;
     case EventType::focus_changed:
-        if (!event.focus.gained)
-            cancel();
+        if (!event.focus.gained) cancel();
         return false;
-    default:
-        return false;
+    default: return false;
     }
 }
 
 void application_navigation_drag_tick(u64 now_ms) noexcept {
-    if (!navigation_drag_dragging(g_drag.drag))
-        return;
+    if (kUiTouchShell || !navigation_drag_dragging(g_drag.drag)) return;
     if (!account_ready()) {
         cancel();
         return;
@@ -321,8 +294,7 @@ void application_navigation_drag_tick(u64 now_ms) noexcept {
     const bool guilds = g_drag.drag.list == NavigationDragList::guilds;
     const UiRect viewport = guilds ? g_app.guild_rail_scene.viewport : g_app.shell_navigation_scene.viewport;
     const float delta = navigation_drag_autoscroll(viewport, g_drag.drag.pointer.y, elapsed);
-    if (delta == 0)
-        return;
+    if (delta == 0) return;
     bool changed = false;
     auto& view = g_app.account_ui->navigation_view;
     if (guilds) {
@@ -336,7 +308,6 @@ void application_navigation_drag_tick(u64 now_ms) noexcept {
         refresh_account_text(true);
         retarget();
     }
-    // Keep sampling while the pointer rests in the edge band.
     application_request_frame();
 }
-} // namespace maicord::app_detail
+}

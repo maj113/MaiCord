@@ -40,12 +40,10 @@ struct Tab : ChannelMemoryTab {
 struct Tabs {
     Tab items[kUiTabCapacity];
     u8 count;
-    // A drag moves the tab with this key with the pointer.
     bool dragging;
     u64 drag_key;
     // The account's saved tabs were adopted: until then nothing changes them or the file.
     bool restored;
-    // Opening and closing tabs are under way.
     bool busy;
     float drag_left;
     // The memory profile the tabs belong to.
@@ -53,74 +51,56 @@ struct Tabs {
     u64 generation;
     // What the labels and the pruning last saw change.
     u32 stamp[5];
-    // One transition for opening, closing and the neighbours' slides; two fill groups for the pointer's hover and
-    // the active tab.
     UiMotionTransition motion;
     UiMotionHover hover, select;
     UiTabStripView view;
-} g_tabs;
+} g_tabs{};
 
-bool closing(const Tab& tab) noexcept {
-    return (tab.flags & kUiTabClosing) != 0;
-}
+bool closing(const Tab& tab) noexcept { return (tab.flags & kUiTabClosing) != 0; }
 
 u32 live_count() noexcept {
     u32 live = 0;
-    for (u32 i = 0; i < g_tabs.count; ++i)
-        live += !closing(g_tabs.items[i]);
+    for (u32 i = 0; i < g_tabs.count; ++i) live += !closing(g_tabs.items[i]);
     return live;
 }
 
 // A tab's identity: the channel of a channel tab, a page key for a media tab.
-u64 key(const Tab& tab) noexcept {
-    return tab.page ? kPageKey | tab.page : tab.channel_id;
-}
+u64 key(const Tab& tab) noexcept { return tab.page ? kPageKey | tab.page : tab.channel_id; }
 
-// A channel tab that is not closing.
-bool live_channel(const Tab& tab) noexcept {
-    return !tab.page && !closing(tab);
-}
+bool live_channel(const Tab& tab) noexcept { return !tab.page && !closing(tab); }
 
 // The strip index of the tab with this key (a channel id or a page key), kNone without one.
 u32 find(u64 id) noexcept {
     for (u32 i = 0; i < g_tabs.count; ++i)
-        if (key(g_tabs.items[i]) == id && !closing(g_tabs.items[i]))
-            return i;
+        if (key(g_tabs.items[i]) == id && !closing(g_tabs.items[i])) return i;
     return kNone;
 }
 
-// How many media tabs are open (not closing).
 u32 media_count() noexcept {
     u32 pages = 0;
-    for (u32 i = 0; i < g_tabs.count; ++i)
-        pages += g_tabs.items[i].page && !closing(g_tabs.items[i]);
+    for (u32 i = 0; i < g_tabs.count; ++i) pages += g_tabs.items[i].page && !closing(g_tabs.items[i]);
     return pages;
 }
 
 // The strip index of the nth tab that is not closing, kNone past the last.
 u32 live_at(u32 nth) noexcept {
     for (u32 i = 0; i < g_tabs.count; ++i)
-        if (!closing(g_tabs.items[i]) && nth-- == 0)
-            return i;
+        if (!closing(g_tabs.items[i]) && nth-- == 0) return i;
     return kNone;
 }
 
-// What a DM or group DM is called: its own name, else the people in it as the sidebar names them.
 u32 private_label(const AccountUiRuntime& ui, const ChannelRecord& channel, char* label) noexcept {
     const auto& state = ui.chat_state;
     const auto* record = state.private_channels ? private_channel_store_find(*state.private_channels, channel.id) : nullptr;
-    if (!record)
-        return 0;
+    if (!record) return 0;
     u32 bytes = 0;
     const auto recipients = private_channel_store_recipients(*state.private_channels, *record);
     for (u32 i = 0; i < recipients.count && bytes < kLabelBytes; ++i) {
-        if (recipients[i] == state.self_user_id)
-            continue;
+        if (recipients[i] == state.self_user_id) continue;
         const auto* user = user_store_find(ui.user_store, recipients[i]);
         const auto nickname = private_channel_store_nickname(*state.private_channels, channel.id, recipients[i]);
         const Utf8View name = nickname.bytes ? nickname : user ? user_store_name(ui.user_store, *user) : Utf8View{};
-        if (!name.bytes)
-            continue;
+        if (!name.bytes) continue;
         if (bytes && bytes + 2 < kLabelBytes) {
             label[bytes++] = ',';
             label[bytes++] = ' ';
@@ -148,17 +128,14 @@ void describe(Tab* tab) noexcept {
                 : channel && channel_is_thread(channel->type) ? UiIcon::thread
                 : channel && channel_is_voice_chat(channel->type) ? UiIcon::speaker
                                                                   : UiIcon::channel;
-    if (channel)
-        tab->guild_id = channel->guild_id;
+    if (channel) tab->guild_id = channel->guild_id;
     u32 bytes = channel ? utf8_copy_truncated(tab->label, kLabelBytes, chat_state_store_channel_name(ui.chat_state, *channel))
                         : 0;
-    if (!bytes && direct)
-        bytes = private_label(ui, *channel, tab->label);
+    if (!bytes && direct) bytes = private_label(ui, *channel, tab->label);
     if (!bytes && (channel || !tab->label_bytes))
         bytes = utf8_copy_truncated(tab->label, kLabelBytes,
                                     direct ? utf8_literal("Direct message") : utf8_literal("Channel"));
-    if (bytes)
-        tab->label_bytes = static_cast<u8>(bytes);
+    if (bytes) tab->label_bytes = static_cast<u8>(bytes);
 }
 
 // A media tab's icon and dimming follow its page: a page that cannot be loaded again is dimmed; a page that owns the
@@ -168,19 +145,12 @@ void describe_page(Tab* tab) noexcept {
     const VideoPagePlayback playback = application_video_page_playback(tab->page);
     tab->flags = static_cast<u8>((tab->flags & ~(kUiTabMissing | kUiTabPlaying)) | (missing ? kUiTabMissing : 0) |
                                  (playback != VideoPagePlayback::none ? kUiTabPlaying : 0));
-    switch (application_media_page_kind(tab->page)) {
-    case MediaPageKind::video:
-        tab->icon = UiIcon::video;
-        break;
-    case MediaPageKind::audio:
-        tab->icon = UiIcon::music;
-        break;
-    default:
-        tab->icon = missing ? UiIcon::image_off : UiIcon::image;
-        break;
-    }
-    if (playback == VideoPagePlayback::playing)
-        tab->icon = UiIcon::audio_lines;
+    const MediaPageKind kind = application_media_page_kind(tab->page);
+    tab->icon = playback == VideoPagePlayback::playing ? UiIcon::audio_lines
+                : kind == MediaPageKind::video         ? UiIcon::video
+                : kind == MediaPageKind::audio         ? UiIcon::music
+                : missing                              ? UiIcon::image_off
+                                                       : UiIcon::image;
 }
 
 void append(u64 channel_id, bool opening) noexcept {
@@ -191,15 +161,12 @@ void append(u64 channel_id, bool opening) noexcept {
     describe(&tab);
 }
 
-// The channel tabs, to the file (once the saved ones are adopted).
 void persist() noexcept {
-    if (!g_tabs.restored)
-        return;
+    if (!g_tabs.restored) return;
     ChannelMemoryTab tabs[kUiTabCapacity];
     u32 count = 0;
     for (u32 i = 0; i < g_tabs.count; ++i)
-        if (live_channel(g_tabs.items[i]))
-            tabs[count++] = g_tabs.items[i];
+        if (live_channel(g_tabs.items[i])) tabs[count++] = g_tabs.items[i];
     application_channel_memory_set_tabs({tabs, count});
 }
 
@@ -214,7 +181,6 @@ void drop(bool media) noexcept {
     g_tabs.count = static_cast<u8>(kept);
 }
 
-// A change starts: every tab slides from where it is drawn now.
 void begin() noexcept {
     for (u32 i = 0; i < g_tabs.count; ++i) {
         g_tabs.items[i].from_left = g_tabs.items[i].shown_left;
@@ -227,8 +193,7 @@ void begin() noexcept {
 
 void settle() noexcept {
     drop(false);
-    for (u32 i = 0; i < g_tabs.count; ++i)
-        g_tabs.items[i].flags &= static_cast<u8>(~kUiTabOpening);
+    for (u32 i = 0; i < g_tabs.count; ++i) g_tabs.items[i].flags &= static_cast<u8>(~kUiTabOpening);
     g_tabs.busy = false;
 }
 
@@ -275,8 +240,7 @@ u64 pin_target() noexcept {
 // is a tab already.
 bool can_pin(bool* viewer) noexcept {
     *viewer = false;
-    if (application_media_page_shown())
-        return false;
+    if (application_media_page_shown()) return false;
     *viewer = application_image_viewer_page_source(nullptr);
     const u64 target = pin_target();
     return *viewer || (target && find(target) == kNone);
@@ -287,13 +251,11 @@ bool can_pin(bool* viewer) noexcept {
 // channels arrive with its GUILD_CREATE), and its tab stays, dimmed, under its last label.
 bool gone(const Tab& tab) noexcept {
     const ChatStateStore& state = g_app.account_ui->chat_state;
-    if (chat_state_store_find_channel(state, tab.channel_id))
-        return false;
+    if (chat_state_store_find_channel(state, tab.channel_id)) return false;
     const GuildRecord* guild = tab.guild_id ? chat_state_store_find_guild(state, tab.guild_id) : nullptr;
     return !tab.guild_id || !guild || !guild->unavailable;
 }
 
-// Adopts the saved tabs once READY settled, keeps labels current and closes the tabs whose channel is gone.
 void follow_account() noexcept {
     const AccountUiRuntime& ui = *g_app.account_ui;
     const bool ready = settled(ui);
@@ -309,21 +271,17 @@ void follow_account() noexcept {
     const u32 stamp[5]{ui.chat_state.channel_mutations, ui.chat_state.guild_mutations,
                        ui.chat_state.private_channels ? ui.chat_state.private_channels->revision : 0,
                        ui.user_store.revision, ui.chat_state.activity_mutations};
-    if (!adopt && bytes_equal(stamp, g_tabs.stamp, sizeof(stamp)))
-        return;
+    if (!adopt && bytes_equal(stamp, g_tabs.stamp, sizeof(stamp))) return;
     copy_bytes(g_tabs.stamp, stamp, sizeof(stamp));
-    // Adopted above when ready, so the tabs are the restored ones.
     bool any = false;
     for (u32 i = 0; ready && i < g_tabs.count; ++i)
         if (live_channel(g_tabs.items[i]) && gone(g_tabs.items[i])) {
             g_tabs.items[i].flags |= kUiTabClosing;
             any = true;
         }
-    if (any)
-        begin();
+    if (any) begin();
     for (u32 i = 0; i < g_tabs.count; ++i)
-        if (live_channel(g_tabs.items[i]))
-            describe(&g_tabs.items[i]);
+        if (live_channel(g_tabs.items[i])) describe(&g_tabs.items[i]);
     persist();
 }
 
@@ -340,8 +298,7 @@ Utf8View tooltip(const Tab& tab) noexcept {
             detail = chat_state_store_guild_name(state, *guild);
     }
     constexpr Utf8View separator = utf8_literal(" \xC2\xB7 ");
-    if (!detail.bytes)
-        return {};
+    if (!detail.bytes) return {};
     // A media tab's label is cut to fit the strip; its tooltip names the title whole.
     const Utf8View title = tab.page ? application_media_page_title(tab.page) : Utf8View{};
     g_tip[0] = '#';
@@ -354,28 +311,21 @@ Utf8View tooltip(const Tab& tab) noexcept {
     return {g_tip, bytes};
 }
 
-} // namespace
-
-bool application_tabs_visible() noexcept {
-    return shown();
 }
 
+bool application_tabs_visible() noexcept { return shown(); }
+
 const UiTabStripView* application_tabs_view(UiTabHit hovered, UiTabHit pressed, u64 now_ms) noexcept {
-    if (!shown())
-        return nullptr;
+    if (!shown()) return nullptr;
     follow_account();
     for (u32 i = 0; i < g_tabs.count; ++i)
-        if (g_tabs.items[i].page && !closing(g_tabs.items[i]))
-            describe_page(&g_tabs.items[i]);
+        if (g_tabs.items[i].page && !closing(g_tabs.items[i])) describe_page(&g_tabs.items[i]);
     if (!g_tabs.motion.scope.owner)
         ui_motion_transition_reset(&g_tabs.motion, {kTabsMotionOwner, ++g_tabs.generation}, 1);
     const float done = application_motion_tick(&g_tabs.motion, g_tabs.motion.scope, 1, now_ms, kUiMotionExpand);
-    if (g_tabs.busy && done >= 1)
-        settle();
-    // The tab the pointer holds in a drag is the hovered and the pressed one, wherever the drag moved it.
+    if (g_tabs.busy && done >= 1) settle();
     const u32 dragged = g_tabs.dragging ? find(g_tabs.drag_key) : kNone;
-    if (dragged != kNone)
-        hovered = pressed = {UiTabHitKind::tab, static_cast<u8>(dragged)};
+    if (dragged != kNone) hovered = pressed = {UiTabHitKind::tab, static_cast<u8>(dragged)};
     const u64 active = active_key();
     // The hover fill and the close button's fade ramp for a tab, its X or its play button; "+" and "..." hover no tab.
     const bool over_tab = (hovered.kind == UiTabHitKind::tab || hovered.kind == UiTabHitKind::close ||
@@ -402,14 +352,13 @@ const UiTabStripView* application_tabs_view(UiTabHit hovered, UiTabHit pressed, 
     }
     view.count = g_tabs.count;
     view.plus_enabled = can_pin(&view.plus_page);
-    view.hovered = hovered.index < g_tabs.count || hovered.kind == UiTabHitKind::plus ||
-                           hovered.kind == UiTabHitKind::overflow
-                       ? hovered
-                       : UiTabHit{};
-    view.pressed = pressed.index < g_tabs.count || pressed.kind == UiTabHitKind::plus ||
-                           pressed.kind == UiTabHitKind::overflow
-                       ? pressed
-                       : UiTabHit{};
+    const auto current = [](UiTabHit hit) noexcept {
+        return hit.index < g_tabs.count || hit.kind == UiTabHitKind::plus || hit.kind == UiTabHitKind::overflow
+                   ? hit
+                   : UiTabHit{};
+    };
+    view.hovered = current(hovered);
+    view.pressed = current(pressed);
     view.remaining = g_tabs.busy ? 1 - done : 0;
     view.drag_left = g_tabs.drag_left;
     return &view;
@@ -423,19 +372,14 @@ void application_tabs_note_layout(const UiTabStripLayout& layout) noexcept {
 }
 
 bool application_tabs_open_channel(u64 channel_id, bool background) noexcept {
-    if (!shown() || !g_tabs.restored)
-        return false;
-    if (const u32 at = find(channel_id); at != kNone)
-        return background || application_tabs_activate(at);
-    if (!application_channel_navigable(channel_id))
-        return false;
+    if (!shown() || !g_tabs.restored) return false;
+    if (const u32 at = find(channel_id); at != kNone) return background || application_tabs_activate(at);
+    if (!application_channel_navigable(channel_id)) return false;
     if (live_count() == kUiTabCapacity) {
         application_toast_show(UiToastKind::failure, utf8_literal("You can have up to 16 tabs open."));
         return false;
     }
-    // Tabs still closing make room at once.
-    if (g_tabs.count == kUiTabCapacity)
-        drop(false);
+    if (g_tabs.count == kUiTabCapacity) drop(false);
     begin();
     append(channel_id, true);
     persist();
@@ -443,24 +387,20 @@ bool application_tabs_open_channel(u64 channel_id, bool background) noexcept {
 }
 
 bool application_tabs_open_media(const MediaPageSource& source) noexcept {
-    if (!shown() || !g_tabs.restored)
-        return false;
+    if (!shown() || !g_tabs.restored) return false;
     // The store hands the page of the same media back: its tab shows instead of a second one for the page.
     const u8 page = application_media_page_open(source);
     if (const u32 at = page ? find(kPageKey | page) : kNone; at != kNone)
         return application_tabs_activate(at);
     const bool full = live_count() == kUiTabCapacity;
     if (!page || full) {
-        if (page)
-            application_media_page_close(page);
+        if (page) application_media_page_close(page);
         if (full || media_count() == kMediaPageCapacity)
             application_toast_show(UiToastKind::failure, full ? utf8_literal("You can have up to 16 tabs open.")
                                                               : utf8_literal("You can have up to 8 media tabs open."));
         return false;
     }
-    // Tabs still closing make room at once.
-    if (g_tabs.count == kUiTabCapacity)
-        drop(false);
+    if (g_tabs.count == kUiTabCapacity) drop(false);
     begin();
     Tab& tab = g_tabs.items[g_tabs.count++];
     clear_bytes(&tab, sizeof(tab));
@@ -474,22 +414,18 @@ bool application_tabs_open_media(const MediaPageSource& source) noexcept {
 }
 
 bool application_tabs_pin_current() noexcept {
-    if (!shown() || !g_tabs.restored || application_media_page_shown())
-        return false;
+    if (!shown() || !g_tabs.restored || application_media_page_shown()) return false;
     // An open message viewer becomes a page; showing the page closes the viewer, after the page copied what it shows.
     MediaPageSource source;
-    if (application_image_viewer_page_source(&source))
-        return application_tabs_open_media(source);
+    if (application_image_viewer_page_source(&source)) return application_tabs_open_media(source);
     const u64 target = pin_target();
     return target && find(target) == kNone && application_tabs_open_channel(target, false);
 }
 
 bool application_tabs_activate(u32 index) noexcept {
-    if (!shown() || index >= g_tabs.count || closing(g_tabs.items[index]))
-        return false;
+    if (!shown() || index >= g_tabs.count || closing(g_tabs.items[index])) return false;
     const Tab& tab = g_tabs.items[index];
-    if (!tab.page)
-        return application_navigate_known_message(tab.channel_id, 0);
+    if (!tab.page) return application_navigate_known_message(tab.channel_id, 0);
     // A page shows with the channel it came from in the sidebar and the member list (when the account still reaches
     // it); navigating hides the page that shows, so this one shows after it.
     if (application_media_page_shown() != tab.page && tab.channel_id)
@@ -497,19 +433,15 @@ bool application_tabs_activate(u32 index) noexcept {
     return application_media_page_show(tab.page);
 }
 
-void application_tabs_note_navigation() noexcept {
-    application_media_page_hide();
-}
+void application_tabs_note_navigation() noexcept { application_media_page_hide(); }
 
 namespace {
 // The tab shown when `index` closes: the next one, else the one before.
 inline u32 neighbour(u32 index) noexcept {
     u32 before = kNone;
     for (u32 i = 0; i < g_tabs.count; ++i) {
-        if (i == index || closing(g_tabs.items[i]))
-            continue;
-        if (i > index)
-            return i;
+        if (i == index || closing(g_tabs.items[i])) continue;
+        if (i > index) return i;
         before = i;
     }
     return before;
@@ -521,8 +453,7 @@ enum class Close : u8 { one, others, right };
 // When the active channel tab goes, the one shown is the neighbour of a single tab, else the tab that stays; a page
 // that closes just shows the channel under it again.
 bool close_tabs(u32 index, Close how) noexcept {
-    if (!shown() || !g_tabs.restored || index >= g_tabs.count || closing(g_tabs.items[index]))
-        return false;
+    if (!shown() || !g_tabs.restored || index >= g_tabs.count || closing(g_tabs.items[index])) return false;
     const u64 active = active_key();
     const u32 keep = how == Close::one ? neighbour(index) : index;
     bool any = false, lose_active = false;
@@ -533,54 +464,42 @@ bool close_tabs(u32 index, Close how) noexcept {
         tab.flags |= kUiTabClosing;
         any = true;
         lose_active = lose_active || key(tab) == active;
-        if (tab.page)
-            application_media_page_close(tab.page);
+        if (tab.page) application_media_page_close(tab.page);
     }
-    if (!any)
-        return false;
+    if (!any) return false;
     begin();
     persist();
-    if (lose_active && keep != kNone)
-        application_tabs_activate(keep);
+    if (lose_active && keep != kNone) application_tabs_activate(keep);
     return true;
 }
-} // namespace
-
-bool application_tabs_close(u32 index) noexcept {
-    return close_tabs(index, Close::one);
 }
 
+bool application_tabs_close(u32 index) noexcept { return close_tabs(index, Close::one); }
+
 bool application_tabs_move(u32 from, u32 to) noexcept {
-    if (!shown() || from >= g_tabs.count || to >= g_tabs.count || from == to)
-        return false;
+    if (!shown() || from >= g_tabs.count || to >= g_tabs.count || from == to) return false;
     begin();
     const Tab moved = g_tabs.items[from];
-    if (from < to)
-        copy_bytes(&g_tabs.items[from], &g_tabs.items[from + 1], (to - from) * sizeof(Tab));
-    else
-        copy_bytes(&g_tabs.items[to + 1], &g_tabs.items[to], (from - to) * sizeof(Tab));
+    if (from < to) copy_bytes(&g_tabs.items[from], &g_tabs.items[from + 1], (to - from) * sizeof(Tab));
+    else copy_bytes(&g_tabs.items[to + 1], &g_tabs.items[to], (from - to) * sizeof(Tab));
     g_tabs.items[to] = moved;
     persist();
     return true;
 }
 
 u32 application_tabs_drag_begin(u32 index) noexcept {
-    if (!shown() || index >= g_tabs.count || closing(g_tabs.items[index]))
-        return kNone;
+    if (!shown() || index >= g_tabs.count || closing(g_tabs.items[index])) return kNone;
     const u64 id = key(g_tabs.items[index]);
     drop(false);
     const u32 at = find(id);
-    if (at == kNone)
-        return kNone;
+    if (at == kNone) return kNone;
     g_tabs.dragging = true;
     g_tabs.drag_key = id;
     g_tabs.drag_left = g_tabs.items[at].shown_left;
     return at;
 }
 
-u32 application_tabs_drag_index() noexcept {
-    return g_tabs.dragging ? find(g_tabs.drag_key) : kNone;
-}
+u32 application_tabs_drag_index() noexcept { return g_tabs.dragging ? find(g_tabs.drag_key) : kNone; }
 
 void application_tabs_drag_to(float left) noexcept {
     if (g_tabs.dragging && left != g_tabs.drag_left) {
@@ -590,8 +509,7 @@ void application_tabs_drag_to(float left) noexcept {
 }
 
 void application_tabs_drag_end() noexcept {
-    if (!g_tabs.dragging)
-        return;
+    if (!g_tabs.dragging) return;
     g_tabs.dragging = false;
     begin();
 }
@@ -602,14 +520,11 @@ void application_tabs_reset() noexcept {
 }
 
 bool application_tabs_shortcut(ShortcutAction action, bool repeated) noexcept {
-    if (!shown())
-        return false;
+    if (!shown()) return false;
     using A = ShortcutAction;
     // Only cycling repeats; the other keys act once.
-    if (repeated && action != A::tab_next && action != A::tab_previous)
-        return true;
-    if (!g_tabs.restored || g_tabs.dragging)
-        return true;
+    if (repeated && action != A::tab_next && action != A::tab_previous) return true;
+    if (!g_tabs.restored || g_tabs.dragging) return true;
     const u32 live = live_count();
     const u64 active = active_key();
     switch (action) {
@@ -617,18 +532,15 @@ bool application_tabs_shortcut(ShortcutAction action, bool repeated) noexcept {
         application_tabs_pin_current();
         break;
     case A::tab_close:
-        if (const u32 at = find(active); at != kNone)
-            application_tabs_close(at);
+        if (const u32 at = find(active); at != kNone) application_tabs_close(at);
         break;
     case A::tab_next:
     case A::tab_previous: {
-        if (!live)
-            break;
+        if (!live) break;
         // Without an active tab the cycle starts at its first or last.
         u32 position = live;
         for (u32 n = 0; n < live; ++n)
-            if (key(g_tabs.items[live_at(n)]) == active)
-                position = n;
+            if (key(g_tabs.items[live_at(n)]) == active) position = n;
         const bool forward = action == A::tab_next;
         application_tabs_activate(
             live_at(position == live ? (forward ? 0 : live - 1) : (position + (forward ? 1 : live - 1)) % live));
@@ -636,38 +548,30 @@ bool application_tabs_shortcut(ShortcutAction action, bool repeated) noexcept {
     }
     default: {
         const u32 nth = action == A::tab_last ? live - 1 : static_cast<u32>(action) - static_cast<u32>(A::tab_first);
-        if (nth < live)
-            application_tabs_activate(live_at(nth));
+        if (nth < live) application_tabs_activate(live_at(nth));
         break;
     }
     }
     return true;
 }
 
-bool application_tabs_contains(u64 channel_id) noexcept {
-    return shown() && find(channel_id) != kNone;
-}
+bool application_tabs_contains(u64 channel_id) noexcept { return shown() && find(channel_id) != kNone; }
 
-u32 application_tabs_count() noexcept {
-    return g_tabs.count;
-}
+u32 application_tabs_count() noexcept { return g_tabs.count; }
 
 u64 application_tabs_key(u32 index) noexcept {
     return index < g_tabs.count && !closing(g_tabs.items[index]) ? key(g_tabs.items[index]) : 0;
 }
 
 bool application_tabs_active(u32 index) noexcept {
-    return index < g_tabs.count && g_app.account_ui && !closing(g_tabs.items[index]) &&
-           key(g_tabs.items[index]) == active_key();
+    return g_app.account_ui && key(g_tabs.items[index]) == active_key();
 }
 
 Utf8View application_tabs_label(u32 index) noexcept {
-    return index < g_tabs.count ? Utf8View{g_tabs.items[index].label, g_tabs.items[index].label_bytes} : Utf8View{};
+    return {g_tabs.items[index].label, g_tabs.items[index].label_bytes};
 }
 
-UiIcon application_tabs_icon(u32 index) noexcept {
-    return index < g_tabs.count ? g_tabs.items[index].icon : UiIcon::channel;
-}
+UiIcon application_tabs_icon(u32 index) noexcept { return g_tabs.items[index].icon; }
 
 bool application_tabs_menu_action(u32 action, u64 id) noexcept {
     // The menu's rows are Close, Close other tabs and Close tabs to the right, in Close's order.
@@ -685,4 +589,4 @@ bool application_tabs_toggle_playback(u32 index) noexcept {
            application_video_page_toggle(g_tabs.items[index].page);
 }
 
-} // namespace maicord::app_detail
+}

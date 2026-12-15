@@ -50,16 +50,13 @@ u32 navigation_held_key;
 u32 shortcut_held_key;
 
 inline bool consume_shortcut_tail(UiInputKind kind, u32 code) noexcept {
-    if (!shortcut_held_key)
-        return false;
+    if (!shortcut_held_key) return false;
     if (kind == UiInputKind::key_up && code == shortcut_held_key) {
         shortcut_held_key = 0;
         return true;
     }
-    if (kind == UiInputKind::character)
-        return true;
-    if (kind == UiInputKind::key_down && code != shortcut_held_key)
-        shortcut_held_key = 0;
+    if (kind == UiInputKind::character) return true;
+    if (kind == UiInputKind::key_down && code != shortcut_held_key) shortcut_held_key = 0;
     return false;
 }
 
@@ -74,9 +71,7 @@ UiInputDisposition disposition(bool handled) noexcept {
 }
 
 UiInputDisposition login_input(void*, const UiInputEvent& event) noexcept {
-    if (!g_app.renderer_ready)
-        return UiInputDisposition::ignored;
-    // Esc leaves Add an account, or returns to a saved account.
+    if (!g_app.renderer_ready) return UiInputDisposition::ignored;
     if (event.kind == UiInputKind::key_down && event.code == key::escape && !event.repeated &&
         application_account_switch_login_escape())
         return UiInputDisposition::handled;
@@ -95,8 +90,7 @@ UiInputDisposition viewer_input(void*, const UiInputEvent& event) noexcept {
 }
 
 UiInputDisposition popup_input(void*, const UiInputEvent& event) noexcept {
-    if (!g_app.renderer_ready)
-        return UiInputDisposition::ignored;
+    if (!g_app.renderer_ready) return UiInputDisposition::ignored;
     // A retained popup can stay open after activation (for example a spoiler
     // toggle). Holding Enter/Space must not repeat that action.
     if ((event.kind == UiInputKind::key_down || event.kind == UiInputKind::system_key_down) &&
@@ -104,7 +98,7 @@ UiInputDisposition popup_input(void*, const UiInputEvent& event) noexcept {
         (event.code == key::enter ||
          (event.code == key::space && g_app.popup_scene.kind != PopupKind::autocomplete)))
         return UiInputDisposition::handled;
-    if (g_app.popup_scene.kind == PopupKind::autocomplete &&
+    if (!kUiTouchShell && g_app.popup_scene.kind == PopupKind::autocomplete &&
         (event.kind == UiInputKind::key_down || event.kind == UiInputKind::system_key_down) &&
         (event.code == key::up || event.code == key::down) &&
         navigation_shortcut(event.code, application_control_down(), application_alt_down(),
@@ -117,23 +111,19 @@ UiInputDisposition popup_input(void*, const UiInputEvent& event) noexcept {
 }
 
 UiInputDisposition content_input(void*, const UiInputEvent& event) noexcept {
-    if (!g_app.renderer_ready)
-        return UiInputDisposition::ignored;
-    if (application_poll_input(event.kind, event.code, event.repeated))
-        return UiInputDisposition::handled;
+    if (!g_app.renderer_ready) return UiInputDisposition::ignored;
+    if (application_poll_input(event.kind, event.code, event.repeated)) return UiInputDisposition::handled;
     if (application_thread_browser_input(event.kind, event.code, event.repeated))
         return UiInputDisposition::handled;
     if (application_content_page_input(event.kind, event.code, event.repeated))
         return UiInputDisposition::handled;
     if (application_media_picker_input(event.kind, event.code, event.repeated))
         return UiInputDisposition::handled;
-    if (application_inbox_input(event.kind, event.code, event.repeated))
-        return UiInputDisposition::handled;
+    if (application_inbox_input(event.kind, event.code, event.repeated)) return UiInputDisposition::handled;
     if (application_pinned_messages_input(event.kind, event.code, event.repeated))
         return UiInputDisposition::handled;
     if (application_search_input(event.kind, event.code, event.repeated)) {
-        if (application_search_edit_focused())
-            application_video_blur();
+        if (application_search_edit_focused()) application_video_blur();
         return UiInputDisposition::handled;
     }
     if (event.kind == UiInputKind::key_down && !event.repeated && application_account_menu_key(event.code))
@@ -151,8 +141,6 @@ UiInputDisposition content_input(void*, const UiInputEvent& event) noexcept {
         navigation_held_key = event.code;
         return UiInputDisposition::handled;
     }
-    // Modal layers have first refusal above. Keep an editor's Escape semantics,
-    // then let an unobscured pending link retire before ordinary pane focus.
     if (event.kind == UiInputKind::key_down && event.code == key::escape && !event.repeated &&
         no_edit_or_reply() && application_message_navigation_cancel()) {
         navigation_held_key = event.code;
@@ -168,11 +156,9 @@ UiInputDisposition content_input(void*, const UiInputEvent& event) noexcept {
         navigation_held_key = event.code;
         return UiInputDisposition::handled;
     }
-    // The registry: custom keybinds, then built-ins by focus precedence.
     if ((event.kind == UiInputKind::key_down || event.kind == UiInputKind::system_key_down) &&
         handle_shortcut_key(event.code, event.repeated)) {
-        if (event.code >= 'A' && event.code <= 'Z')
-            shortcut_held_key = event.code;
+        if (event.code >= 'A' && event.code <= 'Z') shortcut_held_key = event.code;
         return UiInputDisposition::handled;
     }
     if (application_friends_input(event.kind, event.code, event.repeated))
@@ -189,9 +175,7 @@ UiInputDisposition content_input(void*, const UiInputEvent& event) noexcept {
         return UiInputDisposition::handled;
     if (event.kind == UiInputKind::key_down && handle_content_focus_key(event.code))
         return UiInputDisposition::handled;
-    if (application_friends_active())
-        return UiInputDisposition::blocked;
-    // A focused upload strip owns its selection and tile shortcuts.
+    if (application_friends_active()) return UiInputDisposition::blocked;
     if (event.kind == UiInputKind::key_down && g_app.context_focus == &g_app.message_composer_scene.widgets &&
         message_composer_scene_focused_control(g_app.message_composer_scene) == MessageComposerControl::attachments &&
         message_composer_scene_attachment_row(g_app.message_composer_scene) == message_composer_attachment_row_strip &&
@@ -203,8 +187,7 @@ UiInputDisposition content_input(void*, const UiInputEvent& event) noexcept {
         return UiInputDisposition::handled;
     if (event.kind == UiInputKind::character) {
         const bool handled = handle_composer_character(event.code);
-        if (handled)
-            g_app.context_focus = &g_app.message_composer_scene.widgets;
+        if (handled) g_app.context_focus = &g_app.message_composer_scene.widgets;
         return disposition(handled);
     }
     if (event.kind == UiInputKind::key_down) {
@@ -232,12 +215,11 @@ UiInputDisposition profile_input(void*, const UiInputEvent& event) noexcept {
     if (event.kind == UiInputKind::key_down || event.kind == UiInputKind::system_key_down ||
         event.kind == UiInputKind::key_up)
         application_profile_key(event.code, event.kind != UiInputKind::key_up, event.repeated);
-    if (event.kind == UiInputKind::character)
-        application_profile_character(event.code);
+    if (event.kind == UiInputKind::character) application_profile_character(event.code);
     return UiInputDisposition::handled;
 }
 
-} // namespace
+}
 
 bool route_application_input(UiInputKind kind, u32 code, bool repeated) noexcept {
     // Observation only: Shift expands or collapses an open hover bar.
@@ -245,41 +227,26 @@ bool route_application_input(UiInputKind kind, u32 code, bool repeated) noexcept
         application_message_action_bar_modifiers_changed();
     // Cancellation may remove the navigation owner before key release. Retain
     // its tail so a held Escape cannot dismiss the next foreground surface.
-    if (ui_input_consume_key_tail(&navigation_held_key, {kind, code, repeated}))
-        return true;
-    if (consume_shortcut_tail(kind, code))
-        return true;
-    if (application_custom_keybind_input(kind, code, repeated))
-        return true;
+    if (ui_input_consume_key_tail(&navigation_held_key, {kind, code, repeated})) return true;
+    if (consume_shortcut_tail(kind, code)) return true;
+    if (application_custom_keybind_input(kind, code, repeated)) return true;
     if (g_app.text_form && application_forum_form_active() &&
         application_text_form_input(kind, code, repeated))
         return true;
-    if (application_forum_form_input(kind, code, repeated))
-        return true;
+    if (application_forum_form_input(kind, code, repeated)) return true;
     // The retained tail survives close/account navigation and must be consumed
     // before another modal or the underlying draft can receive it.
-    if (application_poll_consume_key_tail(kind, code, repeated))
-        return true;
-    if (application_thread_browser_consume_key_tail(kind, code, repeated))
-        return true;
-    if (application_downloads_input(kind, code, repeated))
-        return true;
-    if (application_go_live_modal_input(kind, code, repeated))
-        return true;
-    if (application_shortcuts_overlay_input(kind, code, repeated))
-        return true;
-    if (application_message_forward_input(kind, code, repeated))
-        return true;
-    if (application_quick_switcher_input(kind, code, repeated))
-        return true;
-    if (application_text_form_input(kind, code, repeated))
-        return true;
-    if (application_theme_editor_input(kind, code, repeated))
-        return true;
-    if (application_settings_input(kind, code, repeated))
-        return true;
-    if (ui_input_consume_key_tail(&g_app.composer_menu_held_key, {kind, code, repeated}))
-        return true;
+    if (application_poll_consume_key_tail(kind, code, repeated)) return true;
+    if (application_thread_browser_consume_key_tail(kind, code, repeated)) return true;
+    if (application_downloads_input(kind, code, repeated)) return true;
+    if (application_go_live_modal_input(kind, code, repeated)) return true;
+    if (application_shortcuts_overlay_input(kind, code, repeated)) return true;
+    if (application_message_forward_input(kind, code, repeated)) return true;
+    if (application_quick_switcher_input(kind, code, repeated)) return true;
+    if (application_text_form_input(kind, code, repeated)) return true;
+    if (application_theme_editor_input(kind, code, repeated)) return true;
+    if (application_settings_input(kind, code, repeated)) return true;
+    if (ui_input_consume_key_tail(&g_app.composer_menu_held_key, {kind, code, repeated})) return true;
     if ((kind == UiInputKind::key_down || kind == UiInputKind::system_key_down) && code != key::space)
         ui_button_keyboard_cancel(&g_app.button_keyboard);
     const AppPopupInput popup = !g_app.popup_scene.active ? AppPopupInput::none
@@ -296,4 +263,4 @@ bool route_application_input(UiInputKind kind, u32 code, bool repeated) noexcept
     return result.consumed();
 }
 
-} // namespace maicord::app_detail
+}

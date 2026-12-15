@@ -14,7 +14,6 @@ namespace maicord::app_detail {
 // Worker start (after the account instance started): requests the channel
 // memory's latest channel; no-op without a remembered channel.
 void application_startup_history_begin(u64 profile_id) noexcept;
-// Submits the latest-page query for channel_id on the current account instance.
 bool application_startup_history_submit(u64 channel_id) noexcept;
 // Account UI attach: the request becomes the PRIMARY owner and reserves its ID.
 void application_startup_history_attach() noexcept;
@@ -31,4 +30,4 @@ u64 application_startup_history_next_wake() noexcept;
 // Drops any request or held page and releases a PRIMARY lane it still owns.
 void application_startup_history_reset() noexcept;
 
-} // namespace maicord::app_detail
+}

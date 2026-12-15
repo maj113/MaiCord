@@ -48,9 +48,6 @@ void application_surface_motion_owner_retire(ApplicationSurfaceMotionOwner*, Ren
 u64 application_surface_motion_owner_next_wake(const ApplicationSurfaceMotionOwner&, RendererLayerSurface,
                                                ApplicationSurfaceMotionKey) noexcept;
 
-// The first thing a frame does: consumes the shared scheduler's deadline when it is due. Wakes armed later in the
-// frame (every tick re-arms its own next frame) stay armed until the next frame starts, however long this one runs.
-void application_surface_motion_begin_frame(u64 now_ms) noexcept;
 void application_surface_motion_synchronize(u64 now_ms) noexcept;
 u64 application_surface_motion_next_wake() noexcept;
 bool application_surface_motion_request_frame_if_due(u64 now_ms, bool frame_available) noexcept;
@@ -67,8 +64,8 @@ bool application_surface_motion_exit(RendererLayerSurface, void (*close)() noexc
 void application_surface_motion_finish_exits() noexcept;
 
 // The shared motion scheduler (ui/core/transition.hpp has the vocabulary). Each frame a host draws a moving thing it
-// ticks the transition and schedules the next frame it needs; the loop wakes for the earliest deadline and, once
-// nothing schedules one, returns to idle (each frame consumes a due deadline first, application_surface_motion_begin_frame).
+// ticks the transition, which asks for the next display frame while it runs; the loop's frame request consumes the
+// wake (application_surface_motion_request_frame_if_due) and, once nothing asks again, the loop returns to idle.
 // No allocation or timer.
 void application_motion_schedule(u64 deadline_ms) noexcept;
 // Ticks `transition` toward `target` under the application's reduced motion (the user setting or the system's) and
@@ -81,4 +78,4 @@ float application_motion_tick(UiMotionTransition*, const UiMotionScope&, float t
 bool application_motion_hover_tick(UiMotionHover*, u64 hovered_id, u64 now_ms,
                                    const UiMotionStyle& = kUiMotionHover) noexcept;
 
-} // namespace maicord::app_detail
+}

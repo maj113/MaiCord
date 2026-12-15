@@ -8,6 +8,8 @@
 #if defined(_WIN32)
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
+#elif defined(__ANDROID__)
+#include "maicord/app/account/client_identity_android.hpp"
 #else
 #include "maicord/app/account/client_identity_linux.hpp"
 #include "maicord/sys/linux/libc.hpp"
@@ -18,24 +20,27 @@ namespace maicord::app_detail {
 namespace {
 constexpr const char* kComponent = "start";
 
-// The processor's brand string (CPUID leaves 0x80000002-0x80000004), without its padding.
+// The processor's brand string (CPUID leaves 0x80000002-0x80000004), without its padding. Other processors have no
+// such string: empty.
 inline const char* cpu_brand(char (&brand)[49]) noexcept {
+#if defined(__x86_64__)
     u32 registers[4];
     brand[0] = brand[48] = 0;
     processor_identify(0x80000000u, registers);
-    if (registers[0] < 0x80000004u)
-        return brand;
+    if (registers[0] < 0x80000004u) return brand;
     for (u32 leaf = 0; leaf < 3; ++leaf) {
         processor_identify(0x80000002u + leaf, registers);
         copy_bytes(brand + leaf * 16, registers, 16);
     }
     // Vendors pad the 48 bytes with spaces on either side.
-    for (u32 end = c_string_length(brand); end && brand[end - 1] == ' ';)
-        brand[--end] = 0;
+    for (u32 end = c_string_length(brand); end && brand[end - 1] == ' ';) brand[--end] = 0;
     const char* start = brand;
-    while (*start == ' ')
-        ++start;
+    while (*start == ' ') ++start;
     return start;
+#else
+    brand[0] = 0;
+    return brand;
+#endif
 }
 
 // A UTF-16 locale name, ASCII in practice; anything else becomes '?'.
@@ -47,7 +52,7 @@ inline void narrow(const wchar_t* text, char* output, u32 capacity) noexcept {
     output[used] = 0;
 }
 #endif
-} // namespace
+}
 
 void application_log_start_record() noexcept {
     // Each line is a kilobyte of stack: the banner and build lines end before the machine and system ones start, so
@@ -59,7 +64,6 @@ void application_log_start_record() noexcept {
         banner.append(" ");
         banner.append(version);
         banner.append(" start ====");
-        // The system and GPU backend this build is for: shared code logs the same event names on both systems.
         banner.field("system", MAICORD_OS_TEXT("windows", "linux").data)
             .field("backend", MAICORD_OS_TEXT("d3d11", "gles").data);
         banner.write(LogLevel::info, kComponent);
@@ -70,8 +74,7 @@ void application_log_start_record() noexcept {
         LogEvent build("build");
         build.field("version", version).field("commit", commit[0] ? commit : "unknown");
         bool development = false;
-        for (const char* at = version; *at; ++at)
-            development |= *at == '-';
+        for (const char* at = version; *at; ++at) development |= *at == '-';
         build.field("flavour", development ? "development" : "release");
 #if defined(MAICORD_PERF_PROBE)
         build.field("probe", "perf");
@@ -100,9 +103,16 @@ void application_log_start_record() noexcept {
     system.field("os", "Windows").field("version", os_version);
     wchar_t locale_wide[LOCALE_NAME_MAX_LENGTH];
     char locale[LOCALE_NAME_MAX_LENGTH];
-    if (GetUserDefaultLocaleName(locale_wide, LOCALE_NAME_MAX_LENGTH) <= 1)
-        locale_wide[0] = 0;
+    if (GetUserDefaultLocaleName(locale_wide, LOCALE_NAME_MAX_LENGTH) <= 1) locale_wide[0] = 0;
     narrow(locale_wide, locale, sizeof(locale));
+#elif defined(__ANDROID__)
+    // The device values the Android client identity reports (Build and the default Locale).
+    AndroidClientDevice device;
+    android_client_device_read(&device);
+    system.field("os", "Android").field("version", device.release[0] ? device.release : "unknown");
+    system.field("sdk", device.sdk[0] ? device.sdk : "unknown");
+    system.quoted("device", device.device).quoted("model", device.model);
+    const char* const locale = device.locale;
 #else
     LinuxClientEnvironmentBuffer buffer;
     const LinuxClientEnvironment environment = linux_client_environment_read(&buffer);
@@ -149,4 +159,4 @@ void application_log_start_install() noexcept {
         .write(LogLevel::info, kComponent);
 }
 
-} // namespace maicord::app_detail
+}

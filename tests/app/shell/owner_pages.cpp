@@ -1,5 +1,3 @@
-// A large feature owner (the size of the Server Settings one) is wiped page by page on release: the pages it wrote
-// are cleared, the pages it never wrote stay out of memory.
 #include "../../../src/app/shell/owner.hpp"
 
 #if defined(_WIN32)
@@ -30,8 +28,7 @@ bool page_in_memory(const void* page) noexcept {
                       sys_pread(static_cast<int>(file), &entry, sizeof(entry),
                                 reinterpret_cast<usize>(page) / process_startup().page_size * sizeof(u64)) ==
                           static_cast<long>(sizeof(entry));
-    if (!syscall_failed(file))
-        sys_close(static_cast<int>(file));
+    if (!syscall_failed(file)) sys_close(static_cast<int>(file));
     return read && (entry & (3ull << 62));
 #endif
 }
@@ -49,8 +46,7 @@ u64 page_faults() noexcept {
 void test_owner_pages(void (*check)(bool, const char*) noexcept) noexcept {
     LargeOwner* owner = app_detail::owner_allocate<LargeOwner>();
     check(owner != nullptr, "owner_pages_allocate");
-    if (!owner)
-        return;
+    if (!owner) return;
     for (const usize page : kWrittenPages)
         for (usize at = 0; at < kPage; at += 512)
             owner->bytes[page * kPage + at] = 0xA5;
@@ -77,12 +73,10 @@ void test_owner_pages(void (*check)(bool, const char*) noexcept) noexcept {
     u8* plain = commit_pages<u8>(4 * kPage);
     check(plain != nullptr, "owner_wipe_plain_pages_allocate");
     if (plain) {
-        for (usize index = 0; index < 4 * kPage; ++index)
-            plain[index] = 0x5A;
+        for (usize index = 0; index < 4 * kPage; ++index) plain[index] = 0x5A;
         app_detail::owner_wipe_written(plain, 4 * kPage);
         bool zero = true;
-        for (usize index = 0; index < 4 * kPage; ++index)
-            zero = zero && plain[index] == 0;
+        for (usize index = 0; index < 4 * kPage; ++index) zero = zero && plain[index] == 0;
         check(zero, "owner_wipe_clears_a_range_without_write_watch");
         pages_release(plain, 4 * kPage);
     }

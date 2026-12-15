@@ -32,4 +32,4 @@ struct AppInputLayers {
 // autocomplete lets unhandled typing continue to its editor.
 AppInputLayers app_input_layers(AppInputState state, AppInputHandlers handlers) noexcept;
 
-} // namespace maicord
+}

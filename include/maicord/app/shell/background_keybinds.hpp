@@ -39,11 +39,10 @@ u32 background_keybinds_sample(BackgroundKeybinds* state, const CustomKeybinds& 
                        (key_down(key::shift) ? shortcut_shift : 0);
             down = held == chord.modifiers;
         }
-        if (down && !state->down[i] && !rebase)
-            fired |= 1u << i;
+        if (down && !state->down[i] && !rebase) fired |= 1u << i;
         state->down[i] = down;
     }
     return fired;
 }
 
-} // namespace maicord
+}

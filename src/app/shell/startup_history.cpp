@@ -12,11 +12,7 @@
 namespace maicord::app_detail {
 namespace {
 
-enum class StartupHistoryPhase : u8 {
-    idle,
-    requested,
-    held
-};
+enum class StartupHistoryPhase : u8 { idle, requested, held };
 
 struct StartupHistory {
     RestClientResponse response;
@@ -32,10 +28,7 @@ StartupHistory g_startup;
 constexpr u64 kStartupHistoryRequestId = 1;
 
 void release_body() noexcept {
-    if (g_startup.body) {
-        secure_clear_bytes(g_startup.body, g_startup.body_bytes);
-        pages_release(g_startup.body);
-    }
+    if (g_startup.body) pages_release(g_startup.body);
     g_startup.body = nullptr;
     g_startup.body_bytes = 0;
 }
@@ -79,25 +72,22 @@ bool catchup_matches(u64 channel_id) noexcept {
 bool page_current(u64 channel_id, Utf8View body) noexcept {
     AccountUiRuntime& ui = *g_app.account_ui;
     MessageHistoryDecodeScratch scratch{};
-    if (!application_message_decode_scratch(ui, &scratch, body))
-        return false;
+    if (!application_message_decode_scratch(ui, &scratch, body)) return false;
     const MessageHistoryDecodeResult decoded = decode_message_history_page(
         body, scratch.page_structurals, scratch.maximum_depth, scratch.content,
-        scratch.messages, scratch.mention_users, scratch.rich);
-    if (!decoded.ok() || (decoded.page.count && decoded.page.channel_id != channel_id))
-        return false;
+        scratch.messages, scratch.self_user_id, scratch.mention_users, scratch.rich);
+    if (!decoded.ok() || (decoded.page.count && decoded.page.channel_id != channel_id)) return false;
     const ChannelRecord* channel = chat_state_store_find_channel(ui.chat_state, channel_id);
     return channel && (decoded.page.count >= kMessageHistoryRequestLimit ||
                        channel->last_message_id <= decoded.page.newest_id);
 }
 
-} // namespace
+}
 
 bool application_startup_history_submit(u64 channel_id) noexcept {
     release_body();
     reset_value(&g_startup);
-    if (!channel_id)
-        return false;
+    if (!channel_id) return false;
     const MessageHistoryQuery query{0, kMessageHistoryRequestLimit, MessageHistoryPosition::latest};
     if (!account_module_history_submit(g_app.account.instance, channel_id, &query, kStartupHistoryRequestId).ok())
         return false;
@@ -111,22 +101,19 @@ bool application_startup_history_submit(u64 channel_id) noexcept {
 void application_startup_history_begin(u64 profile_id) noexcept {
     wchar_t path[512];
     ChannelMemory memory{};
-    if (!channel_memory_path(profile_id, path, 512) || !channel_memory_load_file(path, &memory))
-        return;
+    if (!channel_memory_path(profile_id, path, 512) || !channel_memory_load_file(path, &memory)) return;
     if (const ChannelMemoryEntry* latest = channel_memory_latest(memory))
         application_startup_history_submit(latest->channel_id);
 }
 
 void application_startup_history_attach() noexcept {
-    if (g_startup.phase != StartupHistoryPhase::requested)
-        return;
+    if (g_startup.phase != StartupHistoryPhase::requested) return;
     if (!g_app.account_ui) {
         reset_value(&g_startup);
         return;
     }
     u64& counter = g_app.account_ui->message_history_request_id;
-    if (counter < g_startup.request_id)
-        counter = g_startup.request_id;
+    if (counter < g_startup.request_id) counter = g_startup.request_id;
     g_app.message_history_request_owner = MessageHistoryRequestOwner::startup_history;
     g_app.primary_request_id = g_startup.request_id;
 }
@@ -186,8 +173,7 @@ bool application_startup_history_replay_due() noexcept {
 
 RestClientTakeResult application_startup_history_replay(RestClientResponse* response,
                                                         Slice<u8> output) noexcept {
-    if (!application_startup_history_replay_due())
-        return {0, RestClientTakeError::empty};
+    if (!application_startup_history_replay_due()) return {0, RestClientTakeError::empty};
     if (g_startup.body_bytes > output.count) {
         finish("dropped_size", g_startup.response);
         return {0, RestClientTakeError::empty};
@@ -215,4 +201,4 @@ void application_startup_history_reset() noexcept {
     reset_value(&g_startup);
 }
 
-} // namespace maicord::app_detail
+}

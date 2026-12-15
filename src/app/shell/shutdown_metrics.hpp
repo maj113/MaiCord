@@ -2,7 +2,6 @@
 
 namespace maicord::app_detail {
 
-// Writes the open message drafts at exit.
 void application_persist_drafts_on_exit() noexcept;
 
 #if defined(MAICORD_STARTUP_PROBE)
@@ -20,4 +19,4 @@ void application_startup_probe_finish() noexcept;
 void application_startup_probe_mark(const char* name) noexcept;
 #endif
 
-} // namespace maicord::app_detail
+}

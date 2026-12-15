@@ -10,12 +10,10 @@ namespace maicord::app_detail {
 inline bool keyboard_focus_after_event(bool visible, const WindowEvent& event, bool shift) noexcept {
     if (event.type == EventType::pointer_down) {
         const bool primary = event.button == static_cast<u8>(PointerButton::left);
-        if (primary || (event.flags & ev_double_click) == 0)
-            return false;
+        if (primary || (event.flags & ev_double_click) == 0) return false;
         return visible;
     }
-    if (event.type != EventType::key_down)
-        return visible;
+    if (event.type != EventType::key_down) return visible;
     const u32 key = event.key.key;
     return visible || key == key::tab || key == key::f6 || key == key::menu || key == key::up || key == key::down ||
         key == key::left || key == key::right || key == key::home || key == key::end || key == key::page_up ||

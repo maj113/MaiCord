@@ -1,3 +1,4 @@
+#include "../chat/composer/input.hpp"
 #include "../account/profile.hpp"
 #include "../chat/private_header.hpp"
 #include "maicord/core/memory.hpp"
@@ -25,8 +26,7 @@ namespace {
 enum Pane : u32 { guilds, channels, thread_header, messages, members, composer, pane_count };
 // The pane after `pane` in Tab/F6 order (before it in reverse), wrapping; from no pane, the first (or last).
 u32 next_pane(u32 pane, bool reverse) noexcept {
-    if (pane >= pane_count)
-        return reverse ? pane_count - 1 : 0;
+    if (pane >= pane_count) return reverse ? pane_count - 1 : 0;
     return reverse ? (pane ? pane - 1 : pane_count - 1) : (pane + 1) % pane_count;
 }
 struct ThreadHeaderKeyboardCapture {
@@ -65,12 +65,8 @@ bool finish_focus(UiWidgetManager* owner) noexcept {
     ui_button_keyboard_cancel(&g_app.button_keyboard);
     reset_value(&thread_header_keyboard);
     ui_scroll_host_cancel(&g_app.scroll_host);
-    if (owner != &g_app.message_composer_scene.widgets && g_app.message_composer.focused) {
-        stop_local_typing(g_app.message_composer.channel_id);
-        g_app.message_composer.focused = false;
-        ++g_app.message_composer.revision;
-        reset_message_composer_caret_timing(false);
-    }
+    if (owner != &g_app.message_composer_scene.widgets && g_app.message_composer.focused)
+        release_message_composer_focus();
     g_app.context_focus = owner;
     return refresh_account_frame();
 }
@@ -79,8 +75,6 @@ UiWidgetManager* focus_navigation(bool guild, UiListMove move, bool entering) no
     const auto& view = g_app.account_ui->navigation_view;
     u64 focused = guild ? g_app.guild_rail_scene.focused_guild_id : g_app.shell_navigation_scene.focused_channel_id;
     if (!guild) {
-        // Friends leads the conversation list; the server header button sits
-        // above a server's channels, reached by moving up from the first one.
         const auto friends = g_app.shell_scene.semantics[static_cast<u32>(UiSemantic::friends_button)];
         const auto header = g_app.shell_scene.semantics[static_cast<u32>(UiSemantic::guild_menu)];
         const auto button = friends.generation ? friends : header;
@@ -229,7 +223,7 @@ UiWidgetManager* page_pane(u32 pane, bool reverse) noexcept {
     }
 }
 
-} // namespace
+}
 
 bool handle_thread_header_key(u32 key, bool down, bool repeated) noexcept {
     const auto logical = key == key::enter ? UiButtonKey::enter : key == key::space ? UiButtonKey::space
@@ -250,9 +244,8 @@ bool handle_thread_header_key(u32 key, bool down, bool repeated) noexcept {
         return false;
     }
     const auto target = ui_thread_header_widget_target(g_app.thread_header, g_app.shell_scene.widgets.focused);
-    if (down && !repeated && target.thread_id) {
+    if (down && !repeated && target.thread_id)
         thread_header_keyboard = {application_thread_actions_view(target.thread_id).ticket, target, true};
-    }
     const auto result = ui_button_keyboard_key(&g_app.button_keyboard,
         focused ? &g_app.shell_scene.widgets : nullptr, logical, down, repeated);
     if (result.activate && thread_header_keyboard.armed) {
@@ -282,7 +275,6 @@ bool handle_content_focus_key(u32 key) noexcept {
         return channel_header_button(widget) && activate_focused_navigation();
     }
     if (key == key::tab) {
-        // With a slash command selected, Tab moves between its option chips.
         if (pane == composer &&
             message_composer_scene_focused_control(g_app.message_composer_scene) == MessageComposerControl::edit &&
             application_commands_option_tab(reverse))
@@ -343,4 +335,4 @@ bool handle_content_focus_key(u32 key) noexcept {
         request_older_history_if_near_start();
     return true;
 }
-} // namespace maicord::app_detail
+}

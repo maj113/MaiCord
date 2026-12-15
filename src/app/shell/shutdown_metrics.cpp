@@ -59,14 +59,13 @@ bool startup_probe_profile_marked() noexcept {
     if (!count || count >= 1000 || path_root({local, count}, kPathRootSlash | kPathRootUnc) == PathRoot::none)
         return false;
     static constexpr wchar_t marker[] = L"\\.maicord-test-profile";
-    for (u32 i = 0; i < sizeof(marker) / sizeof(marker[0]); ++i)
-        local[count + i] = marker[i];
+    for (u32 i = 0; i < sizeof(marker) / sizeof(marker[0]); ++i) local[count + i] = marker[i];
     const DWORD attributes = GetFileAttributesW(local);
     return attributes != INVALID_FILE_ATTRIBUTES &&
            !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 }
 #endif
-} // namespace
+}
 
 #if defined(MAICORD_STARTUP_PROBE)
 bool application_startup_probe_initialize() noexcept {
@@ -89,18 +88,15 @@ bool application_startup_probe_initialize() noexcept {
 }
 
 void application_startup_probe_mark(const char* name) noexcept {
-    if (!g_startup_probe.initialized || g_startup_probe.recorded)
-        return;
+    if (!g_startup_probe.initialized || g_startup_probe.recorded) return;
     for (u32 i = 0; i < g_startup_probe.mark_count; ++i)
-        if (g_startup_probe.marks[i].name == name)
-            return;
+        if (g_startup_probe.marks[i].name == name) return;
     if (g_startup_probe.mark_count < kStartupMarkCapacity)
         g_startup_probe.marks[g_startup_probe.mark_count++] = {name, clock_now()};
 }
 
 void application_startup_probe_first_present() noexcept {
-    if (!g_startup_probe.initialized || g_startup_probe.recorded)
-        return;
+    if (!g_startup_probe.initialized || g_startup_probe.recorded) return;
     const i64 presented = clock_now();
     ULONG64 process_cycles = 0, main_cycles = 0;
     const bool process_cycles_ok = QueryProcessCycleTime(current_process(), &process_cycles) != FALSE;
@@ -149,8 +145,7 @@ void application_startup_probe_first_present() noexcept {
 }
 
 void application_startup_probe_finish() noexcept {
-    if (!g_startup_probe.recorded || g_startup_probe.written)
-        return;
+    if (!g_startup_probe.recorded || g_startup_probe.written) return;
     g_startup_probe.written = true;
     LogEvent line(g_startup_probe.line);
     line.field("backend_loaded", static_cast<u64>(g_app.account.module != nullptr));
@@ -177,4 +172,4 @@ void application_persist_drafts_on_exit() noexcept {
                                       clock_monotonic_milliseconds(), true);
 }
 
-} // namespace maicord::app_detail
+}

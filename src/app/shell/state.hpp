@@ -26,6 +26,7 @@
 #include "maicord/app/chat/messages/view_runtime.hpp"
 #include "maicord/app/chat/messages/reaction_viewer_storage.hpp"
 #include "maicord/protocol/auth/remote_auth.hpp"
+#include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/protocol/auth/user_auth.hpp"
 #include "maicord/ui/chat/composer/autocomplete.hpp"
@@ -54,7 +55,7 @@
 
 namespace maicord {
 struct D3D11Renderer;
-} // namespace maicord
+}
 
 namespace maicord::app_detail {
 
@@ -91,9 +92,7 @@ inline constexpr u32 kUiRebuildRetryMaximumMilliseconds = 1'600;
 // the retry time like every other build.
 inline constexpr u32 kUiRebuildLayoutAttempts = 4;
 // A failure that repeats writes its log lines at the 1st, 2nd, 4th, 8th... time: the log file has a size limit.
-constexpr bool failure_log_due(u32 count) noexcept {
-    return (count & (count - 1u)) == 0;
-}
+constexpr bool failure_log_due(u32 count) noexcept { return (count & (count - 1u)) == 0; }
 inline constexpr u32 kRemoteAuthRetryMinimumMs = 1'500;
 inline constexpr u32 kRemoteAuthRetryMaximumMs = 30'000;
 inline constexpr u32 kWebAuthnStructuralCapacity = 4 * 1024;
@@ -177,10 +176,13 @@ enum class MessageHistoryRequestOwner : u8 {
     startup_history,
     expression_card,
     interaction_data,
-    // Game mentions, the game search and the game profile (chat/game_lookup.hpp).
     game_lookup,
-    // Settings > Developer's Application Test Mode (settings/test_mode.hpp).
     test_mode,
+    channel_follow,
+#if defined(MAICORD_TOUCH_SHELL)
+    private_preview,
+    saved_messages,
+#endif
     count,
 };
 
@@ -200,28 +202,27 @@ enum class PopupOwnerKind : u8 {
     settings_choice,
     account_menu,
     notification_settings,
-    stream, // Watched stream tile: volume slider, full screen, stop watching.
+    stream,
     guild_folder, // Guild rail folder header (owner_id is the folder's own id).
     message_components, // An open message select menu (owner_id is the message).
     soundboard,         // The call bar's soundboard picker (owner_id is the channel).
-    profile,            // A profile card menu: Edit Profile, Friend Actions, role picker.
+    profile,
     hidden_channel,     // The read-only explanation of a locked channel (owner_id is the channel).
     tab,                // A title bar tab's menu (owner_id is its channel) or the list of every tab (zero).
+    channel_follow,     // An announcement channel's Follow picker (owner_id is the channel).
+#if defined(MAICORD_TOUCH_SHELL)
+    for_later,
+    forum_sheet, // A forum's Sort & View and tag filter sheets (chat/threads/browser.hpp; owner_id is the forum).
+#endif
+#if defined(__ANDROID__)
+    call_route, // The call page's route sheet (android/call.cpp; owner_id is the call's channel).
+    call_panel, // The voice panel's sheets: its controls' and its channel's (voice/call.cpp; owner_id is the channel).
+#endif
 };
 
-enum class PaneResizeKind : u8 {
-    none,
-    channels,
-    members,
-};
+enum class PaneResizeKind : u8 { none, channels, members };
 
-enum class ScrollbarDragKind : u8 {
-    none,
-    messages,
-    channels,
-    members,
-    popup,
-};
+enum class ScrollbarDragKind : u8 { none, messages, channels, members, popup };
 
 enum PopupAction : u32 {
     popup_action_copy_member_name = 101,
@@ -257,17 +258,24 @@ enum PopupAction : u32 {
     popup_action_tab_close,
     popup_action_tab_close_others,
     popup_action_tab_close_right,
-    popup_action_tab_open, // The channel menu's "Open in new tab".
+    popup_action_tab_open,
     // A conversation menu's Pin to top, Unpin, Move up and Move down, in this order.
     popup_action_conversation_pin,
     popup_action_conversation_unpin,
     popup_action_conversation_move_up,
     popup_action_conversation_move_down,
     popup_action_autocomplete_first = 1'000,
-    // The composer's game search results (chat/composer/game_search.hpp).
     popup_action_game_first = 1'100,
     // The list of every tab: one row per tab, in strip order.
     popup_action_tab_first = 1'200,
+#if defined(__ANDROID__)
+    // The call's route sheet: one row per route the system offers (android/call.cpp).
+    popup_action_call_route_first = 1'300,
+    // The voice panel's sheets (voice/call.cpp CallPanelRow): one action per row kind; participants' rows from
+    // popup_action_call_member_first on, in tile order.
+    popup_action_call_panel_first = 1'400,
+    popup_action_call_member_first = 1'500,
+#endif
 };
 
 struct LoginRuntime {
@@ -289,6 +297,14 @@ struct LoginRuntime {
     bool sms_sending;
     bool sms_failed;
     bool webauthn_attempted;
+    bool mfa_list; // the phone's multi-factor step lists its methods (LoginView::mfa_list)
+#if defined(__ANDROID__)
+    // That list's radio choice (the step's method when the list opens), the capability its radio leaves while the
+    // choice moves (0: at rest) and the move (kUiTouchSelectionMotion).
+    UserAuthMfaType mfa_choice;
+    u8 mfa_choice_from;
+    UiMotionTransition mfa_choice_motion;
+#endif
     bool backup_acknowledged;
     bool remote_active;
     bool qr_ready;
@@ -387,8 +403,22 @@ struct Application {
     MessageViewRuntime message_view;
     MessageMediaController message_media;
     MediaAssetFailures media_failures;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The custom emoji and flags of the rows the expression keyboard's latest fling lands on: the media pump fetches
+    // them before they show (application_media_picker_fling).
+    MediaAssetKey picker_landing_media[96];
+    u32 picker_landing_media_count;
+    // The custom emoji and flags a scroll of the expression keyboard showed before they loaded (it passed them first):
+    // the media pump fetches them while the grid rests, so a scroll back finds them. `seen` holds a bit for each key
+    // hash it took since the trail last emptied.
+    MediaAssetKey picker_trail_media[256];
+    u32 picker_trail_media_count;
+    u64 picker_trail_seen[64];
+    // The keyboard's grid moved at the last frame (a drag or a fling): its pictures load only where it shows.
+    bool picker_grid_moving;
+#endif
     // The renderer is a global of its own (state.cpp), so that state.hpp does not need renderer.hpp. A unit that
-    // uses it includes that header. g_app.renderer has a fixed address, as when it was a member.
+    // uses it includes that header. g_app.renderer has a fixed address.
     static D3D11Renderer renderer;
     MessageEventPump message_pump;
     MessageHistoryCatchup message_catchup;
@@ -396,6 +426,7 @@ struct Application {
     Clock clock;
     FrameRateCounter frame_rate;
     i64 process_start;
+    u64 motion_clock_offset_ms;
     u64 frame_clock_watchdog_at_us;
     UiScrollHost scroll_host;
     // Active content surface; its logical row focus survives virtual rebuilds.
@@ -446,7 +477,6 @@ struct Application {
     PaneResizeKind pane_resize;
     ScrollbarDragKind scrollbar_drag;
     float scrollbar_thumb_grab_offset;
-    // Hover and drag look of every painted scrollbar (track_scrollbar_pointer).
     UiScrollbarPointer scrollbar_pointer;
     AccountUiRuntime* account_ui;
     ApplicationAttachments* attachments;
@@ -466,7 +496,6 @@ struct Application {
     MediaUrlResolver media_urls;
     MessageDeleteRequest message_delete;
     MessageEditRuntime message_edit;
-    MessageReactionRequest message_reaction;
     u64 pending_message_jump_channel_id;
     u64 pending_message_jump_message_id;
     // The timeline's text selection, the text it keeps for the copy, its channel and where the held drag last was
@@ -514,6 +543,14 @@ extern Application g_app;
 inline u64 application_now_us() noexcept {
     return clock_microseconds(g_app.clock, g_app.process_start, clock_now());
 }
+// The clock transitions sample: application_now_us in milliseconds, moved into the epoch of
+// clock_monotonic_milliseconds (which steps every 16 ms on Windows) and never behind it, so it mixes with its deadlines.
+// One copy: each call site is a direct call.
+__declspec(noinline) inline u64 application_motion_now_ms() noexcept {
+    const u64 now = application_now_us() / 1000, tick = clock_monotonic_milliseconds();
+    if (tick > now + g_app.motion_clock_offset_ms) g_app.motion_clock_offset_ms = tick - now;
+    return now + g_app.motion_clock_offset_ms;
+}
 
 // Resident timeline record of a message, or null.
 inline const MessageRecord* application_message_record(u64 id) noexcept {
@@ -539,6 +576,11 @@ inline bool application_account_connected() noexcept {
 // The caret's blink interval as the system sets it (INFINITE when it does not blink).
 __declspec(noinline) inline u32 application_caret_blink_ms() noexcept {
     return platform_settings_read().caret_blink_ms;
+}
+// The next blink of a caret that blinks now (zero when it does not blink).
+__declspec(noinline) inline u64 application_caret_blink_deadline(u64 now) noexcept {
+    const u32 interval = application_caret_blink_ms();
+    return interval && interval != kInfiniteWaitMilliseconds ? deadline_after(now, interval) : 0;
 }
 
 // The computer's reduced-motion setting (Windows' client-area animation) as the surface-motion owner cached it,
@@ -573,4 +615,4 @@ bool application_request_frame() noexcept;
 // Drops the retained presentation and schedules a frame.
 void application_repaint() noexcept;
 
-} // namespace maicord::app_detail
+}

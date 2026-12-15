@@ -12,15 +12,13 @@ struct Candidates {
 };
 template <typename Row> u32 selected_row(const Row* rows, u32 count, u64 id) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (rows[i].id == id)
-            return i;
+        if (rows[i].id == id) return i;
     return kUiListNoSelection;
 }
 bool eligible(void* opaque, u32 index) noexcept {
     const auto& candidates = *static_cast<Candidates*>(opaque);
     if (candidates.mode == NavigationMode::guild) {
-        if (index == 0)
-            return true;
+        if (index == 0) return true;
         // Shortcuts walk every guild in display order, including collapsed folders.
         const auto& row = candidates.view->guild_rows[index - 1];
         return guild_view_row_is_guild(row) && !row.unavailable;
@@ -33,8 +31,7 @@ bool eligible(void* opaque, u32 index) noexcept {
 bool focus_eligible(void* opaque, u32 index) noexcept {
     const auto& candidates = *static_cast<Candidates*>(opaque);
     if (candidates.mode == NavigationMode::guild) {
-        if (index == 0)
-            return true;
+        if (index == 0) return true;
         // Rail focus visits what the rail shows: folder headers and expanded members.
         const auto& row = candidates.view->guild_rows[index - 1];
         return row.id && !row.unavailable && !guild_view_row_hidden(row);
@@ -47,20 +44,17 @@ bool focus_eligible(void* opaque, u32 index) noexcept {
 // The list index (the guild rail's home entry is index 0) of `id`, else home or none.
 u32 current_index(const NavigationView& view, bool guild, u32 rows, u64 id) noexcept {
     const u32 found = guild ? selected_row(view.guild_rows, rows, id) : selected_row(view.channel_rows, rows, id);
-    if (found != kUiListNoSelection)
-        return found + (guild ? 1u : 0u);
+    if (found != kUiListNoSelection) return found + (guild ? 1u : 0u);
     return guild && !id ? 0 : kUiListNoSelection;
 }
 NavigationTarget target_at(const NavigationView& view, bool guild, u32 index) noexcept {
-    if (index == kUiListNoSelection)
-        return {};
-    if (guild && !index)
-        return {0, 0, false, true};
+    if (index == kUiListNoSelection) return {};
+    if (guild && !index) return {0, 0, false, true};
     const u32 source = index - (guild ? 1u : 0u);
     return {guild ? view.guild_rows[source].id : view.channel_rows[source].id, source, guild, false};
 }
 
-} // namespace
+}
 
 NavigationShortcut navigation_shortcut(ShortcutAction action) noexcept {
     switch (action) {
@@ -86,8 +80,7 @@ NavigationShortcut navigation_shortcut(u32 key, bool control, bool alt, bool shi
 
 NavigationTarget navigation_target(const NavigationView& view,
                                    NavigationShortcut shortcut) noexcept {
-    if (shortcut.mode == NavigationMode::none)
-        return {};
+    if (shortcut.mode == NavigationMode::none) return {};
     const bool guild = shortcut.mode == NavigationMode::guild;
     const u32 row_count = guild ? view.guild_count : view.channel_count;
     Candidates candidates{&view, shortcut.mode};
@@ -106,4 +99,4 @@ NavigationTarget navigation_focus_target(const NavigationView& view, bool guild,
                                   focus_eligible, &candidates));
 }
 
-} // namespace maicord
+}

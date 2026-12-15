@@ -24,4 +24,4 @@ AppInputLayers app_input_layers(AppInputState state, AppInputHandlers handlers) 
     return result;
 }
 
-} // namespace maicord
+}

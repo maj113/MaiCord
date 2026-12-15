@@ -31,4 +31,4 @@ void application_frame_retry_schedule(u64 now_ms) noexcept;
 bool application_frame_retry_waiting(u64 now_ms) noexcept;
 bool application_refresh_relative_timestamps_if_due() noexcept;
 
-} // namespace maicord::app_detail
+}

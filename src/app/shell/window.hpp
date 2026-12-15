@@ -46,12 +46,8 @@ void application_window_save_placement() noexcept;
 // waitable (null when there is none) and `application_platform_quit_requested`, called once that is ready, consumes
 // what arrived. Windows has none: a closing session reaches the window as messages.
 #if defined(_WIN32)
-inline Waitable application_platform_quit_signal() noexcept {
-    return nullptr;
-}
-inline bool application_platform_quit_requested() noexcept {
-    return false;
-}
+inline Waitable application_platform_quit_signal() noexcept { return nullptr; }
+inline bool application_platform_quit_requested() noexcept { return false; }
 #else
 Waitable application_platform_quit_signal() noexcept;
 bool application_platform_quit_requested() noexcept;
@@ -68,4 +64,4 @@ void application_platform_desktop_fonts() noexcept;
 bool application_window_set_fullscreen(bool on) noexcept;
 bool application_window_fullscreen() noexcept;
 
-} // namespace maicord::app_detail
+}

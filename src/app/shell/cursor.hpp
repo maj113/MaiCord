@@ -24,15 +24,12 @@ __declspec(noinline) inline void application_set_cursor(UiCursor cursor) noexcep
 // caller that is not handling a pointer event); false when the pointer cannot be read.
 inline bool application_pointer_dip(UiPoint* point) noexcept {
     POINT cursor{};
-    if (!application_cursor_content(&cursor))
-        return false;
+    if (!application_cursor_content(&cursor)) return false;
     const float scale = 96.f / static_cast<float>(g_app.renderer.dpi ? g_app.renderer.dpi : 96u);
     *point = {static_cast<float>(cursor.x) * scale, static_cast<float>(cursor.y) * scale};
     return true;
 }
 
-inline void application_cursor_invalidate() noexcept {
-    g_application_cursor_refresh = true;
-}
+inline void application_cursor_invalidate() noexcept { g_application_cursor_refresh = true; }
 
-} // namespace maicord::app_detail
+}

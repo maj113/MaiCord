@@ -39,6 +39,8 @@
 #include "../chat/messages/forward.hpp"
 #include "../chat/read_state.hpp"
 #include "../chat/messages/interaction.hpp"
+#include "../chat/private_preview.hpp"
+#include "../chat/for_later.hpp"
 #include "../chat/scoped_read.hpp"
 #include "../chat/scoped_read_menu.hpp"
 #include "../chat/messages/history.hpp"
@@ -83,10 +85,8 @@ bool commit_chat_state_backing(void* context, ChatStateBacking backing, u32 bank
     auto& ui = *static_cast<AccountUiRuntime*>(context);
     auto& committed = ui.demand_commit;
     if (backing == ChatStateBacking::channels) {
-        if (required <= committed.channel_slots)
-            return true;
-        if (required > kChatStateChannelCapacity)
-            return false;
+        if (required <= committed.channel_slots) return true;
+        if (required > kChatStateChannelCapacity) return false;
         const u32 from = committed.channel_slots;
         const u32 slots = commit_step(required, kChannelCommitStep, kChatStateChannelCapacity);
         if (!commit_bytes(ui.channel_record_storage, usize{from} * sizeof(ChannelRecord),
@@ -103,26 +103,20 @@ bool commit_chat_state_backing(void* context, ChatStateBacking backing, u32 bank
         u32& done = records ? committed.emoji_records : committed.emoji_roles;
         const u32 limit = records ? kChatStateEmojiCapacity : kChatStateEmojiRoleCapacity;
         const usize size = records ? sizeof(CustomEmojiRecord) : sizeof(u64);
-        if (required <= done)
-            return true;
-        if (required > limit)
-            return false;
+        if (required <= done) return true;
+        if (required > limit) return false;
         const u32 count = commit_step(required, kEmojiCommitStep, limit);
         void* const base = records ? static_cast<void*>(ui.emoji_record_storage) : ui.emoji_role_storage;
-        if (!commit_bytes(base, done * size, count * size))
-            return false;
+        if (!commit_bytes(base, done * size, count * size)) return false;
         done = count;
         return true;
     }
     constexpr u32 bank_bytes = kChatStateNameBytes / 2;
-    if (bank > 1 || required > bank_bytes)
-        return false;
-    if (required <= committed.name_bytes[bank])
-        return true;
+    if (bank > 1 || required > bank_bytes) return false;
+    if (required <= committed.name_bytes[bank]) return true;
     const u32 bytes = commit_step(required, kNameCommitStep, bank_bytes);
     u8* const bank_base = ui.chat_state_name_storage + usize{bank} * bank_bytes;
-    if (!commit_bytes(bank_base, committed.name_bytes[bank], bytes))
-        return false;
+    if (!commit_bytes(bank_base, committed.name_bytes[bank], bytes)) return false;
     committed.name_bytes[bank] = bytes;
     return true;
 }
@@ -161,12 +155,11 @@ void release_overlay_owners() noexcept {
     application_message_forward_release();
     application_quick_switcher_release();
 }
-} // namespace
+}
 
 bool application_initialize_shell_scenes(Application& application) noexcept {
     if (!ui_virtual_row_storage_initialize(&application.guild_rail_rows, kGuildRailRowCapacity,
-                                           kInitialVirtualRowCapacity, sizeof(GuildRailRowWidget),
-                                           alignof(GuildRailRowWidget)) ||
+                                           kInitialVirtualRowCapacity, sizeof(GuildRailRowWidget)) ||
         !ui_widget_storage_initialize(&application.guild_rail_storage, kGuildRailWidgetCapacity,
                                       kGuildRailInitialWidgetCapacity) ||
         !guild_rail_scene_initialize(
@@ -177,8 +170,7 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
         !ui_widget_manager_bind_growable_storage(&application.guild_rail_scene.widgets,
                                                  &application.guild_rail_storage) ||
         !ui_virtual_row_storage_initialize(&application.shell_navigation_rows, kShellNavigationRowCapacity,
-                                           kInitialVirtualRowCapacity, sizeof(ShellNavigationRowWidget),
-                                           alignof(ShellNavigationRowWidget)) ||
+                                           kInitialVirtualRowCapacity, sizeof(ShellNavigationRowWidget)) ||
         !ui_widget_storage_initialize(&application.shell_navigation_storage, kShellNavigationWidgetCapacity,
                                       kShellNavigationInitialWidgetCapacity) ||
         !shell_navigation_scene_initialize(
@@ -189,8 +181,7 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
         !ui_widget_manager_bind_growable_storage(&application.shell_navigation_scene.widgets,
                                                  &application.shell_navigation_storage) ||
         !ui_virtual_row_storage_initialize(&application.member_list_rows, kMemberListRowCapacity,
-                                           kInitialVirtualRowCapacity, sizeof(MemberListRowWidget),
-                                           alignof(MemberListRowWidget)) ||
+                                           kInitialVirtualRowCapacity, sizeof(MemberListRowWidget)) ||
         !ui_widget_storage_initialize(&application.member_list_storage, kMemberListWidgetCapacity,
                                       kMemberListInitialWidgetCapacity) ||
         !member_list_scene_initialize(
@@ -219,9 +210,8 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
 // range at startup and commits its signed-in working set in
 // application_initialize_account_ui.
 bool application_initialize_message_scene(Application& application) noexcept {
-    if (!ui_widget_storage_initialize(&application.message_scene_storage, kMessageSceneWidgetCapacity, 1)) {
+    if (!ui_widget_storage_initialize(&application.message_scene_storage, kMessageSceneWidgetCapacity, 1))
         return false;
-    }
     if (!message_scene_initialize_owned(
             &application.message_scene, &application.message_view.timeline, kMessageSceneRowCapacity, 32,
             ui_widget_storage_widgets(application.message_scene_storage),
@@ -263,11 +253,14 @@ void application_release_account_ui(Application& application) noexcept {
     release_overlay_owners();
     // Detach borrowed popup feedback while its retained owner is alive.
     application_scoped_read_menu_clear();
-    if (application.scoped_read && application.popup_scene.active)
-        dismiss_popup();
+    if (application.scoped_read && application.popup_scene.active) dismiss_popup();
     application_scoped_read_release();
     application_read_state_release(application);
     application_friends_release();
+#if defined(MAICORD_TOUCH_SHELL)
+    application_private_preview_release();
+    application_for_later_release();
+#endif
     application_theme_editor_release();
     application_settings_release();
     reset_value(&application.message_rejection);
@@ -289,9 +282,7 @@ void application_release_account_ui(Application& application) noexcept {
     application.composer_menu_held_key = 0;
     application.pane_layout_pending = false;
     application.keyboard_focus_visible = false;
-    if (!application.account_ui) {
-        return;
-    }
+    if (!application.account_ui) return;
     message_composer_reset(&application.message_composer, 0, false);
     application.message_composer.focused = false;
     application.message_composer_caret_blink_at_ms = 0;
@@ -304,9 +295,7 @@ void application_release_account_ui(Application& application) noexcept {
     reset_value(&application.message_text_selection);
     message_text_selection_text_release(&application.message_text_selection_text);
     renderer_clear_message_text_selection(&application.renderer);
-    if (composer_had_capture) {
-        window_release_capture(application.window);
-    }
+    if (composer_had_capture) window_release_capture(application.window);
     message_event_pump_reset(&application.message_pump);
     application.startup_shell_provisional = false;
     application_channel_snapshots_reset();
@@ -370,9 +359,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
     // Reserve the demand tail; commit only the fixed owner up front.
     auto* runtime = static_cast<AccountUiRuntime*>(
         pages_reserve(sizeof(AccountUiRuntime)));
-    if (!runtime) {
-        return false;
-    }
+    if (!runtime) return false;
     if (!pages_commit_at(runtime, kAccountUiFixedBytes)) {
         pages_release(runtime);
         return false;
@@ -388,7 +375,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
             Slice<u8>{runtime->chat_state_name_storage, kChatStateNameBytes}, true) ||
         !chat_state_store_bind_backing(&runtime->chat_state, commit_chat_state_backing, runtime) ||
         !stable_storage_initialize(&runtime->read_state_bank, kChatStateChannelCapacity, 0,
-                                   sizeof(ReadStateEntry), alignof(ReadStateEntry)) ||
+                                   sizeof(ReadStateEntry)) ||
         !read_state_initialize(&runtime->read_state_store,
                                {stable_storage_data<ReadStateEntry>(runtime->read_state_bank), kChatStateChannelCapacity},
                                &runtime->read_state_bank) ||
@@ -407,9 +394,9 @@ bool application_initialize_account_ui(Application& application) noexcept {
             Slice<GuildMemberRecord>{runtime->guild_member_record_storage, kGuildMemberCapacity},
             Slice<u32>{runtime->guild_member_order_storage, kGuildMemberCapacity}, true) ||
         !stable_storage_initialize(&runtime->thread_member_banks[0], kThreadMemberMaximumIds, 0,
-                                   sizeof(u64), alignof(u64)) ||
+                                   sizeof(u64)) ||
         !stable_storage_initialize(&runtime->thread_member_banks[1], kThreadMemberMaximumIds, 0,
-                                   sizeof(u64), alignof(u64)) ||
+                                   sizeof(u64)) ||
         !thread_member_store_initialize(
             &runtime->thread_member_store,
             {stable_storage_data<u64>(runtime->thread_member_banks[0]), kThreadMemberMaximumIds},
@@ -456,7 +443,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
             Slice<ChannelSortKey>{runtime->navigation_sort_keys, kNavigationChannelRows}) ||
         !message_event_pump_initialize(
             &application.message_pump, &application.message_view.timeline,
-            Slice<u8>{runtime->event_payload_scratch, kGatewayClientDispatchPayloadCapacity},
+            Slice<u8>{runtime->event_payload, kGatewayClientDispatchPayloadCapacity},
             Slice<u64>{runtime->message_bulk_ids, kGatewayBulkDeleteMaximumIds},
             MessageContentAvailability::unknown) ||
         !message_event_pump_set_state_store(
@@ -465,12 +452,8 @@ bool application_initialize_account_ui(Application& application) noexcept {
         !guild_detail_store_bind(&runtime->guild_details,
                                  Slice<GuildDetailRecord>{runtime->guild_detail_records, kChatStateGuildCapacity},
                                  Slice<char>{runtime->guild_detail_text, kGuildDetailTextBytes}) ||
-        !message_event_pump_set_user_store(&application.message_pump, &runtime->user_store) ||
-        !message_event_pump_set_member_store(&application.message_pump, &runtime->guild_member_store) ||
         !message_event_pump_set_thread_member_store(&application.message_pump,
                                                     &runtime->thread_member_store) ||
-        !message_event_pump_set_typing_store(&application.message_pump, &runtime->typing_store) ||
-        !message_event_pump_set_voice_state_store(&application.message_pump, &runtime->voice_states) ||
         // Fresh committed (zero) pages: the text banks commit on first use.
         !message_draft_store_initialize_sparse(
             &runtime->message_drafts,
@@ -484,9 +467,6 @@ bool application_initialize_account_ui(Application& application) noexcept {
         !message_edit_runtime_initialize(&application.message_edit) ||
         !message_media_controller_initialize_owned(&application.message_media, kMessageSceneRowCapacity,
                                                    kMessageMediaAssetMarkCapacity)) {
-        message_event_pump_set_outbox(&application.message_pump, nullptr);
-        message_event_pump_set_typing_store(&application.message_pump, nullptr);
-        message_event_pump_set_voice_state_store(&application.message_pump, nullptr);
         message_view_runtime_unbind_rich_store(&application.message_view);
         message_event_pump_reset(&application.message_pump);
         message_edit_runtime_release(&application.message_edit);
@@ -506,9 +486,14 @@ bool application_initialize_account_ui(Application& application) noexcept {
         pages_release(runtime);
         return false;
     }
-    message_event_pump_set_outbox(&application.message_pump, &runtime->message_composer_controller);
+    auto& pump = application.message_pump;
+    pump.users = &runtime->user_store;
+    pump.members = &runtime->guild_member_store;
+    pump.typing = &runtime->typing_store;
+    pump.voice_states = &runtime->voice_states;
+    pump.outbox = &runtime->message_composer_controller;
+    pump.guild_details = &runtime->guild_details;
     application.account_ui = runtime;
-    message_event_pump_set_guild_detail_store(&application.message_pump, &runtime->guild_details);
     runtime->message_poll_binding = {
         &runtime->message_poll_store,
         &runtime->text_measure_cache,
@@ -535,11 +520,11 @@ bool application_initialize_account_ui(Application& application) noexcept {
     runtime->renderer_text.runs = runtime->response_shape_scratch.shape.runs;
     runtime->renderer_text.clusters = runtime->response_shape_scratch.shape.clusters;
     runtime->renderer_text.decorations =
-        reinterpret_cast<TextDecoration*>(runtime->event_payload_scratch + kRendererDecorationOffset);
+        reinterpret_cast<TextDecoration*>(runtime->transient_scratch + kRendererDecorationOffset);
     runtime->renderer_text.hit_spans =
-        reinterpret_cast<TextHitSpan*>(runtime->event_payload_scratch + kRendererHitSpanOffset);
+        reinterpret_cast<TextHitSpan*>(runtime->transient_scratch + kRendererHitSpanOffset);
     runtime->renderer_text.hit_region_scratch =
-        reinterpret_cast<TextHitRegion*>(runtime->event_payload_scratch + kRendererHitRegionOffset);
+        reinterpret_cast<TextHitRegion*>(runtime->transient_scratch + kRendererHitRegionOffset);
     runtime->renderer_text.content_semantics = runtime->renderer_content_semantics;
     runtime->renderer_text.content_hit_regions = runtime->renderer_content_hit_regions;
     runtime->renderer_text.quad_capacity = kRendererContentGlyphCapacity;
@@ -559,7 +544,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
         Slice<MessageMarkdownSemantic>{runtime->message_text_semantics, kMaximumMessageTextSemantics},
         Slice<MessageTextMeasurement>{runtime->message_text_measurements, kMaximumMessageTextMeasurements},
         Slice<MessageTextSpoilerReveal>{runtime->message_text_spoiler_reveals, kMaximumMessageTextSpoilerReveals},
-        Slice<u32>{reinterpret_cast<u32*>(runtime->event_payload_scratch + kMessageTextByteStyleOffset),
+        Slice<u32>{reinterpret_cast<u32*>(runtime->transient_scratch + kMessageTextByteStyleOffset),
                    kMessageTextByteStyleScratchCapacity});
     message_markdown_cache_initialize(
         &runtime->message_markdown_cache,
@@ -583,4 +568,4 @@ bool application_initialize_account_ui(Application& application) noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}

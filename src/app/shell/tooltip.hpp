@@ -17,4 +17,4 @@ void application_tooltip_release() noexcept;
 // A click at (x, y) DIPs on an attachment's "ALT" badge: opens its description's popout (a click on the badge whose
 // popout that press closed leaves it closed). False when no badge is there.
 bool application_alt_text_toggle(float x, float y) noexcept;
-} // namespace maicord::app_detail
+}

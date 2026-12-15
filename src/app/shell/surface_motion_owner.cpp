@@ -1,5 +1,3 @@
-// The pure surface motion controller: each surface's key, transition and wake, without the application host
-// (surface_motion.cpp), so tests run it on its own.
 #include "maicord/core/memory.hpp"
 #include "surface_motion.hpp"
 
@@ -10,19 +8,15 @@ bool valid_key(RendererLayerSurface surface, const ApplicationSurfaceMotionKey& 
 }
 bool stale_key(RendererLayerSurface surface, const ApplicationSurfaceMotionKey& previous,
                const ApplicationSurfaceMotionKey& key) noexcept {
-    if (!previous.scene)
-        return false;
-    if (surface == RendererLayerSurface::gallery)
-        return key.owner < previous.owner;
+    if (!previous.scene) return false;
+    if (surface == RendererLayerSurface::gallery) return key.owner < previous.owner;
     return key.scene == previous.scene && key.lifetime < previous.lifetime;
 }
-} // namespace
+}
 
 void application_surface_motion_owner_initialize(ApplicationSurfaceMotionOwner* owner) noexcept {
-    if (owner->styles_initialized)
-        return;
-    for (auto& slot : owner->slots)
-        slot.style = kUiDefaultMotionStyle;
+    if (owner->styles_initialized) return;
+    for (auto& slot : owner->slots) slot.style = kUiDefaultMotionStyle;
     owner->styles_initialized = true;
 }
 
@@ -43,10 +37,8 @@ float application_surface_motion_update(ApplicationSurfaceMotionOwner* owner, Re
         application_surface_motion_owner_retire(owner, surface);
         return 1;
     }
-    if (stale_key(surface, slot.key, key))
-        return slot.motion.value;
-    if (!ui_motion_style_valid(slot.style))
-        slot.style = kUiDefaultMotionStyle;
+    if (stale_key(surface, slot.key, key)) return slot.motion.value;
+    if (!ui_motion_style_valid(slot.style)) slot.style = kUiDefaultMotionStyle;
     if (!application_surface_motion_same_key(slot.key, key)) {
         const bool successor = slot.key.scene != 0;
         slot.key = key;
@@ -64,12 +56,11 @@ float application_surface_motion_update(ApplicationSurfaceMotionOwner* owner, Re
 u64 application_surface_motion_owner_next_wake(const ApplicationSurfaceMotionOwner& owner,
                                                RendererLayerSurface surface,
                                                ApplicationSurfaceMotionKey key) noexcept {
-    if (!valid_key(surface, key))
-        return 0;
+    if (!valid_key(surface, key)) return 0;
     const auto& slot = owner.slots[static_cast<u32>(surface)];
     return application_surface_motion_same_key(slot.key, key)
                ? ui_motion_transition_next_wake(slot.motion, slot.motion.scope, false)
                : 0;
 }
 
-} // namespace maicord::app_detail
+}

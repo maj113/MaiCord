@@ -7,7 +7,6 @@
 #include "maicord/ui/layout/splitter.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 float* pane_width(PaneResizeKind kind) noexcept {
@@ -17,16 +16,12 @@ float* pane_width(PaneResizeKind kind) noexcept {
 // requested width; the presentation path performs one reflow.
 void set_pane_width(PaneResizeKind kind, float width) noexcept {
     float* target = pane_width(kind);
-    if (width == *target)
-        return;
+    if (width == *target) return;
     *target = width;
     g_app.pane_layout_pending = true;
     application_request_frame();
 }
-// The server rail's width in the active theme: the channel pane starts at its right edge.
-float rail_width() noexcept {
-    return ui_theme_metrics(application_theme().styles).shell_rail_width;
-}
+float rail_width() noexcept { return ui_theme_metrics(application_theme().styles).shell_rail_width; }
 inline UiSplitterLimits pane_resize_limits(PaneResizeKind kind) noexcept {
     const float other = kind == PaneResizeKind::channels
                             ? (g_app.member_pane_visible ? g_app.member_pane_width : 0.0f)
@@ -35,7 +30,7 @@ inline UiSplitterLimits pane_resize_limits(PaneResizeKind kind) noexcept {
     return ui_splitter_limits(ui_rect_width(application_viewport_dips()) - rail_width() - other -
                               kMinimumAccountMessageWidthDips);
 }
-} // namespace
+}
 
 void handle_pane_resize_drag(const WindowEvent& event) noexcept {
     if (!input_held(event)) {
@@ -54,18 +49,14 @@ void handle_pane_resize_drag(const WindowEvent& event) noexcept {
 void end_pane_resize() noexcept {
     const PaneResizeKind kind = g_app.pane_resize;
     g_app.pane_resize = PaneResizeKind::none;
-    if (kind == PaneResizeKind::none)
-        return;
-    // Persist once per completed drag, never per pointer sample.
-    if (*pane_width(kind) != g_app.pane_resize_origin_width)
-        g_app.pane_widths_persist_pending = true;
+    if (kind == PaneResizeKind::none) return;
+    if (*pane_width(kind) != g_app.pane_resize_origin_width) g_app.pane_widths_persist_pending = true;
     application_release_capture();
 }
 
 bool cancel_pane_resize() noexcept {
     const PaneResizeKind kind = g_app.pane_resize;
-    if (kind == PaneResizeKind::none)
-        return false;
+    if (kind == PaneResizeKind::none) return false;
     set_pane_width(kind, g_app.pane_resize_origin_width);
     g_app.pane_resize = PaneResizeKind::none;
     application_release_capture();
@@ -73,8 +64,7 @@ bool cancel_pane_resize() noexcept {
 }
 
 bool apply_pending_pane_layout() noexcept {
-    if (!g_app.pane_layout_pending)
-        return true;
+    if (!g_app.pane_layout_pending) return true;
     g_app.pane_layout_pending = false;
     // The shell layout measures the composer, which takes the edit geometry the sign-in field shares; while the
     // form shows, measure its field again so the caret and pointer hit tests keep a layout (as a resize does).
@@ -84,4 +74,4 @@ bool apply_pending_pane_layout() noexcept {
     g_app.pane_layout_pending = true;
     return false;
 }
-} // namespace maicord::app_detail
+}

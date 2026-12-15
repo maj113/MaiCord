@@ -12,4 +12,4 @@ inline constexpr u32 kAppIconLargestExtent = 64;
 // False for a missing or unsupported icon or an invalid extent.
 bool app_icon_decode(u32 extent, u32* pixels) noexcept;
 
-} // namespace maicord
+}

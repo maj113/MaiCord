@@ -33,26 +33,28 @@ ObservedSurface observe(RendererLayerSurface surface, bool allowed) noexcept {
     }
     if (surface == RendererLayerSurface::profile) {
         const auto* profile = renderer.profile_scene;
-        if (!profile || !profile->active || renderer.login_visible || settings)
-            return {};
+        if (!profile || !profile->active || renderer.login_visible || settings) return {};
         return {{reinterpret_cast<u64>(profile), profile->self_id, profile->opens, 0}, allowed && !form};
     }
     if (surface == RendererLayerSurface::theme_editor) {
-        if (!renderer_theme_editor_visible(renderer))
-            return {};
+        if (!renderer_theme_editor_visible(renderer)) return {};
         return {{reinterpret_cast<u64>(renderer.theme_editor_scene), g_app.settings_lifetime_serial,
                  g_app.theme_editor_lifetime_serial, 0},
                 allowed && !form};
     }
     if (surface == RendererLayerSurface::gallery) {
-        if (!d3d11_renderer_shows<d3d11_surface_media_picker>(renderer))
-            return {};
+        if (!d3d11_renderer_shows<d3d11_surface_media_picker>(renderer)) return {};
         const auto* gallery = renderer.media_picker_scene;
         const bool covered =
             (renderer.profile_scene && renderer.profile_scene->active) || (popup && popup->active) ||
             form ||
             (renderer.reaction_viewer && renderer.reaction_viewer->active);
-        return {{reinterpret_cast<u64>(gallery), gallery->account_scope, 0, 0}, allowed && !covered};
+        // A sheet slides in with the touch shell's spring instead of a fade (touch_messages.hpp).
+        return {{reinterpret_cast<u64>(gallery), gallery->account_scope, 0, 0}, allowed && !covered
+#if defined(MAICORD_TOUCH_SHELL)
+                                                                                 && !gallery->sheet
+#endif
+        };
     }
     if (surface == RendererLayerSurface::popup && application_downloads_active())
         return {{reinterpret_cast<u64>(renderer.download_scene), g_app.plugin_account_scope_serial,
@@ -69,20 +71,28 @@ ObservedSurface observe(RendererLayerSurface surface, bool allowed) noexcept {
         if (shown & d3d11_surface_quick_switcher)
             return {{reinterpret_cast<u64>(renderer.quick_switcher_scene), g_app.plugin_account_scope_serial,
                      g_app.quick_switcher_lifetime_serial, 0x51554943u}, allowed && !form};
+        // The touch shell's Notifications page slides in with the stack instead of a popout's entrance.
         if (shown & d3d11_surface_inbox)
             return {{reinterpret_cast<u64>(renderer.inbox_scene), g_app.plugin_account_scope_serial,
-                     application_inbox_opens(), 0x494e4258u}, allowed && !form};
+                     application_inbox_opens(), 0x494e4258u}, allowed && !form
+#if defined(MAICORD_TOUCH_SHELL)
+                                                                  && !renderer.inbox_scene->page
+#endif
+            };
     }
-    if (!popup || !popup->active || renderer.login_visible)
-        return {};
+    if (!popup || !popup->active || renderer.login_visible) return {};
     const bool choice = popup->kind == PopupKind::settings_choice;
     if ((surface == RendererLayerSurface::settings_choice && (!choice || !settings)) ||
         (surface == RendererLayerSurface::popup && (choice || settings)))
         return {};
     return {{reinterpret_cast<u64>(popup), popup->owner_id, popup->opens, static_cast<u32>(popup->kind)},
-            allowed && !form};
+            allowed && !form
+#if defined(MAICORD_TOUCH_SHELL)
+                && !popup_scene_sheet(*popup, popup->kind) && !popup_scene_card(*popup)
+#endif
+    };
 }
-} // namespace
+}
 
 void application_surface_motion_refresh_system_preference() noexcept {
     auto& owner = g_app.surface_motion;
@@ -99,18 +109,9 @@ void application_surface_motion_refresh_system_preference() noexcept {
     }
 }
 
-void application_surface_motion_begin_frame(u64 now_ms) noexcept {
-    // A due shared-scheduler frame is this one: the transitions still running tick during it and schedule their next
-    // frame again. Wakes armed after this point survive the whole frame, however long it takes.
-    auto& owner = g_app.surface_motion;
-    if (owner.scheduled_ms && now_ms >= owner.scheduled_ms)
-        owner.scheduled_ms = 0;
-}
-
 void application_surface_motion_synchronize(u64 now_ms) noexcept {
     auto& owner = g_app.surface_motion;
-    if (!owner.system_preference_cached)
-        application_surface_motion_refresh_system_preference();
+    if (!owner.system_preference_cached) application_surface_motion_refresh_system_preference();
     // The system's animation setting stops motion only while reduced motion follows it.
     g_app.renderer.system_animation_off = g_app.member_list_scene.system_animation_off =
         g_app.preferences.reduced_motion_sync && !owner.client_area_animation;
@@ -138,8 +139,8 @@ void application_surface_motion_synchronize(u64 now_ms) noexcept {
     }
     if (pill_changed) g_app.renderer.retained_presentation.valid = false;
     application_surface_motion_owner_initialize(&owner);
-    // A due shared-scheduler wake is consumed at the frame's start (application_surface_motion_begin_frame), never here:
-    // this runs again once the scenes published, and a wake a ticker armed during the frame is that ticker's next frame.
+    // The shared scheduler's wake is consumed when the loop asks for its frame, never here: this runs twice a frame,
+    // and a wake armed in that turn is the ticker's next frame (application_surface_motion_request_frame_if_due).
     for (u32 i = 0; i < kApplicationSurfaceMotionCount; ++i) {
         const auto surface = static_cast<RendererLayerSurface>(i);
         const auto current = observe(surface, allowed);
@@ -161,7 +162,6 @@ void application_surface_motion_synchronize(u64 now_ms) noexcept {
                      : tooltip      ? kUiMotionTooltip
                                     : application_theme().motion.fast;
         if (slot.close && !current.key.scene) {
-            // Covered or hidden while exiting (another surface took over): the owner closes now.
             auto* close = slot.close;
             application_surface_motion_retire(surface);
             close();
@@ -170,21 +170,22 @@ void application_surface_motion_synchronize(u64 now_ms) noexcept {
         const float value =
             application_surface_motion_update(&owner, surface, current.key, now_ms, current.animate);
         if (slot.close && value <= 0 && !slot.motion.active) {
-            // The exit finished: the owner closes for real.
             auto* close = slot.close;
             application_surface_motion_retire(surface);
             close();
             continue;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // The server rail's card moves on its own spring (touch_shell.cpp).
+        if (popup && popup_scene_card(g_app.popup_scene)) continue;
+#endif
         // A profile popout slides in without a fade (application_profile).
         const bool slide = surface == RendererLayerSurface::profile && profile &&
                            profile->presentation == ProfilePresentation::popout;
         UiMotionPose pose = ui_motion_fade(slide ? 1.f : value);
         UiRect rectangle{};
-        if (scale_popout || popover || tooltip)
-            rectangle = g_app.popup_scene.rectangle;
-        else if (modal)
-            rectangle = profile->rectangle;
+        if (scale_popout || popover || tooltip) rectangle = g_app.popup_scene.rectangle;
+        else if (modal) rectangle = profile->rectangle;
         float origin_y = (rectangle.top + rectangle.bottom) * .5f;
         if (scale_popout) {
             pose = ui_motion_scale(value, kUiMotionPopoutScaleFrom);
@@ -204,8 +205,7 @@ void application_surface_motion_synchronize(u64 now_ms) noexcept {
 
 u64 application_surface_motion_next_wake() noexcept {
     const bool allowed = host_motion_allowed();
-    if (!allowed)
-        return 0;
+    if (!allowed) return 0;
     u64 wake = earliest_deadline(application_unread_banner_next_wake(),
                                  application_guild_folders_next_wake());
     wake = earliest_deadline(wake, g_app.surface_motion.scheduled_ms);
@@ -214,20 +214,16 @@ u64 application_surface_motion_next_wake() noexcept {
         !(g_app.renderer.settings_scene && g_app.renderer.settings_scene->active)) {
         wake = earliest_deadline(wake, guild_rail_indicator_next_wake(rail.home_indicator));
         for (u32 i = 0; i < rail.count; ++i) {
-            // A pill at rest has no wake: only the moving ones are asked.
             const auto& pill = rail.rows[i].indicator;
             if (pill.height.active || pill.visibility.active)
                 wake = earliest_deadline(wake, guild_rail_indicator_next_wake(pill));
         }
     }
     for (u32 i = 0; i < kApplicationSurfaceMotionCount; ++i) {
-        // A slot at rest has no wake, so its surface is not observed.
-        if (!g_app.surface_motion.slots[i].motion.active)
-            continue;
+        if (!g_app.surface_motion.slots[i].motion.active) continue;
         const auto surface = static_cast<RendererLayerSurface>(i);
         const auto current = observe(surface, allowed);
-        if (!current.animate)
-            continue;
+        if (!current.animate) continue;
         wake = earliest_deadline(
             wake, application_surface_motion_owner_next_wake(g_app.surface_motion, surface, current.key));
     }
@@ -235,11 +231,10 @@ u64 application_surface_motion_next_wake() noexcept {
 }
 
 bool application_surface_motion_request_frame_if_due(u64 now_ms, bool frame_available) noexcept {
-    if (!frame_available)
-        return false;
+    if (!frame_available) return false;
     const u64 wake = application_surface_motion_next_wake();
-    if (!wake || now_ms < wake)
-        return false;
+    if (!wake || now_ms < wake) return false;
+    g_app.surface_motion.scheduled_ms = 0;
     application_request_frame();
     return true;
 }
@@ -252,8 +247,7 @@ void application_surface_motion_retire(RendererLayerSurface surface) noexcept {
 
 bool application_surface_motion_exit(RendererLayerSurface surface, void (*close)() noexcept) noexcept {
     auto& slot = g_app.surface_motion.slots[static_cast<u32>(surface)];
-    if (slot.close)
-        return true;
+    if (slot.close) return true;
     const auto current = observe(surface, host_motion_allowed());
     if (!current.animate || !current.key.scene || !application_surface_motion_same_key(slot.key, current.key) ||
         slot.motion.value <= 0)
@@ -266,8 +260,7 @@ bool application_surface_motion_exit(RendererLayerSurface surface, void (*close)
 void application_surface_motion_finish_exits() noexcept {
     for (u32 i = 0; i < kApplicationSurfaceMotionCount; ++i) {
         auto* close = g_app.surface_motion.slots[i].close;
-        if (!close)
-            continue;
+        if (!close) continue;
         application_surface_motion_retire(static_cast<RendererLayerSurface>(i));
         close();
     }
@@ -280,8 +273,7 @@ void application_motion_schedule(u64 deadline_ms) noexcept {
 
 float application_motion_tick(UiMotionTransition* transition, const UiMotionScope& scope, float target, u64 now_ms,
                               const UiMotionStyle& style) noexcept {
-    if (!transition->scope.owner)
-        ui_motion_transition_reset(transition, scope, target);
+    if (!transition->scope.owner) ui_motion_transition_reset(transition, scope, target);
     const bool animate = host_motion_allowed();
     ui_motion_transition_tick(transition, scope, target, now_ms, style, !animate);
     application_motion_schedule(ui_motion_transition_next_wake(*transition, scope, !animate));
@@ -295,4 +287,4 @@ bool application_motion_hover_tick(UiMotionHover* hover, u64 hovered_id, u64 now
     return changed;
 }
 
-} // namespace maicord::app_detail
+}

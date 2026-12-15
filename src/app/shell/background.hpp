@@ -50,17 +50,15 @@ inline bool application_background_synchronize(u64 now_ms) noexcept {
     const auto sample =
         background_animation_sample(r.background_next_frame_ms, r.background_phase_seconds,
                                     r.background_motion_running, now_ms, application_background_animate(), interval);
-    if (!renderer_set_background_phase(&r, sample.phase_seconds))
-        return false;
+    if (!renderer_set_background_phase(&r, sample.phase_seconds)) return false;
     r.background_next_frame_ms = sample.next_frame_ms;
     r.background_motion_running = sample.running;
     return true;
 }
 inline bool application_background_request_frame_if_due(u64 now_ms, bool frame_available) noexcept {
     const u64 wake = application_background_next_wake(now_ms);
-    if (!frame_available || !wake || now_ms < wake)
-        return false;
+    if (!frame_available || !wake || now_ms < wake) return false;
     application_request_frame();
     return true;
 }
-} // namespace maicord::app_detail
+}
