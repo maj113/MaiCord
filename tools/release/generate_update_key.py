@@ -44,7 +44,7 @@ def main() -> int:
     point = key.public_point
     print(f"Private JWK written to {output}")
     print("Store its contents as the MAICORD_UPDATE_SIGNING_KEY secret, keep an offline backup, then delete it.\n")
-    print(f"MAICORD_UPDATE_PUBLIC_KEY (repository variable and CMake cache variable):\n{point.hex()}")
+    print(f"MAICORD_UPDATE_PUBLIC_KEY (repository variable and build environment variable):\n{point.hex()}")
     return 0
 
 

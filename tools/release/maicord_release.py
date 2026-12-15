@@ -12,15 +12,18 @@ The formats here mirror the client's verifiers exactly:
   * src/app/update/linux/package.cpp and fetch.cpp - the Linux package: the release tarball of
     packaging/build_tarball.py (one gzip member of a tar), named by manifests of their own (arch linux-x64) in the
     site's linux/ directory and signed with the same key.
+  * the Android package: the signed APK of tools/release/sign_android.ps1 as one zstd frame (the .apk.zst), named by
+    manifests of their own (arch android-arm64) in the site's android/ directory and signed with the same key.
 
 Run `python tools/release/maicord_release.py --help` for the subcommands.
-Only the Python standard library and Windows CNG are used.
+Only the Python standard library and Windows CNG are used, and for `android` the zstd program.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,9 +32,8 @@ import struct
 import subprocess
 import sys
 import time
-import zipfile
 import zlib
-from dataclasses import dataclass
+from collections import namedtuple
 from datetime import datetime
 from pathlib import Path
 
@@ -106,13 +108,8 @@ def artifact_name(number: int) -> str:
     return f"{ARTIFACT_PREFIX}{number}.zip"
 
 
-@dataclass(frozen=True)
-class ReleaseVersion:
-    tag: str
-    semver: str
-    major: int
-    minor: int
-    patch: int
+class ReleaseVersion(namedtuple("ReleaseVersion", "tag semver major minor patch")):
+    __slots__ = ()
 
     @property
     def number(self) -> int:
@@ -123,14 +120,9 @@ class ReleaseVersion:
         return artifact_name(self.number)
 
 
-@dataclass(frozen=True)
-class BuildIdentity:
+class BuildIdentity(namedtuple("BuildIdentity", "major minor patch sequence commit")):
     """What a commit's build calls itself: a stable release or a dev build."""
-    major: int
-    minor: int
-    patch: int
-    sequence: int
-    commit: str
+    __slots__ = ()
 
     @property
     def number(self) -> int:
@@ -159,15 +151,27 @@ def parse_tag(tag: str) -> ReleaseVersion:
 
 
 def parse_project_version(text: str) -> tuple[int, int, int]:
-    match = re.search(r"project\(\s*MaiCord\s+VERSION\s+(\d+)\.(\d+)\.(\d+)", text)
+    """rules/build.txt's `set project_version x.y.z`, or the project(MaiCord VERSION x.y.z) of the CMakeLists.txt that
+    commits from before the build tool carry."""
+    match = (re.search(r"^set project_version (\d+)\.(\d+)\.(\d+)$", text, re.M)
+             or re.search(r"project\(\s*MaiCord\s+VERSION\s+(\d+)\.(\d+)\.(\d+)", text))
     if not match:
-        raise ReleaseError("CMakeLists.txt has no project(MaiCord VERSION x.y.z).")
+        raise ReleaseError("rules/build.txt has no set project_version x.y.z.")
     return tuple(int(match.group(i)) for i in (1, 2, 3))
 
 
-def cmake_project_version(repository: Path) -> str:
-    parts = parse_project_version((repository / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace"))
+def checkout_project_version(repository: Path) -> str:
+    parts = parse_project_version((repository / "rules/build.txt").read_text(encoding="utf-8", errors="replace"))
     return ".".join(str(part) for part in parts)
+
+
+def commit_project_version(commit: str, repository: Path | str) -> tuple[int, int, int]:
+    for name in ("rules/build.txt", "CMakeLists.txt"):
+        try:
+            return parse_project_version(git("show", f"{commit}:{name}", repository=repository))
+        except (subprocess.CalledProcessError, ReleaseError):
+            continue
+    raise ReleaseError(f"{commit} has no project version in rules/build.txt or CMakeLists.txt.")
 
 
 def git(*command: str, repository: Path | str = ".") -> str:
@@ -184,7 +188,7 @@ def stable_tags(repository: Path | str, ref: str) -> list[ReleaseVersion]:
 
 def next_base(release: ReleaseVersion, project: tuple[int, int, int]) -> tuple[int, int, int]:
     """Version a dev build after `release` is numbered under: the next patch,
-    or the CMake project version when it was already bumped further."""
+    or the project version when it was already bumped further."""
     following = (release.major, release.minor, release.patch + 1)
     if following[2] > 999:
         following = (release.major, release.minor + 1, 0)
@@ -193,19 +197,22 @@ def next_base(release: ReleaseVersion, project: tuple[int, int, int]) -> tuple[i
     return max(following, project)
 
 
-def build_identity(repository: Path | str, ref: str = "HEAD") -> BuildIdentity:
-    commit = git("rev-parse", f"{ref}^{{commit}}", repository=repository)
-    tags = stable_tags(repository, commit)
+def build_identity(repository: Path | str) -> BuildIdentity:
+    """The identity of the checkout's HEAD."""
+    tags = stable_tags(repository, "HEAD")
     if not tags:
         raise ReleaseError("No stable release tag is reachable; dev builds are numbered after one.")
     latest = tags[0]
-    if git("rev-parse", f"{latest.tag}^{{commit}}", repository=repository) == commit:
+    # The commits since the release, HEAD's own commit first (one tip: topological order lists it first).
+    since = git("rev-list", "--topo-order", "HEAD", f"^{latest.tag}", repository=repository).split()
+    if not since:
+        commit = git("rev-parse", "HEAD^{commit}", repository=repository)
         return BuildIdentity(latest.major, latest.minor, latest.patch, STABLE_SEQUENCE, commit)
-    sequence = int(git("rev-list", "--count", f"{latest.tag}..{commit}", repository=repository))
-    if not 1 <= sequence <= DEV_SEQUENCE_MAXIMUM:
+    commit, sequence = since[0], len(since)
+    if sequence > DEV_SEQUENCE_MAXIMUM:
         raise ReleaseError(f"{sequence} commits since {latest.tag}: dev builds stop at {DEV_SEQUENCE_MAXIMUM}. "
                            "Publish a stable release.")
-    project = parse_project_version(git("show", f"{commit}:CMakeLists.txt", repository=repository))
+    project = commit_project_version(commit, repository)
     major, minor, patch = next_base(latest, project)
     return BuildIdentity(major, minor, patch, sequence, commit)
 
@@ -241,30 +248,17 @@ VERSION_MADE_BY = 20  # host 0 (MS-DOS/FAT), spec 2.0
 EXTERNAL_ATTRIBUTES = 0x20  # FILE_ATTRIBUTE_ARCHIVE
 
 
-def build_update_zip(binaries: Path, output: Path) -> None:
-    path = binaries / PACKAGE_EXECUTABLE
-    data = path.read_bytes()
-    if not data:
-        raise ReleaseError(f"{path} is empty.")
+def build_update_zip(binaries: Path) -> bytes:
+    name, data = PACKAGE_EXECUTABLE.encode("ascii"), (binaries / PACKAGE_EXECUTABLE).read_bytes()
     check_pe(data, PACKAGE_EXECUTABLE)
-    members = [(PACKAGE_EXECUTABLE.encode("ascii"), data)]
-    body = bytearray()
-    central = bytearray()
-    for name, data in members:
-        offset = len(body)
-        crc = zlib.crc32(data) & 0xFFFFFFFF
-        body += struct.pack("<IHHHHHIIIHH", 0x04034B50, VERSION_NEEDED, 0, 0, DOS_TIME, DOS_DATE, crc,
-                            len(data), len(data), len(name), 0) + name + data
-        central += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, VERSION_MADE_BY, VERSION_NEEDED, 0, 0,
-                               DOS_TIME, DOS_DATE, crc, len(data), len(data), len(name), 0, 0, 0, 0,
-                               EXTERNAL_ATTRIBUTES, offset) + name
-    end = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(members), len(members), len(central), len(body), 0)
-    package = bytes(body + central + end)
-    if len(package) > PACKAGE_MAXIMUM_BYTES:
-        raise ReleaseError("The update package exceeds the 4 GiB ZIP limit accepted by the client.")
-    validate_update_zip(package)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(package)
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    body = struct.pack("<IHHHHHIIIHH", 0x04034B50, VERSION_NEEDED, 0, 0, DOS_TIME, DOS_DATE, crc,
+                       len(data), len(data), len(name), 0) + name + data
+    central = struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, VERSION_MADE_BY, VERSION_NEEDED, 0, 0,
+                          DOS_TIME, DOS_DATE, crc, len(data), len(data), len(name), 0, 0, 0, 0,
+                          EXTERNAL_ATTRIBUTES, 0) + name
+    end = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, 1, 1, len(central), len(body), 0)
+    return body + central + end
 
 
 def validate_update_zip(package: bytes) -> list[str]:
@@ -360,7 +354,6 @@ def validate_appimage(package: bytes, name: str) -> None:
     end = section_table + entry_size * count
     if end + 4 > len(package) or package[end:end + 4] != b"hsqs":
         fail("no SquashFS image behind the runtime")
-    return None
 
 
 def linux_artifact_name(number: int) -> str:
@@ -505,16 +498,100 @@ def validate_linux_tarball(package: bytes, name: str) -> list[str]:
     return unpacked
 
 
-@dataclass(frozen=True)
-class Flavor:
-    """What differs between the system's update packages: the manifests' architecture and artifact, their file names
-    in a publish directory, and how a package is checked."""
-    arch: str
-    publish_stem: str
-    artifact_name: object
-    validate_package: object
-    # The version number a package file name carries, or None for a file that is not one of this system's packages.
-    package_number: object
+# --------------------------------------------------------------------------- Android APK
+
+# The Android client installs the release's signed APK, MaiCord-<v>-android-arm64.apk, through the package installer. It
+# downloads the APK as one zstd frame (the .apk.zst its manifests name), which its decoder
+# (include/maicord/media/compression/zstd.hpp) reads only with the content size in the header, the content checksum, no
+# dictionary and a window of at most 8 MiB. The manifests sit in their own directory of the Pages site and say
+# android-arm64.
+ANDROID_ARCH = "android-arm64"
+ANDROID_SITE_DIRECTORY = f"{SITE_DIRECTORY}/android"
+ANDROID_WINDOW_LOG = 23
+ANDROID_LIBRARY = "lib/arm64-v8a/libmaicord.so"
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+APK_SIGNING_BLOCK_MAGIC = b"APK Sig Block 42"
+
+
+def android_apk_name(number: int) -> str:
+    """MaiCord-<X.Y.Z>-android-arm64.apk (X.Y.Z-dev.N for a dev build): the APK of the release and of the site."""
+    if number % 1000 == 0 or number // 1000000000 >= 1000:
+        raise ReleaseError(f"Version {number} has no Android package name.")
+    return f"MaiCord-{version_text(number)}-android-arm64.apk"
+
+
+def android_artifact_name(number: int) -> str:
+    """The update's artifact: the APK as one zstd frame."""
+    return f"{android_apk_name(number)}.zst"
+
+
+def validate_apk(package: bytes, name: str) -> None:
+    """A signed MaiCord APK: a ZIP with the manifest, the dex and the stored library, and an APK Signing Block before its
+    central directory. The package installer checks the signature; sign_android.ps1 checked the certificate."""
+    import zipfile
+
+    def fail(reason: str):
+        raise ReleaseError(f"APK rejected: {reason}.")
+    if not name.endswith(".apk"):
+        fail(f"{name} is not an .apk")
+    end = package.rfind(b"PK\x05\x06", max(0, len(package) - 65557))
+    if end < 0 or end + 22 > len(package):
+        fail("no ZIP end record")
+    directory, = struct.unpack_from("<I", package, end + 16)
+    if directory < 16 or package[directory - 16:directory] != APK_SIGNING_BLOCK_MAGIC:
+        fail("no APK Signing Block before the central directory: the APK is not signed")
+    try:
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+            entries = {entry.filename: entry for entry in archive.infolist()}
+    except zipfile.BadZipFile as error:
+        fail(f"not a ZIP: {error}")
+    for required in ("AndroidManifest.xml", "classes.dex", ANDROID_LIBRARY):
+        if required not in entries:
+            fail(f"no {required}")
+    if entries[ANDROID_LIBRARY].compress_type != zipfile.ZIP_STORED:
+        fail(f"{ANDROID_LIBRARY} is compressed: the system maps it only when it is stored")
+
+
+def zstd_frame_header(package: bytes) -> int:
+    """The content size of the zstd frame that starts package, under the rules of the client's decoder. Only the header
+    is read here: command_android decompresses the whole frame when it makes the package."""
+    def fail(reason: str):
+        raise ReleaseError(f"Android package rejected: {reason}.")
+    if len(package) < 6 or package[:4] != ZSTD_MAGIC:
+        fail("not a zstd frame")
+    descriptor = package[4]
+    size_flag, single_segment = descriptor >> 6, descriptor >> 5 & 1
+    if descriptor & 0x08 or descriptor & 0x03:
+        fail("a reserved bit or a dictionary in the frame header")
+    if not descriptor & 0x04:
+        fail("no content checksum")
+    at, window = 5, 0
+    if not single_segment:
+        base = 1 << 10 + (package[at] >> 3)
+        window = base + (base >> 3) * (package[at] & 7)
+        at += 1
+    size_bytes = (single_segment, 2, 4, 8)[size_flag]
+    if not size_bytes:
+        fail("no content size in the frame header")
+    if at + size_bytes > len(package):
+        fail("a short frame header")
+    content = int.from_bytes(package[at:at + size_bytes], "little") + (256 if size_bytes == 2 else 0)
+    if (content if single_segment else window) > 1 << ANDROID_WINDOW_LOG:
+        fail(f"a window above {1 << ANDROID_WINDOW_LOG} bytes")
+    return content
+
+
+def validate_android_package(package: bytes, name: str) -> None:
+    if not name.endswith(".apk.zst"):
+        raise ReleaseError(f"Android package rejected: {name} is not an .apk.zst.")
+    if not 0 < zstd_frame_header(package) <= PACKAGE_CLIENT_MAXIMUM_BYTES:
+        raise ReleaseError("Android package rejected: the APK's size.")
+
+
+# What differs between the system's update packages: the manifests' architecture and artifact, their file names in a
+# publish directory, how a package is checked, and the version number a package file name carries (None for a file
+# that is not one of this system's packages).
+Flavor = namedtuple("Flavor", "arch publish_stem artifact_name validate_package package_number")
 
 
 def windows_package_number(name: str) -> int | None:
@@ -539,13 +616,14 @@ LINUX = Flavor(LINUX_ARCH, "maicord-linux", linux_artifact_name, validate_linux_
                release_package_number("maicord-", "-linux-x86_64.tar.gz"))
 APPIMAGE = Flavor(APPIMAGE_ARCH, "maicord-appimage", appimage_artifact_name, validate_appimage,
                   release_package_number("MaiCord-", "-x86_64.AppImage"))
+ANDROID = Flavor(ANDROID_ARCH, "maicord-android", android_artifact_name, validate_android_package,
+                 release_package_number("MaiCord-", "-android-arm64.apk.zst"))
 
 
 # --------------------------------------------------------------------------- manifest
 
 def render_manifest(version: int, channel: str, issued: int, expires: int, artifact_bytes: int,
-                    artifact_sha256: str, name: str, flavor: Flavor | None = None) -> bytes:
-    flavor = flavor or WINDOWS
+                    artifact_sha256: str, name: str, flavor: Flavor = WINDOWS) -> bytes:
     if channel not in CHANNELS:
         raise ReleaseError(f"Unknown channel {channel!r}.")
     if not re.fullmatch(r"[0-9a-f]{64}", artifact_sha256):
@@ -563,9 +641,8 @@ def render_manifest(version: int, channel: str, issued: int, expires: int, artif
     return document
 
 
-def parse_manifest(document: bytes, flavor: Flavor | None = None) -> dict:
+def parse_manifest(document: bytes, flavor: Flavor = WINDOWS) -> dict:
     """Strict reading equivalent to app/update/manifest.cpp's field rules."""
-    flavor = flavor or WINDOWS
     if not document or len(document) > MANIFEST_MAXIMUM_BYTES:
         raise ReleaseError("Manifest size is invalid.")
     if b"\\" in document:
@@ -598,43 +675,37 @@ def manifest_digest(document: bytes) -> bytes:
     return hashlib.sha256(SIGNATURE_DOMAIN + document).digest()
 
 
-def load_private_key(arguments) -> cng_p256.PrivateKey:
+def signing_key(arguments) -> cng_p256.PrivateKey:
+    """The private JWK of --key-file or MAICORD_UPDATE_SIGNING_KEY; with --public-key, only that point's key."""
     if arguments.key_file:
         text = Path(arguments.key_file).read_text(encoding="utf-8")
     else:
-        text = os.environ.get(arguments.key_env, "")
+        text = os.environ.get("MAICORD_UPDATE_SIGNING_KEY", "")
         if not text.strip():
-            raise ReleaseError(f"Set the {arguments.key_env} environment variable or pass --key-file.")
-    return cng_p256.PrivateKey.from_jwk(text)
-
-
-def sign_document(key: cng_p256.PrivateKey, document: bytes, expected_public: bytes | None) -> bytes:
-    if expected_public is not None and key.public_point != expected_public:
+            raise ReleaseError("Set the MAICORD_UPDATE_SIGNING_KEY environment variable or pass --key-file.")
+    key = cng_p256.PrivateKey.from_jwk(text)
+    if arguments.public_key and key.public_point != cng_p256.parse_public_point(arguments.public_key):
         raise ReleaseError("The signing key does not match the expected public key "
                            "(MAICORD_UPDATE_PUBLIC_KEY). Refusing to sign.")
-    signature = key.sign_digest(manifest_digest(document))
-    if not cng_p256.verify_digest(key.public_point, manifest_digest(document), signature):
-        raise ReleaseError("CNG produced a signature that does not verify.")
-    return signature
+    return key
+
+
+def check_artifact(fields: dict, artifact: bytes, flavor: Flavor) -> None:
+    if len(artifact) != fields["bytes"] or hashlib.sha256(artifact).hexdigest() != fields["sha256"]:
+        raise ReleaseError("Artifact size or SHA-256 does not match the manifest.")
+    flavor.validate_package(artifact, fields["artifact"])
 
 
 def verify_offer(document: bytes, signature: bytes, public_point: bytes, artifact: bytes | None = None,
-                 now: int | None = None, flavor: Flavor | None = None) -> dict:
-    flavor = flavor or WINDOWS
-    if len(signature) != 64:
-        raise ReleaseError("Signatures must be exactly 64 bytes (P1363 r || s).")
+                 now: int | None = None, flavor: Flavor = WINDOWS) -> dict:
     if not cng_p256.verify_digest(public_point, manifest_digest(document), signature):
         raise ReleaseError("Manifest signature does not verify with the given public key.")
     fields = parse_manifest(document, flavor)
     if now is not None and not fields["issued"] <= now < fields["expires"]:
         raise ReleaseError("Manifest is not currently valid (issued/expires).")
     if artifact is not None:
-        if len(artifact) != fields["bytes"] or hashlib.sha256(artifact).hexdigest() != fields["sha256"]:
-            raise ReleaseError("Artifact size or SHA-256 does not match the manifest.")
-        flavor.validate_package(artifact, fields["artifact"])
+        check_artifact(fields, artifact, flavor)
     return fields
-
-
 
 
 # --------------------------------------------------------------------------- changelog
@@ -689,17 +760,8 @@ def parse_changelog(document: bytes) -> dict:
     return fields
 
 
-def sign_changelog(key: cng_p256.PrivateKey, document: bytes, expected_public: bytes | None) -> bytes:
-    if expected_public is not None and key.public_point != expected_public:
-        raise ReleaseError("The signing key does not match the expected public key. Refusing to sign.")
-    signature = key.sign_digest(changelog_digest(document))
-    if not cng_p256.verify_digest(key.public_point, changelog_digest(document), signature):
-        raise ReleaseError("CNG produced a signature that does not verify.")
-    return signature
-
-
 def verify_changelog(document: bytes, signature: bytes, public_point: bytes) -> dict:
-    if len(signature) != 64 or not cng_p256.verify_digest(public_point, changelog_digest(document), signature):
+    if not cng_p256.verify_digest(public_point, changelog_digest(document), signature):
         raise ReleaseError("Changelog signature does not verify with the given public key.")
     return parse_changelog(document)
 
@@ -812,7 +874,7 @@ def preview_changelog(repository: Path | str, target: str, version: int) -> byte
             side = merged = [commit]
         number = version
         if previous:
-            project = parse_project_version(git("show", f"{commit}:CMakeLists.txt", repository=repository))
+            project = commit_project_version(commit, repository)
             major, minor, patch = next_base(previous, project)
             number = min(version, version_number(major, minor, patch, min(count, DEV_SEQUENCE_MAXIMUM)))
         group = [{"version": number, "date": log[sha][0], "commit": sha, "text": clean_subject(log[sha][1])}
@@ -838,70 +900,59 @@ def write_outputs(values: dict) -> None:
 
 def command_version(arguments) -> None:
     version = parse_tag(arguments.tag)
-    if arguments.check_cmake:
-        project = cmake_project_version(Path(arguments.check_cmake))
+    if arguments.check_project:
+        project = checkout_project_version(Path(arguments.check_project))
         if project != version.semver:
-            raise ReleaseError(f"Tag {version.tag} does not match project(MaiCord VERSION {project}) in "
-                               "CMakeLists.txt. Bump the project version before tagging.")
+            raise ReleaseError(f"Tag {version.tag} does not match set project_version {project} in "
+                               "rules/build.txt. Bump the project version before tagging.")
     write_outputs({"tag": version.tag, "semver": version.semver, "number": version.number,
                    "artifact": version.artifact_name})
 
 
 def command_build_identity(arguments) -> None:
-    identity = build_identity(arguments.repository, arguments.ref)
+    identity = build_identity(arguments.repository)
     write_outputs({"version": identity.semver, "label": identity.label, "number": identity.number,
                    "commit": identity.commit, "artifact": identity.artifact_name,
                    "dev": str(not is_stable(identity.number)).lower()})
 
 
-def signed_manifest(arguments, key, expected, version: int, channel: str, artifact_bytes: int, digest: str,
-                    output_dir: Path, issued: int, flavor: Flavor | None = None, name: str | None = None) -> None:
+def signed_manifest(arguments, key, version: int, channel: str, artifact_bytes: int, digest: str, output_dir: Path,
+                    issued: int, flavor: Flavor = WINDOWS, name: str | None = None) -> None:
     """Writes <name> (default <flavor stem>-<channel>.manifest.json) and its .sig into output_dir."""
-    flavor = flavor or WINDOWS
     expires = issued + arguments.validity_days * 86400
     document = render_manifest(version, channel, issued, expires, artifact_bytes, digest, flavor.artifact_name(version),
                                flavor)
-    signature = sign_document(key, document, expected)
     name = name or f"{flavor.publish_stem}-{channel}.manifest.json"
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / name).write_bytes(document)
-    (output_dir / f"{name}.sig").write_bytes(signature)
+    (output_dir / f"{name}.sig").write_bytes(key.sign_digest(manifest_digest(document)))
 
 
-def write_changelog(key, expected, document: bytes, output_dir: Path) -> None:
-    fields = parse_changelog(document)
-    signature = sign_changelog(key, document, expected)
-    verify_changelog(document, signature, expected or key.public_point)
-    name = f"maicord-{fields['channel']}.changelog.json"
+def write_changelog(key, channel: str, document: bytes, output_dir: Path) -> None:
+    name = f"maicord-{channel}.changelog.json"
     (output_dir / name).write_bytes(document)
-    (output_dir / f"{name}.sig").write_bytes(signature)
-    print(f"{name}: {len(fields['entries'])} entries, {len(document)} bytes")
+    (output_dir / f"{name}.sig").write_bytes(key.sign_digest(changelog_digest(document)))
+    print(f"{name}: {len(document)} bytes")
 
 
 def package_binaries(binaries: Path, output_dir: Path, name: str) -> tuple[bytes, str]:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    artifact_path = output_dir / name
-    build_update_zip(binaries, artifact_path)
-    artifact = artifact_path.read_bytes()
+    artifact = build_update_zip(binaries)
     if len(artifact) > PACKAGE_CLIENT_MAXIMUM_BYTES:
         raise ReleaseError(f"{name} exceeds the client's {PACKAGE_CLIENT_MAXIMUM_BYTES} byte limit.")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / name).write_bytes(artifact)
     return artifact, hashlib.sha256(artifact).hexdigest()
 
 
 def command_release(arguments) -> None:
-    """Build the update ZIP, sign the stable and preview manifests and self-verify."""
+    """Build the update ZIP and sign the stable and preview manifests (a stable release also advances preview)."""
     version = parse_tag(arguments.tag)
+    key = signing_key(arguments)
     output_dir = Path(arguments.output_dir)
     artifact, digest = package_binaries(Path(arguments.binaries), output_dir, version.artifact_name)
-    key = load_private_key(arguments)
-    expected = cng_p256.parse_public_point(arguments.public_key) if arguments.public_key else None
-    issued = (arguments.issued or int(time.time())) - CLOCK_SKEW_SECONDS
-    # A stable release also advances the preview channel.
+    issued = int(time.time()) - CLOCK_SKEW_SECONDS
     for channel in CHANNELS:
-        signed_manifest(arguments, key, expected, version.number, channel, len(artifact), digest, output_dir, issued)
-        document = (output_dir / f"maicord-{channel}.manifest.json").read_bytes()
-        signature = (output_dir / f"maicord-{channel}.manifest.json.sig").read_bytes()
-        verify_offer(document, signature, expected or key.public_point, artifact, now=issued + CLOCK_SKEW_SECONDS)
+        signed_manifest(arguments, key, version.number, channel, len(artifact), digest, output_dir, issued)
     print(f"{version.artifact_name}: {len(artifact)} bytes, sha256 {digest}")
 
 
@@ -911,62 +962,91 @@ def command_linux(arguments) -> None:
     For a tag (a stable release, whose package the release carries) both the stable and the preview manifest, as `release`
     advances the preview channel too. With --preview, HEAD's master build: the preview manifest only, and the package is
     copied beside it for the site's preview feed, as `preview` packages the Windows build."""
-    if arguments.preview:
-        repository = Path(arguments.repository)
-        identity = build_identity(repository, "HEAD")
-        if is_stable(identity.number):
-            raise ReleaseError(f"HEAD is the {identity.semver} release; release.yml publishes it.")
-        if arguments.expect_version and arguments.expect_version != identity.semver:
-            raise ReleaseError(f"The tarball was built as {arguments.expect_version}, HEAD is {identity.semver}.")
-        number, label, channels = identity.number, identity.label, ("preview",)
-    else:
-        version = parse_tag(arguments.tag)
-        number, label, channels = version.number, version.tag, CHANNELS
+    number, label, channels = signing_target(arguments, "tarball")
     flavor = APPIMAGE if arguments.appimage else LINUX
     tarball = Path(arguments.tarball)
     name = flavor.artifact_name(number)
     if tarball.name != name:
         raise ReleaseError(f"The {'AppImage' if arguments.appimage else 'tarball'} of {label} must be named {name}, not {tarball.name}.")
     artifact = tarball.read_bytes()
-    if len(artifact) > PACKAGE_CLIENT_MAXIMUM_BYTES:
-        raise ReleaseError(f"{name} exceeds the client's {PACKAGE_CLIENT_MAXIMUM_BYTES} byte limit.")
     flavor.validate_package(artifact, name)
     digest = hashlib.sha256(artifact).hexdigest()
     sidecar = tarball.with_name(f"{name}.sha256")
     if sidecar.exists() and sidecar.read_text(encoding="ascii").split()[:1] != [digest]:
         raise ReleaseError(f"{sidecar.name} does not hold the SHA-256 of {name}.")
-    key = load_private_key(arguments)
-    expected = cng_p256.parse_public_point(arguments.public_key) if arguments.public_key else None
-    issued = (arguments.issued or int(time.time())) - CLOCK_SKEW_SECONDS
+    key = signing_key(arguments)
+    issued = int(time.time()) - CLOCK_SKEW_SECONDS
     output_dir = Path(arguments.output_dir)
     for channel in channels:
-        signed_manifest(arguments, key, expected, number, channel, len(artifact), digest, output_dir, issued, flavor)
-        stem = f"{flavor.publish_stem}-{channel}.manifest.json"
-        verify_offer((output_dir / stem).read_bytes(), (output_dir / f"{stem}.sig").read_bytes(),
-                     expected or key.public_point, artifact, now=issued + CLOCK_SKEW_SECONDS, flavor=flavor)
+        signed_manifest(arguments, key, number, channel, len(artifact), digest, output_dir, issued, flavor)
     if arguments.preview and tarball.resolve() != (output_dir / name).resolve():
-        shutil.copyfile(tarball, output_dir / name)
+        (output_dir / name).write_bytes(artifact)
     print(f"{name}: {len(artifact)} bytes, sha256 {digest}")
+
+
+def preview_identity(arguments, package: str) -> BuildIdentity:
+    """HEAD's master build, which the package must have been built as (--expect-version)."""
+    identity = build_identity(Path(arguments.repository))
+    if is_stable(identity.number):
+        raise ReleaseError(f"HEAD is the {identity.semver} release; release.yml publishes it.")
+    if arguments.expect_version and arguments.expect_version != identity.semver:
+        raise ReleaseError(f"The {package} was built as {arguments.expect_version}, HEAD is {identity.semver}.")
+    return identity
+
+
+def signing_target(arguments, package: str) -> tuple[int, str, tuple[str, ...]]:
+    """(version number, label, channels) for `linux` and `android`: the release of --tag, or HEAD's master build."""
+    if arguments.preview:
+        identity = preview_identity(arguments, package)
+        return identity.number, identity.label, ("preview",)
+    version = parse_tag(arguments.tag)
+    return version.number, version.tag, CHANNELS
+
+
+def command_android(arguments) -> None:
+    """Compress the signed APK (tools/release/sign_android.ps1) into the update's artifact, MaiCord-<v>-android-arm64.apk.zst
+    in output_dir, and sign its manifests: for a tag the stable and the preview one, with --preview the preview one of
+    HEAD's master build, as `linux` does. The zstd program on PATH compresses (the runner images have it); the frame is
+    decompressed again and must give the APK."""
+    number, label, channels = signing_target(arguments, "APK")
+    path = Path(arguments.apk)
+    name = android_apk_name(number)
+    if path.name != name:
+        raise ReleaseError(f"The APK of {label} must be named {name}, not {path.name}.")
+    apk = path.read_bytes()
+    validate_apk(apk, name)
+    if not shutil.which("zstd"):
+        raise ReleaseError("The android command needs the zstd program on PATH.")
+    artifact = subprocess.run(["zstd", "-q", "-c", "-19", f"--zstd=wlog={ANDROID_WINDOW_LOG}", "--content-size", "--check",
+                               str(path)], check=True, capture_output=True).stdout
+    artifact_name = ANDROID.artifact_name(number)
+    ANDROID.validate_package(artifact, artifact_name)
+    unpacked = subprocess.run(["zstd", "-q", "-d", "-c"], input=artifact, check=True, capture_output=True).stdout
+    if zstd_frame_header(artifact) != len(apk) or unpacked != apk:
+        raise ReleaseError(f"{artifact_name} does not decompress to {name}.")
+    if len(artifact) > PACKAGE_CLIENT_MAXIMUM_BYTES:
+        raise ReleaseError(f"{artifact_name} exceeds the client's {PACKAGE_CLIENT_MAXIMUM_BYTES} byte limit.")
+    key = signing_key(arguments)
+    output_dir = Path(arguments.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / artifact_name).write_bytes(artifact)
+    digest = hashlib.sha256(artifact).hexdigest()
+    issued = int(time.time()) - CLOCK_SKEW_SECONDS
+    for channel in channels:
+        signed_manifest(arguments, key, number, channel, len(artifact), digest, output_dir, issued, ANDROID)
+    print(f"{artifact_name}: {len(artifact)} bytes ({name}: {len(apk)}), sha256 {digest}")
 
 
 def command_preview(arguments) -> None:
     """Package and sign a master build for the preview channel, with its changelog."""
-    repository = Path(arguments.repository)
-    identity = build_identity(repository, "HEAD")
-    if is_stable(identity.number):
-        raise ReleaseError(f"HEAD is the {identity.semver} release; release.yml publishes it.")
-    if arguments.expect_version and arguments.expect_version != identity.semver:
-        raise ReleaseError(f"The binaries were built as {arguments.expect_version}, HEAD is {identity.semver}.")
+    identity = preview_identity(arguments, "client")
+    key = signing_key(arguments)
     output_dir = Path(arguments.output_dir)
     artifact, digest = package_binaries(Path(arguments.binaries), output_dir, identity.artifact_name)
-    key = load_private_key(arguments)
-    expected = cng_p256.parse_public_point(arguments.public_key) if arguments.public_key else None
-    issued = (arguments.issued or int(time.time())) - CLOCK_SKEW_SECONDS
-    signed_manifest(arguments, key, expected, identity.number, "preview", len(artifact), digest, output_dir, issued)
-    verify_offer((output_dir / "maicord-preview.manifest.json").read_bytes(),
-                 (output_dir / "maicord-preview.manifest.json.sig").read_bytes(), expected or key.public_point,
-                 artifact, now=issued + CLOCK_SKEW_SECONDS)
-    write_changelog(key, expected, preview_changelog(repository, identity.commit, identity.number), output_dir)
+    issued = int(time.time()) - CLOCK_SKEW_SECONDS
+    signed_manifest(arguments, key, identity.number, "preview", len(artifact), digest, output_dir, issued)
+    write_changelog(key, "preview", preview_changelog(Path(arguments.repository), identity.commit, identity.number),
+                    output_dir)
     print(f"{identity.label}: {identity.artifact_name}, {len(artifact)} bytes, sha256 {digest}")
     write_outputs({"version": identity.semver, "label": identity.label, "artifact": identity.artifact_name})
 
@@ -982,24 +1062,16 @@ def command_changelogs(arguments) -> None:
         releases = json.loads(listing.decode("utf-8"))
     if not isinstance(releases, list):
         raise ReleaseError("The release list must be the JSON array GET /repos/{owner}/{repo}/releases returns.")
+    key = signing_key(arguments)
     output_dir = Path(arguments.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    key = load_private_key(arguments)
-    expected = cng_p256.parse_public_point(arguments.public_key) if arguments.public_key else None
     repository = Path(arguments.repository)
-    write_changelog(key, expected, stable_changelog(releases, version.number, repository), output_dir)
-    write_changelog(key, expected, preview_changelog(repository, version.tag, version.number), output_dir)
+    write_changelog(key, "stable", stable_changelog(releases, version.number, repository), output_dir)
+    write_changelog(key, "preview", preview_changelog(repository, version.tag, version.number), output_dir)
 
 
-@dataclass(frozen=True)
-class Slot:
-    name: str
-    channel: str
-    manifest: str
-    changelog: str | None
-    flavor: Flavor = WINDOWS
-    # Whether the feed carries master builds, whose packages sit on the site beside the manifest.
-    dev_builds: bool = False
+# A channel feed on the site; dev_builds: the feed carries master builds, whose packages sit beside the manifest.
+Slot = namedtuple("Slot", "name channel manifest changelog flavor dev_builds", defaults=(WINDOWS, False))
 
 
 # The Pages site: this protocol's files under updates/p<protocol>/, with the
@@ -1025,6 +1097,12 @@ APPIMAGE_SLOTS = (
     Slot("appimage-stable", "stable", f"{APPIMAGE_SITE_DIRECTORY}/maicord-stable.manifest.json", None, APPIMAGE),
     Slot("appimage-preview", "preview", f"{APPIMAGE_SITE_DIRECTORY}/{PREVIEW_DIRECTORY}/maicord-preview.manifest.json", None,
          APPIMAGE, dev_builds=True),
+)
+# The Android client's manifests: their own directory, the same layout, naming the .apk.zst.
+ANDROID_SLOTS = (
+    Slot("android-stable", "stable", f"{ANDROID_SITE_DIRECTORY}/maicord-stable.manifest.json", None, ANDROID),
+    Slot("android-preview", "preview", f"{ANDROID_SITE_DIRECTORY}/{PREVIEW_DIRECTORY}/maicord-preview.manifest.json", None,
+         ANDROID, dev_builds=True),
 )
 
 
@@ -1053,10 +1131,12 @@ def command_channels(arguments) -> None:
     manifest's version, and a preview dev build's package must be present.
     --linux adds the Linux manifests (LINUX_SLOTS) to all of that: those found
     in --publish are installed, and those on the site are verified and re-signed.
-    Without it the Linux files on the site are left as they are.
+    Without it the Linux files on the site are left as they are. --android does
+    the same for the Android manifests (ANDROID_SLOTS).
     """
     site = Path(arguments.site)
-    slots = SLOTS + LINUX_SLOTS + APPIMAGE_SLOTS if arguments.linux else SLOTS
+    flavors = (WINDOWS,) + ((LINUX, APPIMAGE) if arguments.linux else ()) + ((ANDROID,) if arguments.android else ())
+    slots = SLOTS + (LINUX_SLOTS + APPIMAGE_SLOTS if arguments.linux else ()) + (ANDROID_SLOTS if arguments.android else ())
     expected = cng_p256.parse_public_point(arguments.public_key)
     now = int(time.time())
     changed = []
@@ -1071,8 +1151,8 @@ def command_channels(arguments) -> None:
     if arguments.publish:
         source = Path(arguments.publish)
         offers = []
-        # The Windows files of the channels, and with --linux the Linux ones.
-        for flavor in (WINDOWS, LINUX, APPIMAGE) if arguments.linux else (WINDOWS,):
+        # The Windows files of the channels, and with --linux and --android the Linux and Android ones.
+        for flavor in flavors:
             for channel in CHANNELS:
                 document = source / f"{flavor.publish_stem}-{channel}.manifest.json"
                 if not document.exists():
@@ -1087,10 +1167,10 @@ def command_channels(arguments) -> None:
                 elif channel == "stable":
                     raise ReleaseError(f"{document.name} offers dev build {fields['version']} on the stable channel.")
                 else:
-                    package = source / fields["artifact"]
-                    verify_offer(payload, signature, expected, package.read_bytes(), flavor=flavor)
+                    package = (source / fields["artifact"]).read_bytes()
+                    check_artifact(fields, package, flavor)
                     if fields["bytes"] > PACKAGE_CLIENT_MAXIMUM_BYTES:
-                        raise ReleaseError(f"{package.name} exceeds the client's package limit.")
+                        raise ReleaseError(f"{fields['artifact']} exceeds the client's package limit.")
                     offers += [(slot, payload, signature, fields, package) for slot in targets if slot.dev_builds]
         for slot, payload, signature, fields, package in offers:
             previous = current.get(slot.name)
@@ -1101,8 +1181,8 @@ def command_channels(arguments) -> None:
                 continue
             target = site / slot.manifest
             target.parent.mkdir(parents=True, exist_ok=True)
-            if package:
-                shutil.copyfile(package, preview_package(site, slot, fields["version"]))
+            if package is not None:
+                preview_package(site, slot, fields["version"]).write_bytes(package)
             target.write_bytes(payload)
             Path(f"{target}.sig").write_bytes(signature)
             current[slot.name] = fields
@@ -1129,11 +1209,9 @@ def command_channels(arguments) -> None:
             fields = current.get(slot.name)
             if not fields or fields["expires"] - now > arguments.refresh_within_days * 86400:
                 continue
-            key = key or load_private_key(arguments)
-            signed_manifest(arguments, key, expected, fields["version"], slot.channel, fields["bytes"],
-                            fields["sha256"], (site / slot.manifest).parent, now - CLOCK_SKEW_SECONDS, slot.flavor,
-                            Path(slot.manifest).name)
-            current[slot.name] = read_offer(site, slot, expected, now)
+            key = key or signing_key(arguments)
+            signed_manifest(arguments, key, fields["version"], slot.channel, fields["bytes"], fields["sha256"],
+                            (site / slot.manifest).parent, now - CLOCK_SKEW_SECONDS, slot.flavor, Path(slot.manifest).name)
             changed.append(f"{slot.name} re-signed")
     for slot in slots:
         if not slot.changelog or not (site / slot.changelog).exists():
@@ -1173,8 +1251,7 @@ def command_channels(arguments) -> None:
             continue
         fields = read_offer(site, slot, expected, now)
         if slot.dev_builds and not is_stable(fields["version"]):
-            verify_offer((site / slot.manifest).read_bytes(), Path(f"{site / slot.manifest}.sig").read_bytes(),
-                         expected, preview_package(site, slot, fields["version"]).read_bytes(), now, flavor=slot.flavor)
+            check_artifact(fields, preview_package(site, slot, fields["version"]).read_bytes(), slot.flavor)
         print(f"{slot.name}: {version_text(fields['version'])}, expires in {(fields['expires'] - now) // 86400} days")
     print("changed: " + (", ".join(changed) if changed else "nothing"))
     write_outputs({"changed": str(bool(changed)).lower()})
@@ -1185,18 +1262,14 @@ def command_verify(arguments) -> None:
     fields = verify_offer(Path(arguments.manifest).read_bytes(), Path(arguments.signature).read_bytes(), public,
                           Path(arguments.artifact).read_bytes() if arguments.artifact else None,
                           now=int(time.time()) if arguments.check_time else None,
-                          flavor=APPIMAGE if arguments.appimage else LINUX if arguments.linux else WINDOWS)
+                          flavor=APPIMAGE if arguments.appimage else LINUX if arguments.linux else
+                          ANDROID if arguments.android else WINDOWS)
     print(json.dumps(fields, indent=2))
-    if arguments.changelog:
-        changelog = Path(arguments.changelog)
-        log = verify_changelog(changelog.read_bytes(), Path(f"{changelog}.sig").read_bytes(), public)
-        if (log["channel"], log["version"]) != (fields["channel"], fields["version"]):
-            raise ReleaseError(f"{changelog.name} does not describe this manifest's version.")
-        print(f"{changelog.name}: {len(log['entries'])} entries")
 
 
 def command_portable(arguments) -> None:
     """Full portable ZIP for first installs: the executable plus fonts/ and licenses/."""
+    import zipfile
     binaries = Path(arguments.binaries)
     output = Path(arguments.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1206,19 +1279,17 @@ def command_portable(arguments) -> None:
         if not directory.is_dir():
             raise ReleaseError(f"Missing runtime asset directory {directory}.")
         files += sorted(path for path in directory.rglob("*") if path.is_file())
-    repository = Path(arguments.repository) if arguments.repository else None
+    repository = Path(arguments.repository)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in files:
             info = zipfile.ZipInfo("MaiCord/" + path.relative_to(binaries).as_posix(), (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0x20
             archive.writestr(info, path.read_bytes())
-        if repository:
-            for extra in ("README.md", "LICENSE"):
-                if (repository / extra).is_file():
-                    info = zipfile.ZipInfo(f"MaiCord/{extra}", (1980, 1, 1, 0, 0, 0))
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    archive.writestr(info, (repository / extra).read_bytes())
+        for extra in ("README.md", "LICENSE"):
+            info = zipfile.ZipInfo(f"MaiCord/{extra}", (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, (repository / extra).read_bytes())
     print(f"{output.name}: {output.stat().st_size} bytes")
 
 
@@ -1326,25 +1397,22 @@ def command_checksums(arguments) -> None:
     (directory / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     def key_options(command):
-        command.add_argument("--key-env", default="MAICORD_UPDATE_SIGNING_KEY",
-                             help="environment variable holding the private JWK (default: %(default)s)")
-        command.add_argument("--key-file", help="read the private JWK from a file instead (local testing)")
+        command.add_argument("--key-file", help="read the private JWK from a file, not MAICORD_UPDATE_SIGNING_KEY (local testing)")
         command.add_argument("--validity-days", type=int, default=DEFAULT_VALIDITY_DAYS)
 
     command = sub.add_parser("version", help="map a release tag to the updater's version number")
     command.add_argument("tag")
-    command.add_argument("--check-cmake", metavar="REPOSITORY", help="require CMakeLists.txt project VERSION to match")
+    command.add_argument("--check-project", metavar="REPOSITORY",
+                         help="require rules/build.txt's project_version to match")
     command.set_defaults(run=command_version)
 
-    command = sub.add_parser("identity", help="the version a commit builds as (a release or a dev build)")
+    command = sub.add_parser("identity", help="the version HEAD builds as (a release or a dev build)")
     command.add_argument("--repository", default=".")
-    command.add_argument("--ref", default="HEAD")
     command.set_defaults(run=command_build_identity)
 
     command = sub.add_parser("release", help="build the update ZIP and signed channel manifests")
@@ -1352,7 +1420,6 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--binaries", required=True, help="directory containing MaiCord.exe")
     command.add_argument("--output-dir", required=True)
     command.add_argument("--public-key", help="expected public point (hex); signing fails on mismatch")
-    command.add_argument("--issued", type=int, help=argparse.SUPPRESS)
     key_options(command)
     command.set_defaults(run=command_release)
 
@@ -1368,9 +1435,21 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--appimage", action="store_true", help="the package is an AppImage: its own manifests")
     command.add_argument("--output-dir", required=True)
     command.add_argument("--public-key", help="expected public point (hex); signing fails on mismatch")
-    command.add_argument("--issued", type=int, help=argparse.SUPPRESS)
     key_options(command)
     command.set_defaults(run=command_linux)
+
+    command = sub.add_parser("android", help="compress the signed APK and sign its manifests: a release's, or HEAD's master "
+                                             "build (--preview)")
+    which = command.add_mutually_exclusive_group(required=True)
+    which.add_argument("--tag", help="a stable release: the stable and preview manifests")
+    which.add_argument("--preview", action="store_true", help="HEAD's master build: the preview manifest")
+    command.add_argument("--repository", default=".", help="with --preview: the checkout whose HEAD names the build")
+    command.add_argument("--expect-version", help="with --preview: the version the APK was built as")
+    command.add_argument("--apk", required=True, help="the signed APK: MaiCord-X.Y.Z-android-arm64.apk (sign_android.ps1)")
+    command.add_argument("--output-dir", required=True, help="where the .apk.zst and the manifests go")
+    command.add_argument("--public-key", help="expected public point (hex); signing fails on mismatch")
+    key_options(command)
+    command.set_defaults(run=command_android)
 
     command = sub.add_parser("preview", help="package and sign HEAD's master build for the preview channel")
     command.add_argument("--binaries", required=True)
@@ -1378,7 +1457,6 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--repository", default=".")
     command.add_argument("--expect-version", help="the version the binaries were built as")
     command.add_argument("--public-key")
-    command.add_argument("--issued", type=int, help=argparse.SUPPRESS)
     key_options(command)
     command.set_defaults(run=command_preview)
 
@@ -1400,24 +1478,26 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--refresh-within-days", type=int, help="re-sign manifests expiring within this many days")
     command.add_argument("--linux", action="store_true",
                          help="also publish, verify and re-sign the Linux manifests (MAICORD_LINUX_RELEASES)")
+    command.add_argument("--android", action="store_true",
+                         help="also publish, verify and re-sign the Android manifests (MAICORD_ANDROID_RELEASES)")
     key_options(command)
     command.set_defaults(run=command_channels)
 
-    command = sub.add_parser("verify", help="verify a manifest, signature, optional artifact and changelog")
+    command = sub.add_parser("verify", help="verify a manifest, its signature and optionally its artifact")
     command.add_argument("--manifest", required=True)
     command.add_argument("--signature", required=True)
     command.add_argument("--public-key", required=True)
     command.add_argument("--artifact")
-    command.add_argument("--changelog", help="a changelog (with .sig beside it) that must match the manifest")
     command.add_argument("--check-time", action="store_true")
     command.add_argument("--linux", action="store_true", help="a manifest of the Linux package (linux-x64, a tarball)")
     command.add_argument("--appimage", action="store_true", help="a manifest of the AppImage (linux-x64-appimage)")
+    command.add_argument("--android", action="store_true", help="a manifest of the Android package (android-arm64)")
     command.set_defaults(run=command_verify)
 
     command = sub.add_parser("portable", help="build the portable first-install ZIP")
     command.add_argument("--binaries", required=True)
     command.add_argument("--output", required=True)
-    command.add_argument("--repository", help="repository root, to include README.md/LICENSE")
+    command.add_argument("--repository", required=True, help="repository root, for README.md and LICENSE")
     command.set_defaults(run=command_portable)
 
     command = sub.add_parser("notes", help="write release notes: the tag's .github/release-notes/<tag>.md, "

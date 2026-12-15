@@ -106,12 +106,11 @@ overrides:
       - libfontconfig1
       - fonts-noto-color-emoji
       - xdg-desktop-portal
-      - libhunspell-1.7-0 | libenchant-2-2
+      - libenchant-2-2
       - gnome-keyring | kwalletmanager | keepassxc
     suggests:
       - fonts-noto-cjk
       - hunspell-en-us
-      - enchant-2
       - speech-dispatcher
       - libfido2-1
   rpm:
@@ -135,12 +134,11 @@ overrides:
       - fontconfig
       - google-noto-color-emoji-fonts
       - xdg-desktop-portal
-      - hunspell
+      - enchant2
       - gnome-keyring
     suggests:
       - google-noto-sans-cjk-fonts
       - hunspell-en-US
-      - enchant2
       - speech-dispatcher
       - libfido2
   archlinux:
@@ -164,9 +162,8 @@ overrides:
       - 'fontconfig: system fonts and the fallback for scripts the bundled fonts lack'
       - 'noto-fonts-emoji: colour emoji'
       - 'noto-fonts-cjk: Chinese, Japanese and Korean text'
-      - 'hunspell: spell checking'
+      - 'enchant: spell checking'
       - 'hunspell-en_us: English dictionary for spell checking (any Hunspell dictionary of your language)'
-      - 'enchant: spell checking through Enchant when Hunspell is not installed'
       - 'xdg-desktop-portal: file chooser, settings and global shortcut portals'
       - 'gnome-keyring: Secret Service to keep the sign-in key (KeePassXC and KWallet work too)'
 

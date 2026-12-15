@@ -22,7 +22,7 @@ KEYWORDS="-* ~amd64"
 RESTRICT="mirror strip"
 QA_PREBUILT="usr/lib/maicord/MaiCord"
 
-# What the program cannot start without: OpenSSL 3 or 4 (it opens libssl.so.4, else libssl.so.3; the subslot is the soname), the
+# What the program cannot start without: OpenSSL 3 or 4 (it opens libssl.so.3, else libssl.so.4; the subslot is the soname), the
 # Wayland client libraries, xkbcommon, EGL and GLESv2. Everything else it opens with dlopen when it is there (see the optional
 # dependencies).
 RDEPEND="
@@ -49,7 +49,7 @@ pkg_postinst() {
 	optfeature "colour emoji" media-fonts/noto-emoji
 	optfeature "security keys for two-factor sign-in" dev-libs/libfido2
 	optfeature "text-to-speech" app-accessibility/speech-dispatcher
-	optfeature "spell checking" app-text/hunspell
+	optfeature "spell checking" app-text/enchant
 }
 
 src_install() {

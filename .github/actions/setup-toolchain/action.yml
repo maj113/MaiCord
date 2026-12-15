@@ -1,17 +1,14 @@
 name: Set up MaiCord toolchain
 description: >
-  Ensures the pinned LLVM toolchain release (tools/llvm_toolchain.json), whose bin directory goes on PATH and into
-  MAICORD_LLVM_BIN for the build scripts. On Windows also checks for Visual Studio 2026 with the components of .vsconfig
-  (the MSVC x64 tools, whose ml64 builds the MASM source, and the Windows SDK;
-  tools/enter_build_environment.ps1 sets the build up from them, with no developer shell). CMake, Ninja and Python 3 come
-  from PATH: the hosted images carry them. On Linux also what tools/install_linux_toolchain.sh installs (cmake, ninja and
-  what hosted links need), with the test or integration packages when asked.
+  Ensures the pinned LLVM toolchain release (tools/llvm_toolchain.json). On Windows also checks for Visual Studio 2026
+  with the components of .vsconfig (the MSVC x64 tools, whose headers the SDK units compile against, and the Windows
+  SDK; the build tool finds them itself, with no developer shell); Python 3 comes from PATH. On Linux also what
+  `tools/build.sh --install` installs (what hosted links need), with the test or integration packages when asked.
 
 inputs:
   linux-packages:
     description: >
-      Linux. The package set of tools/install_linux_toolchain.sh beyond the build's own: empty, "tests" (--tests) or
-      "integration" (--integration).
+      Linux. The package set of `tools/build.sh --install` beyond the build's own: empty, "tests" or "integration".
     default: ""
 
 runs:
@@ -33,46 +30,37 @@ runs:
         # link and other Visual Studio tools start vctip.exe (telemetry) on every launch unless it is missing.
         Get-ChildItem -LiteralPath (Join-Path $msvc.FullName 'bin') -Recurse -Filter vctip.exe |
           Rename-Item -NewName 'vctip.exe.disabled'
-        # CMake and Ninja come from PATH (hosted images carry both), not from Visual Studio. Read all of the output:
-        # stopping the pipe early can leave a failing exit code.
-        (cmake --version)[0]
-        "ninja $(ninja --version)"
-        if ($LASTEXITCODE) { throw 'Ninja is not on PATH.' }
 
     # The one supported compiler: the release of the LLVM fork at github.com/maj113/llvm-pe pinned in
     # tools/llvm_toolchain.json (its Windows asset, or its "linux" one), fetched and SHA-256 checked by the same scripts
-    # local builds use (tools/resolve_llvm_toolchain.ps1 and .sh). The extracted toolchain is cached per system under
-    # the pin file's hash: a new pin misses and fetches its own; on a hit the scripts find the tools in place.
+    # local builds use (tools/build.cmd, tools/build.sh). The toolchain (on Windows with the compiled
+    # build tool) is cached per system under the pin file's hash: a new pin misses and fetches its own.
     - name: Restore the LLVM toolchain
       id: llvm-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.os == 'Windows' && format('{0}/llvm-pe', runner.temp) || '~/.cache/maicord-toolchain' }}
+        path: ${{ runner.os == 'Windows' && '~/AppData/Local/MaiCord-toolchain' || '~/.cache/maicord-toolchain' }}
         key: llvm-pe-${{ runner.os }}-${{ hashFiles('tools/llvm_toolchain.json') }}
 
+    # build.cmd fetches the toolchain when it is missing and compiles the build tool; --dump plans a build and runs
+    # nothing.
     - name: Fetch the pinned LLVM toolchain
       if: runner.os == 'Windows'
       shell: powershell
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $bin = & (Join-Path $env:GITHUB_WORKSPACE 'tools\resolve_llvm_toolchain.ps1') -Root (Join-Path $env:RUNNER_TEMP 'llvm-pe')
-        $version = (& (Join-Path $bin 'clang-cl.exe') --version 2>&1 | Out-String).Split("`n")[0].Trim()
-        Write-Host $version
-        [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n")
-        [IO.File]::AppendAllText($env:GITHUB_ENV, "MAICORD_LLVM_BIN=$bin`nMAICORD_LLVM_VERSION=$version`n")
+      run: '& "$env:GITHUB_WORKSPACE\tools\build.cmd" --dump "$env:RUNNER_TEMP\plan.txt"'
 
-    # The toolchain into ~/.cache/maicord-toolchain/<tag> (tools/resolve_llvm_toolchain.sh), cmake, ninja, what hosted
-    # links need and the asked-for packages; the script puts the toolchain's bin on PATH and into MAICORD_LLVM_BIN.
+    # The packages and the toolchain into ~/.cache/maicord-toolchain/<tag> (tools/build.sh --install); the script puts
+    # the toolchain's bin on PATH and into MAICORD_LLVM_BIN.
     - name: Install the toolchain and the packages
       if: runner.os == 'Linux'
       shell: bash
       env:
         PACKAGES: ${{ inputs.linux-packages }}
-      run: bash "$GITHUB_WORKSPACE/tools/install_linux_toolchain.sh" ${PACKAGES:+"--$PACKAGES"}
+      run: sh "$GITHUB_WORKSPACE/tools/build.sh" --install $PACKAGES
 
     - name: Cache the LLVM toolchain
       if: steps.llvm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.os == 'Windows' && format('{0}/llvm-pe', runner.temp) || '~/.cache/maicord-toolchain' }}
+        path: ${{ runner.os == 'Windows' && '~/AppData/Local/MaiCord-toolchain' || '~/.cache/maicord-toolchain' }}
         key: ${{ steps.llvm-cache.outputs.cache-primary-key }}

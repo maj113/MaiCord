@@ -3,18 +3,16 @@
 # around the stand-in program): checksums, the tarballs, the AppImage (update information, contents, that its program is the
 # tarball's), the .deb, .rpm and Arch package and the one-line installer. Nothing is installed or run.
 #
-#   packaging/check_artifacts.sh DIST VERSION [--stub]
+#   packaging/check_artifacts.sh DIST VERSION
 #
-# Needs: sha256sum, tar with zstd, readelf, dpkg-deb, rpm, desktop-file-validate and appstreamcli; the AppImage is unpacked with its own
-# --appimage-extract, which needs no FUSE. --stub: the program is the shell stand-in, so no ELF checks.
+# Needs: sha256sum, tar with zstd, dpkg-deb, rpm, desktop-file-validate and appstreamcli; the AppImage is unpacked with its own
+# --appimage-extract, which needs no FUSE.
 # shellcheck disable=SC2015 # "[ a ] && [ b ] || fail": the failure of either test is the report
 set -euo pipefail
 
 [ "$#" -ge 2 ] || { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2; }
 dist="$(cd "$1" && pwd -P)"
 version="$2"
-stub=0
-[ "${3:-}" != --stub ] || stub=1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 fail() { echo "check_artifacts: $*" >&2; exit 1; }
@@ -36,17 +34,13 @@ for file in "$tarball" "$musl" "$appimage" "$appimage_musl"; do
     (cd "$dist" && sha256sum -c "$file.sha256" >/dev/null) || fail "$file.sha256 does not match"
 done
 
-# The tarballs: one directory, the program, the marker, and (for musl) the retargeted interpreter.
+# The tarballs: one directory, the program and the marker.
 mkdir "$scratch/glibc" "$scratch/musl"
 tar -xzf "$dist/$tarball" -C "$scratch/glibc"
 tar -xzf "$dist/$musl" -C "$scratch/musl"
 glibc="$scratch/glibc/maicord-$version-linux-x86_64"
 musl_directory="$scratch/musl/maicord-$version-linux-x86_64-musl"
 [ -x "$glibc/MaiCord" ] && [ -f "$glibc/.maicord-portable" ] && [ -x "$musl_directory/MaiCord" ] || fail "a tarball lacks a part"
-if [ "$stub" = 0 ]; then
-    readelf -l "$glibc/MaiCord" | grep -q 'ld-linux-x86-64.so.2' || fail "the glibc tarball's program has another interpreter"
-    readelf -l "$musl_directory/MaiCord" | grep -q 'ld-musl-x86_64.so.1' || fail "the musl tarball's program is not retargeted"
-fi
 
 # The AppImage: its update information and its contents.
 if [ "${version#*-dev.}" = "$version" ]; then

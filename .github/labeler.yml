@@ -28,7 +28,7 @@
       - any-glob-to-any-file: ["src/text/**", "include/maicord/text/**", "src/ui/text/**", "src/render/text/**", "assets/fonts/**"]
 "area: build":
   - changed-files:
-      - any-glob-to-any-file: ["CMakeLists.txt", "cmake/**", "CMakePresets.json", "tools/*.ps1", "tools/*.py", ".github/**"]
+      - any-glob-to-any-file: ["rules/**", "tools/build.*", "tools/*.ps1", "tools/*.py", ".github/**"]
 documentation:
   - changed-files:
       - any-glob-to-any-file: ["**/*.md"]

@@ -3,7 +3,7 @@ name: Static analysis
 # CodeQL analysis of the shipping client. Findings go to code scanning; the
 # job fails only on gated findings that its baseline in tools/analysis does
 # not list, which holds back a release (release.yml). Record accepted findings
-# with: python tools/analysis/sarif_gate.py check ... --write-baseline (see the
+# with: python tools/analysis/sarif_gate.py ... --write-baseline (see the
 # gate step below for the arguments).
 on:
   workflow_call:
@@ -33,7 +33,7 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
       - name: Build
         shell: powershell
-        run: ./tools/build.ps1
+        run: tools\build.cmd
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: codeql
@@ -42,6 +42,6 @@ jobs:
       - name: Gate on new findings
         shell: powershell
         run: |
-          python -B tools/analysis/sarif_gate.py check --input "$env:RUNNER_TEMP\codeql" `
+          python -B tools/analysis/sarif_gate.py --input "$env:RUNNER_TEMP\codeql" `
             --min-severity 7.0 --baseline tools/analysis/codeql-baseline.json
           exit $LASTEXITCODE

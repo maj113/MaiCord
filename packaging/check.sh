@@ -9,7 +9,6 @@
 #   packaging/check.sh            needs python3, openssl, desktop-file-validate (desktop-file-utils), appstreamcli (appstream),
 #                                 mksquashfs (squashfs-tools) and zsyncmake (zsync); the AppImage runtime is downloaded once
 #                                 (SHA-256 pinned in packaging/appimage/runtime.json); nfpm: packaging/nfpm/install_nfpm.sh
-# shellcheck disable=SC2015 # "[ a ] && [ b ] || { report; exit 1; }": the report is the failure of either test
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -39,7 +38,6 @@ tar -xzf "$scratch/one/$tarball" -C "$scratch/unpacked"
 unpacked="$scratch/unpacked/maicord-$version-linux-x86_64"
 desktop-file-validate "$unpacked/share/applications/io.github.maj113.MaiCord.desktop"
 appstreamcli validate --no-net "$unpacked/share/metainfo/io.github.maj113.MaiCord.metainfo.xml"
-[ -f "$unpacked/.maicord-portable" ] && [ -x "$unpacked/MaiCord" ] && [ -x "$unpacked/install.sh" ] || { echo "the tarball lacks a part" >&2; exit 1; }
 
 home="$scratch/home"
 mkdir "$home"
@@ -82,7 +80,7 @@ if command -v nfpm >/dev/null 2>&1; then
         --public-key "04$(printf '%0128d' 1)" --output "$scratch/one/install.sh" >/dev/null
     (cd "$scratch/one" && find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'maicord-*-SHA256SUMS.txt' -printf '%P\n' | sort |
         xargs sha256sum >"maicord-$version-linux-SHA256SUMS.txt")
-    bash "$root/packaging/check_artifacts.sh" "$scratch/one" "$version" --stub
+    bash "$root/packaging/check_artifacts.sh" "$scratch/one" "$version"
 else
     echo "nfpm is not installed: the .deb and .rpm checks are skipped"
 fi

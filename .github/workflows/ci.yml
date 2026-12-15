@@ -31,18 +31,16 @@ concurrency:
   cancel-in-progress: true
 
 # Hosted Windows runners have 4 vCPUs. The client build (front-end work plus the LTO link) and the temporary test build
-# (non-LTO copies of the same libraries plus the test executables) are independent, so three jobs run side by side:
-#   client     MaiCord.exe, PE audits and the artifact, and nothing else: the app shard waits for that artifact;
-#   app shard  tests whose executables link the application core or exercise the shipping client itself (update staging
-#              and the exit swap); they use the client job's artifact, which arrives while the tests build
-#              (build.ps1 -SkipClient -ClientWaitSeconds), instead of building the client a second time;
-#   core shard every other test (text, fonts, media, protocol, platform), and the self-tests of the Python tools
-#              (release, plugin index, maicord-plugin), which need the toolchain but no build.
-# build.ps1 -TestShard picks each test's shard from its executable (maicord-tests.txt, written by CMake), builds only that
-# shard's executables and runs exactly those tests. Pull requests run the same full suite: the jobs already run side by
-# side, so a pull-request subset would skip coverage without shortening the run.
-# The build tree is deliberately not cached: checkout gives every source a fresh timestamp (so Ninja would rebuild
-# anyway) and Release uses LTO. sccache was measured with clang-cl and rejected: it treated every CMake compile here as
+# (non-LTO copies of the same libraries plus the test executables) are independent, so two jobs run side by side:
+#   client  MaiCord.exe, PE audits and the artifact, and nothing else: the tests job waits for that artifact;
+#   tests   the whole suite, and the self-tests of the Python tools (release, plugin index, maicord-plugin). The tests
+#           that exercise the shipping client itself (update staging and the exit swap) use the client job's artifact,
+#           which arrives while the tests build (build.cmd -SkipClient -ClientWaitSeconds), instead of building the
+#           client a second time.
+# One tests job: split in two shards, the jobs built the same libraries twice (about half again the work of one job)
+# to save about a tenth of the wall time of the longer one. Pull requests run the same full suite.
+# The build tree is deliberately not cached: checkout gives every source a fresh timestamp (so the tool would rebuild
+# anyway) and Release uses LTO. sccache was measured with clang-cl and rejected: it treated every compile here as
 # "multiple input files" (nothing cacheable) and cannot cache PCH compiles.
 
 jobs:
@@ -65,8 +63,8 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       # A commit after the last stable tag builds as X.Y.Z-dev.N, the preview
-      # channel's version; without an identity cmake/update_config.cmake builds
-      # the project version with the updater disabled.
+      # channel's version; without an identity the build makes the project
+      # version with the updater disabled.
       - name: Build identity
         id: identity
         shell: powershell
@@ -75,11 +73,10 @@ jobs:
           if ($LASTEXITCODE) { Write-Host '::warning::No build identity; building as the project version without the updater.' }
           exit 0
 
-      # build.ps1 configures the x64-release preset in ../MaiCord-build/Release,
-      # builds MaiCord.exe and runs the PE audits
-      # (D3D11-only imports, no Media Foundation/DirectWrite, no debug info).
-      # Every test links the non-LTO test copies of the libraries, so the
-      # test jobs cover them all.
+      # build.cmd builds MaiCord.exe in ../MaiCord-build/Release and runs the
+      # PE audits (D3D11-only imports, no Media Foundation/DirectWrite, no
+      # debug info). Every test links the non-LTO test copies of the
+      # libraries, so the test jobs cover them all.
       - name: Build and audit
         shell: powershell
         env:
@@ -89,7 +86,7 @@ jobs:
           MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
           # A packed stream missing from tools/deflate_cache.txt fails the build instead of shipping a zlib fallback.
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
-        run: ./tools/build.ps1
+        run: tools\build.cmd
 
       - name: Collect client binaries
         id: collect
@@ -104,7 +101,8 @@ jobs:
             Copy-Item -LiteralPath (Join-Path $build $item) -Destination $target -Recurse
           }
           $client = (Get-Item (Join-Path $target 'MaiCord.exe')).Length
-          "### MaiCord build`n`n- $env:MAICORD_LLVM_VERSION`n- MaiCord.exe: $client bytes ($([math]::Round($client / 1MB, 2)) MiB)" |
+          $llvm = (Get-Content -Raw tools/llvm_toolchain.json | ConvertFrom-Json).tag
+          "### MaiCord build`n`n- LLVM $llvm`n- MaiCord.exe: $client bytes ($([math]::Round($client / 1MB, 2)) MiB)" |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding ascii
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$target`nname=MaiCord-x64-$short`n")
 
@@ -116,15 +114,12 @@ jobs:
           retention-days: 14
 
   tests:
-    name: Tests (${{ matrix.shard }})
+    name: Tests
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read # the client job's artifact from this run
-    strategy:
-      matrix:
-        shard: [app, core]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,11 +127,10 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      # The shard with the shortest build also runs the Python tools' self-tests: the release tooling, the plugin index
-      # reference tool against the vectors tests/app/plugins/index.cpp uses, and maicord-plugin (new, build, dev, check,
-      # pack and the effect commands against the pinned toolchain the setup action fetched).
+      # The Python tools' self-tests: the release tooling, the plugin index reference tool against the vectors
+      # tests/app/plugins/catalog_index.cpp uses, and maicord-plugin (new, build, dev, check, pack and the effect commands
+      # against the pinned toolchain the setup action fetched).
       - name: Tool self-tests
-        if: matrix.shard == 'core'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -145,52 +139,47 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
-      # Tests link non-LTO copies of the shipping libraries, so these jobs never
-      # build the client. For the app shard a background job fetches the client
-      # job's artifact into the build directory while the tests build.
-      - name: Build and run the ${{ matrix.shard }} tests
+      # Tests link non-LTO copies of the shipping libraries, so this job never
+      # builds the client. A background job fetches the client job's artifact
+      # into the build directory while the tests build.
+      - name: Build and run the tests
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-          SHARD: ${{ matrix.shard }}
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
         run: |
           $ErrorActionPreference = 'Stop'
-          $common = @{ Test = $true; SkipClient = $true; TestShard = $env:SHARD; TestDeadlineSeconds = 300; TestTimeoutScale = 5; ExcludeTestLabels = 'gpu,display' }
-          if ($env:SHARD -ne 'app') {
-            ./tools/build.ps1 @common
-          } else {
-            $build = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Release'
-            $name = "MaiCord-x64-$($env:GITHUB_SHA.Substring(0, 8))"
-            $fetch = Start-Job -ArgumentList $build, $name -ScriptBlock {
-              param($build, $name)
-              # Native stderr must not become a terminating error while polling.
-              $ErrorActionPreference = 'Continue'
-              $download = Join-Path $env:RUNNER_TEMP 'client'
-              while ($true) {
-                & gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $name --dir $download 2>&1 | Out-Null
-                if ($LASTEXITCODE -eq 0) { break }
-                $client = & gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name | startswith("Client")) | .conclusion' 2>&1
-                if ($LASTEXITCODE -eq 0 -and "$client".Trim() -and "$client".Trim() -ne 'success') { "The client job ended without binaries ($client)."; return }
-                Start-Sleep -Seconds 15
-              }
-              while (!(Test-Path -LiteralPath (Join-Path $build 'cmake\CMakeCache.txt'))) { Start-Sleep -Seconds 5 }
-              # build.ps1 waits for the client; it appears complete.
-              Copy-Item -LiteralPath (Join-Path $download 'MaiCord.exe') -Destination (Join-Path $build 'MaiCord.exe.partial') -ErrorAction Stop
-              Move-Item -LiteralPath (Join-Path $build 'MaiCord.exe.partial') -Destination (Join-Path $build 'MaiCord.exe') -Force -ErrorAction Stop
-              "Client binaries from $name are in place."
+          $build = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Release'
+          $name = "MaiCord-x64-$($env:GITHUB_SHA.Substring(0, 8))"
+          $fetch = Start-Job -ArgumentList $build, $name -ScriptBlock {
+            param($build, $name)
+            # Native stderr must not become a terminating error while polling.
+            $ErrorActionPreference = 'Continue'
+            $download = Join-Path $env:RUNNER_TEMP 'client'
+            while ($true) {
+              & gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $name --dir $download 2>&1 | Out-Null
+              if ($LASTEXITCODE -eq 0) { break }
+              $client = & gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name | startswith("Client")) | .conclusion' 2>&1
+              if ($LASTEXITCODE -eq 0 -and "$client".Trim() -and "$client".Trim() -ne 'success') { "The client job ended without binaries ($client)."; return }
+              Start-Sleep -Seconds 15
             }
-            try {
-              ./tools/build.ps1 -ClientWaitSeconds 600 @common
-            } finally {
-              Stop-Job -Job $fetch
-              Receive-Job -Job $fetch -ErrorAction Continue | Out-Host
-              Remove-Job -Job $fetch -Force
-            }
+            while (!(Test-Path -LiteralPath (Join-Path $build 'tree'))) { Start-Sleep -Seconds 5 }
+            # build.cmd waits for the client; it appears complete.
+            Copy-Item -LiteralPath (Join-Path $download 'MaiCord.exe') -Destination (Join-Path $build 'MaiCord.exe.partial') -ErrorAction Stop
+            Move-Item -LiteralPath (Join-Path $build 'MaiCord.exe.partial') -Destination (Join-Path $build 'MaiCord.exe') -Force -ErrorAction Stop
+            "Client binaries from $name are in place."
+          }
+          try {
+            ./tools/build.cmd -Test -SkipClient -ClientWaitSeconds 600 -TestDeadlineSeconds 300 -TestTimeoutScale 5 -ExcludeTestLabels 'gpu,display'
+            if ($LASTEXITCODE) { throw "The tests failed ($LASTEXITCODE)." }
+          } finally {
+            Stop-Job -Job $fetch
+            Receive-Job -Job $fetch -ErrorAction Continue | Out-Host
+            Remove-Job -Job $fetch -Force
           }
 
   # The Linux port: freestanding glibc images built with the pinned LLVM toolchain release (the Linux asset of
-  # tools/llvm_toolchain.json) by the same tools/build_linux.sh a developer runs, audited (tools/audit_image.py, in the
+  # tools/llvm_toolchain.json) by the same tools/build.sh a developer runs, audited (tools/audit_image.py, in the
   # build) and tested with Mesa's llvmpipe for the GPU cases; the shaders are GLSL the build packs with python, so no shader
   # compiler is fetched or built. As on Windows, the work runs side by side on 4-vCPU runners:
   #   linux-client  the shipping MaiCord (no test hooks; glibc and musl forms audited) and its artifact, the core test
@@ -222,7 +211,7 @@ jobs:
         run: |
           python3 -B tools/release/maicord_release.py identity --repository . || echo '::warning::No build identity; building as the project version without the updater.'
 
-      # The pinned LLVM toolchain (cached as the Windows jobs cache theirs), cmake, ninja, what hosted links need, and the
+      # The pinned LLVM toolchain (cached as the Windows jobs cache theirs), what hosted links need, and the
       # libraries and tools the core tests, the packaging checks and the integration runs use.
       - uses: ./.github/actions/setup-toolchain
         with:
@@ -238,7 +227,7 @@ jobs:
           MAICORD_UPDATE_COMMIT: ${{ steps.identity.outputs.commit }}
           MAICORD_LINUX_RELEASES: ${{ vars.MAICORD_LINUX_RELEASES }}
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
-        run: bash tools/build_linux.sh
+        run: sh tools/build.sh
 
       # The distros job runs this client on headless sway in the distributions that install sway.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -248,11 +237,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # The core shard (maicord-tests.txt) is what runs the client itself; --skip-client keeps the one just built.
+      # The core shard (test_shard_core in rules/linux_tests.txt) is what runs the client itself; --skip-client keeps
+      # the one just built.
       - name: Core tests
         env:
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
-        run: bash tools/build_linux.sh --test --skip-client --test-shard core --test-timeout-scale 3
+        run: sh tools/build.sh --test --skip-client --test-shard core --test-timeout-scale 3
 
       # The packages around a stand-in program (packaging/README.md): the reproducible tarball, the AppImage, the one-line
       # installer, valid desktop entry and AppStream metadata, and, with nfpm, the .deb and .rpm.
@@ -299,14 +289,14 @@ jobs:
       matrix:
         part: [suite, portable]
     steps:
-      # Full history: the configure numbers the build as the client job does (cmake/update_config.cmake), and the
+      # Full history: the build numbers itself as the client job does (tools/release/maicord_release.py identity), and the
       # updater's tests read that identity.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      # The runtime libraries, fonts, dictionaries and headers the suite uses; the portable part also runs the integration
+      # The runtime libraries, fonts and headers the suite uses; the portable part also runs the integration
       # scripts and so takes their tools.
       - uses: ./.github/actions/setup-toolchain
         with:
@@ -327,7 +317,7 @@ jobs:
           names="$names,maicord_dbus_services,maicord_linux_notifications_mock,maicord_dbus_secure_buffer,maicord_dbus_desktop"
           names="$names,maicord_atspi_bus,maicord_pulse_loopback,maicord_speechd_live"
           if [ "$PART" = portable ]; then selection=(--test-names "$names"); else selection=(--test-shard app --exclude-test-names "$names"); fi
-          bash tools/build_linux.sh --test --skip-client --keep-intermediates --test-timeout-scale 3 "${selection[@]}"
+          sh tools/build.sh --test --skip-client --keep-intermediates --test-timeout-scale 3 "${selection[@]}"
 
       # The declarations the Linux build resolves with dlsym, and the libc, errno and addrinfo pins, against the installed
       # headers (libc6-dev, libssl-dev, libpulse-dev, libspeechd-dev, libfido2-dev, libva-dev, libdav1d-dev, libopenh264-dev,
@@ -337,7 +327,9 @@ jobs:
         run: |
           abis="libc openssl pulse speechd fido2 video pipewire"
           for abi in $abis; do
-            python3 -B "tools/check_${abi}_abi.py" --compiler "$MAICORD_LLVM_BIN/clang" > "$RUNNER_TEMP/abi-$abi.log" 2>&1 &
+            check=(tools/check_dlopen_abi.py "$abi")
+            case "$abi" in libc|video) check=("tools/check_${abi}_abi.py") ;; esac
+            python3 -B "${check[@]}" --compiler "$MAICORD_LLVM_BIN/clang" > "$RUNNER_TEMP/abi-$abi.log" 2>&1 &
           done
           status=0
           for abi in $abis; do
@@ -408,15 +400,87 @@ jobs:
           bash tools/test_linux_distros.sh --engine docker --bundle "$RUNNER_TEMP/portable" --client "$RUNNER_TEMP/client/MaiCord" \
             --out "$RUNNER_TEMP/distro" "$DISTRO"
 
+  # The Android client: libmaicord.so for arm64-v8a (rules/android.txt) and its APK, built by the same
+  # tools/build.cmd -Android a developer runs, with the pinned LLVM toolchain (it has the AArch64 target and ld.lld) and
+  # the runner image's Android SDK and JDK, so nothing for Android is fetched or cached. The build checks the shown text
+  # (tools/check_linux_ui_text.py --android); this job then checks the APK's budget, the library's offset and its one
+  # initializer (tools/check_android_apk.py) and the declarations against the image's newest NDK
+  # (tools/check_android_abi.py). The client job's source rules check the Java natives (tools/check_jni_natives.py). No
+  # emulator: the shared code's tests, touch input included, run in the Windows suite. The APK (signed with a debug key)
+  # is the run's artifact; on master, with the repository variable MAICORD_ANDROID_RELEASES 'true', the preview job
+  # signs it with the release key for the Android preview feed.
+  android:
+    name: Android (arm64 APK, checks)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.collect.outputs.name }}
+    steps:
+      # Full history: the APK's versionName and versionCode are the build identity (see the client job).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Build identity
+        id: identity
+        shell: powershell
+        run: |
+          python -B tools/release/maicord_release.py identity --repository .
+          if ($LASTEXITCODE) { Write-Host '::warning::No build identity; building as the project version.' }
+          exit 0
+
+      # d8 of the image's newest build-tools and tools/pack_apk.java on the image's newest JDK, as local builds run them.
+      - name: Build the APK
+        shell: powershell
+        env:
+          MAICORD_UPDATE_VERSION: ${{ steps.identity.outputs.version }}
+          MAICORD_UPDATE_COMMIT: ${{ steps.identity.outputs.commit }}
+          MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
+          MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
+          # The Android updater runs only in an APK signed with this certificate: the preview job signs the master build
+          # with it (the build identity of tools/build.cpp).
+          MAICORD_UPDATE_ANDROID_CERTIFICATE: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
+          MAICORD_REQUIRE_DEFLATE_CACHE: "1"
+        run: |
+          $env:Path = "$env:JAVA_HOME_25_X64\bin;$env:Path"
+          tools\build.cmd -Android
+          exit $LASTEXITCODE
+
+      - name: Check the APK and the system declarations
+        id: collect
+        shell: powershell
+        run: |
+          $apk = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Android\MaiCord.apk'
+          python -B tools/check_android_apk.py $apk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/check_android_abi.py --ndk $env:ANDROID_NDK_LATEST_HOME
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "### MaiCord Android build`n`n- MaiCord.apk: $((Get-Item -LiteralPath $apk).Length) bytes" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding ascii
+          $target = Join-Path $env:RUNNER_TEMP 'android'
+          New-Item -ItemType Directory -Path $target | Out-Null
+          Copy-Item -LiteralPath $apk -Destination $target
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$target`nname=MaiCord-android-$($env:GITHUB_SHA.Substring(0, 8))`n")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: ${{ steps.collect.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
   # Every green master build of maj113/MaiCord goes to the preview channel.
   # Only this job reads the signing key, and the release environment admits
   # only master and v* tags, so pull requests and forks never reach it. The
-  # Linux client job's tarball of the build joins it on the Linux preview feed
-  # when there is one; that job's own result does not decide whether the Windows
-  # build is published.
+  # Linux client job's tarball and the android job's APK of the build join it on
+  # their preview feeds when there are some; those jobs' own results do not
+  # decide whether the Windows build is published.
   preview:
     name: Publish the preview build
-    needs: [client, tests, linux-client]
+    needs: [client, tests, linux-client, android]
     if: >-
       ${{ !cancelled() && needs.client.result == 'success' && needs.tests.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
@@ -502,6 +566,32 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem "$env:RUNNER_TEMP\preview" | Format-Table Name, Length -AutoSize
 
+      # The APK of the same master build (the android job, when MAICORD_ANDROID_RELEASES is 'true') is signed with the
+      # release key (tools/release/sign_android.ps1) and compressed with the image's zstd, with its manifest, into the Android
+      # preview feed beside the Windows files. The android job gates nothing: without its APK the Android feed stays where
+      # it is.
+      - name: Sign the Android preview build
+        if: steps.release.outputs.skip != 'true' && vars.MAICORD_ANDROID_RELEASES == 'true' && needs.android.outputs.artifact != ''
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.android.outputs.artifact }}
+          MAICORD_ANDROID_KEYSTORE: ${{ secrets.MAICORD_ANDROID_KEYSTORE }}
+          MAICORD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MAICORD_ANDROID_KEYSTORE_PASSWORD }}
+          MAICORD_ANDROID_CERTIFICATE_SHA256: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
+          MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = "$env:JAVA_HOME_25_X64\bin;$env:Path"
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:ARTIFACT --dir "$env:RUNNER_TEMP\android"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $apk = "$env:RUNNER_TEMP\android\MaiCord-$env:VERSION-android-arm64.apk"
+          ./tools/release/sign_android.ps1 -Apk "$env:RUNNER_TEMP\android\MaiCord.apk" -Output $apk -Version $env:VERSION
+          python -B tools/release/maicord_release.py android --preview --apk $apk --output-dir "$env:RUNNER_TEMP\preview" `
+            --repository . --expect-version $env:VERSION --public-key $env:PUBLIC_KEY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Update the preview channel
         id: channels
         if: steps.release.outputs.skip != 'true'
@@ -510,9 +600,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
-          # The Linux manifests (the tarball and AppImage signed above, or the last ones) are verified and re-signed with
-          # the rest.
+          # The Linux and Android manifests (the tarball, AppImage and APK signed above, or the last ones) are verified
+          # and re-signed with the rest.
           MAICORD_LINUX_RELEASES: ${{ vars.MAICORD_LINUX_RELEASES }}
+          MAICORD_ANDROID_RELEASES: ${{ vars.MAICORD_ANDROID_RELEASES }}
         run: |
           ./tools/release/update_channels.ps1 -Site "$env:RUNNER_TEMP\update-channels" -Publish "$env:RUNNER_TEMP\preview" `
             -Message "Publish $env:VERSION to the preview channel"

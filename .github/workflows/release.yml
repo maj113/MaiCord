@@ -39,6 +39,7 @@ jobs:
     outputs:
       published: ${{ steps.existing.outputs.published }}
       number: ${{ steps.version.outputs.number }}
+      semver: ${{ steps.version.outputs.semver }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +51,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          python -B tools/release/maicord_release.py version $env:TAG --check-cmake .
+          python -B tools/release/maicord_release.py version $env:TAG --check-project .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git merge-base --is-ancestor $env:GITHUB_SHA origin/master
           if ($LASTEXITCODE) { throw "Release tags must point at a commit on master." }
@@ -84,7 +85,7 @@ jobs:
           MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
           # A packed stream missing from tools/deflate_cache.txt fails the build instead of shipping a zlib fallback.
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
-        run: ./tools/build.ps1 -Test -TestDeadlineSeconds 300 -TestTimeoutScale 5 -ExcludeTestLabels gpu,display
+        run: tools\build.cmd -Test -TestDeadlineSeconds 300 -TestTimeoutScale 5 -ExcludeTestLabels 'gpu,display'
 
       - name: Package and sign update
         shell: powershell
@@ -180,8 +181,9 @@ jobs:
   # .deb, .rpm and Arch package, the one-line installer and their checksums. Off until the repository variable MAICORD_LINUX_RELEASES is
   # 'true'; when it is off this job is skipped and the Windows release is unchanged. When it is on, the publish job also
   # signs the tarball's and the AppImage's own manifests (maicord_release.py linux [--appimage]) and puts them on the update
-  # channels (update_channels.ps1 -Linux), and the client built here is told that they exist, so those installs may update
-  # itself from them. Everything shipped comes from the build without --test (the tests' build has test-only switches).
+  # channels (update_channels.ps1, with MAICORD_LINUX_RELEASES), and the client built here is told that they exist, so
+  # those installs may update itself from them. Everything shipped comes from the build without --test (the tests' build
+  # has test-only switches).
   linux:
     name: Linux packages
     needs: release
@@ -208,12 +210,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate tag
-        id: version
-        run: python3 -B tools/release/maicord_release.py version "$TAG" --check-cmake .
-
-      # The pinned LLVM toolchain (from the cache ci.yml's Linux job fills on master), cmake, ninja, what hosted links need,
-      # and the runtime libraries, fonts, dictionaries and headers the suite uses, so a release tests what CI tests.
+      # The pinned LLVM toolchain (from the cache ci.yml's Linux job fills on master), what hosted links need,
+      # and the runtime libraries, fonts and headers the suite uses, so a release tests what CI tests.
       - uses: ./.github/actions/setup-toolchain
         with:
           linux-packages: tests
@@ -222,15 +220,15 @@ jobs:
       # (tools/audit_image.py, without test hooks), and build_tarball.py audits it again.
       - name: Build and audit
         env:
-          MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
-        run: bash tools/build_linux.sh
+          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
+        run: sh tools/build.sh
 
       # The suite ci.yml runs. As in ci.yml's linux-client job, --skip-client keeps the client above: the tests that run
       # the client run that one, and the packages take it.
       - name: Test
         env:
-          MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
-        run: bash tools/build_linux.sh --test --skip-client --test-timeout-scale 3
+          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
+        run: sh tools/build.sh --test --skip-client --test-timeout-scale 3
 
       - name: Install the packaging tools
         run: |
@@ -241,7 +239,7 @@ jobs:
 
       - name: Package
         env:
-          SEMVER: ${{ steps.version.outputs.semver }}
+          SEMVER: ${{ needs.release.outputs.semver }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
         run: |
           set -eu
@@ -262,12 +260,92 @@ jobs:
         if: env.PUBLIC_REPOSITORY == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/linux-dist/maicord-${{ steps.version.outputs.semver }}-linux-SHA256SUMS.txt
+          subject-checksums: ${{ runner.temp }}/linux-dist/maicord-${{ needs.release.outputs.semver }}-linux-SHA256SUMS.txt
 
       - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$RUNNER_TEMP"/linux-dist/*
+
+  # The Android APK goes onto the same draft, built as ci.yml's android job builds it, and the release is published only
+  # if it built too: MaiCord-<v>-android-arm64.apk signed with the release key (tools/release/sign_android.ps1 takes the
+  # keystore from the secrets and refuses a certificate other than MAICORD_ANDROID_CERTIFICATE_SHA256), the same APK as one
+  # zstd frame, MaiCord-<v>-android-arm64.apk.zst, which the Android updater downloads, and its signed stable and preview
+  # manifests (maicord_release.py android, with the image's zstd), which the publish job puts on the channels. Off until the
+  # repository variable MAICORD_ANDROID_RELEASES is 'true'; when it is off this job is skipped and the release is unchanged.
+  android:
+    name: Android package
+    needs: release
+    if: needs.release.outputs.published != 'true' && vars.MAICORD_ANDROID_RELEASES == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write     # the draft's assets
+      id-token: write     # Sigstore identity for build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Build and check
+        shell: powershell
+        env:
+          MAICORD_UPDATE_REPOSITORY: ${{ github.repository }}
+          MAICORD_UPDATE_PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
+          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
+          MAICORD_UPDATE_COMMIT: ${{ github.sha }}
+          MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
+          MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
+          # The Android updater runs only in an APK signed with this certificate (the build identity of tools/build.cpp).
+          MAICORD_UPDATE_ANDROID_CERTIFICATE: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
+          MAICORD_REQUIRE_DEFLATE_CACHE: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = "$env:JAVA_HOME_25_X64\bin;$env:Path"
+          tools\build.cmd -Android
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/check_android_apk.py (Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Android\MaiCord.apk')
+          exit $LASTEXITCODE
+
+      - name: Sign and package
+        shell: powershell
+        env:
+          SEMVER: ${{ needs.release.outputs.semver }}
+          MAICORD_ANDROID_KEYSTORE: ${{ secrets.MAICORD_ANDROID_KEYSTORE }}
+          MAICORD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MAICORD_ANDROID_KEYSTORE_PASSWORD }}
+          MAICORD_ANDROID_CERTIFICATE_SHA256: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
+          MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = "$env:JAVA_HOME_25_X64\bin;$env:Path"
+          $dist = Join-Path $env:RUNNER_TEMP 'android-dist'
+          New-Item -ItemType Directory -Path $dist | Out-Null
+          $apk = Join-Path $dist "MaiCord-$env:SEMVER-android-arm64.apk"
+          ./tools/release/sign_android.ps1 -Version $env:SEMVER -Output $apk `
+            -Apk (Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Android\MaiCord.apk')
+          python -B tools/release/maicord_release.py android --tag $env:TAG --apk $apk --output-dir $dist --public-key $env:PUBLIC_KEY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem $dist | Format-Table Name, Length -AutoSize
+
+      - name: Attest build provenance
+        if: env.PUBLIC_REPOSITORY == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/android-dist/MaiCord-*-android-arm64.apk*
+
+      - name: Attach to the draft release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload $env:TAG @(Get-ChildItem "$env:RUNNER_TEMP\android-dist" -File | ForEach-Object FullName)
+          exit $LASTEXITCODE
 
   analysis:
     name: Static analysis
@@ -278,9 +356,12 @@ jobs:
 
   publish:
     name: Publish
-    needs: [release, analysis, linux]
-    # The Linux job is skipped unless Linux releases are enabled; when it ran it must have succeeded.
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.analysis.result == 'success' && (needs.linux.result == 'success' || needs.linux.result == 'skipped') }}
+    needs: [release, analysis, linux, android]
+    # The Linux and Android jobs are skipped unless their releases are enabled; when they ran they must have succeeded.
+    if: >-
+      ${{ !cancelled() && needs.release.result == 'success' && needs.analysis.result == 'success' &&
+      (needs.linux.result == 'success' || needs.linux.result == 'skipped') &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: windows-2025
     timeout-minutes: 30
     environment: release
@@ -316,6 +397,9 @@ jobs:
           MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
           MAICORD_LINUX_RELEASES: ${{ vars.MAICORD_LINUX_RELEASES }}
+          # The Android manifests are on the release beside the Windows ones (the android job signed them), so the download
+          # below takes them too.
+          MAICORD_ANDROID_RELEASES: ${{ vars.MAICORD_ANDROID_RELEASES }}
         run: |
           $ErrorActionPreference = 'Stop'
           $published = Join-Path $env:RUNNER_TEMP 'published'
@@ -362,8 +446,10 @@ jobs:
   # stays for a rerun once the findings are fixed or accepted into a baseline.
   discard:
     name: Discard the draft
-    needs: [release, analysis, linux]
-    if: always() && needs.release.result == 'success' && needs.release.outputs.published != 'true' && (needs.analysis.result != 'success' || needs.linux.result == 'failure')
+    needs: [release, analysis, linux, android]
+    if: >-
+      always() && needs.release.result == 'success' && needs.release.outputs.published != 'true' &&
+      (needs.analysis.result != 'success' || needs.linux.result == 'failure' || needs.android.result == 'failure')
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -376,7 +462,7 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
             gh release delete "$TAG" --yes
           fi
-          echo "::error::A required job (static analysis or the Linux tarball) failed; the $TAG draft was discarded."
+          echo "::error::A required job (static analysis, the Linux packages or the Android package) failed; the $TAG draft was discarded."
           exit 1
 
   # The signed apt, dnf and pacman repositories of the release's .deb, .rpm and Arch package (packaging/repo), added to the Pages

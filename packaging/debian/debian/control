@@ -30,11 +30,10 @@ Recommends: libgl1-mesa-dri,
  libfontconfig1,
  fonts-noto-color-emoji,
  xdg-desktop-portal,
- libhunspell-1.7-0 | libenchant-2-2,
+ libenchant-2-2,
  gnome-keyring | kwalletmanager | keepassxc
 Suggests: fonts-noto-cjk,
  hunspell-en-us,
- enchant-2,
  speech-dispatcher,
  libfido2-1
 Description: Lightweight, native Discord client (unofficial)

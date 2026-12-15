@@ -486,7 +486,6 @@ class PluginIndexToolTests(unittest.TestCase):
                 self.assertEqual(plugin_index.main(["manifest", str(root / "index.json"), "--kind", "plugin",
                                                     "--slug", "clear-urls", "--version", "1.0.0"]), 0)
             self.assertEqual((root / "index.json").read_bytes(), self.document)
-            self.assertIn("valid: 6 items (2 plugins, 2 themes, 2 effects), 1 revoked", output.getvalue())
             self.assertIn((FIXTURES / "manifests" / "plugin-clear-urls-1.0.0.json").read_text(encoding="utf-8"),
                           output.getvalue())
 

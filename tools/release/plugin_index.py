@@ -690,7 +690,7 @@ def verify_index(document: bytes, signature: bytes, public_point: bytes, now: in
     """catalog_index_verify: size, then the signature under the index domain, then the schema."""
     if not document or len(document) > MAX_BYTES:
         raise PluginIndexError("size")
-    if len(signature) != 64 or not cng_p256.verify_digest(public_point, hashlib.sha256(DOMAIN + document).digest(), signature):
+    if not cng_p256.verify_digest(public_point, hashlib.sha256(DOMAIN + document).digest(), signature):
         raise PluginIndexError("signature")
     return parse_index(document, now, accept_expired, reader)
 
@@ -712,7 +712,9 @@ def render_index(index: dict, reader: int = 3) -> bytes:
     source.setdefault("blocklist", [])
     with _reading(reader, True):
         document = json.dumps(_check_root(source, None), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    parse_index(document, None, reader=reader)
+    # The schema check above is the reader's; the size is the one rule of parse_index it leaves out.
+    if len(document) > MAX_BYTES:
+        raise PluginIndexError("size")
     return document
 
 

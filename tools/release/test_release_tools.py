@@ -130,9 +130,10 @@ class ReleaseToolTests(unittest.TestCase):
                               text=True, env=environment).stdout.strip()
 
     def commit(self, repository: Path, subject: str, project: str | None = None) -> str:
-        cmake = repository / "CMakeLists.txt"
-        if project or not cmake.exists():
-            cmake.write_text(f"project(MaiCord VERSION {project or '1.2.0'} LANGUAGES C)\n", encoding="utf-8")
+        rules = repository / "rules" / "build.txt"
+        if project or not rules.exists():
+            rules.parent.mkdir(exist_ok=True)
+            rules.write_text(f"set project_version {project or '1.2.0'}\n", encoding="utf-8")
         (repository / "log.txt").write_text(f"{subject}\n{self.commit_time}\n", encoding="utf-8")
         self.git(repository, "add", "-A")
         self.git(repository, "commit", "-q", "-m", subject)
@@ -161,7 +162,7 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertLess(after.number, release.parse_tag("v1.3.1").number)
 
     def test_local_builds_number_at_or_after_the_published_master_build(self):
-        """cmake/client.cmake numbers a local build with `identity`, as CI numbers the published
+        """The build numbers a local build with `identity`, as CI numbers the published
         master build, so the updater never offers a local build an older one."""
         repository = self.git_repository()
         published = release.build_identity(repository)
@@ -198,11 +199,11 @@ class ReleaseToolTests(unittest.TestCase):
                     b"[" * 10 + b"]" * 10):
             with self.assertRaises(release.ReleaseError, msg=bad[:60]):
                 release.parse_changelog(bad)
-        signature = release.sign_changelog(self.key, document, self.key.public_point)
+        signature = self.key.sign_digest(release.changelog_digest(document))
         release.verify_changelog(document, signature, self.key.public_point)
         # The changelog domain keeps manifest signatures from verifying as changelogs.
         with self.assertRaises(release.ReleaseError):
-            release.verify_changelog(document, release.sign_document(self.key, document, None), self.key.public_point)
+            release.verify_changelog(document, self.key.sign_digest(release.manifest_digest(document)), self.key.public_point)
 
     def test_release_notes_text_keeps_only_the_changes(self):
         notes = release.render_notes(release.parse_tag("v1.3.0"), "v1.2.0",
@@ -250,13 +251,10 @@ class ReleaseToolTests(unittest.TestCase):
                 release.parse_manifest(bad)
 
     def test_update_zip_matches_client_subset(self):
-        output = self.root / "MaiCord-x64-p2-1.zip"
-        release.build_update_zip(self.binaries, output)
-        package = output.read_bytes()
+        package = release.build_update_zip(self.binaries)
         self.assertEqual(release.validate_update_zip(package), [release.PACKAGE_EXECUTABLE])
-        release.build_update_zip(self.binaries, self.root / "again.zip")
-        self.assertEqual((self.root / "again.zip").read_bytes(), package, "packages must be reproducible")
-        with zipfile.ZipFile(output) as archive:
+        self.assertEqual(release.build_update_zip(self.binaries), package, "packages must be reproducible")
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
             self.assertEqual(archive.namelist(), ["MaiCord.exe"])
             self.assertEqual(archive.read("MaiCord.exe"), (self.binaries / "MaiCord.exe").read_bytes())
             self.assertTrue(all(info.compress_type == zipfile.ZIP_STORED for info in archive.infolist()))
@@ -275,7 +273,7 @@ class ReleaseToolTests(unittest.TestCase):
         library.mkdir()
         (library / "MaiCord.exe").write_bytes(fake_pe(True, b"x"))
         with self.assertRaises(release.ReleaseError):
-            release.build_update_zip(library, self.root / "bad.zip")
+            release.build_update_zip(library)
 
     def test_release_signs_and_verifies_each_channel(self):
         out = self.root / "dist"
@@ -525,7 +523,7 @@ class ReleaseToolTests(unittest.TestCase):
         document = release.render_manifest(1002003005, "stable", 10, 10 + 86400, 100, "0" * 64,
                                            release.linux_artifact_name(1002003005), release.LINUX)
         (dev / "maicord-linux-stable.manifest.json").write_bytes(document)
-        (dev / "maicord-linux-stable.manifest.json.sig").write_bytes(release.sign_document(self.key, document, None))
+        (dev / "maicord-linux-stable.manifest.json.sig").write_bytes(self.key.sign_digest(release.manifest_digest(document)))
         self.assertEqual(self.channels(site, "--publish", str(dev), "--linux"), 1)
         # A manifest signed by another key, or the Windows one at the Linux name, is refused outright.
         forged = self.root / "forged"
@@ -558,7 +556,7 @@ class ReleaseToolTests(unittest.TestCase):
 
     def linux_preview_build(self, repository: Path, out: Path, *extra: str) -> int:
         """HEAD's master build as a Linux tarball and its signed preview manifest, beside the Windows files in out."""
-        identity = release.build_identity(repository, "HEAD")
+        identity = release.build_identity(repository)
         name, package = self.linux_package(version=identity.number)
         tarball = self.root / "tarballs" / name
         tarball.parent.mkdir(exist_ok=True)
@@ -794,7 +792,7 @@ class ReleaseToolTests(unittest.TestCase):
         builds = []
         for index in range(3):
             out = self.root / f"dev{index}"
-            identity = release.build_identity(repository, "HEAD")
+            identity = release.build_identity(repository)
             name, package = self.appimage_package(identity.number)
             path = self.root / "appimages" / name
             path.parent.mkdir(exist_ok=True)
@@ -823,6 +821,129 @@ class ReleaseToolTests(unittest.TestCase):
         for name in ("maicord-appimage-preview.manifest.json", "maicord-appimage-preview.manifest.json.sig"):
             (lonely / name).write_bytes((builds[2] / name).read_bytes())
         self.assertEqual(self.channels(site, "--publish", str(lonely), "--linux"), 1)
+
+    # ---- the Android package: the signed APK as one zstd frame, a flavor of its own
+
+    def android_apk(self, version: int = 1002003999, signed: bool = True,
+                    library_type: int = zipfile.ZIP_STORED) -> tuple[str, bytes]:
+        """An APK in the layout validate_apk checks: the manifest, the dex and the stored library, then an APK Signing
+        Block before the central directory (its content is not read here)."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"manifest", zipfile.ZIP_DEFLATED)
+            archive.writestr("classes.dex", b"dex\n035\0" * 64, zipfile.ZIP_DEFLATED)
+            archive.writestr(release.ANDROID_LIBRARY, bytes(range(256)) * 512, library_type)
+        package = buffer.getvalue()
+        if signed:
+            end = package.rfind(b"PK\x05\x06")
+            directory, = struct.unpack_from("<I", package, end + 16)
+            block = struct.pack("<Q", 40) + b"\0" * 16 + struct.pack("<Q", 40) + release.APK_SIGNING_BLOCK_MAGIC
+            package = bytearray(package[:directory] + block + package[directory:])
+            struct.pack_into("<I", package, end + len(block) + 16, directory + len(block))
+            package = bytes(package)
+        return release.android_apk_name(version), package
+
+    def android_release(self, out: Path, tag: str = "v1.2.3", *extra: str, **apk) -> int:
+        name, package = self.android_apk(release.parse_tag(tag).number, **apk)
+        path = self.root / "apks" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(package)
+        return self.run_cli("android", "--tag", tag, "--apk", str(path), "--output-dir", str(out), "--key-file",
+                            str(self.key_file), *extra)
+
+    def test_android_release_compresses_signs_and_verifies_each_channel(self):
+        self.assertEqual(release.android_apk_name(1002003005), "MaiCord-1.2.3-dev.5-android-arm64.apk")
+        self.assertEqual(release.android_artifact_name(1002003999), "MaiCord-1.2.3-android-arm64.apk.zst")
+        out = self.root / "dist"
+        public = self.key.public_point.hex()
+        self.assertEqual(self.android_release(out, "v1.2.3", "--public-key", public), 0)
+        name = release.android_artifact_name(1002003999)
+        artifact = (out / name).read_bytes()
+        apk = (self.root / "apks" / release.android_apk_name(1002003999)).read_bytes()
+        # One frame the client's decoder reads: content size in the header, a checksum, a window of at most 8 MiB.
+        self.assertEqual(subprocess.run(["zstd", "-q", "-d", "-c"], input=artifact, check=True, capture_output=True).stdout,
+                         apk)
+        self.assertEqual(release.zstd_frame_header(artifact), len(apk))
+        self.assertLess(len(artifact), len(apk))
+        for channel in ("stable", "preview"):
+            stem = f"maicord-android-{channel}.manifest.json"
+            document, signature = (out / stem).read_bytes(), (out / f"{stem}.sig").read_bytes()
+            fields = release.verify_offer(document, signature, self.key.public_point, artifact, flavor=release.ANDROID)
+            self.assertEqual((fields["arch"], fields["channel"], fields["version"], fields["artifact"]),
+                             ("android-arm64", channel, 1002003999, name))
+            self.assertEqual(self.run_cli("verify", "--manifest", str(out / stem), "--signature", str(out / f"{stem}.sig"),
+                                          "--public-key", public, "--artifact", str(out / name), "--android"), 0)
+            with self.assertRaises(release.ReleaseError):
+                release.verify_offer(document, signature, self.key.public_point)
+        # An unsigned APK, a deflated library, an APK of another version and a wrong key are refused.
+        bad = self.root / "bad"
+        self.assertEqual(self.android_release(bad, "v1.2.3", signed=False), 1)
+        self.assertEqual(self.android_release(bad, "v1.2.3", library_type=zipfile.ZIP_DEFLATED), 1)
+        self.assertEqual(self.run_cli("android", "--tag", "v1.2.4", "--apk", str(self.root / "apks" /
+                                      release.android_apk_name(1002003999)), "--output-dir", str(bad), "--key-file",
+                                      str(self.key_file)), 1)
+        self.assertEqual(self.android_release(bad, "v1.2.3", "--public-key", self.other.public_point.hex()), 1)
+        self.assertFalse((bad / "maicord-android-stable.manifest.json").exists())
+
+    def test_android_frame_header_holds_the_decoders_limits(self):
+        def frame(descriptor: int, *fields: int) -> bytes:
+            return release.ZSTD_MAGIC + bytes([descriptor, *fields]) + b"\0" * 8
+        # Single segment, 4-byte content size, checksum: the frame command_android makes.
+        self.assertEqual(release.zstd_frame_header(frame(0xA4, 0x00, 0x00, 0x70, 0x00)), 0x700000)
+        # A window of 2^23 bytes is the largest the decoder takes.
+        self.assertEqual(release.zstd_frame_header(frame(0x84, 13 << 3, 1, 0, 0, 0)), 1)
+        for bad in (frame(0x84, 14 << 3, 1, 0, 0, 0),          # a 16 MiB window
+                    frame(0xA4, 0x01, 0x00, 0x80, 0x00),        # one segment of 8 MiB + 1
+                    frame(0xA0, 0x00, 0x00, 0x70, 0x00),        # no checksum
+                    frame(0x04, 13 << 3),                       # no content size
+                    frame(0xA5, 0x01, 0x00, 0x00, 0x00, 0x01),  # a dictionary
+                    b"PK\x03\x04" + b"\0" * 16):
+            with self.assertRaises(release.ReleaseError, msg=bad.hex()):
+                release.zstd_frame_header(bad)
+        with self.assertRaises(release.ReleaseError):
+            release.validate_android_package(frame(0xA4, 0, 0, 0x70, 0), "MaiCord-1.2.3-android-arm64.apk")
+
+    def android_site_fields(self, site: Path, slot: str) -> dict:
+        document = site / next(entry.manifest for entry in release.ANDROID_SLOTS if entry.name == slot)
+        return release.verify_offer(document.read_bytes(), Path(f"{document}.sig").read_bytes(), self.key.public_point,
+                                    flavor=release.ANDROID)
+
+    def test_channels_publish_android_releases_and_master_builds_only_with_the_android_flag(self):
+        repository = self.git_repository()
+        site = self.root / "site"
+        android = site / "updates" / "p2" / "android"
+        stable_out = self.root / "stable"
+        self.release_to("v1.2.0", stable_out)
+        self.assertEqual(self.android_release(stable_out, "v1.2.0"), 0)
+        self.assertEqual(self.channels(site, "--publish", str(stable_out)), 0)
+        self.assertFalse(android.exists())
+        self.assertEqual(self.channels(site, "--publish", str(stable_out), "--android"), 0)
+        self.assertEqual({slot.name: self.android_site_fields(site, slot.name)["version"] for slot in release.ANDROID_SLOTS},
+                         {"android-stable": 1002000999, "android-preview": 1002000999})
+        # Master builds go to the Android preview feed with their package; the current one and the one before it stay.
+        builds = []
+        for index in range(3):
+            out = self.root / f"dev{index}"
+            name, package = self.android_apk(release.build_identity(repository).number)
+            path = self.root / "apks" / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(package)
+            self.assertEqual(self.run_cli("android", "--preview", "--apk", str(path), "--output-dir", str(out),
+                                          "--repository", str(repository), "--key-file", str(self.key_file)), 0)
+            self.assertEqual(self.channels(site, "--publish", str(out), "--android"), 0)
+            builds.append(out)
+            self.commit(repository, f"Change number {index}")
+        self.assertEqual({slot.name: self.android_site_fields(site, slot.name)["version"] for slot in release.ANDROID_SLOTS},
+                         {"android-stable": 1002000999, "android-preview": 1002001005})
+        self.assertEqual(sorted(path.name for path in (android / "preview").glob("*.zst")),
+                         ["MaiCord-1.2.1-dev.4-android-arm64.apk.zst", "MaiCord-1.2.1-dev.5-android-arm64.apk.zst"])
+        # A dev manifest on the stable channel, and one without its package, are refused.
+        for directory, rename in (("bad", True), ("lonely", False)):
+            target = self.root / directory
+            target.mkdir()
+            for name in ("maicord-android-preview.manifest.json", "maicord-android-preview.manifest.json.sig"):
+                (target / (name.replace("preview", "stable") if rename else name)).write_bytes((builds[2] / name).read_bytes())
+            self.assertEqual(self.channels(site, "--publish", str(target), "--android"), 1)
 
     def release_to(self, tag: str, out: Path, *extra: str) -> None:
         self.assertEqual(self.run_cli("release", "--tag", tag, "--binaries", str(self.binaries), "--output-dir", str(out),

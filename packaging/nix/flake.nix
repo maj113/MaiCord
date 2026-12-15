@@ -17,8 +17,8 @@
 
       root = ../..;
       version = builtins.head (
-        builtins.match ".*project\\(MaiCord VERSION ([0-9]+\\.[0-9]+\\.[0-9]+).*" (
-          builtins.readFile (root + "/CMakeLists.txt")
+        builtins.match ".*set project_version ([0-9]+\\.[0-9]+\\.[0-9]+).*" (
+          builtins.readFile (root + "/rules/build.txt")
         )
       );
       src = lib.cleanSourceWith {

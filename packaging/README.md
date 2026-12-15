@@ -85,7 +85,7 @@ uninstall; `uninstall.sh --purge` removes it too.
 mount (its own gate, `$APPIMAGE`, is under "The AppImage"). The updater (`application_update_build_config()`, `src/app/update/entry.cpp`) enables itself only when the marker is in the
 directory of the real executable (`readlink /proc/self/exe`), that directory is writable, the process is not musl and the build was
 told the release channels carry the tarball (`MAICORD_LINUX_UPDATES_PUBLISHED`, from the `MAICORD_LINUX_RELEASES` variable at
-configure time; `update_portable_gate`, `src/app/update/linux/portable.cpp`). `maicord_release.py linux` signs, with the Windows
+build time; `update_portable_gate`, `src/app/update/linux/portable.cpp`). `maicord_release.py linux` signs, with the Windows
 manifests' key, a stable and a preview manifest of the glibc tarball (`arch` `linux-x64`) into `updates/p2/linux/`; the client
 checks signature and freshness, downloads the tarball, verifies its SHA-256, stages `MaiCord`, `fonts/` and `licenses/` beside the
 install and swaps them at exit (`src/app/update/linux/{package,stage}.cpp`), then `execve`s itself. The musl image does not update itself.
@@ -154,7 +154,7 @@ and its `.sha256`, or use the AppImage or a package. Both routes are in the READ
 
 All of them install the tarball's contents and leave the marker out; `depends` are what the program cannot start without (the C
 library, OpenSSL, the Wayland client libraries, xkbcommon, EGL and GLESv2), everything it `dlopen`s is recommended or suggested.
-OpenSSL is 3 or 4 everywhere (the program opens `libssl.so.4`, else `libssl.so.3`): the rpm's boolean
+OpenSSL is 3 or 4 everywhere (the program opens `libssl.so.3`, else `libssl.so.4`): the rpm's boolean
 `(libssl.so.3()(64bit) or libssl.so.4()(64bit))` (RPM 4.13+; nfpm writes it into the header as it is), the deb's
 `libssl3t64 | libssl3 | libssl4`, Gentoo's `|| ( dev-libs/openssl:0/4 dev-libs/openssl:0/3 )`; Arch, the AUR, Alpine and Void
 name the unversioned `openssl` (apk has no alternatives), Nix its own. Tested: the `.rpm` installs on Fedora 45 (OpenSSL 4.0) and
@@ -224,26 +224,27 @@ or when the recipes that take a release tarball name different releases.
 
 ### Building from source in a distribution
 
-`tools/build_linux.sh` is the project's own entry (it builds with the LLVM release pinned in `tools/llvm_toolchain.json`, or the one
-`MAICORD_LLVM_BIN` names); a distribution that builds offline from its own packages calls CMake directly, which is all the Nix recipe
-does:
+`tools/build.sh` is the entry for the project and for a distribution. It builds with the LLVM release pinned in
+`tools/llvm_toolchain.json`, or with the one `MAICORD_LLVM_BIN` names: a directory with `clang`, `clang++`, `ld.lld` and `llvm-ar`.
+With the distribution's own LLVM it fetches nothing and builds offline, which is all the Nix recipe and the AUR package do:
 
 ```
-cmake -S SRC -B BUILD -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_AR=llvm-ar \
-    -DCMAKE_RANLIB=llvm-ranlib
-cmake --build BUILD
+MAICORD_LLVM_BIN=/usr/bin MAICORD_LINUX_BUILD=BUILD sh SRC/tools/build.sh
 ```
+
+`MAICORD_TOOLCHAIN_CACHE` moves the cache of the compiled build tool (default `~/.cache/maicord-toolchain`) for a sandbox without a
+home.
 
 * **Compiler.** A stock clang and ld.lld (23 is tested), as the contract is written for (`-nostdinc`, MaiCord's own headers, its own
   `_start`): the plain compilers, not a distribution wrapper that adds libc paths, hardening flags and a program interpreter at link
   time. The project's releases are built with LLVM 24 of [maj113/llvm-pe](https://github.com/maj113/llvm-pe), whose extra code
-  generation options the contract adds only when the compiler takes them, so a stock build is the same program, somewhat bigger.
-  `-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` is for a clang that cannot link a hosted program on its own.
+  generation options the build tool adds only for that release, so a stock build is the same program, somewhat bigger. The build
+  tool is compiled by the same clang, freestanding and static, so the compiler need not link a hosted program.
 * **Shader tools.** None: the client's shaders are hand-written GLSL (`src/render/shaders/gles`) that the build packs with python, so
   a client or test build fetches and compiles nothing for them. The GPU tests of
-  `tests/gpu` (`sync`, `clear_readback`, `shader_pack`, `ui_quads`, `glyphs`, `media`, `effects`, `bitmap_glyph`) pass on Mesa's
+  `tests/gpu` (`sync`, `clear_readback`, `shader_pack`, `ui_quads`, `glyphs`, `media`, `bitmap_glyph`) pass on Mesa's
   llvmpipe in a sandbox.
-* **Version and updater.** Set `MAICORD_UPDATE_VERSION=X.Y.Z` in the environment of the configure step (there is no git checkout to
+* **Version and updater.** Set `MAICORD_UPDATE_VERSION=X.Y.Z` in the environment of the build (there is no git checkout to
   number the build from; `MaiCord --version` prints it), and leave `MAICORD_LINUX_RELEASES` unset: the build then never enables the
   self-updater, which in any case needs the `.maicord-portable` marker only the tarball has.
 * **Install** `MaiCord` with `fonts/` and `licenses/` beside it (the program reads them next to its real executable, so a `bin/`
@@ -257,7 +258,7 @@ cmake --build BUILD
 ### What the program opens
 
 `libssl.so.4` or `libssl.so.3` (OpenSSL 4 or 3), `libwayland-client/-egl/-cursor`, `libxkbcommon`, `libEGL`/`libGLESv2` are required; `libpulse`, `fontconfig`,
-hunspell or enchant, `libfido2`, speech-dispatcher, VA-API drivers, `libopenh264` and `libdav1d` (H.264 and AV1 video
+enchant, `libfido2`, speech-dispatcher, VA-API drivers, `libopenh264` and `libdav1d` (H.264 and AV1 video
 without VA-API), `libpipewire-0.3` (Go Live screen sharing and stream audio) and the portals and Secret Service over
 D-Bus are used when present.
 

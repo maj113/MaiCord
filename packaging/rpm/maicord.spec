@@ -27,7 +27,7 @@ ExclusiveArch:  x86_64
 BuildRequires:  desktop-file-utils
 # What the program cannot start without: the C library (2.34 or newer, the newest GLIBC_ version the image uses; the
 # generated libc requirement is excluded above), and by the sonames it opens (the names of the packages differ between
-# distributions, the capabilities do not) OpenSSL 3 or 4 for TLS (it opens libssl.so.4, else libssl.so.3; a boolean
+# distributions, the capabilities do not) OpenSSL 3 or 4 for TLS (it opens libssl.so.3, else libssl.so.4; a boolean
 # dependency, RPM 4.13+), the Wayland client libraries, xkbcommon, and the EGL and GLESv2 loaders. The lists are
 # nfpm/nfpm.yaml's rpm overrides (packaging/check_recipes.py), with openSUSE's own package names in its branch below.
 Requires:       glibc >= 2.34
@@ -52,7 +52,7 @@ Recommends:     libva-drm2
 Recommends:     libdav1d7
 Recommends:     libfontconfig1
 Recommends:     google-noto-coloremoji-fonts
-Recommends:     libhunspell-1_7-0
+Recommends:     libenchant-2-2
 Suggests:       google-noto-sans-cjk-fonts
 Suggests:       myspell-en_US
 Suggests:       libfido2-1
@@ -66,10 +66,9 @@ Recommends:     libdav1d
 Recommends:     openh264
 Recommends:     fontconfig
 Recommends:     google-noto-color-emoji-fonts
-Recommends:     hunspell
+Recommends:     enchant2
 Suggests:       google-noto-sans-cjk-fonts
 Suggests:       hunspell-en-US
-Suggests:       enchant2
 Suggests:       libfido2
 %endif
 

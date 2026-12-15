@@ -1,8 +1,8 @@
 # Maintainer: the MaiCord owner <https://github.com/maj113/MaiCord/issues>
 #
 # maicord: MaiCord built from source with Arch's clang, lld and llvm (23.1 today). The project's own builds use LLVM 24 of
-# maj113/llvm-pe; the build contract adds that toolchain's extra code generation options only when the compiler takes them,
-# so this package builds the same program without them, somewhat bigger. A new LLVM major can still break the build until
+# maj113/llvm-pe; the build tool adds that toolchain's extra code generation options only for that release, so this
+# package builds the same program without them, somewhat bigger. A new LLVM major can still break the build until
 # the project follows, and maicord-bin is the package that keeps working. No shader toolchain is needed: the client's shaders are
 # hand-written GLSL that the build packs with python.
 #
@@ -17,7 +17,7 @@ license=('MPL-2.0')
 # What the program cannot start without: the C library, OpenSSL for TLS, the Wayland client libraries, xkbcommon for the
 # keyboard, and the EGL/GLESv2 loader (libglvnd). Everything else it opens with dlopen only when it is there.
 depends=('glibc' 'openssl' 'wayland' 'libxkbcommon' 'libglvnd' 'hicolor-icon-theme')
-makedepends=('git' 'cmake' 'ninja' 'python' 'clang' 'lld' 'llvm' 'gcc')
+makedepends=('git' 'python' 'clang' 'lld' 'llvm')
 optdepends=(
     'mesa: OpenGL ES drivers for the GPU (llvmpipe without one); your GPU vendor'\''s driver works too'
     'libpulse: voice, notification and media audio (PulseAudio, or PipeWire with pipewire-pulse)'
@@ -31,9 +31,8 @@ optdepends=(
     'fontconfig: system fonts and the fallback for scripts the bundled fonts lack'
     'noto-fonts-emoji: colour emoji'
     'noto-fonts-cjk: Chinese, Japanese and Korean text'
-    'hunspell: spell checking'
+    'enchant: spell checking'
     'hunspell-en_us: English dictionary for spell checking (any Hunspell dictionary of your language)'
-    'enchant: spell checking through Enchant when Hunspell is not installed'
     'xdg-desktop-portal: file chooser, settings and global shortcut portals'
     'gnome-keyring: Secret Service to keep the sign-in key (KeePassXC and KWallet work too)'
 )
@@ -47,14 +46,9 @@ sha256sums=('SKIP')
 
 build() {
     cd MaiCord
-    # The generated sources must be outside the source tree: the build directory is beside it.
-    cmake -S . -B "$srcdir/build" -G Ninja \
-        -DCMAKE_C_COMPILER=clang \
-        -DCMAKE_CXX_COMPILER=clang++ \
-        -DCMAKE_AR=/usr/bin/llvm-ar \
-        -DCMAKE_RANLIB=/usr/bin/llvm-ranlib \
-        -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
-    cmake --build "$srcdir/build" --target MaiCord
+    # The build tool (tools/build.sh compiles it) with Arch's LLVM in /usr/bin, so nothing is fetched; its cache and the
+    # build directory are beside the source tree. The client carries the version of the tag (the checkout's git identity).
+    MAICORD_LLVM_BIN=/usr/bin MAICORD_TOOLCHAIN_CACHE="$srcdir/cache" MAICORD_LINUX_BUILD="$srcdir/build" sh tools/build.sh
 }
 
 package() {

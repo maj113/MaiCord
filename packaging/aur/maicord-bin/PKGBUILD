@@ -31,9 +31,8 @@ optdepends=(
     'fontconfig: system fonts and the fallback for scripts the bundled fonts lack'
     'noto-fonts-emoji: colour emoji'
     'noto-fonts-cjk: Chinese, Japanese and Korean text'
-    'hunspell: spell checking'
+    'enchant: spell checking'
     'hunspell-en_us: English dictionary for spell checking (any Hunspell dictionary of your language)'
-    'enchant: spell checking through Enchant when Hunspell is not installed'
     'xdg-desktop-portal: file chooser, settings and global shortcut portals'
     'gnome-keyring: Secret Service to keep the sign-in key (KeePassXC and KWallet work too)'
 )

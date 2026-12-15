@@ -3,12 +3,14 @@
 Scripts used by `.github/workflows/release.yml`, the preview job in `ci.yml`
 and `manifest-refresh.yml` to package, sign and publish updates. They need only
 the Python standard library and Windows CNG (`bcrypt.dll`, through `ctypes`):
-any Windows machine with Python 3.10 or newer will do.
+any Windows machine with Python 3.10 or newer will do; `android` (and the self-test) also needs the `zstd` program on
+PATH, which the runner images have.
 
 | File | Purpose |
 | --- | --- |
-| `maicord_release.py` | `version`, `identity`, `release`, `linux`, `preview`, `changelogs`, `channels`, `verify`, `portable`, `notes`, `checksums` subcommands |
+| `maicord_release.py` | `version`, `identity`, `release`, `linux`, `android`, `preview`, `changelogs`, `channels`, `verify`, `portable`, `notes`, `checksums` subcommands |
 | `update_channels.ps1` | Checks out the `update-channels` branch, runs `channels`, replaces the branch with one commit of the new site |
+| `sign_android.ps1` | Signs the build's APK with the Android release key and checks its certificate and version |
 | `cng_p256.py` | ECDSA P-256 key generation, signing and verification through CNG |
 | `generate_update_key.py` | Creates a signing key pair and prints the public key forms |
 | `plugin_index.py` | Renders, signs and verifies the catalog index (format 2: plugins, themes and effects) with the client's strict schema |
@@ -54,6 +56,15 @@ number is not wrong, but a release should not ship one that is already stale.
   `packaging/appimage/build_appimage.py` byte for byte (at most 64 MiB). The client stages it whole beside
   `$APPIMAGE` after checking the type 2 runtime's identification (`\x7fELF`, `AI\x02` at byte 8);
   `validate_appimage` also checks the SquashFS behind the runtime's ELF. The install swaps one file, not a tree.
+- **Android package**: `MaiCord-<X.Y.Z>-android-arm64.apk.zst`, one zstd frame of the release's signed APK
+  `MaiCord-<X.Y.Z>-android-arm64.apk` (`maicord_release.py android`, level 19): the content size in the frame header,
+  the content checksum, no dictionary and a window of at most 8 MiB, which the client's decoder needs
+  (`include/maicord/media/compression/zstd.hpp`). The APK stays as built (the library stored for the system to map);
+  only the download is compressed, about 6.9 MB to 3.8 MB. The client decompresses it and gives the APK to the package
+  installer, which installs it only over an APK signed with the same key. `validate_apk` checks the APK (the manifest,
+  the dex, the stored library and an APK Signing Block) and `validate_android_package` the frame header. The APK's
+  `versionName` is the version and its `versionCode` the version number below (`rules/android.txt`), so
+  each newer build installs as an upgrade; a `versionCode` is at most 2,100,000,000, which allows versions up to 2.99.999.
 - **Manifest**: `maicord-<channel>.manifest.json`. Compact JSON with exactly the
   fields `format` (the update protocol, 2), `product`, `arch`, `channel`,
   `version`, `issued`, `expires`, `bytes`, `sha256` and `artifact`; at most 4096
@@ -73,7 +84,7 @@ number is not wrong, but a release should not ship one that is already stale.
 - **Version number**: `((major·1000 + minor)·1000 + patch)·1000 + n`. A stable
   release `vX.Y.Z` has `n = 999`. A master build `N` commits after the last
   stable tag is `X.Y.Z-dev.N` (`n = N`, 1–998), where `X.Y.Z` is the next patch
-  after that tag, or the CMake project version if it was already bumped
+  after that tag, or the project version (`rules/build.txt`) if it was already bumped
   further. So `0.3.3` = `3003999` < `0.3.4-dev.16` = `3004016` < `0.3.4` =
   `3004999`. The commit travels in the build (`MAICORD_UPDATE_COMMIT`) and the
   changelog, and the client shows `0.3.4-dev.16+581fd44`. Local builds are
@@ -99,6 +110,9 @@ release. GitHub Pages serves the site of the `update-channels` branch:
 | `updates/p2/linux/appimage/maicord-stable.manifest.json[.sig]` | the glibc AppImage's stable channel (its package is the release's `MaiCord-<X.Y.Z>-x86_64.AppImage`) |
 | `updates/p2/linux/appimage/preview/maicord-preview.manifest.json[.sig]` | the AppImage's preview feed |
 | `updates/p2/linux/appimage/preview/MaiCord-<X.Y.Z>-dev.<N>-x86_64.AppImage` | its current master build and the one before it |
+| `updates/p2/android/maicord-stable.manifest.json[.sig]` | the Android client's stable channel (its package is the release's `.apk.zst`) |
+| `updates/p2/android/preview/maicord-preview.manifest.json[.sig]` | the Android preview feed |
+| `updates/p2/android/preview/MaiCord-<X.Y.Z>-dev.<N>-android-arm64.apk.zst` | its current master build and the one before it |
 
 A stable package downloads from its release,
 `https://github.com/<owner>/<repo>/releases/download/v<X.Y.Z>/MaiCord-x64-p2-<number>.zip`;
@@ -142,8 +156,8 @@ not involved.
   the *published* tarball (`maicord_release.py linux`, which first checks the tarball the
   way the client's reader does: one gzip member of a tar with the program, an x86-64 ELF,
   and flat `fonts/` and `licenses/` in the version's directory) and `update_channels.ps1`
-  (`-Linux`, or the same variable in its environment) installs them beside the Windows
-  files, verifies them and, when they near expiry, re-signs them. Without the flag the Linux
+  (with the variable in its environment) installs them beside the Windows
+  files, verifies them and, when they near expiry, re-signs them. Without the variable the Linux
   files on the site are left alone. A manifest the other system's reader would meet fails
   its checks on the signed `arch` and `artifact` (a Windows manifest at the Linux path, or
   a Linux one at the Windows path), so the schema needs no new member. The Linux preview
@@ -162,8 +176,19 @@ not involved.
   `linux-x64-appimage`, `artifact` `MaiCord-<X.Y.Z>-x86_64.AppImage` as `packaging/appimage/build_appimage.py` names it),
   signed with the same key and laid out below `updates/p2/linux/appimage/` the way the tarball's are: the `publish` job
   signs it from the published glibc AppImage, the `preview` job from the `linux` job's dev AppImage, and
-  `update_channels.ps1 -Linux` installs both, with the dev AppImages beside the preview manifest (retired like the
+  `update_channels.ps1` installs both, with the dev AppImages beside the preview manifest (retired like the
   tarballs). A reader rejects the other flavor's manifest on `arch` and `artifact`. The musl AppImage is not in the feed.
+- **The Android entry** (`MAICORD_ANDROID_RELEASES` repository variable `true`): the Android client reads
+  `updates/p2/android/maicord-stable.manifest.json[.sig]` and `updates/p2/android/preview/maicord-preview.manifest.json[.sig]`,
+  signed with the same key, whose `arch` is `android-arm64` and whose `artifact` is the `.apk.zst`. The `android` job of
+  `release.yml` builds the APK, signs it with the release key (`sign_android.ps1`, below), compresses it and signs its
+  manifests (`maicord_release.py android --tag`), and attaches the APK, the `.apk.zst` and the manifests to the draft;
+  the release is published only if that job passed. The `publish` job downloads those manifests with the Windows ones and
+  `update_channels.ps1` (with the variable in its environment) installs, verifies and re-signs them. The
+  preview feed: the `android` job of `ci.yml` builds every commit's APK with a debug key, and on master the `preview`
+  job signs it with the release key and compresses it (`maicord_release.py android --preview`) into
+  `updates/p2/android/preview/` with the package beside the manifest, kept and retired as on the other feeds. Without the
+  variable nothing Android is built for a release or published, and the Android files on the site are left alone.
 - The branch is the only state and holds a single commit: each update replaces
   it, so retired packages leave no history. Writers in different concurrency
   groups lease the push on the commit they read and retry from the new tip.
@@ -250,9 +275,9 @@ Preview builds are not attested; their signed manifest is their provenance.
    repository variable `MAICORD_UPDATE_PUBLIC_KEY`. The signing jobs refuse to
    sign with any other key.
 5. **Build the client with the same point.** `release.yml` passes the
-   repository variable to the build as the CMake cache variable
+   repository variable to the build as the environment variable
    `MAICORD_UPDATE_PUBLIC_KEY`, together with `MAICORD_UPDATE_REPOSITORY`
-   (`github.repository`). CI builds use the defaults in `cmake/update_config.cmake`,
+   (`github.repository`). CI builds use the defaults in `rules/client.txt`,
    which must name the same point.
 
 Never commit a private key. `*.jwk` is git-ignored.
@@ -260,11 +285,28 @@ Never commit a private key. `*.jwk` is git-ignored.
 Rotating the key needs a client release that trusts the new key *before* any
 release is signed with it.
 
+**The Android release key** signs the APK. Android installs an update only over an APK signed with the same key, so it
+is generated once and never changes, and it is not the debug key that `tools\build.cmd -Android` makes:
+
+1. On a trusted machine, outside the repository:
+   `keytool -genkeypair -keystore maicord-release.p12 -storetype PKCS12 -alias maicord -keyalg EC -groupname secp256r1 -validity 36500 -dname "CN=MaiCord"`
+   (one key; the key and the keystore have the same password).
+2. In the `release` environment, store `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path maicord-release.p12)))`
+   as the secret `MAICORD_ANDROID_KEYSTORE` and the password as the secret `MAICORD_ANDROID_KEYSTORE_PASSWORD`.
+3. Store the certificate's SHA-256 (64 lowercase hex digits: `keytool -list -v -keystore maicord-release.p12`, without
+   the colons, or `apksigner verify --print-certs` on a signed APK) as the repository variable
+   `MAICORD_ANDROID_CERTIFICATE_SHA256`. `sign_android.ps1` refuses an APK signed by any other certificate, and an APK
+   whose `versionName` and `versionCode` are not the release's. The Android builds of `ci.yml` and `release.yml` also
+   compile it into the image as `MAICORD_UPDATE_ANDROID_CERTIFICATE` (beside `MAICORD_UPDATE_PUBLIC_KEY`): the Android
+   updater runs only in an APK signed with that certificate, and says why it is off in any other APK.
+4. Back the keystore up offline, then delete the local file. Set the repository variable `MAICORD_ANDROID_RELEASES` to
+   `true` to build and publish the Android package.
+
 ## Client configuration
 
 The updater is always compiled in. It is enabled only when both the repository
 and the key are set; otherwise Settings > Updates says updates aren't configured
-for this build. `cmake/update_config.cmake` defaults them to the official publisher.
+for this build. `rules/client.txt` defaults them to the official publisher.
 
 | Variable | Value |
 | --- | --- |
@@ -273,24 +315,23 @@ for this build. `cmake/update_config.cmake` defaults them to the official publis
 | `MAICORD_UPDATE_VERSION` | `X.Y.Z` or `X.Y.Z-dev.N` (`maicord_release.py identity`); empty for the checkout's git build identity |
 | `MAICORD_UPDATE_COMMIT` | the 40-digit source commit, shown with dev builds; empty for `HEAD` with a git build identity |
 
-Each defaults to the environment variable of the same name when the cache is
-created; `tools/build.ps1` clears them at every configure, so each Windows run reads
-the environment again. Set the repository and key empty to build the updater disabled.
+Each defaults to the environment variable of the same name, read by every
+build. Set the repository and key empty to build the updater disabled.
 The installed version selects the default channel.
 
 CI and `release.yml` pass the version and commit. A local build leaves them
-empty, and every configure (each `tools/build.ps1` run) numbers it with
+empty, and every build numbers it with
 `maicord_release.py identity` from git, exactly as CI numbers master builds:
 a build of the published commit, with or without uncommitted edits, is the
 same version, and one with commits after it is newer, so the updater never
 offers a local build an older one. Without a git build identity (no stable
 tag reachable, a shallow clone, more than 998 commits since the tag) the
-configure warns and builds the project version with the updater disabled. For
+build warns and builds the project version with the updater disabled. For
 a local build of another publisher, set the variables in the environment of the build:
 
 ```powershell
 $env:MAICORD_UPDATE_REPOSITORY = 'owner/repo'; $env:MAICORD_UPDATE_PUBLIC_KEY = '04...'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+tools\build.cmd
 ```
 
 Client behaviour:
@@ -416,15 +457,13 @@ Keys:
   repository's variable `MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY`.
 
 Create a key pair with `generate_update_key.py` (ignore the updater names it
-prints) and back both files up offline. `cmake/update_config.cmake` compiles both
+prints) and back both files up offline. `rules/client.txt` compiles both
 points in as the defaults, as it does the updater key, so every build, local
 ones included, trusts the official catalog. `ci.yml` and `release.yml` also pass both
 variables to the client build as the environment variables of the same names,
 which override those defaults; setting both empty compiles the official catalog
-as not configured. `tools/build.ps1` clears them from a kept cache at every
-configure; on Linux they seed only a new cache, so a `CMakeCache.txt` kept by
-`--keep-intermediates` keeps the values it was created with. A rotation updates
-the defaults in `cmake/update_config.cmake` along with the variables.
+as not configured. A rotation updates the defaults in `rules/client.txt` along
+with the variables.
 
 Rotating to the next key needs no client release, because clients already
 trust it:

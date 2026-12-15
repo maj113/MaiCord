@@ -7,28 +7,20 @@
 # leased on the commit the site was built from and the whole update is retried
 # from the new tip. Writes deploy=true|false to GITHUB_OUTPUT.
 #
-# Environment: GH_TOKEN (contents: write), GITHUB_REPOSITORY, PUBLIC_KEY, MAICORD_LINUX_RELEASES (true: the Linux entry,
-# as -Linux) and, when a manifest needs re-signing, MAICORD_UPDATE_SIGNING_KEY.
+# Environment: GH_TOKEN (contents: write), GITHUB_REPOSITORY, PUBLIC_KEY, MAICORD_LINUX_RELEASES and
+# MAICORD_ANDROID_RELEASES ('true': the Linux manifests, the AppImage's and the Android ones are published, verified
+# and re-signed with the rest; otherwise those files on the site are left as they are) and, when a manifest needs
+# re-signing, MAICORD_UPDATE_SIGNING_KEY.
 param(
     [Parameter(Mandatory = $true)][string]$Site,
     [string]$Publish,
     [int]$RefreshWithinDays = 30,
     [Parameter(Mandatory = $true)][string]$Message,
     # Deploy the current site even when nothing changed (manual runs).
-    [switch]$AlwaysDeploy,
-    # Also publish the Linux manifests found in -Publish and keep the site's Linux manifests verified and re-signed.
-    [switch]$Linux,
-    # Local dry runs point this at a scratch bare repository.
-    [string]$Remote = "https://github.com/$env:GITHUB_REPOSITORY.git",
-    [int]$Attempts = 3
+    [switch]$AlwaysDeploy
 )
 $ErrorActionPreference = 'Stop'
 $branch = 'update-channels'
-# The Linux manifests (updates/p2/linux/, and the AppImage's below it, linux/appimage/) are published, verified and
-# re-signed with the rest when asked for, or when the repository variable MAICORD_LINUX_RELEASES is 'true' (the workflows
-# pass it in the environment); otherwise the Linux files on the site are left as they are.
-$linux = $Linux -or $env:MAICORD_LINUX_RELEASES -eq 'true'
-if (!$env:GH_TOKEN -or !$env:GITHUB_REPOSITORY -or !$env:PUBLIC_KEY) { throw 'GH_TOKEN, GITHUB_REPOSITORY and PUBLIC_KEY are required.' }
 
 # Authenticate this process's git commands only; the token never reaches argv.
 $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN"))
@@ -46,7 +38,7 @@ for ($attempt = 1; ; $attempt++) {
     if (Test-Path -LiteralPath $Site) { Remove-Item -LiteralPath $Site -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $Site | Out-Null
     Invoke-Git init --quiet --initial-branch $branch
-    Invoke-Git remote add origin $Remote
+    Invoke-Git remote add origin "https://github.com/$env:GITHUB_REPOSITORY.git"
     $tip = git -C $Site ls-remote --heads origin "refs/heads/$branch"
     if ($LASTEXITCODE) { throw "git ls-remote failed with exit code $LASTEXITCODE." }
     $base = ''
@@ -59,7 +51,8 @@ for ($attempt = 1; ; $attempt++) {
     $arguments = @('-B', (Join-Path $PSScriptRoot 'maicord_release.py'), 'channels', '--site', $Site,
         '--public-key', $env:PUBLIC_KEY, '--refresh-within-days', $RefreshWithinDays)
     if ($Publish) { $arguments += @('--publish', $Publish) }
-    if ($linux) { $arguments += '--linux' }
+    if ($env:MAICORD_LINUX_RELEASES -eq 'true') { $arguments += '--linux' }
+    if ($env:MAICORD_ANDROID_RELEASES -eq 'true') { $arguments += '--android' }
     python @arguments
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -74,7 +67,7 @@ for ($attempt = 1; ; $attempt++) {
     if ($LASTEXITCODE) { throw "git commit-tree failed with exit code $LASTEXITCODE." }
     git -C $Site push --quiet "--force-with-lease=refs/heads/${branch}:$base" origin "${commit}:refs/heads/$branch"
     if (!$LASTEXITCODE) { break }
-    if ($attempt -ge $Attempts) { throw "Pushing $branch failed $Attempts times." }
+    if ($attempt -ge 3) { throw "Pushing $branch failed 3 times." }
     Write-Host "The $branch branch moved; updating again from its new tip."
 }
 $deploy = $changed -or $AlwaysDeploy
