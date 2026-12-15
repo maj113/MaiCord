@@ -12,13 +12,7 @@ namespace maicord {
 // the "Edit Image" cropper for avatar and banner uploads, and the
 // avatar decoration / profile effect / nameplate pickers. The host owns all values and
 // requests; the scene is a retained projection with hit testing.
-enum class UiProfileDialogKind : u8 {
-    none,
-    crop,
-    decoration,
-    effect,
-    nameplate,
-};
+enum class UiProfileDialogKind : u8 { none, crop, decoration, effect, nameplate };
 enum class UiProfileDialogAction : u8 {
     none,
     close,
@@ -39,8 +33,8 @@ struct UiProfileDialogItem {
     u64 sku;
     Utf8View label;
     ProfileString<384> url;
-    MediaAssetKey key;
     bool animated, owned;
+    MediaAssetKey key;
 };
 inline constexpr u32 kUiProfileDialogItemCapacity = 96;
 

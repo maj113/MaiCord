@@ -36,31 +36,23 @@ UiSize measure_text(void* context, Utf8View text, u32 flags, float width, bool w
 }
 ProfileAction card_action(UiActivityCardAction action) noexcept {
     switch (action) {
-    case UiActivityCardAction::button:
-        return ProfileAction::activity_button;
-    case UiActivityCardAction::watch:
-        return ProfileAction::activity_watch;
-    case UiActivityCardAction::join:
-        return ProfileAction::activity_join;
+    case UiActivityCardAction::button: return ProfileAction::activity_button;
+    case UiActivityCardAction::watch: return ProfileAction::activity_watch;
+    case UiActivityCardAction::join: return ProfileAction::activity_join;
     case UiActivityCardAction::spotify_track:
-    case UiActivityCardAction::spotify_album:
-        return ProfileAction::activity_spotify;
-    default:
-        return ProfileAction::none;
+    case UiActivityCardAction::spotify_album: return ProfileAction::activity_spotify;
+    default: return ProfileAction::none;
     }
 }
 ProfileTone card_tone(const UiActivityCardItem& item) noexcept {
     switch (item.tone) {
-    case UiActivityCardTone::strong:
-        return ProfileTone::strong;
-    case UiActivityCardTone::positive:
-        return ProfileTone::positive;
+    case UiActivityCardTone::strong: return ProfileTone::strong;
+    case UiActivityCardTone::positive: return ProfileTone::positive;
     case UiActivityCardTone::subtle:
         // A disabled button's glyph and label read muted.
         return item.role == Role::button_glyph || item.role == Role::button_label ? ProfileTone::muted
                                                                                   : ProfileTone::subtle;
-    default:
-        return ProfileTone::normal;
+    default: return ProfileTone::normal;
     }
 }
 // How each card item becomes a part, by role (UiActivityCardRole order): its look and media, the timer part it is
@@ -111,8 +103,7 @@ float activity_card(ProfileScene* s, UiWidgetHandle owner, float left, float top
                                     icon_ready,
                                     measure_text,
                                     s};
-    if (!ui_activity_card_layout(a, input, &c))
-        return 0;
+    if (!ui_activity_card_layout(a, input, &c)) return 0;
     if (a.application_id && !known && c.content.artwork && c.art.large != UserActivityArt::large &&
         s->missing_icon_count < kUserActivityMaximum)
         s->missing_icons[s->missing_icon_count++] = a.application_id;
@@ -138,14 +129,11 @@ float activity_card(ProfileScene* s, UiWidgetHandle owner, float left, float top
             add(s, owner, r, text ? it.text : Utf8View{}, part_action, text ? it.flags : 0, kind.look, tone);
         part->wrap = it.wrap;
         part->media = kind.media;
-        if (kind.bits & kIcon)
-            part->icon = static_cast<u16>(it.icon);
+        if (kind.bits & kIcon) part->icon = static_cast<u16>(it.icon);
         if ((kind.bits & kLoose) && act == ProfileAction::none && ((kind.bits & kLooseAlways) || it.hint.bytes))
             unfocusable(s, part);
-        if (kind.timer)
-            *timer_parts[kind.timer - 1] = part_index(*s, part);
-        if (it.role == Role::bar)
-            part->color = {c.fraction, 0, 0, 1};
+        if (kind.timer) *timer_parts[kind.timer - 1] = part_index(*s, part);
+        if (it.role == Role::bar) part->color = {c.fraction, 0, 0, 1};
         part->source = source;
         part->hint = it.hint;
         // The art's image kind (Spotify's album art opens the album); a button's index.
@@ -189,8 +177,7 @@ constexpr u8 kStageChannel = 13;
 const VoiceState* user_voice(const ProfileScene& s) noexcept {
     const u64 user = s.profile->user_id;
     if (s.profile->guild_id)
-        if (const auto* v = voice_state_store_find(*s.voice_states, s.profile->guild_id, user))
-            return v;
+        if (const auto* v = voice_state_store_find(*s.voice_states, s.profile->guild_id, user)) return v;
     for (u32 i = 0; i < s.voice_states->count; ++i)
         if (s.voice_states->records[i].user_id == user && s.voice_states->records[i].channel_id)
             return &s.voice_states->records[i];
@@ -204,11 +191,9 @@ const VoiceState* shown_voice(const ProfileScene& s, const ChannelRecord** chann
     if (!s.voice_states || !s.state || !s.users || !s.profile || s.presence == UiPresence::offline)
         return nullptr;
     const auto* v = user_voice(s);
-    if (!v)
-        return nullptr;
+    if (!v) return nullptr;
     for (u32 i = 0; s.activity_set && i < s.activity_set->count; ++i)
-        if (s.activity_set->items[i].flags & user_activity_flag_embedded)
-            return nullptr;
+        if (s.activity_set->items[i].flags & user_activity_flag_embedded) return nullptr;
     *channel = chat_state_store_find_channel(*s.state, v->channel_id);
     const bool call = *channel ? channel_is_private((*channel)->type) : !v->guild_id;
     if (!call && (!*channel || !(*channel)->permissions_resolved || !((*channel)->actions & channel_action_view)))
@@ -230,8 +215,7 @@ float voice_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
                  ProfileAction action) noexcept {
     const ChannelRecord* channel = nullptr;
     const auto* v = shown_voice(*s, &channel);
-    if (!v)
-        return 0;
+    if (!v) return 0;
     const bool call = channel ? channel_is_private(channel->type) : !v->guild_id;
     const bool stage = channel && channel->type == kStageChannel;
     const bool large = modal(*s);
@@ -240,8 +224,7 @@ float voice_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
     // The channel's name; a one-to-one call reads as its other member.
     Utf8View name = channel ? chat_state_store_channel_name(*s->state, *channel) : Utf8View{};
     const auto* record = user_store_find(*s->users, s->profile->user_id);
-    if (!name.bytes && channel && channel->type == 1 && record)
-        name = user_store_name(*s->users, *record);
+    if (!name.bytes && channel && channel->type == 1 && record) name = user_store_name(*s->users, *record);
     const auto channel_name = keep(&l.voice_channel, {}, name);
     const auto* guild = call ? nullptr : chat_state_store_find_guild(*s->state, v->guild_id);
     const auto guild_line =
@@ -319,8 +302,7 @@ float voice_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
         // Full width under the body in the popout; its natural width in the column.
         const float bx = large ? text_left : x0, width = large ? minimum(column, label_width + 32) : right - left - 2 * m.pad;
         const float by = large ? cy + (cy > y ? 8.f : 0.f) : bottom + 12;
-        if (!large)
-            bottom = by + 32;
+        if (!large) bottom = by + 32;
         auto* button = blank(s, owner, {bx, by, bx + width, by + 32}, ProfileAction::voice_join, ProfileLook::secondary);
         button->media = ProfileMediaKind::activity_action;
         button->source = kVoiceSource;

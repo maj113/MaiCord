@@ -23,8 +23,7 @@ inline UiTextFace profile_name_face(u16 id, bool preview = false) noexcept {
 inline UiTextEffect profile_name_effect(const NameStyle& style, bool animate, u64 started_ms = 0,
                                         bool preview = false) noexcept {
     UiTextEffect result{};
-    if (g_ui_display_name_styles_off && !preview)
-        return result;
+    if (g_ui_display_name_styles_off && !preview) return result;
     result.kind = static_cast<u8>(style.effect_id <= 8 ? style.effect_id : 0);
     result.count = minimum<u8>(style.color_count, 8);
     if (result.kind && !result.count) {
@@ -33,8 +32,7 @@ inline UiTextEffect profile_name_effect(const NameStyle& style, bool animate, u6
     }
     result.animate = animate;
     result.started_ms = started_ms;
-    for (u32 i = 0; i < style.color_count && i < 8; ++i)
-        result.colors[i] = style.colors[i];
+    for (u32 i = 0; i < style.color_count && i < 8; ++i) result.colors[i] = style.colors[i];
     return result;
 }
 
@@ -43,9 +41,7 @@ inline UiTextEffect profile_name_effect(const NameStyle& style, bool animate, u6
 constexpr float profile_darkness(u32 rgb) noexcept {
     return 1.f - (.299f * ((rgb >> 16) & 255) + .587f * ((rgb >> 8) & 255) + .114f * (rgb & 255)) / 255.f;
 }
-constexpr bool profile_theme_dark(u32 primary) noexcept {
-    return profile_darkness(primary) > .5f;
-}
+constexpr bool profile_theme_dark(u32 primary) noexcept { return profile_darkness(primary) > .5f; }
 // CIELAB as chroma.js computes it (D65, its sRGB matrices).
 struct ProfileLab {
     double l, a, b;
@@ -85,8 +81,7 @@ inline u32 profile_button_color(u32 primary) noexcept {
     double contrast = profile_contrast(white, color);
     for (u32 i = 0; i < 100; ++i) {
         const bool low = contrast < 7, high = contrast > 10;
-        if (!low && !high)
-            break;
+        if (!low && !high) break;
         auto lab = profile_lab(color);
         // White is never darker than the colour: too low darkens, too high brightens.
         lab.l += low ? -18 : 18;

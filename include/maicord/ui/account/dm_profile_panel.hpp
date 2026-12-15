@@ -18,6 +18,11 @@ struct UiSidePanelInput {
     bool home, friends, members_visible, profile_visible;
     // The member pane width (the host gives the theme's width for a pane never resized) and the window's width.
     float member_width, window_width;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's details page holds the slot as a page of its own: a DM shows the profile and any other channel
+    // its members, whatever the window's width and the desktop pane toggles.
+    bool page;
+#endif
 };
 struct UiSidePanelPlan {
     // Slot width; nonzero exactly when the header offers the toggle.

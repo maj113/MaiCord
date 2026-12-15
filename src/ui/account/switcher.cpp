@@ -11,13 +11,10 @@ void action(PopupItem* item, Utf8View label, UiAccountSwitcherAction value, UiIc
 }
 
 bool label_valid(const Utf8View& value) noexcept {
-    if (!value.bytes)
-        return true;
-    if (!value.data)
-        return false;
+    if (!value.bytes) return true;
+    if (!value.data) return false;
     for (u32 i = 0; i < value.bytes; ++i)
-        if (static_cast<u8>(value.data[i]) < 0x20)
-            return false;
+        if (static_cast<u8>(value.data[i]) < 0x20) return false;
     return true;
 }
 
@@ -25,8 +22,7 @@ bool label_valid(const Utf8View& value) noexcept {
 
 bool ui_account_switcher_build(UiAccountSwitcherModel* model, u64 owner_id, UiAccountSwitcherPanel panel,
                                ConstSlice<UiAccountSwitcherAccount> accounts, bool can_add) noexcept {
-    if (!owner_id || accounts.count > kUiAccountSwitcherAccounts)
-        return false;
+    if (!owner_id || accounts.count > kUiAccountSwitcherAccounts) return false;
     for (u32 i = 0; i < accounts.count; ++i)
         if (!accounts[i].user_id || !label_valid(accounts[i].display_name) || !label_valid(accounts[i].username))
             return false;
@@ -48,19 +44,15 @@ bool ui_account_switcher_build(UiAccountSwitcherModel* model, u64 owner_id, UiAc
         // Whole code points only; the caller's view may be longer than the slot.
         label += utf8_copy_truncated(model->labels[i] + label, kUiAccountSwitcherLabelBytes - label, name);
         Utf8View detail{};
-        if (account.needs_login)
-            detail = utf8_literal("Log in again");
-        else if (manage && account.active)
-            detail = utf8_literal("Active account");
+        if (account.needs_login) detail = utf8_literal("Log in again");
+        else if (manage && account.active) detail = utf8_literal("Active account");
         else if (account.username.bytes && !utf8_equal(account.username, name))
             detail = {model->details[i],
                       utf8_copy_truncated(model->details[i], kUiAccountSwitcherNameBytes, account.username)};
         auto& item = model->items[model->count++];
         u16 flags = popup_item_enabled | popup_item_avatar;
-        if (!manage && account.active)
-            flags |= popup_item_checked;
-        if (manage)
-            flags |= popup_item_danger;
+        if (!manage && account.active) flags |= popup_item_checked;
+        if (manage) flags |= popup_item_danger;
         item = {{model->labels[i], label}, static_cast<u32>(UiAccountSwitcherAction::account_first) + i, flags, 0};
         item.detail = detail;
         reset_value(&item.presentation);
@@ -78,8 +70,7 @@ bool ui_account_switcher_build(UiAccountSwitcherModel* model, u64 owner_id, UiAc
         add.presentation.secondary_line = true;
     }
     PopupItem* last = &model->items[model->count++];
-    if (manage)
-        action(last, utf8_literal("Back"), UiAccountSwitcherAction::back, UiIcon::chevron_left);
+    if (manage) action(last, utf8_literal("Back"), UiAccountSwitcherAction::back, UiIcon::chevron_left);
     else
         action(last, utf8_literal("Manage accounts"), UiAccountSwitcherAction::manage_accounts, UiIcon::settings);
     return true;
@@ -92,8 +83,7 @@ ConstSlice<PopupItem> ui_account_switcher_items(const UiAccountSwitcherModel& mo
 bool ui_account_switcher_action_enabled(const UiAccountSwitcherModel& model, u32 value) noexcept {
     const auto items = ui_account_switcher_items(model);
     for (u32 i = 0; i < items.count; ++i)
-        if (items[i].action == value && (items[i].flags & popup_item_enabled))
-            return true;
+        if (items[i].action == value && (items[i].flags & popup_item_enabled)) return true;
     return false;
 }
 

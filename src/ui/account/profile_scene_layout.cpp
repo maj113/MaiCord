@@ -5,21 +5,22 @@
 #include "maicord/model/user/store.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/model/chat/game_store.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/account/profile_appearance.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 using namespace profile_scene_detail;
 
 namespace profile_scene_detail {
-bool panel(const ProfileScene& s) noexcept {
-    return s.presentation == ProfilePresentation::panel;
-}
+bool panel(const ProfileScene& s) noexcept { return s.presentation == ProfilePresentation::panel; }
 bool append_truncated(char* data, u16* used, u32 capacity, const char* text, u32 bytes) noexcept {
     const u32 kept = utf8_copy_truncated(data + *used, capacity - *used, {text, bytes});
     *used = static_cast<u16>(*used + kept);
     return kept == bytes;
 }
 namespace {
-// A clipping container for scrolled or tabbed content.
 ProfilePart* clipped(ProfileScene* s, UiWidgetHandle parent, const UiRect& r) noexcept {
     return add(s, parent, r, {}, ProfileAction::none, 0, ProfileLook::plain, ProfileTone::normal, true);
 }
@@ -31,8 +32,7 @@ float failed_notice(ProfileScene* s, UiWidgetHandle owner, float left, float top
 }
 void scroll_container(ProfileScene* scene, UiWidgetHandle handle, float offset) noexcept {
     auto* node = ui_widget_manager_layout_node(&scene->widgets, handle);
-    if (node)
-        node->spec.style.flags |= ui_layout_node_scroll_vertical;
+    if (node) node->spec.style.flags |= ui_layout_node_scroll_vertical;
     if (!node || !ui_widget_manager_set_scroll(&scene->widgets, handle, {0, offset}))
         labels(scene).failed = true;
 }
@@ -50,22 +50,18 @@ bool finish(ProfileScene* s, const UiRect& viewport) noexcept {
     // A part that could not be added drops alone: the parts that were added
     // still get their geometry, so a failed layout never leaves the card's
     // nodes empty. The failure is still reported.
-    if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok())
-        return false;
-    if (labels(s).failed)
-        return false;
+    if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) return false;
+    if (labels(s).failed) return false;
     if (s->note_editing && s->note_field.generation) {
         // The note field takes the edit view: geometry follows its laid-out row.
         const auto* node = ui_widget_manager_layout_node(s->widgets, s->note_field);
-        if (!node)
-            return false;
+        if (!node) return false;
         s->message_field = s->note_field;
         s->edit_rectangle = node->rectangle;
         s->edit_content = ui_rect_inset(s->edit_rectangle, {10, 2, 10, 2});
         s->message_placeholder.bytes = 0;
         append(&s->message_placeholder, "Click to add a note");
-        if (s->edit.focused)
-            ui_widget_manager_focus(&s->widgets, s->note_field);
+        if (s->edit.focused) ui_widget_manager_focus(&s->widgets, s->note_field);
     }
     return true;
 }
@@ -77,28 +73,35 @@ u64 activity_now(ProfileScene& s) noexcept {
 bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
     const auto& p = *s->profile;
     const bool live = interactive(*s);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page's preview card (the status editor's, the profile editor's) takes its anchor's width: the page's
+    // column, as Discord's. A desktop page's anchor is the card's own width.
+    const bool column = s->presentation == ProfilePresentation::preview;
+    const float W = column ? maximum(kPopoutWidth, ui_rect_width(s->anchor)) : kPopoutWidth,
+                pad = s->themed ? 2.f : 0.f;
+    // Discord's preview banner is 2.86:1 across the card; the avatar overlaps its foot by the popout's 44.
+    const float banner = column ? maximum(kPopoutBanner, (W - 2 * pad) / 2.86f) : kPopoutBanner;
+#else
     const float W = kPopoutWidth, pad = s->themed ? 2.f : 0.f;
+    constexpr float banner = kPopoutBanner;
+#endif
     const float inner = W - 2 * pad, content = inner - 32, x0 = pad + 16;
     s->panel = blank(s, s->root, {0, 0, W, 1})->widget;
-    // Header (relative to the card).
-    header_geometry(s, {pad, pad, W - pad, pad + kPopoutBanner}, 16, 61, 80);
+    header_geometry(s, {pad, pad, W - pad, pad + banner}, 16, banner - 44, 80);
     u8 order[kUserActivityMaximum];
     const u32 cards = activity_cards(s, order);
-    const float bubble_max = W - pad - 12 - (pad + kPopoutBanner);
-    const float bubble =
-        status_bubble(s, s->panel, pad + kPopoutBanner, pad + kPopoutBanner - 7, minimum(181.f, bubble_max));
-    const float header_bottom = maximum(140.f, bubble ? pad + kPopoutBanner - 10 + bubble : 0.f);
+    const float bubble_max = W - pad - 12 - (pad + banner);
+    const float bubble = status_bubble(s, s->panel, pad + banner, pad + banner - 7, minimum(181.f, bubble_max));
+    const float header_bottom = maximum(banner + 35, bubble ? pad + banner - 10 + bubble : 0.f);
     // Body (scroller): padding 4 16 8, sections 12 apart.
     const float body_top = header_bottom + 8;
     s->body = clipped(s, s->panel, {0, body_top, W, body_top + 1})->widget;
     float y = 4;
     const auto section = [&](float height) noexcept {
-        if (height > 0)
-            y += height + 12;
+        if (height > 0) y += height + 12;
     };
     section(name_block(s, s->body, x0, y, content, false));
-    if (s->phase == ProfilePhase::failed)
-        section(failed_notice(s, s->body, x0, y, content));
+    if (s->phase == ProfilePhase::failed) section(failed_notice(s, s->body, x0, y, content));
     section(notices(s, s->body, x0, y, content, false));
     section(mutuals(s, s->body, x0, y, content));
     section(biography(s, s->body, x0, y, content, true));
@@ -159,8 +162,7 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
     if (s->presentation != ProfilePresentation::preview) {
         if (s->placement == ProfilePlacement::above) {
             top = s->anchor.top - 8 - H;
-            if (top < viewport.top + margin)
-                top = s->anchor.bottom + 8;
+            if (top < viewport.top + margin) top = s->anchor.bottom + 8;
         } else {
             const float spacing = s->placement == ProfilePlacement::left ? 16.f : 8.f;
             const bool right_fits = s->anchor.right + spacing + W <= viewport.right - margin;
@@ -171,10 +173,8 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
         x = maximum(viewport.left + margin, minimum(x, viewport.right - margin - W));
         top = maximum(viewport.top + margin, minimum(top, viewport.bottom - margin - H));
         const float shift = s->intro_offset;
-        if (s->placement == ProfilePlacement::above)
-            top -= shift;
-        else
-            x += s->placement == ProfilePlacement::left ? -shift : shift;
+        if (s->placement == ProfilePlacement::above) top -= shift;
+        else x += s->placement == ProfilePlacement::left ? -shift : shift;
     }
     s->rectangle = {x, top, x + W, top + H};
     s->preview_height = H;
@@ -183,11 +183,20 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
     const auto absolute = [&](UiRect r) noexcept {
         return UiRect{x + r.left, top + r.top, x + r.right, top + r.bottom};
     };
-    // Header media and controls (relative to the card).
     header_parts(s, ProfileAction::expand);
     header_to_screen(s, x, top);
-    if (live && !self_card)
-        header_buttons(s, W - pad - 12 - 32, pad + 8);
+    if (live && !self_card) header_buttons(s, W - pad - 12 - 32, pad + 8);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s->edit_buttons) {
+        // Discord's 32 DIP edit buttons: the banner's 12 inside its top-right corner, the avatar's over its top-right
+        // corner by 8. The parts are in card coordinates; the avatar is on screen by now.
+        icon(s, s->panel, {W - pad - 12 - 32, pad + 12, W - pad - 12, pad + 12 + 32}, UiIcon::edit,
+             ProfileAction::edit_banner, ProfileTone::normal, ProfileLook::header_button);
+        const float right = s->avatar.right - x + 8, over = s->avatar.top - top - 8;
+        icon(s, s->panel, {right - 32, over, right, over + 32}, UiIcon::edit, ProfileAction::edit_avatar,
+             ProfileTone::normal, ProfileLook::header_button);
+    }
+#endif
     place(s, s->panel, {x - viewport.left, top - viewport.top, x - viewport.left + W, top - viewport.top + H});
     place(s, s->body, {0, body_top, W, maximum(body_top + 1, body_bottom)});
     s->scroll_viewport = absolute({0, body_top, W, body_bottom});
@@ -198,11 +207,9 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
         s->message_placeholder.bytes = 0;
         append(&s->message_placeholder, "Message @");
         append(&s->message_placeholder, p.nickname.bytes ? p.nickname.view() : p.display_name.view());
-        if (s->edit.focused)
-            ui_widget_manager_focus(&s->widgets, s->message_field);
+        if (s->edit.focused) ui_widget_manager_focus(&s->widgets, s->message_field);
     }
-    if (!finish(s, viewport))
-        return false;
+    if (!finish(s, viewport)) return false;
     // The stack's hover area: both cards as drawn, inside the scrolled body.
     const auto* first =
         peek_part != kNoPart ? ui_widget_manager_layout_node(s->widgets, s->parts[front].widget) : nullptr;
@@ -262,8 +269,7 @@ float member_since(ProfileScene* s, UiWidgetHandle owner, float left, float top,
 }
 // "Friends Since" and the day the friendship began (friends only).
 float friends_since(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
-    if (s->relation != 1 || !s->friends_since_ms)
-        return 0;
+    if (s->relation != 1 || !s->friends_since_ms) return 0;
     const float h = heading(s, owner, left, top, width, utf8_literal("Friends Since"));
     auto& line = labels(s).friends_since;
     line.bytes = 0;
@@ -299,19 +305,21 @@ float connection_row(ProfileScene* s, UiWidgetHandle owner, float left, float to
     unfocusable(s, tile);
     const float text_left = left + 44, right = left + width;
     const float y = top + (label.since.bytes || chip_count ? 0.f : 6.f);
-    const float room = maximum(0.f, right - text_left - (linked ? 20.f : 0.f) - (c.verified ? 20.f : 0.f));
+    // The touch sheet's row ends in the arrow (sheet_main draws it there): the name keeps only its verified mark.
+    const bool arrow = linked && !sheet(*s);
+    const float room = maximum(0.f, right - text_left - (arrow ? 20.f : 0.f) - (c.verified ? 20.f : 0.f));
     const float name_width = text_width(s, c.name.view(), room, kSm);
-    auto* name = add(s, owner, {text_left, y, text_left + name_width + (linked ? 20.f : 0.f), y + 20}, c.name.view(),
+    auto* name = add(s, owner, {text_left, y, text_left + name_width + (arrow ? 20.f : 0.f), y + 20}, c.name.view(),
                      linked ? ProfileAction::connection : ProfileAction::none, kSm, ProfileLook::plain,
                      ProfileTone::strong);
     name->source = static_cast<u16>(index);
-    if (linked)
+    if (arrow)
         icon(s, owner, {text_left + name_width + 4, y + 4, text_left + name_width + 16, y + 16},
              UiIcon::external_link, ProfileAction::none, ProfileTone::strong)
             ->source = 12;
     if (c.verified) {
         const bool twitter = kind == ProfileConnectionKind::twitter && (c.marks & profile_connection_verified);
-        const float x = text_left + name_width + (linked ? 24.f : 4.f);
+        const float x = text_left + name_width + (arrow ? 24.f : 4.f);
         auto* mark = icon(s, owner, {x, y + 2, x + 16, y + 18}, UiIcon::badge_check, ProfileAction::hint,
                           twitter ? ProfileTone::link : ProfileTone::subtle);
         mark->hint = twitter ? utf8_literal("Verified on Twitter") : utf8_literal("Verified Connection");
@@ -322,8 +330,7 @@ float connection_row(ProfileScene* s, UiWidgetHandle owner, float left, float to
     append(&label.access, service);
     append(&label.access, ": ");
     append(&label.access, c.name.view());
-    if (linked)
-        append(&label.access, ", opens in browser");
+    if (linked) append(&label.access, ", opens in browser");
     float bottom = y + 20;
     if (label.since.bytes) {
         caption(s, owner, {text_left, bottom, right, bottom + 16}, label.since.view(), kXs);
@@ -363,21 +370,18 @@ float connection_row(ProfileScene* s, UiWidgetHandle owner, float left, float to
 }
 float connections(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
     const auto& p = *s->profile;
-    if (!p.connection_count)
-        return 0;
+    if (!p.connection_count) return 0;
     float y = top + heading(s, owner, left, top, width, utf8_literal("Connections"));
     // Rows the card has no room for are left out, not the card.
     for (u32 i = 0; i < p.connection_count && i < kConnectionMaximum && s->part_count + kConnectionParts < capacity;
          ++i) {
-        if (i)
-            y += 16;
+        if (i) y += 16;
         y += connection_row(s, owner, left, y, width, i);
     }
     return y - top;
 }
 float note_section(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
-    if (!s->note_visible || self(*s))
-        return 0;
+    if (!s->note_visible || self(*s)) return 0;
     const float h = heading(s, owner, left, top, width, utf8_literal("Note (only visible to you)"));
     s->note_offset = top;
     float y = top + h;
@@ -399,15 +403,13 @@ float note_section(ProfileScene* s, UiWidgetHandle owner, float left, float top,
     // A refused save (the note store keeps the draft and tries again on the next edit).
     if (s->note_failed) {
         caption(s, owner, {left, y + 4, left + width, y + 20},
-                utf8_literal("Uh-oh, something went wrong. Please try again later."), kXs, ProfileTone::danger);
+                utf8_literal("The note was not saved. Try again later."), kXs, ProfileTone::danger);
         y += 20;
     }
     return y - top;
 }
-// Buttons row by relationship.
 float modal_buttons(ProfileScene* s, UiWidgetHandle owner, float left, float top) noexcept {
-    if (s->relation == 4)
-        return 0;
+    if (s->relation == 4) return 0;
     float x = left;
     const auto next = [&](float w) noexcept { x += w + 8; };
     if (self(*s)) {
@@ -427,55 +429,24 @@ float modal_buttons(ProfileScene* s, UiWidgetHandle owner, float left, float top
 // The Board lists the game widgets that hold games (application widgets are not drawn).
 bool board_shown(const UserProfile& p) noexcept {
     for (u32 i = 0; i < p.widget_count; ++i)
-        if (p.widgets[i].kind != ProfileWidgetKind::application && p.widgets[i].game_count)
-            return true;
+        if (p.widgets[i].kind != ProfileWidgetKind::application && p.widgets[i].game_count) return true;
     return false;
 }
 // The tabs shown, in the official order.
 u32 tab_list(const ProfileScene& s, ProfileTab* tabs) noexcept {
     u32 count = 0;
-    if (board_shown(*s.profile))
-        tabs[count++] = ProfileTab::widgets;
+    if (board_shown(*s.profile)) tabs[count++] = ProfileTab::widgets;
     tabs[count++] = ProfileTab::activity;
     if (!self(s)) {
-        if (!bot(s))
-            tabs[count++] = ProfileTab::friends;
+        if (!bot(s)) tabs[count++] = ProfileTab::friends;
         tabs[count++] = ProfileTab::servers;
     }
     return count;
 }
-// The empty tabs' lines (the official client picks one at random; here the user picks it).
-constexpr char kNoFriendsLines[] =
-    "No mutual friends yet – perfect time to make a new connection\0"
-    "Join the same servers to meet more mutual friends 🤝\0"
-    "Your friend networks are like separate galaxies – time for them to collide!\0"
-    "Friendship multiverse detected – time for a crossover episode! 🎬\0"
-    "Your friends haven’t met their friends yet – time for a legendary crossover! ⚡️";
-constexpr char kNoServersLines[] =
-    "Time to impress them with your taste...drop an invite link to your favourite server\0"
-    "No shared server = no shared emoji options...time to create a server for all your favourite memes together\0"
-    "Join the same servers to unlock shared emotes and more VC channels to hang in\0"
-    "Ask them to invite you to their favourite server so you can bond\0"
-    "Shared server inventory: empty but full of potential ✨";
-constexpr char kNoActivityLines[] =
-    "Looks like this profile is still a work in progress – send them a message to say hi!\0"
-    "Profile under construction 🚧 – ask them about their plans for decorating\0"
-    "Still waiting to see what they’ll share next – why not break the ice?\0"
-    "No activity shared yet – drop them a friendly hello to start chatting\0"
-    "Gaming console offline – they must be achievement-hunting in secret\0"
-    "Their gaming console isn’t linked 🎯 ask them what their gaming setup looks like\0"
-    "They must be touching grass...ask them what that’s like\0"
-    "They’re shy 👉 👈...say hey to break the ice\0"
-    "So mysterious! Ask them to tell you a secret\0"
-    "They’re going for that minimalist aesthetic ✨ ask them for tips\0"
-    "They left their profile blank to keep you guessing 🎭 tell them you think they’re super mysterious\0"
-    "They believe less is more... way less in this case 😅 ask them how they do it\0"
-    "They appear to be practising the art of digital zen 🧘‍♀️ take a deep breath and say hey/namaste\0"
-    "They’re in stealth mode 🥷 ask them about their ninja training techniques\0"
-    "Guess they’re cosplaying as a ghost 👻 leave some cookies to lure them out";
-Utf8View quip(const ProfileScene& s, const char* lines, u32 count) noexcept {
-    return c_string_list_entry(lines, static_cast<u32>((s.profile->user_id >> 22) % count));
-}
+// The empty tabs' lines: what the tab shows once there is something to show.
+constexpr Utf8View kNoFriendsLine = utf8_literal("Friends you both have show here.");
+constexpr Utf8View kNoServersLine = utf8_literal("Servers you are both in show here.");
+constexpr Utf8View kNoActivityLine = utf8_literal("Games and other activity show here when they share them.");
 struct EmptyButton {
     Utf8View label;
     UiIcon glyph;
@@ -502,8 +473,7 @@ float empty_tab(ProfileScene* s, UiWidgetHandle owner, float width, float height
     auto* line = add(s, owner, {left, y, left + text_w, y + body_h}, body, ProfileAction::none, kSm);
     line->wrap = line->centered = true;
     y += body_h;
-    if (!count)
-        return y;
+    if (!count) return y;
     y += 24;
     float x = (width - row) * .5f;
     for (u32 i = 0; i < count; ++i) {
@@ -520,19 +490,23 @@ float activity_tab(ProfileScene* s, UiWidgetHandle owner, float width, float hei
         float y = heading(s, owner, 0, 0, width, utf8_literal("Current activity"));
         for (u32 i = 0; i < cards; ++i) {
             const float used = activity_card(s, owner, 0, y, width, i, order[i], activity_now(*s), ProfileAction::none);
-            if (used > 0)
-                y += used + 8;
+            if (used > 0) y += used + 8;
         }
         const float voice = voice_card(s, owner, 0, y, width, ProfileAction::none);
         return voice > 0 ? y + voice : y - 8;
     }
     if (self(*s)) {
-        // Registered Games only: linking an account is not offered.
+        // Registered Games only: linking an account is not offered. A touch screen has no Registered Games
+        // (settings_panel_touch), so no Add Game either.
+#if defined(MAICORD_TOUCH_SHELL)
+        constexpr u32 kAddGame = 0;
+#else
+        constexpr u32 kAddGame = 1;
+#endif
         const EmptyButton add_game{utf8_literal("Add Game"), UiIcon::count, ProfileAction::add_game};
-        return empty_tab(s, owner, width, height, utf8_literal("You don't have any activity here"),
-                         utf8_literal("Connect your accounts to share your in-game status and activity. You're in "
-                                      "control of what you share."),
-                         &add_game, interactive(*s) ? 1u : 0u);
+        return empty_tab(s, owner, width, height, utf8_literal("No activity here"),
+                         utf8_literal("Connect accounts to show what you play. You choose what to share."),
+                         &add_game, interactive(*s) ? kAddGame : 0u);
     }
     const auto& p = *s->profile;
     auto& title = labels(s).empty_heading;
@@ -540,27 +514,23 @@ float activity_tab(ProfileScene* s, UiWidgetHandle owner, float width, float hei
     append(&title, p.nickname.bytes       ? p.nickname.view()
                    : p.display_name.bytes ? p.display_name.view()
                                           : p.username.view());
-    append(&title, " doesn’t have any activity to share here");
+    append(&title, " has no activity to show");
     const EmptyButton message{utf8_literal("Message"), UiIcon::direct_message, ProfileAction::message};
-    return empty_tab(s, owner, width, height, title.view(), quip(*s, kNoActivityLines, 15), &message,
+    return empty_tab(s, owner, width, height, title.view(), kNoActivityLine, &message,
                      interactive(*s) && can_message(*s) ? 1u : 0u);
 }
 // The Board's widget titles and the game tags it shows (the others stay hidden), by tag bit.
 Utf8View widget_title(ProfileWidgetKind kind) noexcept {
     switch (kind) {
-    case ProfileWidgetKind::favorite_games:
-        return utf8_literal("Favorite Game");
-    case ProfileWidgetKind::current_games:
-        return utf8_literal("Games in Rotation");
-    case ProfileWidgetKind::played_games:
-        return utf8_literal("Games I Like");
-    default:
-        return utf8_literal("Want to Play");
+    case ProfileWidgetKind::favorite_games: return utf8_literal("Favorite Game");
+    case ProfileWidgetKind::current_games: return utf8_literal("Playing Lately");
+    case ProfileWidgetKind::played_games: return utf8_literal("Liked Games");
+    default: return utf8_literal("Wish List");
     }
 }
-constexpr char kTagNames[] = "\0\0Casual\0\0Intermediate\0Expert\0Better than you\0Obsessed\0Love it\0Kind of love it\0"
-                             "Kind of hate it\0Rage quitting\0\0\0\0Looking for group\0Open to play\0Looking for tips\0"
-                             "Open to teach\0Looking to discuss";
+constexpr char kTagNames[] = "\0\0Casual\0\0Intermediate\0Expert\0Very good\0Hooked\0Love it\0I like it\0"
+                             "Not for me\0Taking a break\0\0\0\0Want a group\0Up for a game\0Want tips\0"
+                             "Happy to teach\0Up for a chat";
 Utf8View game_name(const ProfileScene& s, u64 id) noexcept {
     return s.games ? game_store_name(*s.games, id) : Utf8View{};
 }
@@ -578,8 +548,7 @@ void tag_row(ProfileScene* s, UiWidgetHandle owner, float left, float top, float
     u32 hidden = 0;
     for (u32 t = 0; t < profile_widget_tag_count; ++t) {
         const auto text = c_string_list_entry(kTagNames, t);
-        if (!(tags & (1u << t)) || !text.bytes)
-            continue;
+        if (!(tags & (1u << t)) || !text.bytes) continue;
         const float w = text_width(s, text, width, kXs) + 16;
         if (hidden || x + w > left + width) {
             ++hidden;
@@ -619,11 +588,9 @@ float game_card(ProfileScene* s, UiWidgetHandle owner, float top, float width, f
         caption(s, owner, {x, y, x + w, y + comment_h - 4}, game.comment.view(), kSm, ProfileTone::muted)->wrap = true;
         y += comment_h;
     }
-    if (tagged)
-        tag_row(s, owner, x, y + 4, w, game.tags, &labels(s).tags_more[index]);
+    if (tagged) tag_row(s, owner, x, y + 4, w, game.tags, &labels(s).tags_more[index]);
     return maximum(cover_h, details);
 }
-// "Show more" / "Show less" under a widget's games.
 float more_toggle(ProfileScene* s, UiWidgetHandle owner, float top, float width, u32 widget, bool expanded) noexcept {
     const auto label = expanded ? utf8_literal("Show less") : utf8_literal("Show more");
     const float w = text_width(s, label, width, kSm | text_style_bold) + 16;
@@ -645,10 +612,8 @@ float board_tab(ProfileScene* s, UiWidgetHandle owner, float width) noexcept {
         const u32 count = widget.first_game < p.widget_game_count
                               ? minimum<u32>(widget.game_count, p.widget_game_count - widget.first_game)
                               : 0;
-        if (widget.kind == ProfileWidgetKind::application || !count)
-            continue;
-        if (y > 0)
-            y += 24;
+        if (widget.kind == ProfileWidgetKind::application || !count) continue;
+        if (y > 0) y += 24;
         caption(s, owner, {0, y, width, y + 20}, widget_title(widget.kind), kMd | text_style_bold,
                 ProfileTone::strong);
         y += 32;
@@ -667,24 +632,20 @@ float board_tab(ProfileScene* s, UiWidgetHandle owner, float width) noexcept {
             game_cover(s, owner, {cx, cy, cx + cell, cy + cover_h}, games[i].game_id);
         }
         y = detailed ? y - 12 : y + ((shown + 4) / 5) * (cover_h + gap) - gap;
-        if (!favorite && count > folded)
-            y += 12 + more_toggle(s, owner, y + 12, width, w, expanded);
+        if (!favorite && count > folded) y += 12 + more_toggle(s, owner, y + 12, width, w, expanded);
     }
     return y;
 }
-// The tab panel: the tab row, a rule, then the selected tab's scrolled content.
 void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8* order, u32 cards) noexcept {
     const auto& p = *s->profile;
     auto& l = labels(s);
     ProfileTab tabs[4];
     const u32 count = tab_list(*s, tabs);
     s->tab = 0;
-    while (s->tab < count && tabs[s->tab] != s->section)
-        ++s->tab;
+    while (s->tab < count && tabs[s->tab] != s->section) ++s->tab;
     if (s->tab == count) {
         s->tab = 0;
-        if (s->phase != ProfilePhase::loading)
-            s->section = tabs[0];
+        if (s->phase != ProfilePhase::loading) s->section = tabs[0];
     }
     float x = panel.left;
     const float tab_top = panel.top + 20;
@@ -698,8 +659,7 @@ void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8*
             const bool servers = tabs[i] == ProfileTab::servers;
             auto& text = l.tab_text[servers];
             const u32 n = servers ? p.mutual_guild_count : p.mutual_friend_count;
-            if (n)
-                mutual_count(&text, n, servers);
+            if (n) mutual_count(&text, n, servers);
             else {
                 text.bytes = 0;
                 append(&text, servers ? utf8_literal("No Mutual Servers") : utf8_literal("No Mutual Friends"));
@@ -708,8 +668,7 @@ void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8*
             action = servers ? ProfileAction::servers : ProfileAction::friends;
         }
         const float w = text_width(s, title, panel.right - x, kSm | text_style_bold);
-        if (w <= 0)
-            break;
+        if (w <= 0) break;
         auto* tab = blank(s, s->panel, {x, tab_top, x + w, tab_top + 30}, action, ProfileLook::tab);
         caption(s, s->panel, {x, tab_top, x + w + 1, tab_top + 14}, title, kSm | text_style_bold,
                 i == s->tab ? (s->themed ? ProfileTone::strong : ProfileTone::link) : ProfileTone::subtle);
@@ -718,15 +677,13 @@ void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8*
     }
     blank(s, s->panel, {panel.left, tab_top + 30, panel.right, tab_top + 31}, ProfileAction::none, ProfileLook::rule);
     const UiRect list{panel.left, tab_top + 31 + 20, panel.right, panel.bottom - bottom_pad};
-    if (!ui_rect_has_area(list))
-        return;
+    if (!ui_rect_has_area(list)) return;
     s->secondary_viewport = {s->rectangle.left + list.left, s->rectangle.top + list.top,
                              s->rectangle.left + list.right, s->rectangle.top + list.bottom};
     auto* container = clipped(s, s->panel, list);
     const float width = ui_rect_width(list) - 16, height = ui_rect_height(list);
     const auto tab = tabs[s->tab];
-    if (tab == ProfileTab::widgets)
-        s->secondary_height = board_tab(s, container->widget, width);
+    if (tab == ProfileTab::widgets) s->secondary_height = board_tab(s, container->widget, width);
     else if (tab == ProfileTab::activity)
         s->secondary_height = activity_tab(s, container->widget, width, height, order, cards);
     else {
@@ -757,17 +714,16 @@ void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8*
             s->secondary_height =
                 friends ? empty_tab(s, container->widget, width, height,
                                     utf8_literal("You don’t have any friends in common"),
-                                    quip(*s, kNoFriendsLines, 5))
+                                    kNoFriendsLine)
                         : empty_tab(s, container->widget, width, height,
                                     utf8_literal("You don’t have any servers in common"),
-                                    quip(*s, kNoServersLines, 5));
+                                    kNoServersLine);
     }
     s->secondary_scroll = maximum(0.f, minimum(s->secondary_scroll, maximum(0.f, s->secondary_height - height)));
     scroll_container(s, container->widget, s->secondary_scroll);
 }
 
 } // namespace
-// The full profile modal.
 bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
     const float vw = ui_rect_width(viewport), vh = ui_rect_height(viewport);
     const bool wide = vw >= 929, tall = vh >= 785;
@@ -788,7 +744,6 @@ bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
     s->effect_area = s->card;
     header_geometry(s, {card.left, card.top, card.right, card.top + kModalBanner}, card.left + cp,
                     card.top + kModalBanner - size * .5f, size);
-    // The card's header: banner, avatar, decoration, then the status bubble.
     header_parts(s, ProfileAction::none);
     const float bubble_left = card.left + cp + size + 20, bubble_top = card.top + kModalBanner - 8;
     u8 order[kUserActivityMaximum];
@@ -800,12 +755,10 @@ bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
     const float content = card_w - cp - (cp - 8);
     float y = 0;
     const auto section = [&](float height) noexcept {
-        if (height > 0)
-            y += height + 24;
+        if (height > 0) y += height + 24;
     };
     section(name_block(s, s->body, cp, y, content, true));
-    if (s->phase == ProfilePhase::failed)
-        section(failed_notice(s, s->body, cp, y, content));
+    if (s->phase == ProfilePhase::failed) section(failed_notice(s, s->body, cp, y, content));
     section(notices(s, s->body, cp, y, content, true));
     section(interactive(*s) ? modal_buttons(s, s->body, cp, y) : 0.f);
     // Streamer Mode hides the bio, the connections and the note.
@@ -829,8 +782,7 @@ bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
     }
     // Right: the tab panel beside the card (gutter 32).
     const UiRect panel_rect{card.right + 32, pad, mw - (pad - 16), mh};
-    if (ui_rect_width(panel_rect) > 120)
-        tab_panel(s, panel_rect, wide ? 16.f : 32.f, order, cards);
+    if (ui_rect_width(panel_rect) > 120) tab_panel(s, panel_rect, wide ? 16.f : 32.f, order, cards);
     // Close (X): top 8, right 8.
     if (interactive(*s))
         icon(s, s->panel, {mw - 40, 8, mw - 8, 40}, UiIcon::close, ProfileAction::close, ProfileTone::normal,
@@ -843,8 +795,7 @@ bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
 // secondary "/name" chips 6 apart that wrap, each hinting its description.
 float commands_section(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
     const u32 count = minimum<u32>(s->commands.count, kProfileCommandMaximum);
-    if (!count || !bot(*s))
-        return 0;
+    if (!count || !bot(*s)) return 0;
     // The Commands section keeps the default heading colour.
     const float h = heading(s, owner, left, top, width, utf8_literal("Commands"));
     auto& l = labels(s);
@@ -877,8 +828,7 @@ bool layout_panel(ProfileScene* s, const UiRect& viewport) noexcept {
     const UiRect outer = ui_rect_inset(s->anchor, {kPanelInset, kPanelInset, kPanelInset, kPanelInset});
     const UiRect slot = ui_rect_inset(outer, {kPanelBorder, kPanelBorder, kPanelBorder, kPanelBorder});
     const float W = ui_rect_width(slot), H = ui_rect_height(slot);
-    if (W < 120 || H < kPanelBanner + kPanelFooter)
-        return false;
+    if (W < 120 || H < kPanelBanner + kPanelFooter) return false;
     const float x0 = 16, content = W - 32;
     s->rectangle = outer;
     s->card = s->effect_area = slot;
@@ -893,16 +843,18 @@ bool layout_panel(ProfileScene* s, const UiRect& viewport) noexcept {
     const float bubble = status_bubble(s, s->panel, bubble_left, kPanelBanner - 7, minimum(181.f, W - 12 - bubble_left));
     // Header: banner plus 39 (the avatar's lower half), 8 below.
     const float header_bottom = maximum(kPanelBanner + 39, bubble ? kPanelBanner - 7 + bubble : 0.f) + 8;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch screen's panel has no View Full Profile bar: its body runs to the card's foot.
+    const float footer_top = s->touch_sheets ? H : H - kPanelFooter;
+#else
     const float footer_top = H - kPanelFooter;
+#endif
     s->body = clipped(s, s->panel, {0, header_bottom, W, maximum(header_bottom + 1, footer_top)})->widget;
     float y = 0;
     const auto section = [&](float height) noexcept {
-        if (height > 0)
-            y += height + 20;
+        if (height > 0) y += height + 20;
     };
-    if (s->phase == ProfilePhase::failed)
-        section(failed_notice(s, s->body, x0, y, content));
-    // Name and username, then the mutuals row 8 below.
+    if (s->phase == ProfilePhase::failed) section(failed_notice(s, s->body, x0, y, content));
     const float name = name_block(s, s->body, x0, y, content, false);
     const float shared = mutuals(s, s->body, x0, y + name + 8, content);
     section(name + (shared ? 8 + shared : 0));
@@ -920,14 +872,18 @@ bool layout_panel(ProfileScene* s, const UiRect& viewport) noexcept {
     // Streamer Mode hides the connections here as in the full profile.
     section(s->hide_personal ? 0.f : connections(s, s->body, x0, y, content));
     const float body_content = y > 0 ? y - 20 + 16 : 16;
-    // "View Full Profile": a full-width bar, no rule above it.
-    blank(s, s->panel, {8, footer_top + 6, W - 8, H - 6}, ProfileAction::expand, ProfileLook::row);
-    constexpr auto label = utf8_literal("View Full Profile");
-    const float label_width = text_width(s, label, W - 32, kSm | text_style_bold) + 1;
-    caption(s, s->panel, {(W - label_width) * .5f, footer_top + 1, (W + label_width) * .5f, H}, label,
-            kSm | text_style_bold);
-    if (interactive(*s) && !self(*s))
-        header_buttons(s, W - 12 - 32, 12);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!s->touch_sheets) {
+#endif
+        blank(s, s->panel, {8, footer_top + 6, W - 8, H - 6}, ProfileAction::expand, ProfileLook::row);
+        constexpr auto label = utf8_literal("View Full Profile");
+        const float label_width = text_width(s, label, W - 32, kSm | text_style_bold) + 1;
+        caption(s, s->panel, {(W - label_width) * .5f, footer_top + 1, (W + label_width) * .5f, H}, label,
+                kSm | text_style_bold);
+#if defined(MAICORD_TOUCH_SHELL)
+    }
+#endif
+    if (interactive(*s) && !self(*s)) header_buttons(s, W - 12 - 32, 12);
     const auto absolute = [&](UiRect r) noexcept {
         return UiRect{slot.left + r.left, slot.top + r.top, slot.left + r.right, slot.top + r.bottom};
     };
@@ -937,5 +893,353 @@ bool layout_panel(ProfileScene* s, const UiRect& viewport) noexcept {
     s->preview_height = H;
     return finish(s, viewport);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool page(const ProfileScene& s) noexcept { return s.presentation == ProfilePresentation::page; }
+bool sheet(const ProfileScene& s) noexcept {
+    return s.presentation == ProfilePresentation::popout && s.sheet > 0;
+}
+namespace {
+// Makes a part added without an action (the thought bubble status_bubble draws) a control.
+void make_control(ProfileScene* s, u32 index, ProfileAction action) noexcept {
+    auto* widget = index < s->part_count ? ui_widget_manager_resolve(&s->widgets, s->parts[index].widget) : nullptr;
+    if (!widget) {
+        labels(s).failed = true;
+        return;
+    }
+    s->parts[index].action = action;
+    widget->kind = UiWidgetKind::button;
+    widget->flags = static_cast<u16>(widget->flags | ui_widget_hit_test | ui_widget_focusable);
+}
+// A card of one table row: the label 12 in (and a muted second line under it), centred on the row; trailing parts
+// end `trailing` before the card's right edge. Returns its height.
+float row_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, const Utf8View& label,
+               const Utf8View& detail, ProfileAction action, float trailing) noexcept {
+    const float height = detail.bytes ? kUiTouchRowTallHeight : kUiTouchRowHeight;
+    blank(s, owner, {left, top, left + width, top + height}, action, ProfileLook::card);
+    const float text_left = left + kUiTouchRowPadding, text_right = left + width - trailing;
+    const float second = detail.bytes ? kUiTouchSubLabelLine : 0.f;
+    const float text_top = top + (height - kUiTouchLabelLine - second) * .5f;
+    const float label_bottom = text_top + kUiTouchLabelLine;
+    caption(s, owner, {text_left, text_top, text_right, label_bottom}, label, kMd, ProfileTone::strong);
+    if (detail.bytes)
+        caption(s, owner, {text_left, label_bottom, text_right, label_bottom + second}, detail, kSm,
+                ProfileTone::muted);
+    return height;
+}
+// The Note card (only this account sees the note): its text under the title, Streamer Mode hiding it; its icon centred
+// in the square at the row's end. Its height.
+float note_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
+    const float glyph = kUiTouchRowIconGlyph;
+    const Utf8View note = s->hide_personal ? Utf8View{} : s->note_text;
+    const float row = note.bytes ? kUiTouchRowTallHeight : kUiTouchRowHeight, inset = ui_touch_row_inset(row, glyph);
+    const float height = row_card(s, owner, left, top, width, utf8_literal("Note (only visible to you)"), note,
+                                  ProfileAction::note, inset + glyph + kUiTouchRowChevronGap);
+    const float note_right = left + width - inset;
+    icon(s, owner, {note_right - glyph, top + inset, note_right, top + inset + glyph}, UiIcon::file_text,
+         ProfileAction::none, ProfileTone::strong);
+    return height;
+}
+// The Main tab: Member Since with the account's date, the Friends card (their faces and a chevron) and the Note card.
+float main_tab(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
+    const auto& p = *s->profile;
+    float y = top;
+    caption(s, owner, {left, y, left + width, y + kUiTouchLabelLine}, utf8_literal("Member Since"), kMd,
+            ProfileTone::strong);
+    y += kUiTouchLabelLine + kUiTouchGroupGap;
+    auto& date = labels(s).member_since[0];
+    date.bytes = 0;
+    append_date(&date, ((p.user_id >> 22) + 1420070400000ull) / 1000);
+    const float line = kUiTouchLabelLine, date_left = left + line + kUiTouchGroupGap;
+    icon(s, owner, {left, y, left + line, y + line}, UiIcon::calendar, ProfileAction::none);
+    caption(s, owner, {date_left, y, left + width, y + line}, date.view(), kMd);
+    y += kUiTouchLabelLine + kUiTouchCardGap;
+    // Friends: the faces 2 apart, then the chevron's 24 box centred in the square at the row's end.
+    const float glyph = kUiTouchRowIconGlyph, card_right = left + width;
+    const float chevron = card_right - ui_touch_row_inset(kUiTouchRowHeight, glyph) - glyph;
+    const u32 faces = minimum<u32>(s->friends.count, kProfilePageFriends);
+    const float faces_left = chevron - kUiTouchRowChevronGap - faces * (kPageFace + 2) + 2;
+    row_card(s, owner, left, y, width, utf8_literal("Friends"), {}, ProfileAction::friends,
+             card_right - faces_left + kUiTouchRowChevronGap);
+    // Each face over a plate that shows until its picture loads.
+    for (u32 i = 0; i < faces; ++i) {
+        const float x = faces_left + i * (kPageFace + 2), face_top = y + (kUiTouchRowHeight - kPageFace) * .5f;
+        const UiRect r{x, face_top, x + kPageFace, face_top + kPageFace};
+        blank(s, owner, r, ProfileAction::none, ProfileLook::avatar_plate);
+        auto* face = blank(s, owner, r, ProfileAction::friends);
+        face->media = ProfileMediaKind::voice_avatar;
+        face->target = s->friends[i];
+        unfocusable(s, face);
+    }
+    const float glyph_top = y + ui_touch_row_inset(kUiTouchRowHeight, glyph);
+    icon(s, owner, {chevron, glyph_top, chevron + glyph, glyph_top + glyph}, UiIcon::chevron_right,
+         ProfileAction::none);
+    y += kUiTouchRowHeight + kUiTouchCardMargin;
+    return y + note_card(s, owner, left, y, width) - top;
+}
+// A section of the sheet's Main tab, as Discord's: its title in the bold small text of the body's colour (#DCDCDF on
+// Onyx), its content under it.
+float sheet_title(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width,
+                  const Utf8View& title) noexcept {
+    caption(s, owner, {left, top, left + width, top + kUiTouchSubLabelLine}, title, kSm | text_style_bold);
+    return kUiTouchSubLabelLine + kUiTouchGroupGap;
+}
+// A date line: MaiCord's calendar glyph (none for Friends Since) and the date.
+float sheet_date(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, Utf8View date,
+                 bool glyph) noexcept {
+    const float line = kUiTouchLabelLine, text_left = glyph ? left + line + kUiTouchGroupGap : left;
+    if (glyph) icon(s, owner, {left, top, left + line, top + line}, UiIcon::calendar, ProfileAction::none);
+    caption(s, owner, {text_left, top, left + width, top + line}, date, kMd);
+    return line;
+}
+// The sheet's Main tab (another user's profile): Bio, Member Since, Friends Since (friends only) and Connections, a
+// card of rows (the service's tile, the name and its verified mark, the arrow to its page), 16 apart.
+float sheet_main(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
+    const auto& p = *s->profile;
+    float y = top;
+    const auto gap = [&](float height) noexcept {
+        if (height > 0) y += height + kUiTouchCardMargin;
+    };
+    if (profile_display(p).bio.bytes) {
+        const float title = sheet_title(s, owner, left, y, width, utf8_literal("Bio"));
+        gap(title + biography(s, owner, left, y + title, width, false, false));
+    }
+    auto& l = labels(s);
+    l.member_since[0].bytes = 0;
+    append_date(&l.member_since[0], ((p.user_id >> 22) + 1420070400000ull) / 1000);
+    float title =
+        sheet_title(s, owner, left, y, width, bot(*s) ? utf8_literal("Created On") : utf8_literal("Member Since"));
+    gap(title + sheet_date(s, owner, left, y + title, width, l.member_since[0].view(), true));
+    if (s->relation == 1 && s->friends_since_ms) {
+        auto& line = l.friends_since;
+        line.bytes = 0;
+        append_date(&line, s->friends_since_ms / 1000);
+        title = sheet_title(s, owner, left, y, width, utf8_literal("Friends Since"));
+        gap(title + sheet_date(s, owner, left, y + title, width, line.view(), false));
+    }
+    if (p.connection_count) {
+        title = sheet_title(s, owner, left, y, width, utf8_literal("Connections"));
+        // The card first (its parts paint in order), sized once its rows are laid out.
+        auto* card = blank(s, owner, {left, y + title, left + width, y + title + 1}, ProfileAction::none,
+                           ProfileLook::card);
+        const UiWidgetHandle plate = card->widget;
+        float row = y + title;
+        for (u32 i = 0; i < p.connection_count && i < kConnectionMaximum &&
+                        s->part_count + kConnectionParts + 3 < capacity;
+             ++i) {
+            if (i)
+                blank(s, owner, {left + kUiTouchRowPadding + 44, row, left + width, row + 1}, ProfileAction::none,
+                      ProfileLook::rule);
+            // A linked account's arrow ends the row, centred in the square at its end (the trailing inset rule);
+            // the whole row opens the account's page.
+            char url[512];
+            const bool linked = profile_connection_url(p.connections[i], {url, sizeof(url)}) != 0;
+            constexpr float arrow = 20;
+            const float height = connection_row(s, owner, left + kUiTouchRowPadding, row + kUiTouchRowPadding,
+                                                width - 2 * kUiTouchRowPadding - (linked ? arrow : 0.f), i);
+            const float bottom = row + height + 2 * kUiTouchRowPadding;
+            if (linked) {
+                const float inset = ui_touch_row_inset(bottom - row, arrow), end = left + width - inset;
+                const float arrow_top = row + inset;
+                icon(s, owner, {end - arrow, arrow_top, end, arrow_top + arrow}, UiIcon::external_link,
+                     ProfileAction::connection, ProfileTone::strong)
+                    ->source = static_cast<u16>(i);
+                blank(s, owner, {left, row, left + width, bottom}, ProfileAction::connection)->source =
+                    static_cast<u16>(i);
+            }
+            row = bottom;
+        }
+        place(s, plate, {left, y + title, left + width, row});
+        gap(row - y);
+    }
+    // The Note card ends the tab, as Discord's.
+    if (s->note_visible) gap(note_card(s, owner, left, y, width));
+    return y - top;
+}
+// The sheet's mutual friends or servers (its mutuals line opens them in place): the count as the title, then a card
+// of table rows, each a 32 DIP face 12 in and the name.
+float sheet_mutuals(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, bool friends) noexcept {
+    const auto& p = *s->profile;
+    auto& text = labels(s).tab_text[friends ? 0 : 1];
+    mutual_count(&text, friends ? p.mutual_friend_count : p.mutual_guild_count, !friends);
+    float y = top + sheet_title(s, owner, left, top, width, text.view());
+    const u32 n = friends ? p.mutual_friends_count : p.mutual_guild_count;
+    if (!n) return y - top;
+    auto* card = blank(s, owner, {left, y, left + width, y + 1}, ProfileAction::none, ProfileLook::card);
+    const UiWidgetHandle plate = card->widget;
+    const float row_top = y, face = 32, inset = ui_touch_row_inset(kUiTouchRowHeight, face);
+    const float line = (kUiTouchRowHeight - kUiTouchLabelLine) * .5f;
+    for (u32 i = 0; i < n && s->part_count + 4 < capacity; ++i) {
+        const auto& peer = friends ? p.mutual_friends[i] : p.mutual_guilds[i];
+        if (i)
+            blank(s, owner, {left + kUiTouchRowPadding + face + kUiTouchRowPadding, y, left + width, y + 1},
+                  ProfileAction::none, ProfileLook::rule);
+        peer_row(s, owner, friends, i, {left, y, left + width, y + kUiTouchRowHeight},
+                 {left + inset, y + inset, left + inset + face, y + inset + face});
+        const float text_left = left + inset + face + kUiTouchRowPadding;
+        caption(s, owner, {text_left, y + line, left + width - kUiTouchRowPadding, y + line + kUiTouchLabelLine},
+                peer_name(*s, friends, peer), kMd, ProfileTone::strong);
+        y += kUiTouchRowHeight;
+    }
+    place(s, plate, {left, row_top, left + width, y});
+    return y - top;
+}
+} // namespace
+// The touch profile, one layout for the You page and the profile sheet (another user's profile on a phone).
+// The You page fills its anchor (the page, system bars included): the banner with the close button over it, the
+// avatar (Set Status) with the custom status bubble beside it (its editor), then a scrolled body: the name with its
+// chevron (the Account sheet), the username and badges, Edit Profile, the Main and Activity tabs and the selected
+// tab's content; the floating dock (Settings) stays above the navigation bar. The app theme colours it.
+// The sheet is the profile, ui_touch_sheet_cap of the viewport high at its top left (the host moves it into its
+// sheet): the banner from the sheet's top under its handle with the friend and More buttons on it, the avatar and
+// the status bubble, then a scrolled body: the name, the username, pronouns, tag and badges, the mutual friends and
+// servers, Message (Edit Profile for oneself), the Main, Board (with game widgets) and Activity tabs and the selected
+// tab's content. The profile's theme colours it.
+bool layout_page(ProfileScene* s, const UiRect& viewport) noexcept {
+    const bool you = page(*s);
+    if (you) s->themed = false;
+    const UiRect r = you ? s->anchor
+                         : UiRect{viewport.left, viewport.top, viewport.left + s->sheet,
+                                  viewport.top + ui_touch_sheet_cap(viewport)};
+    const float W = ui_rect_width(r), H = ui_rect_height(r), x0 = kUiTouchCardMargin, content = W - 2 * x0;
+    if (content < 120 || H < kPageBanner + kPageDockHeight) return false;
+    s->rectangle = s->card = s->effect_area = r;
+    s->panel = blank(s, s->root, {r.left - viewport.left, r.top - viewport.top, r.right - viewport.left,
+                                  r.bottom - viewport.top})
+                   ->widget;
+    header_geometry(s, {0, 0, W, kPageBanner}, x0 + 6, kPageBanner - kPageAvatar * .5f, kPageAvatar);
+    header_parts(s, you ? ProfileAction::set_status : ProfileAction::none);
+    if (you)
+        icon(s, s->panel, {x0, s->inset_top + 4, x0 + kPageClose, s->inset_top + 4 + kPageClose}, UiIcon::close,
+             ProfileAction::close, ProfileTone::normal, ProfileLook::header_button);
+    else if (interactive(*s) && !self(*s)) header_buttons(s, W - x0 - kPageClose, x0);
+    u8 order[kUserActivityMaximum];
+    const u32 cards = activity_cards(s, order);
+    // The status bubble; on the You page one that offers to set a status without one.
+    const float bubble_left = s->avatar.right + s->avatar_stroke + 8, bubble_top = kPageBanner - 8;
+    const u32 bubble_part = s->part_count;
+    float bubble = status_bubble(s, s->panel, bubble_left, bubble_top, W - x0 - bubble_left);
+    if (bubble && you) make_control(s, bubble_part, ProfileAction::custom_status);
+    else if (you) {
+        constexpr auto offer = utf8_literal("Set a custom status");
+        const float text = text_width(s, offer, W - x0 - bubble_left - 46, kSm);
+        bubble = 36;
+        blank(s, s->panel, {bubble_left, bubble_top, bubble_left + text + 46, bubble_top + bubble},
+              ProfileAction::custom_status, ProfileLook::bubble);
+        icon(s, s->panel, {bubble_left + 13, bubble_top + 10, bubble_left + 29, bubble_top + 26}, UiIcon::plus,
+             ProfileAction::none, ProfileTone::muted);
+        caption(s, s->panel, {bubble_left + 33, bubble_top + 9, bubble_left + 33 + text, bubble_top + 27}, offer, kSm,
+                ProfileTone::muted);
+    }
+    const float header_bottom = maximum(s->avatar.bottom + s->avatar_stroke, bubble_top + bubble) + kUiTouchGroupGap;
+    const float dock_top = H - s->inset_bottom - kUiTouchCardMargin - kPageDockHeight;
+    // The body scrolls down to the dock, or the sheet's bottom padding.
+    const float body_bottom = maximum(header_bottom + 1, you ? dock_top - kUiTouchGroupGap : H - kUiTouchSheetPadding);
+    s->body = clipped(s, s->panel, {0, header_bottom, W, body_bottom})->widget;
+    const auto& p = *s->profile;
+    float y = 0;
+    if (you) {
+        // The name and its chevron open the Account sheet.
+        const auto* style = name_style(*s);
+        const UiTextFace face = style ? profile_name_face(style->font_id, false) : UiTextFace::normal;
+        const Utf8View display = p.nickname.bytes ? p.nickname.view() : p.display_name.view();
+        const float name_width = maximum(24.f, text_width(s, display, content - 24, kXl | text_style_bold, face));
+        y = name_block(s, s->body, x0, 0, content - 24, true);
+        icon(s, s->body, {x0 + name_width + 4, 7, x0 + name_width + 20, 23}, UiIcon::chevron_down,
+             ProfileAction::none);
+        blank(s, s->body, {x0, 0, x0 + name_width + 24, 30}, ProfileAction::account);
+    } else {
+        y = name_block(s, s->body, x0, 0, content, true);
+        if (const float mutual = mutuals(s, s->body, x0, y + kUiTouchGroupGap, content); mutual > 0)
+            y += kUiTouchGroupGap + mutual;
+    }
+    y += kUiTouchCardGap;
+    if (s->phase == ProfilePhase::failed)
+        y += failed_notice(s, s->body, x0, y, content) + kUiTouchCardMargin;
+    // Edit Profile (oneself): the glyph and the label centred on the accent, which the profile's theme tints. Another
+    // user's sheet: Discord's contact buttons (UserProfileContactButtons), Message and, with a DM to call in, Call, 12
+    // apart; each a secondary (dark) button, or on a themed profile the theme's primary.
+    const auto button = [&](float left, float width, Utf8View text, UiIcon glyph, ProfileAction action,
+                            bool primary) noexcept {
+        const float label = text_width(s, text, width - 28, kMd | text_style_bold);
+        const float lead = left + (width - label - 28) * .5f;
+        const ProfileTone tone = primary ? ProfileTone::on_accent : ProfileTone::strong;
+        blank(s, s->body, {left, y, left + width, y + kPageButton}, action,
+              primary ? ProfileLook::primary : ProfileLook::secondary);
+        icon(s, s->body, {lead, y + 10, lead + 20, y + 30}, glyph, ProfileAction::none, tone);
+        caption(s, s->body, {lead + 28, y, lead + 28 + label, y + kPageButton}, text, kMd | text_style_bold, tone);
+    };
+    const bool editing = you || self(*s);
+    if (editing) {
+        button(x0, content, utf8_literal("Edit Profile"), UiIcon::edit, ProfileAction::edit, true);
+        y += kPageButton + kUiTouchCardMargin;
+    } else if (interactive(*s) && can_message(*s)) {
+        constexpr float gap = 12;
+        const float width = s->call_channel ? (content - gap) * .5f : content;
+        button(x0, width, utf8_literal("Message"), UiIcon::direct_message, ProfileAction::message, s->themed);
+        if (s->call_channel)
+            button(x0 + width + gap, width, utf8_literal("Call"), UiIcon::phone, ProfileAction::call, s->themed);
+        y += kPageButton + kUiTouchCardMargin;
+    }
+    // The tabs (the You page: Main and Activity; the sheet: Main, Board with game widgets, Activity), the selected
+    // one's label in the theme's accent over its underline, a rule under all.
+    ProfileTab tabs[3];
+    u32 count = 0;
+    tabs[count++] = you ? ProfileTab::widgets : ProfileTab::main;
+    if (!you && board_shown(p)) tabs[count++] = ProfileTab::widgets;
+    tabs[count++] = ProfileTab::activity;
+    s->tab = 0;
+    while (s->tab < count && tabs[s->tab] != s->section) ++s->tab;
+    // The sheet's mutual lists show under the tabs with none of them selected.
+    const bool mutual = !you && (s->section == ProfileTab::friends || s->section == ProfileTab::servers);
+    if (s->tab == count && !mutual) s->tab = 0;
+    const ProfileTab shown_tab = mutual ? s->section : tabs[s->tab];
+    const float cell = content / static_cast<float>(count);
+    for (u32 i = 0; i < count; ++i) {
+        const float left = x0 + i * cell;
+        const ProfileTab kind = tabs[i];
+        auto* tab = blank(s, s->body, {left + kUiTouchCardMargin, y, left + cell - kUiTouchCardMargin, y + kPageTabs},
+                          kind == ProfileTab::activity ? ProfileAction::activity
+                          : kind == ProfileTab::main   ? ProfileAction::main_tab
+                                                       : ProfileAction::widgets,
+                          ProfileLook::tab);
+        tab->source = static_cast<u16>(i);
+        const Utf8View title = kind == ProfileTab::activity            ? utf8_literal("Activity")
+                               : kind == ProfileTab::widgets && !you ? utf8_literal("Board")
+                                                                     : utf8_literal("Main");
+        caption(s, s->body, {left, y, left + cell, y + kPageTabs}, title, kMd | text_style_bold,
+                i != s->tab ? ProfileTone::muted : s->themed ? ProfileTone::strong : ProfileTone::selected)
+            ->centered = true;
+    }
+    y += kPageTabs;
+    blank(s, s->body, {x0, y, x0 + content, y + 1}, ProfileAction::none, ProfileLook::rule);
+    y += 1 + kUiTouchCardMargin;
+    if (shown_tab == ProfileTab::activity || (!you && shown_tab == ProfileTab::widgets)) {
+        const float shown = maximum(1.f, body_bottom - header_bottom - y);
+        auto* tab = clipped(s, s->body, {x0, y, x0 + content, y + shown});
+        const float used = shown_tab == ProfileTab::activity
+                               ? activity_tab(s, tab->widget, content, shown, order, cards)
+                               : board_tab(s, tab->widget, content);
+        place(s, tab->widget, {x0, y, x0 + content, y + maximum(shown, used)});
+        y += used;
+    } else if (mutual) y += sheet_mutuals(s, s->body, x0, y, content, shown_tab == ProfileTab::friends);
+    else y += you ? main_tab(s, s->body, x0, y, content) : sheet_main(s, s->body, x0, y, content);
+    s->content_height = y + kUiTouchCardMargin;
+    if (you) {
+        const float dock_left = (W - kPageDockItem) * .5f - kUiTouchGroupGap, dock_right = W - dock_left;
+        blank(s, s->panel, {dock_left, dock_top, dock_right, dock_top + kPageDockHeight}, ProfileAction::settings,
+              ProfileLook::dock);
+        const float middle = W * .5f, glyph = kUiTouchRowIconGlyph;
+        icon(s, s->panel, {middle - glyph * .5f, dock_top + 12, middle + glyph * .5f, dock_top + 12 + glyph},
+             UiIcon::settings, ProfileAction::none, ProfileTone::strong);
+        caption(s, s->panel, {dock_left, dock_top + 40, dock_right, dock_top + 56}, utf8_literal("Settings"), kXs,
+                ProfileTone::strong)
+            ->centered = true;
+    }
+    header_to_screen(s, r.left, r.top);
+    s->scroll_viewport = {r.left, r.top + header_bottom, r.right, r.top + body_bottom};
+    s->preview_height = H;
+    return finish(s, viewport);
+}
+#endif
 } // namespace profile_scene_detail
 } // namespace maicord

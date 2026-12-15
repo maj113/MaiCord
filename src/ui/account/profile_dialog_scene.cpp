@@ -4,7 +4,6 @@
 #include "maicord/ui/kit/scene_kit.hpp"
 #include "maicord/ui/theme/surface_elevation.hpp"
 #include "maicord/ui/controls/settings_tokens.hpp"
-#include "maicord/sys/crt.hpp"
 #include "maicord/media/core/asset.hpp"
 
 namespace maicord {
@@ -40,9 +39,7 @@ enum Role : u8 {
     role_small_preview,
 };
 
-bool crop(const UiProfileDialogScene& s) noexcept {
-    return s.content.kind == UiProfileDialogKind::crop;
-}
+bool crop(const UiProfileDialogScene& s) noexcept { return s.content.kind == UiProfileDialogKind::crop; }
 UiRect panel_rect(UiProfileDialogKind kind, const UiRect& viewport, float height) noexcept {
     const float width = minimum(kind == UiProfileDialogKind::crop ? kCropWidth : kPickerWidth,
                                 maximum(240.f, ui_rect_width(viewport) - 32));
@@ -79,7 +76,7 @@ UiProfileDialogPart* add(UiProfileDialogScene* s, UiWidgetHandle parent, const U
         &s->widgets, parent,
         {id, clip ? UiWidgetKind::container : interactive ? UiWidgetKind::button : UiWidgetKind::text,
          static_cast<u16>(ui_widget_enabled | (interactive ? ui_widget_hit_test | ui_widget_focusable : 0)),
-         {utf8_literal("ProfileDialogPart"), layout, {}, id}});
+         {utf8_literal("ProfileDialogPart"), layout}});
     if (!widget.ok()) {
         s->failed = true;
         return &sink;
@@ -94,7 +91,6 @@ UiProfileDialogPart* add(UiProfileDialogScene* s, UiWidgetHandle parent, const U
     part.role = role;
     return &part;
 }
-// The panel with its title and close button, shared by every dialog kind.
 void add_frame(UiProfileDialogScene* s, UiWidgetHandle root, const UiRect& viewport, const UiRect& panel) noexcept {
     s->rectangle = panel;
     add(s, root, viewport, panel, role_panel);
@@ -120,16 +116,12 @@ bool focused(const UiProfileDialogScene& s, const UiProfileDialogPart& part) noe
 bool enabled(const UiProfileDialogScene& s, const UiProfileDialogPart& part) noexcept {
     const auto& c = s.content;
     switch (part.role) {
-    case role_apply:
-        return c.can_apply && !c.busy;
-    case role_reset:
-        return c.can_reset && !c.busy;
+    case role_apply: return c.can_apply && !c.busy;
+    case role_reset: return c.can_reset && !c.busy;
     case role_slider:
     case role_rotate:
-    case role_editor:
-        return c.image_ready && !c.busy;
-    default:
-        return !c.busy || part.role == role_cancel || part.role == role_close;
+    case role_editor: return c.image_ready && !c.busy;
+    default: return !c.busy || part.role == role_cancel || part.role == role_close;
     }
 }
 u32 grid_columns(float width) noexcept {
@@ -210,8 +202,7 @@ void build_picker(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport)
         const u32 row = i / columns, column = i % columns;
         const float x = origin.left + column * (tile_w + kTileGap);
         const float y = origin.top + kSectionHeader + row * (kTile + kTileGap);
-        if (y + kTile < s->grid_viewport.top || y > s->grid_viewport.bottom)
-            continue;
+        if (y + kTile < s->grid_viewport.top || y > s->grid_viewport.bottom) continue;
         add(s, grid->widget, origin, {x, y, x + tile_w, y + kTile}, role_tile, UiProfileDialogAction::item,
             s->content.items[i].sku ? Utf8View{} : utf8_literal("None"), static_cast<u16>(i));
     }
@@ -222,7 +213,6 @@ void build_picker(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport)
         if (s->content.preview_label.bytes)
             add(s, root, viewport, {box.left, box.bottom + 8, right, box.bottom + 30}, role_preview_label,
                 UiProfileDialogAction::none, s->content.preview_label, 0, text_style_bold);
-        // Four small previews beside the large one.
         if (s->content.kind == UiProfileDialogKind::decoration) {
             const float sizes[] = {40, 32, 40, 32};
             float y = box.top + 8;
@@ -241,8 +231,7 @@ void build_picker(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport)
 }
 const UiProfileDialogPart* find(const UiProfileDialogScene& s, Role role, u32 source = 0) noexcept {
     for (u32 i = 0; i < s.part_count; ++i)
-        if (s.parts[i].role == role && s.parts[i].source == source)
-            return &s.parts[i];
+        if (s.parts[i].role == role && s.parts[i].source == source) return &s.parts[i];
     return nullptr;
 }
 UiRect offset(ImageCropRect r, UiRect origin) noexcept {
@@ -262,8 +251,7 @@ UiRect ui_profile_dialog_crop_editor(const UiRect& viewport) noexcept {
 }
 
 bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogContent& content, const UiRect& viewport) noexcept {
-    if (content.kind == UiProfileDialogKind::none || !ui_rect_has_area(viewport))
-        return false;
+    if (content.kind == UiProfileDialogKind::none || !ui_rect_has_area(viewport)) return false;
     // The host rebuilds every frame; a press, hover or focus carries over to the
     // rebuilt part with the same role and source, or a click never completes.
     struct {
@@ -283,8 +271,7 @@ bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogCont
                                           {s->node_storage, kUiProfileDialogPartCapacity + 4}))
             return false;
         s->grid_scroll = 0;
-    } else
-        ui_widget_manager_reset(&s->widgets);
+    } else ui_widget_manager_reset(&s->widgets);
     if (&content != &s->content) // a scroll lays out the scene's own content again
         copy_value(&s->content, content);
     s->viewport = viewport;
@@ -292,16 +279,12 @@ bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogCont
     auto style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_allow_overlap);
     const auto root = ui_widget_manager_add(&s->widgets, ui_widget_invalid_handle(),
                                             {1, UiWidgetKind::container, ui_widget_enabled,
-                                             {utf8_literal("ProfileDialog"), style, {}, 1}});
-    if (!root.ok())
-        return false;
+                                             {utf8_literal("ProfileDialog"), style}});
+    if (!root.ok()) return false;
     s->failed = false;
-    if (crop(*s))
-        build_crop(s, root.handle, viewport);
-    else
-        build_picker(s, root.handle, viewport);
-    if (s->failed || !ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok())
-        return false;
+    if (crop(*s)) build_crop(s, root.handle, viewport);
+    else build_picker(s, root.handle, viewport);
+    if (s->failed || !ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) return false;
     bool (*const restore[3])(UiWidgetManager*, UiWidgetHandle) noexcept{
         ui_widget_manager_capture, ui_widget_manager_hover, ui_widget_manager_focus};
     for (u32 k = 0; k < 3; ++k)
@@ -313,8 +296,7 @@ bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogCont
 }
 
 void ui_profile_dialog_close(UiProfileDialogScene* s) noexcept {
-    if (!s->active)
-        return;
+    if (!s->active) return;
     s->active = false;
     reset_value(&s->content);
     s->part_count = 0;
@@ -323,8 +305,7 @@ void ui_profile_dialog_close(UiProfileDialogScene* s) noexcept {
 }
 
 UiWidgetHandle ui_profile_dialog_hit_test(const UiProfileDialogScene& s, float x, float y) noexcept {
-    if (!s.active)
-        return ui_widget_invalid_handle();
+    if (!s.active) return ui_widget_invalid_handle();
     const auto target = ui_widget_manager_hit_test(s.widgets, x, y);
     for (u32 i = 0; i < s.part_count; ++i)
         if (ui_widget_handle_equal(s.parts[i].widget, target))
@@ -336,10 +317,8 @@ UiProfileDialogAction ui_profile_dialog_action(const UiProfileDialogScene& s, Ui
                                                u32* source) noexcept {
     for (u32 i = 0; i < s.part_count; ++i) {
         const auto& part = s.parts[i];
-        if (!ui_widget_handle_equal(part.widget, widget))
-            continue;
-        if (source)
-            *source = part.source;
+        if (!ui_widget_handle_equal(part.widget, widget)) continue;
+        if (source) *source = part.source;
         return enabled(s, part) ? part.action : UiProfileDialogAction::none;
     }
     return UiProfileDialogAction::none;
@@ -347,32 +326,27 @@ UiProfileDialogAction ui_profile_dialog_action(const UiProfileDialogScene& s, Ui
 
 float ui_profile_dialog_zoom_at(const UiProfileDialogScene& s, float x) noexcept {
     const float width = ui_rect_width(s.slider_track);
-    if (!(width > 0))
-        return 0;
+    if (!(width > 0)) return 0;
     const float t = (x - s.slider_track.left) / width;
     return t < 0 ? 0 : t > 1 ? 1 : t;
 }
 
 bool ui_profile_dialog_scroll(UiProfileDialogScene* s, float delta) noexcept {
-    if (!s->active || crop(*s))
-        return false;
+    if (!s->active || crop(*s)) return false;
     const float next =
         maximum(0.f, minimum(s->grid_scroll + delta, maximum(0.f, s->grid_height - ui_rect_height(s->grid_viewport))));
-    if (next == s->grid_scroll)
-        return true;
+    if (next == s->grid_scroll) return true;
     s->grid_scroll = next;
     return ui_profile_dialog_update(s, s->content, s->viewport);
 }
 
 bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, ProfileMedia* out) noexcept {
-    if (!s.active)
-        return false;
+    if (!s.active) return false;
     reset_value(out);
     const auto& c = s.content;
     if (crop(s)) {
         const u32 index = (*cursor)++;
-        if (index > 1 || !c.image_ready || !media_asset_key_valid(c.image))
-            return false;
+        if (index > 1 || !c.image_ready || !media_asset_key_valid(c.image)) return false;
         const auto editor = s.crop_viewport;
         const auto image = offset(image_crop_image_rect(c.crop), editor);
         const auto mask = offset(image_crop_mask_rect(c.crop), editor);
@@ -391,8 +365,7 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
             media.clip = editor;
             media.mask = mask;
             media.mask_radius = ui_rect_width(mask) * .5f;
-        } else
-            media.clip = ui_rect_intersection(editor, mask);
+        } else media.clip = ui_rect_intersection(editor, mask);
         return true;
     }
     // Pickers: tile images, then the large and small previews. The cursor is the part to resume at, shifted up one,
@@ -401,11 +374,9 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
         const auto& part = s.parts[i];
         const bool tile = part.role == role_tile && part.source < c.items.count && c.items[part.source].sku;
         const bool preview = part.role == role_preview || part.role == role_small_preview;
-        if (!tile && !preview)
-            continue;
+        if (!tile && !preview) continue;
         const auto* n = node(s, part);
-        if (!n)
-            continue;
+        if (!n) continue;
         const auto r = n->rectangle;
         const auto clip = ui_rect_intersection(n->clip_rectangle, s.rectangle);
         const bool decoration = c.kind == UiProfileDialogKind::decoration;
@@ -424,7 +395,6 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
                 media.mask_radius = 4;
             }
         } else {
-            // Previews: the avatar, then the selected decoration over it.
             const float scale = part.role == role_preview ? .6f : 1.f / 1.2f;
             const float side = ui_rect_width(r) * scale;
             const float cx = (r.left + r.right) * .5f, cy = part.role == role_preview
@@ -432,8 +402,7 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
                                                                 : (r.top + r.bottom) * .5f;
             const UiRect avatar{cx - side * .5f, cy - side * .5f, cx + side * .5f, cy + side * .5f};
             if (!avatar_done) {
-                if (!media_asset_key_valid(c.avatar.key))
-                    return false;
+                if (!media_asset_key_valid(c.avatar.key)) return false;
                 copy_value(&media, c.avatar);
                 media.rectangle = avatar;
                 media.circular = true;
@@ -443,8 +412,7 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
                 copy_value(&media.key, item.key);
                 media.url = item.url;
                 media.rectangle = decoration_rect(avatar);
-            } else
-                continue;
+            } else continue;
         }
         media.clip = clip;
         *cursor = next;
@@ -454,8 +422,7 @@ bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, Pr
 }
 
 bool ui_profile_dialog_paint(const UiProfileDialogScene& s, const Theme& theme, PaintStream* paint) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     const UiSettingsThemeTokens t(theme);
     UiPaint p{paint, theme};
     p.fill(s.viewport, theme.tokens.overlay.scrim)
@@ -463,8 +430,7 @@ bool ui_profile_dialog_paint(const UiProfileDialogScene& s, const Theme& theme, 
     for (u32 i = 0; p && i < s.part_count; ++i) {
         const auto& part = s.parts[i];
         const auto r = visible(s, part);
-        if (!ui_rect_has_area(r))
-            continue;
+        if (!ui_rect_has_area(r)) continue;
         UiControlState state{enabled(s, part), hovered(s, part), false, focused(s, part) && s.focus_visible};
         switch (part.role) {
         case role_editor:
@@ -495,8 +461,7 @@ bool ui_profile_dialog_paint(const UiProfileDialogScene& s, const Theme& theme, 
         case role_rotate:
         case role_close: {
             const Color fill = state.hovered && state.enabled ? theme.tokens.state.hover : Color{};
-            if (fill.alpha)
-                p.rounded(r, fill, theme.scale.radius_sm);
+            if (fill.alpha) p.rounded(r, fill, theme.scale.radius_sm);
             const float pad = 6;
             p.icon(part.role == role_rotate ? UiIcon::retry : UiIcon::close,
                    {r.left + pad, r.top + pad, r.right - pad, r.bottom - pad},
@@ -522,16 +487,14 @@ bool ui_profile_dialog_paint(const UiProfileDialogScene& s, const Theme& theme, 
         case role_preview:
             p.rounded(r, theme.base_lowest, theme.scale.radius_sm);
             break;
-        default:
-            break;
+        default: break;
         }
     }
     return p.end();
 }
 
 bool ui_profile_dialog_foreground(const UiProfileDialogScene& s, const Theme& theme, PaintStream* paint) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiPaint p{paint, theme};
     if (crop(s) && s.content.image_ready) {
         // The mask: a 5 DIP white border inside the crop shape.
@@ -547,8 +510,7 @@ bool ui_profile_dialog_foreground(const UiProfileDialogScene& s, const Theme& th
     }
     for (u32 i = 0; p && i < s.part_count; ++i) {
         const auto& part = s.parts[i];
-        if (part.role != role_tile)
-            continue;
+        if (part.role != role_tile) continue;
         const auto r = visible(s, part);
         const bool selected = part.source == s.content.selected;
         const bool ring = selected || (focused(s, part) && s.focus_visible);
@@ -565,21 +527,17 @@ bool ui_profile_dialog_foreground(const UiProfileDialogScene& s, const Theme& th
 }
 
 bool ui_profile_dialog_text_output(const UiProfileDialogScene& s, const Theme& theme, UiTextOutput* output) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     const UiSettingsThemeTokens t(theme);
     UiTextPen<UiTextClip::label> text{output, s.widgets, s.rectangle};
     for (u32 i = 0; i < s.part_count; ++i) {
         const auto& part = s.parts[i];
-        if (!part.text.bytes)
-            continue;
+        if (!part.text.bytes) continue;
         const auto* n = node(s, part);
-        if (!n)
-            return false;
+        if (!n) return false;
         auto r = n->rectangle;
         const auto clip = ui_rect_intersection(n->clip_rectangle, s.rectangle);
-        if (!ui_rect_intersects(r, clip))
-            continue;
+        if (!ui_rect_intersects(r, clip)) continue;
         UiControlState state{enabled(s, part), hovered(s, part), false, false};
         Color color = theme.text_primary;
         u32 mode = 0;
@@ -609,8 +567,7 @@ bool ui_profile_dialog_text_output(const UiProfileDialogScene& s, const Theme& t
         case role_preview_label:
             color = t.color.text_strong;
             break;
-        default:
-            break;
+        default: break;
         }
         text.push(clip, part.widget, part.text, r, color, part.style, mode);
     }

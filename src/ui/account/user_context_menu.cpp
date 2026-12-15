@@ -3,9 +3,7 @@
 
 namespace maicord {
 namespace {
-constexpr u32 action(UserContextAction value) noexcept {
-    return static_cast<u32>(value);
-}
+constexpr u32 action(UserContextAction value) noexcept { return static_cast<u32>(value); }
 // The rows a user menu can hold, in menu order: each one's action (relative to the base), whether it is dangerous,
 // opens a submenu or starts a group (a separator before the first row shown from there on). "Profile" and "View Full
 // Profile", "Edit note" and "Add note", and the friend rows are alternatives of which the facts show one.
@@ -69,10 +67,8 @@ u32 user_context_menu_build(const UserContextFacts& f, const Slice<PopupItem>& o
     NameList label{kLabels};
     for (u32 i = 0; i < kRowCount; ++i, label.next()) {
         const Row spec = kRows[i];
-        if (spec.flags & kGroup)
-            group_open = count != 0;
-        if (!shown[i])
-            continue;
+        if (spec.flags & kGroup) group_open = count != 0;
+        if (!shown[i]) continue;
         PopupItem& item = items[count++];
         popup_item_set(&item, label.name(), kUserContextActionBase + spec.action,
                        static_cast<u16>(popup_item_enabled | (spec.flags & kDanger ? popup_item_danger : 0) |
@@ -81,10 +77,8 @@ u32 user_context_menu_build(const UserContextFacts& f, const Slice<PopupItem>& o
             item.presentation = ui_menu_row_presentation(UiIcon::chevron_right, false, UiMenuIconPlacement::trailing);
         group_open = false;
     }
-    if (!output.data || output.count < count)
-        return 0;
-    for (u32 i = 0; i < count; ++i)
-        output[i] = items[i];
+    if (!output.data || output.count < count) return 0;
+    for (u32 i = 0; i < count; ++i) output[i] = items[i];
     return count;
 }
 

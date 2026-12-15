@@ -20,14 +20,13 @@ constexpr bool ui_friends_tab_requests(UiFriendsTab tab) noexcept {
 }
 enum class UiFriendsPhase : u8 { ready, loading, error };
 // message_request: a DM request's other person (on the Message Requests page).
-enum class UiFriendsKind : u8 { friend_user, incoming, outgoing, blocked, message_request };
+enum class UiFriendsKind : u8 { friend_user, incoming, outgoing, message_request };
 enum class UiFriendsSectionKind : u8 { incoming, outgoing };
 enum class UiFriendsAction : u8 { none, select_tab, open_dm, profile, accept, ignore, cancel, remove, block, add_friend, retry, search, clear_search, more, toggle_section, toggle_hidden, clear_hidden, clear_incoming, decline, unignore,
     // Active Now column: collapse/expand it, or open a card's first member.
     active_toggle, active_card,
     // More menu: a friend's personal nickname, and a voice call in their DM.
     nickname, voice_call,
-    // Add Friend's request note field.
     note,
     // A message request's buttons: accept the DM, or ignore it.
     accept_dm, ignore_dm };
@@ -46,15 +45,14 @@ struct UiFriendsRow {
     // Online on mobile only: the phone-shaped status replaces the dot.
     bool mobile = false;
 };
-// The host owns filtering, ordering, and unique user IDs. Descriptors and all
-// resolved strings remain immutable/valid until revision changes or unbind.
-// Resolution is bounded and side-effect free. An optional ID->index lookup
-// avoids a bounded linear scan when keyboard focus survives source reordering.
+// The host owns filtering, ordering, and unique user IDs, and resolves only rows the tab and sections
+// list. Descriptors and all resolved strings remain immutable/valid until revision changes or unbind.
+// Resolution is bounded and side-effect free; find maps a user ID to its index.
 struct UiFriendsSource {
     void* context;
     u32 count,revision;
     bool (*resolve)(void*,u32,UiFriendsRow*) noexcept;
-    bool (*find)(void*,u64,u32*) noexcept = nullptr;
+    bool (*find)(void*,u64,u32*) noexcept;
 };
 // Host owns the editor and filtering. Strings/descriptors stay valid and
 // immutable until revision changes or the scene is unbound. active enables
@@ -79,7 +77,6 @@ struct UiFriendsContent {
 // orders ignored rows before spam and owns every toggle, filter and bulk action.
 // Counts are filtered range counts and unfiltered totals from the host. At most
 // four unique, ascending section kinds; revision invalidates all helpers.
-// Sources larger than the retained row cap must supply find for bounded ID lookup.
 struct UiFriendsSection {UiFriendsSectionKind kind;u32 first,count,total_count;bool collapsed;bool allow_clear = false;};
 struct UiFriendsSections {
     const UiFriendsSection* sections;

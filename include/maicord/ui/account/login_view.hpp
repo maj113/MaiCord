@@ -101,7 +101,8 @@ bool login_requires_back(LoginStatus status, LoginRemoteStatus remote) noexcept;
 bool login_credential_fields_hidden(LoginStatus status, LoginRemoteStatus remote,
                                     bool reset_mode) noexcept;
 
-enum class LoginAction : u8 { none, submit, remote_auth, mfa, back, recovery, recovery_submit, phone_verify, phone_resend, browser_sign_in, captcha_verify };
+// mfa_other: a phone's multi-factor step opens or closes the list of the account's other methods.
+enum class LoginAction : u8 { none, submit, remote_auth, mfa, back, recovery, recovery_submit, phone_verify, phone_resend, browser_sign_in, captcha_verify, mfa_other };
 // Shared mouse/keyboard dispatch; recovery never falls through to credentials.
 LoginAction login_control_action(LoginControl control, LoginStatus status,
                                  LoginRemoteStatus remote, bool reset_mode = false) noexcept;
@@ -156,6 +157,13 @@ struct LoginView {
     bool auth_retry_time_unknown;
     // With status rejected: Discord suspended the account.
     bool account_suspended;
+    // A phone's multi-factor step shows the list of its methods (LoginScene::mfa_list): the chosen one's capability
+    // (the step's own method when the list opens), the one its radio leaves while the choice moves (0: at rest) and
+    // the move's eased progress.
+    bool mfa_list;
+    u8 mfa_choice;
+    u8 mfa_choice_from;
+    float mfa_choice_motion;
 #if !defined(_WIN32)
     LoginSecurityKey security_key;
 #endif

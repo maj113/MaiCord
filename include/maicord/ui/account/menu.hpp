@@ -45,6 +45,14 @@ struct UiAccountMenuIdentity {
     // The status that the session publishes: the header's dot. It can differ from `presence`: Online while no
     // status is saved, Idle while the user is away.
     UiPresence shown = UiPresence::unknown;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch sheet (popup_scene_sheet), the official mobile client's account sheet: the "Online Status" radio card,
+    // the custom status card, then (unless status_only, the "Set Status" form) the "Switch Accounts" title with its
+    // Manage link over the saved accounts' rows (the switcher's, borrowed, at most kUiAccountSwitcherAccounts). No
+    // profile, Copy user ID, Downloads or Log out rows: the You page and Settings hold them.
+    bool sheet = false, status_only = false;
+    ConstSlice<PopupItem> accounts{};
+#endif
 };
 // Stable caller-owned labels. Popup descriptors borrow this model until the
 // popup closes; rebuild in place before republishing rather than copying it.

@@ -73,11 +73,13 @@ struct MemberMediaPlacement {
     UiRect rectangle, clip;
     bool circular;
 };
-// Every member_media_resolve layer without URLs, from one cache look-up: bit l of the result is output[l].
-u32 member_media_place(const MemberListScene& scene, u32 index,
+// Every member_media_resolve layer without URLs, from one cache look-up: bit l of the result is output[l]. `stamp`
+// is member_media_scene_stamp of the scene.
+u32 member_media_place(const MemberListScene& scene, u64 stamp, u32 index,
                        MemberMediaPlacement (&output)[kMemberMediaLayerCount]) noexcept;
 // member_plain_avatar_resolve without the hash, through the scene cache.
-bool member_plain_avatar_place(const MemberListScene& scene, u32 index, MemberMediaPlacement* output) noexcept;
+bool member_plain_avatar_place(const MemberListScene& scene, u64 stamp, u32 index,
+                               MemberMediaPlacement* output) noexcept;
 bool profile_effect_media_resolve(const ProfileScene& scene, u32 index, u64 now_ms,
                                   ProfileMedia* output) noexcept;
 } // namespace maicord

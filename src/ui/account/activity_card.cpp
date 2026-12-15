@@ -40,13 +40,9 @@ struct Builder {
         *item = {r, text, {}, flags, role, tone, Act::none, 0, UiIcon::count, false, false};
         return item;
     }
-    // The item added last.
-    u8 last() const noexcept {
-        return static_cast<u8>(c.count - 1);
-    }
+    u8 last() const noexcept { return static_cast<u8>(c.count - 1); }
     UiSize measure(const Utf8View& text, u32 flags, float width, bool wrap) const noexcept {
-        if (in.measure)
-            return in.measure(in.context, text, flags, width, wrap);
+        if (in.measure) return in.measure(in.context, text, flags, width, wrap);
         const bool xs = (flags & kTextStyleHeadingMask) == kXs;
         return {minimum(width, text.bytes * (xs ? 6.f : 7.f)), xs ? kLine : kTitle};
     }
@@ -66,15 +62,13 @@ struct Builder {
     // a cut-off line carries its full text as its hint. Returns its height.
     float text(Role role, float x, float y, float w, const Utf8View& value, u32 flags, float line, Tone tone,
                Act action = Act::none) noexcept {
-        if (!value.bytes)
-            return 0;
+        if (!value.bytes) return 0;
         const bool wrap = in.size == UiActivityCardSize::full;
         const float h = wrap ? maximum(line, measure(value, flags, w, true).height) : line;
         auto* item = add(role, {x, y, x + w, y + h}, value, flags, tone);
         item->wrap = h > line;
         item->action = action;
-        if (!wrap && in.measure && measure(value, flags, 4096, false).width > w)
-            item->hint = value;
+        if (!wrap && in.measure && measure(value, flags, 4096, false).width > w) item->hint = value;
         return h;
     }
     // A button's plate, glyph and label in the official arrangement: the
@@ -100,12 +94,9 @@ struct Builder {
 };
 Color tone_color(const Theme& theme, Tone tone) noexcept {
     switch (tone) {
-    case Tone::subtle:
-        return theme.text_secondary;
-    case Tone::positive:
-        return theme.tokens.text.positive;
-    default:
-        return theme.text_primary;
+    case Tone::subtle: return theme.text_secondary;
+    case Tone::positive: return theme.tokens.text.positive;
+    default: return theme.text_primary;
     }
 }
 } // namespace
@@ -113,8 +104,7 @@ Color tone_color(const Theme& theme, Tone tone) noexcept {
 bool ui_activity_card_layout(const UserActivity& a, const UiActivityCardInput& in, UiActivityCard* out) noexcept {
     reset_value(out);
     auto& c = *out;
-    if (!profile_activity_content(a, in.bot, in.self, &c.content))
-        return false;
+    if (!profile_activity_content(a, in.bot, in.self, &c.content)) return false;
     c.clock = c.clock_glyph = c.bar = kUiActivityCardNone;
     const auto& t = c.content;
     const auto m = metrics(in.size);
@@ -161,8 +151,7 @@ bool ui_activity_card_layout(const UserActivity& a, const UiActivityCardInput& i
                 labels[buttons++] = keep(&c.labels[i], user_activity_text(a, i ? F::button_1 : F::button_0));
             break;
         case ProfileActivityAction::watch:
-            if (!compact)
-                labels[buttons++] = utf8_literal("Watch");
+            if (!compact) labels[buttons++] = utf8_literal("Watch");
             action = Act::watch;
             break;
         case ProfileActivityAction::join:
@@ -171,13 +160,11 @@ bool ui_activity_card_layout(const UserActivity& a, const UiActivityCardInput& i
             glyph = UiIcon::controller;
             break;
         case ProfileActivityAction::spotify:
-            if (!compact)
-                labels[buttons++] = utf8_literal("Play on Spotify");
+            if (!compact) labels[buttons++] = utf8_literal("Play on Spotify");
             action = Act::spotify_track;
             glyph = UiIcon::play;
             break;
-        default:
-            break;
+        default: break;
         }
     }
     const bool join = action == Act::join;
@@ -204,8 +191,7 @@ bool ui_activity_card_layout(const UserActivity& a, const UiActivityCardInput& i
     const auto clock = t.chips ? profile_activity_clock(a, in.now_ms) : ProfileActivityClock{};
     const bool timed = clock.timer != ProfileActivityTimer::none;
     if (t.chips && (t.party.bytes || t.episode.bytes || timed)) {
-        if (cy > row)
-            cy += 4;
+        if (cy > row) cy += 4;
         float x = 0, line_top = cy;
         const auto chip = [&](ProfileActivityGlyph kind, const Utf8View& text, bool ticking) noexcept {
             const float label = ticking ? b.clock_width(text) : b.width(text, kXs);
@@ -218,30 +204,25 @@ bool ui_activity_card_layout(const UserActivity& a, const UiActivityCardInput& i
             b.add(ticking ? Role::clock_glyph : Role::glyph, {cx, line_top + 2, cx + 12, line_top + 14}, {}, 0,
                   ticking ? Tone::positive : Tone::subtle)
                 ->icon = profile_activity_glyph_icon(kind);
-            if (ticking)
-                c.clock_glyph = b.last();
+            if (ticking) c.clock_glyph = b.last();
             b.add(ticking ? Role::clock : Role::chip, {cx + 16, line_top, cx + w, line_top + kLine}, text, kXs,
                   ticking ? Tone::positive : Tone::normal);
-            if (ticking)
-                c.clock = b.last();
+            if (ticking) c.clock = b.last();
             x += w + 8;
         };
         auto& clock_text = c.time[0];
         clock_text.bytes = static_cast<u16>(
             profile_activity_clock_text(clock.seconds, {clock_text.data, sizeof(clock_text.data)}));
-        if (t.party.bytes)
-            chip(ProfileActivityGlyph::party, t.party.view(), false);
+        if (t.party.bytes) chip(ProfileActivityGlyph::party, t.party.view(), false);
         if (timed)
             chip(clock.timer == ProfileActivityTimer::countdown ? ProfileActivityGlyph::timer : t.clock_glyph,
                  clock_text.view(), true);
-        if (t.episode.bytes)
-            chip(ProfileActivityGlyph::episode, t.episode.view(), false);
+        if (t.episode.bytes) chip(ProfileActivityGlyph::episode, t.episode.view(), false);
         cy = line_top + kLine;
     }
     ProfileActivityProgress progress{};
     if (profile_activity_progress(a, in.now_ms, &progress)) {
-        if (cy > row)
-            cy += 4;
+        if (cy > row) cy += 4;
         auto& elapsed = c.time[1];
         auto& total = c.time[2];
         elapsed.bytes = static_cast<u16>(
@@ -295,8 +276,7 @@ UiActivityCardTick ui_activity_card_tick(UiActivityCard* c, const UserActivity& 
     bool changed = false, relayout = false;
     // Same-length text is rewritten in place (digits keep their width).
     const auto rewrite = [&](ProfileString<16>* stored, Utf8View text) noexcept {
-        if (text.bytes != stored->bytes)
-            relayout = true;
+        if (text.bytes != stored->bytes) relayout = true;
         else if (!bytes_equal(stored->data, text.data, text.bytes)) {
             copy_bytes(stored->data, text.data, text.bytes);
             changed = true;
@@ -316,8 +296,7 @@ UiActivityCardTick ui_activity_card_tick(UiActivityCard* c, const UserActivity& 
     }
     ProfileActivityProgress progress{};
     if (c->bar != kUiActivityCardNone) {
-        if (!profile_activity_progress(a, now_ms, &progress))
-            return UiActivityCardTick::relayout;
+        if (!profile_activity_progress(a, now_ms, &progress)) return UiActivityCardTick::relayout;
         rewrite(&c->time[1], {text, profile_activity_track_text(progress.elapsed, {text, sizeof(text)})});
         changed |= c->fraction != progress.fraction;
         c->fraction = progress.fraction;
@@ -357,8 +336,7 @@ bool ui_activity_card_paint(const UiActivityCard& c, UiPoint o, const Theme& the
         case Role::button:
             p.rounded(r, theme.tokens.fill.muted, theme.scale.radius_sm);
             break;
-        default:
-            break;
+        default: break;
         }
     }
     return p.end();
@@ -381,8 +359,7 @@ bool ui_activity_card_text(const UiActivityCard& c, UiPoint o, const Theme& them
                  (item.role == Role::total ? ui_text_end : 0u) | (item.wrap ? ui_text_wrap : 0u) |
                      (item.role == Role::button_label ? ui_text_middle : 0u));
             break;
-        default:
-            break;
+        default: break;
         }
     }
     return pen.ok();

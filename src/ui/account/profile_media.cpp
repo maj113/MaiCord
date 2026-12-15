@@ -16,6 +16,9 @@
 #include "maicord/ui/chat/game_media.hpp"
 #include "maicord/model/user/profile_connection.hpp"
 #include "maicord/model/chat/game_store.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 #include "maicord/media/core/asset.hpp"
 namespace maicord {
@@ -34,8 +37,7 @@ __declspec(noinline) ProfileMedia& start(ProfileMedia* out) noexcept {
     return *out;
 }
 bool append(ProfileString<384>* s, const char* text, u32 bytes) noexcept {
-    if (bytes > 384u - s->bytes)
-        return false;
+    if (bytes > 384u - s->bytes) return false;
     copy_bytes(s->data + s->bytes, text, bytes);
     s->bytes += static_cast<u16>(bytes);
     return true;
@@ -49,12 +51,10 @@ template <u32 N> bool append(ProfileString<384>* s, const char (&text)[N]) noexc
 }
 bool id(ProfileString<384>* s, u64 value) noexcept {
     const u32 n = decimal_digits(value);
-    if (n > 384u - s->bytes)
-        return false;
+    if (n > 384u - s->bytes) return false;
     s->bytes += static_cast<u16>(decimal_write(s->data + s->bytes, value));
     return true;
 }
-// A path segment named by an id: "<prefix><id>/".
 void segment(ProfileString<384>* url, const char* prefix, u32 prefix_bytes, u64 value) noexcept {
     append(url, prefix, prefix_bytes);
     id(url, value);
@@ -77,7 +77,6 @@ void member_path(ProfileString<384>* url, u64 guild, u64 user) noexcept {
     segment(url, "guilds/", guild);
     segment(url, "users/", user);
 }
-// The CDN's root; every URL below continues from it.
 void cdn_root(ProfileString<384>* url) noexcept {
     append(url, "https://cdn.discordapp.com/");
 }
@@ -93,18 +92,14 @@ void badge_path(ProfileString<384>* url, u64 guild, const Utf8View& badge) noexc
     append(url, ".png?size=32");
 }
 void passthrough(ProfileString<384>* url, bool on) noexcept {
-    if (on)
-        append(url, "&passthrough=true");
-    else
-        append(url, "&passthrough=false");
+    if (on) append(url, "&passthrough=true");
+    else append(url, "&passthrough=false");
 }
 bool asset(const Utf8View& value) noexcept {
-    if (!value.bytes)
-        return false;
+    if (!value.bytes) return false;
     for (u32 i = 0; i < value.bytes; ++i) {
         const char c = value.data[i];
-        if (!(ascii_is_alnum(c) || c == '_'))
-            return false;
+        if (!(ascii_is_alnum(c) || c == '_')) return false;
     }
     return true;
 }
@@ -133,8 +128,7 @@ bool pending_media(const ProfilePendingImage& image, UiRect target, UiRect mask,
                    ProfileMedia* out) noexcept {
     const auto crop = image_crop_mask_rect(image.crop);
     const float mask_width = crop.right - crop.left;
-    if (!image.active || !media_asset_key_valid(image.key) || !(mask_width > 0))
-        return false;
+    if (!image.active || !media_asset_key_valid(image.key) || !(mask_width > 0)) return false;
     const auto whole = image_crop_image_rect(image.crop);
     const float k = ui_rect_width(target) / mask_width;
     ProfileMedia& result = start(out);
@@ -152,8 +146,7 @@ bool pending_media(const ProfilePendingImage& image, UiRect target, UiRect mask,
 namespace {
 bool guild_badge_media(bool enabled, u64 guild_id, const Utf8View& badge, const UiRect& rectangle, const UiRect& clip,
                        ProfileMedia* out) noexcept {
-    if (!enabled || !guild_id || !asset(badge))
-        return false;
+    if (!enabled || !guild_id || !asset(badge)) return false;
     ProfileMedia& result = start(out);
     cdn_root(&result.url);
     badge_path(&result.url, guild_id, badge);
@@ -175,12 +168,10 @@ bool user_guild_badge_media(const UserAppearanceRecord& appearance, const UiRect
 }
 bool user_nameplate_media(const UserAppearanceRecord& appearance, bool animated, const UiRect& rectangle,
                           const UiRect& clip, ProfileMedia* out) noexcept {
-    if (!appearance.nameplate_sku)
-        return false;
+    if (!appearance.nameplate_sku) return false;
     ProfileMedia& result = start(out);
     cdn_root(&result.url);
-    if (!nameplate_path(&result.url, appearance.nameplate_sku, animated))
-        return false;
+    if (!nameplate_path(&result.url, appearance.nameplate_sku, animated)) return false;
     result.key = profile_key(result.url, MediaAttachmentFormat::png, animated);
     result.rectangle = rectangle;
     result.clip = clip;
@@ -194,21 +185,18 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
     const auto& part = scene.parts[index];
     const auto& p = *scene.profile;
     const auto* node = ui_widget_manager_layout_node(scene.widgets, part.widget);
-    if (!node)
-        return false;
+    if (!node) return false;
     // The media is built in *out itself: a caller reads it only on success (profile_media.hpp).
     ProfileMedia& result = start(out);
     result.rectangle = node->rectangle;
     result.clip = node->clip_rectangle;
-    if (!ui_rect_intersects(result.rectangle, result.clip))
-        return false;
+    if (!ui_rect_intersects(result.rectangle, result.clip)) return false;
     if (part.media == ProfileMediaKind::status_emoji) {
         const auto* a =
             scene.users ? user_appearance_find(scene.users->appearance, p.user_id, p.guild_id) : nullptr;
         if (!a || !(a->fields & appearance_activity))
             a = scene.users ? user_appearance_find(scene.users->appearance, p.user_id) : nullptr;
-        if (!a || !a->status_emoji_id)
-            return false;
+        if (!a || !a->status_emoji_id) return false;
         result.key = media_asset_custom_emoji(a->status_emoji_id, a->emoji_animated);
         return true;
     }
@@ -235,8 +223,7 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
     }
     if (part.media == ProfileMediaKind::activity_large || part.media == ProfileMediaKind::activity_small) {
         // The laid-out copy, which the card's text came from.
-        if (!scene.activity_set || part.source >= scene.activity_set->count)
-            return false;
+        if (!scene.activity_set || part.source >= scene.activity_set->count) return false;
         const auto& activity = scene.activity_set->items[part.source];
         const bool corner = part.media == ProfileMediaKind::activity_small;
         const auto art = corner ? UserActivityArt::small_image : static_cast<UserActivityArt>(part.target);
@@ -250,8 +237,7 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
                                                                scene.applications[i].icon.view(), {url, sizeof(url)});
         } else if (art == UserActivityArt::large || art == UserActivityArt::small_image)
             bytes = user_activity_image_url(activity, art == UserActivityArt::large, {url, sizeof(url)}, &format);
-        if (!bytes || !append(&result.url, {url, bytes}))
-            return false;
+        if (!bytes || !append(&result.url, {url, bytes})) return false;
         // Masked to their own shape: the full profile's cards lie outside the
         // profile card that unmasked media is rounded to. The artwork stays
         // concentric with its card (profile_scene_paint sets the radius).
@@ -277,8 +263,7 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
         result.key = image.key;
         result.mask = result.rectangle;
         result.mask_radius = cover ? scene.activity_art_radius : scene.game_icon_radius;
-        if (!cover)
-            result.opacity = part.style ? .5f : 0.f;
+        if (!cover) result.opacity = part.style ? .5f : 0.f;
         return media_asset_key_valid(result.key);
     }
     if (part.media == ProfileMediaKind::connection_logo || part.media == ProfileMediaKind::connection_chip) {
@@ -286,15 +271,13 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
         // file (an unlisted type) draws the bare tile.
         const bool logo = part.media == ProfileMediaKind::connection_logo;
         Utf8View file{};
-        if (!logo)
-            file = profile_connection_chip_icon(static_cast<ProfileConnectionChipIcon>(part.source));
+        if (!logo) file = profile_connection_chip_icon(static_cast<ProfileConnectionChipIcon>(part.source));
         else if (part.source < p.connection_count)
             file = profile_connection_icon(profile_connection_kind(p.connections[part.source].type.view()));
         if (!file.bytes || !append(&result.url, "https://discord.com/assets/") ||
             !append(&result.url, file) || !append(&result.url, ".png"))
             return false;
-        if (logo)
-            result.rectangle = ui_rect_inset(result.rectangle, {4, 4, 4, 4});
+        if (logo) result.rectangle = ui_rect_inset(result.rectangle, {4, 4, 4, 4});
         result.key = profile_key(result.url, MediaAttachmentFormat::png, false);
         return media_asset_key_valid(result.key);
     }
@@ -313,7 +296,6 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
         result.key = default_avatar_key(index);
         return media_asset_key_valid(result.key);
     }
-    // A voice card member: their avatar, or the default one, masked to its circle.
     const auto* voice_user = part.media == ProfileMediaKind::voice_avatar && scene.users
                                  ? user_store_find(*scene.users, part.target)
                                  : nullptr;
@@ -332,14 +314,12 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
     if (part.media == ProfileMediaKind::member_guild) {
         const auto* guild = scene.state ? chat_state_store_find_guild(*scene.state, p.guild_id) : nullptr;
         hash = guild ? chat_state_store_guild_icon_hash(*guild) : Utf8View{};
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         segment(&url, "icons/", p.guild_id);
         animated = ui_guild_banner_animated_hash(hash);
     } else if (main_avatar) {
         hash = p.avatar.view();
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         segment(&url, "avatars/", p.user_id);
         result.circular = true;
         animated = ui_guild_banner_animated_hash(hash);
@@ -348,17 +328,14 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
         animated = ui_guild_banner_animated_hash(hash);
     } else if (part.media == ProfileMediaKind::peer_avatar || part.media == ProfileMediaKind::peer_guild) {
         const bool user = part.media == ProfileMediaKind::peer_avatar;
-        if (part.source >= (user ? p.mutual_friends_count : p.mutual_guild_count))
-            return false;
+        if (part.source >= (user ? p.mutual_friends_count : p.mutual_guild_count)) return false;
         const auto& peer = user ? p.mutual_friends[part.source] : p.mutual_guilds[part.source];
         hash = peer.icon.view();
         if (!user && scene.state) {
             const auto* guild = chat_state_store_find_guild(*scene.state, peer.id);
-            if (guild)
-                hash = chat_state_store_guild_icon_hash(*guild);
+            if (guild) hash = chat_state_store_guild_icon_hash(*guild);
         }
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         segment(&url, user ? utf8_literal("avatars/") : utf8_literal("icons/"), peer.id);
         // Masked to their own circle: the full profile lists them outside the
         // profile card that unmasked media is rounded to.
@@ -371,13 +348,11 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
         // Per-server avatar and banner fall back to the user's.
         const bool guild = avatar ? display.guild_avatar : display.guild_banner;
         hash = avatar ? display.avatar : display.banner;
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         if (guild) {
             member_path(&url, p.guild_id, p.user_id);
             append(&url, avatar ? utf8_literal("avatars/") : utf8_literal("banners/"));
-        } else
-            segment(&url, avatar ? utf8_literal("avatars/") : utf8_literal("banners/"), p.user_id);
+        } else segment(&url, avatar ? utf8_literal("avatars/") : utf8_literal("banners/"), p.user_id);
         animated = ui_guild_banner_animated_hash(hash);
         result.circular = avatar;
         if (!avatar)
@@ -386,26 +361,22 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
                               : MediaAttachmentFormat::png;
     } else if (part.media == ProfileMediaKind::guild_icon) {
         const auto& a = p.user_appearance;
-        if (!a.primary_enabled || !a.primary_guild_id || !asset(a.primary_badge.view()))
-            return false;
+        if (!a.primary_enabled || !a.primary_guild_id || !asset(a.primary_badge.view())) return false;
         hash = a.primary_badge.view();
         segment(&url, "clan-badges/", a.primary_guild_id);
         format = MediaAttachmentFormat::png;
     } else if (part.media == ProfileMediaKind::decoration) {
         hash = display.decoration;
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         append(&url, "avatar-decoration-presets/");
         format = MediaAttachmentFormat::png;
         animated = ui_guild_banner_animated_hash(hash);
     } else if (part.media == ProfileMediaKind::badge && part.source < p.badge_count) {
         hash = p.badges[part.source].icon.view();
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         append(&url, "badge-icons/");
         format = MediaAttachmentFormat::png;
-    } else
-        return false;
+    } else return false;
     append(&url, hash);
     append(&url, format == MediaAttachmentFormat::png   ? ".png"
                  : format == MediaAttachmentFormat::gif ? ".gif"
@@ -419,10 +390,8 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
                                                                  : kCdnSquareSizeLimit;
     append(&url, "?size=");
     id(&url, cdn_display_size(ui_rect_width(result.rectangle), scene.media_dpi, limit));
-    if (animated_webp)
-        append(&url, "&animated=true");
-    if (part.media == ProfileMediaKind::decoration)
-        passthrough(&url, animated);
+    if (animated_webp) append(&url, "&animated=true");
+    if (part.media == ProfileMediaKind::decoration) passthrough(&url, animated);
     result.key = profile_key(url, format, animated);
     // Clipped to the banner; the renderer rounds it with the card's mask
     // (profile_scene_card_mask), so its top corners follow the card's.
@@ -431,8 +400,7 @@ bool profile_media_resolve(const ProfileScene& scene, u32 index, ProfileMedia* o
     return media_asset_key_valid(result.key);
 }
 bool profile_avatar_still_media(const ProfileScene& scene, float dips, ProfileMedia* out) noexcept {
-    if (!scene.active || !scene.profile)
-        return false;
+    if (!scene.active || !scene.profile) return false;
     const auto& p = *scene.profile;
     const auto display = profile_display(p);
     ProfileMedia& result = start(out);
@@ -444,13 +412,11 @@ bool profile_avatar_still_media(const ProfileScene& scene, float dips, ProfileMe
         default_avatar_path(&url, index);
         result.key = default_avatar_key(index);
     } else {
-        if (!asset(display.avatar))
-            return false;
+        if (!asset(display.avatar)) return false;
         if (display.guild_avatar) {
             member_path(&url, p.guild_id, p.user_id);
             append(&url, "avatars/");
-        } else
-            segment(&url, "avatars/", p.user_id);
+        } else segment(&url, "avatars/", p.user_id);
         append(&url, display.avatar);
         // A static WebP: the first frame of an animated avatar. The same URL and key as a still avatar drawn
         // at this size, so a still one is not fetched twice.
@@ -469,15 +435,12 @@ struct MemberRowMedia {
     const UserAppearanceRecord *global, *guild;
 };
 bool member_row_media(const MemberListScene& s, u32 index, bool visible_only, MemberRowMedia* out) noexcept {
-    if (!s.active || !s.users || !s.source || index >= s.count)
-        return false;
+    if (!s.active || !s.users || !s.source || index >= s.count) return false;
     const auto& row = s.rows[index];
-    if (!member_list_scene_row_resident(s, index) || row.kind != MemberListRowKind::member)
-        return false;
+    if (!member_list_scene_row_resident(s, index) || row.kind != MemberListRowKind::member) return false;
     const auto* r = member_list_scene_layout_node(s, row.widget);
     const auto* avatar = member_list_scene_layout_node(s, row.avatar);
-    if (!r || !avatar || (visible_only && !ui_rect_intersects(r->rectangle, s.viewport)))
-        return false;
+    if (!r || !avatar || (visible_only && !ui_rect_intersects(r->rectangle, s.viewport))) return false;
     *out = {&row, r, avatar, user_appearance_find(s.users->appearance, row.user_id),
             user_appearance_find(s.users->appearance, row.user_id, s.source->guild_id)};
     return true;
@@ -497,8 +460,7 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
             row.source_row.status == GuildMemberStatus::offline)
             return false;
         const auto* label = member_list_scene_layout_node(s, row.label);
-        if (!label)
-            return false;
+        if (!label) return false;
         // After the activity glyph that leads the status line, as the text does.
         UiActivityStatus status{};
         member_list_row_status(s, index, {}, &status);
@@ -512,8 +474,6 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
     auto format = MediaAttachmentFormat::webp;
     bool animated = false;
     Utf8View hash{};
-    // Compare against this row's widgets directly instead of searching all
-    // materialized rows for the hovered widget.
     const u32 hovered = ui_widget_handle_bits(s.widgets.hovered);
     const bool row_hovered =
         (ui_widget_handle_bits(row.widget) == hovered || ui_widget_handle_bits(row.avatar) == hovered ||
@@ -521,20 +481,25 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         ui_widget_manager_resolve(s.widgets, s.widgets.hovered) && !s.system_animation_off;
     if (layer == MemberMedia::nameplate || layer == MemberMedia::nameplate_still) {
         const auto* a = guild && (guild->fields & appearance_nameplate) ? guild : global;
-        if (!a || !a->nameplate_sku)
-            return false;
+        if (!a || !a->nameplate_sku) return false;
         animated = row_hovered;
         // The still behind a hovered row's animation: drawn while the animated variant is not
         // resident (so the nameplate never blinks out on hover) and kept pinned with it.
         if (layer == MemberMedia::nameplate_still) {
-            if (!animated)
-                return false;
+            if (!animated) return false;
             animated = false;
         }
         nameplate_path(&url, a->nameplate_sku, animated);
         format = MediaAttachmentFormat::png;
         result.rectangle = {r->rectangle.left + 4, r->rectangle.top + 2, r->rectangle.right - 4,
                             r->rectangle.bottom - 2};
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch details page's row lies on its card: the nameplate fills the card's width over the row, and the
+        // renderer clips it to the card's corners (ui_channel_details_row_card).
+        if (s.details)
+            result.rectangle = {s.viewport.left + kUiTouchCardMargin, r->rectangle.top,
+                                s.viewport.right - kUiTouchCardMargin, r->rectangle.bottom};
+#endif
     } else if (layer == MemberMedia::guild_badge) {
         if (!global || !global->primary_enabled || !global->primary_guild_id ||
             !asset(global->primary_badge.view()))
@@ -549,14 +514,12 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         result.rectangle = ui_badge_geometry(*badge, s.widgets).icon;
     } else if (layer == MemberMedia::decoration || layer == MemberMedia::decoration_still) {
         const auto* a = guild && (guild->fields & appearance_decoration) ? guild : global;
-        if (!a || !asset(a->decoration.view()))
-            return false;
+        if (!a || !asset(a->decoration.view())) return false;
         // Like the nameplate: a still at the drawn size at rest, the animation only under the pointer
         // (the CDN returns an animated preset at its native 288 px whatever `size` says).
         animated = ui_guild_banner_animated_hash(a->decoration.view()) && row_hovered;
         if (layer == MemberMedia::decoration_still) {
-            if (!animated)
-                return false;
+            if (!animated) return false;
             animated = false;
         }
         result.rectangle = {avatar->rectangle.left - 4, avatar->rectangle.top - 4,
@@ -571,11 +534,9 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         // Only a per-guild avatar needs its own URL identity. Plain avatars use
         // the shared user-avatar key (member_plain_avatar_resolve), so the
         // timeline, DM rows and member list decode each avatar once.
-        if (!guild || !guild->avatar.bytes || !s.source->guild_id)
-            return false;
+        if (!guild || !guild->avatar.bytes || !s.source->guild_id) return false;
         hash = guild->avatar.view();
-        if (!asset(hash))
-            return false;
+        if (!asset(hash)) return false;
         member_path(&url, s.source->guild_id, row.user_id);
         append(&url, "avatars/");
         append(&url, hash);
@@ -583,8 +544,7 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         animated = ui_guild_banner_animated_hash(hash);
         result.circular = true;
     }
-    if (animated && format == MediaAttachmentFormat::webp)
-        append(&url, "&animated=true");
+    if (animated && format == MediaAttachmentFormat::webp) append(&url, "&animated=true");
     result.key = profile_key(url, format, animated);
     return media_asset_key_valid(result.key);
 }
@@ -592,15 +552,12 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
 // server).
 bool member_plain_avatar(const MemberListScene& s, const MemberListRowWidget& row, const UiLayoutNode& avatar,
                          const UserAppearanceRecord* guild, AvatarMedia* out) noexcept {
-    if (guild && guild->avatar.bytes)
-        return false;
+    if (guild && guild->avatar.bytes) return false;
     const auto* user = user_store_find(*s.users, row.user_id);
-    if (!user)
-        return false;
+    if (!user) return false;
     const Utf8View hash = user_store_avatar_hash(*user);
     MediaAssetKey key;
-    if (!avatar_media_key(row.user_id, hash, &key))
-        return false;
+    if (!avatar_media_key(row.user_id, hash, &key)) return false;
     *out = {key, hash, avatar.rectangle, s.viewport};
     return true;
 }
@@ -612,12 +569,10 @@ bool member_media_resolve(const MemberListScene& s, u32 index, MemberMedia layer
 void member_media_cache_fill(const MemberListScene& s, u32 index, const UiBadgeWidget& badge, float dx, float dy,
                              MemberMediaCacheEntry* entry) noexcept {
     MemberRowMedia m;
-    if (!member_row_media(s, index, false, &m))
-        return;
+    if (!member_row_media(s, index, false, &m)) return;
     ProfileMedia media; // member_layer_media sets it
     for (u32 layer = 0; layer < kMemberMediaLayerCount; ++layer) {
-        if (!member_layer_media(s, index, m, static_cast<MemberMedia>(layer), &badge, &media))
-            continue;
+        if (!member_layer_media(s, index, m, static_cast<MemberMedia>(layer), &badge, &media)) continue;
         entry->layer_mask = static_cast<u8>(entry->layer_mask | (1u << layer));
         entry->circular_mask = static_cast<u8>(entry->circular_mask | (media.circular ? 1u << layer : 0u));
         entry->keys[layer] = media.key;
@@ -635,14 +590,12 @@ void member_media_cache_fill(const MemberListScene& s, u32 index, const UiBadgeW
     }
 }
 bool member_plain_avatar_resolve(const MemberListScene& s, u32 index, AvatarMedia* out) noexcept {
-    if (!s.active || !s.users || !s.source || index >= s.count)
-        return false;
+    if (!s.active || !s.users || !s.source || index >= s.count) return false;
     const auto& row = s.rows[index];
     if (!member_list_scene_row_resident(s, index) || row.kind != MemberListRowKind::member || !row.user_id)
         return false;
     const auto* avatar = member_list_scene_layout_node(s, row.avatar);
-    if (!avatar || !ui_rect_intersects(avatar->rectangle, s.viewport))
-        return false;
+    if (!avatar || !ui_rect_intersects(avatar->rectangle, s.viewport)) return false;
     return member_plain_avatar(
         s, row, *avatar,
         s.source->guild_id ? user_appearance_find(s.users->appearance, row.user_id, s.source->guild_id) : nullptr,
@@ -650,15 +603,13 @@ bool member_plain_avatar_resolve(const MemberListScene& s, u32 index, AvatarMedi
 }
 bool member_plain_avatar_current(const MemberListScene& s, MediaAssetKey key) noexcept {
     const bool shared = is_default_avatar_key(key);
-    if ((key.kind != MediaAssetKind::user_avatar && !shared) || !s.active)
-        return false;
+    if ((key.kind != MediaAssetKind::user_avatar && !shared) || !s.active) return false;
     return avatar_media_current(0, s.count, key, [&](u32 i, AvatarMedia* media) noexcept {
         return (shared || s.rows[i].user_id == key.id) && member_plain_avatar_resolve(s, i, media);
     });
 }
 bool profile_effect_media_resolve(const ProfileScene& s, u32 index, u64 now, ProfileMedia* out) noexcept {
-    if (!s.active || !s.effect || !s.effect->sku)
-        return false;
+    if (!s.active || !s.effect || !s.effect->sku) return false;
     ProfileMedia& result = start(out);
     auto& url = result.url;
     bool animated = !s.reduced_motion;
@@ -671,49 +622,40 @@ bool profile_effect_media_resolve(const ProfileScene& s, u32 index, u64 now, Pro
     result.clip = ui_rect_intersection(area, s.viewport);
     result.opacity = profile_scene_effect_opacity(s, now);
     if (s.reduced_motion) {
-        if (index || !s.effect->reduced_source.bytes)
-            return false;
+        if (index || !s.effect->reduced_source.bytes) return false;
         append(&url, s.effect->reduced_source.view());
     } else {
-        if (index >= s.effect->count)
-            return false;
+        if (index >= s.effect->count) return false;
         const auto& layer = s.effect->layers[index];
         const u64 elapsed = now > s.effect_started_ms ? now - s.effect_started_ms : 0;
-        if (s.effect_started_ms && (now < s.effect_started_ms || elapsed < layer.start_ms))
-            return false;
+        if (s.effect_started_ms && (now < s.effect_started_ms || elapsed < layer.start_ms)) return false;
         const u64 local = elapsed - layer.start_ms;
         const u64 period = static_cast<u64>(layer.duration_ms) + layer.loop_delay_ms;
         const u64 cycle = layer.loop && layer.loop_delay_ms && period ? local / period : 0;
         result.playback_epoch = s.effect_started_ms ? (s.effect_started_ms * 65537ull + cycle + 1) : 0;
-        if (s.effect_started_ms && !layer.loop && local >= layer.duration_ms)
-            return false;
+        if (s.effect_started_ms && !layer.loop && local >= layer.duration_ms) return false;
         if (s.effect_started_ms && layer.loop && layer.duration_ms + layer.loop_delay_ms &&
             local % (layer.duration_ms + layer.loop_delay_ms) >= layer.duration_ms)
             return false;
         if (layer.id.bytes) {
-            if (!asset(layer.id.view()))
-                return false;
+            if (!asset(layer.id.view())) return false;
             cdn_root(&url);
             append(&url, "media/v1/collectibles-shop/");
             id(&url, s.effect->sku);
             append(&url, "/");
             append(&url, layer.id.view());
             append(&url, "/static");
-        } else
-            append(&url, layer.source.view());
+        } else append(&url, layer.source.view());
         result.rectangle.left += layer.x * scale;
         result.rectangle.right += layer.x * scale;
         result.rectangle.top += layer.y * scale;
         result.rectangle.bottom += layer.y * scale;
     }
-    if (!url.bytes)
-        return false;
+    if (!url.bytes) return false;
     auto format = MediaAttachmentFormat::png;
     for (u32 i = 0; i + 5 <= url.bytes; ++i) {
-        if (bytes_equal(url.data + i, ".webp", 5))
-            format = MediaAttachmentFormat::webp;
-        if (bytes_equal(url.data + i, ".gif", 4))
-            format = MediaAttachmentFormat::gif;
+        if (bytes_equal(url.data + i, ".webp", 5)) format = MediaAttachmentFormat::webp;
+        if (bytes_equal(url.data + i, ".gif", 4)) format = MediaAttachmentFormat::gif;
     }
     // The scan stops before the last four bytes: a ".gif" there is the last match.
     if (url.bytes >= 4 && bytes_equal(url.data + url.bytes - 4, ".gif", 4))

@@ -94,29 +94,39 @@ enum class ProfileAction : u16 {
     voice_join,
     voice_guild,
     // A connected account's name and its arrow (source: its index in connections): opens the account's page.
-    connection
+    connection,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch You page: the avatar opens Set Status, the name's chevron the Account sheet, the thought bubble the
+    // custom status editor; the floating dock's Settings pushes Settings. The touch profile sheet's Main tab.
+    set_status,
+    account,
+    custom_status,
+    settings,
+    main_tab,
+    // The touch profile editor's preview (ProfileScene::edit_buttons): the banner's and the avatar's edit buttons.
+    edit_banner,
+    edit_avatar,
+    // The touch profile sheet's Call button: a voice call in the DM with the user (ProfileScene::call_channel).
+    call,
+#endif
 };
-enum class ProfilePhase : u8 {
-    loading,
-    ready,
-    failed
-};
+enum class ProfilePhase : u8 { loading, ready, failed };
 // Where the card is presented: the click popout, the full profile modal, or
 // the profile editor's live preview (a non-interactive popout-sized card at
 // the anchor's top-left, without footer or close; it reports its height), or
-// the DM profile panel filling its slot (the anchor) beside a one-to-one DM.
+// the DM profile panel filling its slot (the anchor) beside a one-to-one DM,
+// or the touch shell's You page filling its page (the anchor, system bars included).
 enum class ProfilePresentation : u8 {
     popout,
     modal,
     preview,
-    panel
+    panel,
+#if defined(MAICORD_TOUCH_SHELL)
+    page
+#endif
 };
 // Which side of its anchor a popout opens on.
-enum class ProfilePlacement : u8 {
-    right,
-    left,
-    above
-};
+enum class ProfilePlacement : u8 { right, left, above };
 // A picked image shown before upload (profile editor preview): the local
 // preview-atlas key and the crop the user chose (image_crop.hpp).
 struct ProfilePendingImage {
@@ -185,9 +195,7 @@ enum class ProfileLook : u8 {
     dot,
     // The popout footer's message field background.
     input,
-    // Custom status thought bubble.
     bubble,
-    // Connection platform box.
     box,
     // A 1 DIP divider.
     rule,
@@ -200,7 +208,11 @@ enum class ProfileLook : u8 {
     // A circle behind a voice card member's avatar and its "+N".
     avatar_plate,
     // The white tile behind a connected account's logo.
-    connection_tile
+    connection_tile,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The You page's floating dock: a card with a border.
+    dock
+#endif
 };
 // Text colour roles (resolved per profile theme in paint/text).
 enum class ProfileTone : u8 {
@@ -213,7 +225,11 @@ enum class ProfileTone : u8 {
     danger,
     link,
     on_accent,
-    custom
+    custom,
+#if defined(MAICORD_TOUCH_SHELL)
+    // A selected tab's label: the theme's accent (ui_emphasis_ink), the gradient's on a gradient theme.
+    selected
+#endif
 };
 struct ProfilePart {
     u64 target;
@@ -256,8 +272,12 @@ struct ProfileTextHit {
 };
 // The full profile's tabs in the official order; a tab shows only where it
 // applies (Board with game widgets; the mutual lists not for oneself, a bot
-// only Mutual Servers).
+// only Mutual Servers). The touch profile sheet adds its Main tab (bio, dates, connections).
+#if defined(MAICORD_TOUCH_SHELL)
+enum class ProfileTab : u8 { widgets, activity, friends, servers, main };
+#else
 enum class ProfileTab : u8 { widgets, activity, friends, servers };
+#endif
 struct ProfileScene {
     // Only plain inline action labels use ink hits; cards retain their full targets.
     mutable ProfileTextHit text_hits[16];
@@ -391,7 +411,32 @@ struct ProfileScene {
     // (layout then keeps that, once the profile has loaded). tab is the
     // shown tab's index, set by layout.
     ProfileTab section;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The You page (ProfilePresentation::page): the system bars' insets inside its anchor (the banner runs behind the
+    // status bar, the dock stays above the navigation bar), and the Friends row's faces (host-owned user IDs, at most
+    // kProfilePageFriends).
+    float inset_top, inset_bottom;
+    ConstSlice<u64> friends;
+    // The touch status editor's preview card (host-owned text; null data: none): the bubble shows the typed status,
+    // or its prompt while the text is empty, as Discord's.
+    Utf8View status_draft;
+    // The touch profile sheet (a popout on a phone, as Discord's): the sheet's width, 0 for the desktop card. The
+    // sheet is the profile: the You page's layout for another user, its banner under the sheet's handle, opened tall
+    // (ui_touch_sheet_cap of the viewport) and scrolled inside.
+    float sheet;
+    // The touch shell shows profiles as sheets (PopupScene::sheets): the DM panel's card drops its desktop-only View
+    // Full Profile bar (its avatar, name and rows open the profile sheet).
+    bool touch_sheets;
+    // The touch profile editor's preview, as Discord's: a pencil button in the banner's top-right corner and one on
+    // the avatar's (ProfileAction::edit_banner, ::edit_avatar); the only parts it hit-tests.
+    bool edit_buttons;
+    // The sheet's one-to-one DM with the user, which its Call button calls (set by the host before layout; 0: no Call).
+    u64 call_channel;
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+inline constexpr u32 kProfilePageFriends = 5;
+#endif
 bool profile_scene_open(ProfileScene* scene, const UserProfile* profile, const ChatStateStore* state,
                         const UserStore* users, u64 self, const UiRect& anchor, const UiRect& viewport) noexcept;
 bool profile_scene_layout(ProfileScene* scene, const UiRect& viewport, bool force) noexcept;

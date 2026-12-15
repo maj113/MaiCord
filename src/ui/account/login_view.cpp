@@ -46,12 +46,13 @@ bool login_view_auth_retry_resume(const LoginView& view) noexcept {
 
 bool login_view_submit_disabled(const LoginView& view) noexcept {
     if (login_view_auth_retry_resume(view)) return false;
-    if (login_captcha_mode(view.status, view.remote_status))
-        return !login_view_captcha_action(view);
+    if (login_captcha_mode(view.status, view.remote_status)) return !login_view_captcha_action(view);
     const bool mfa_code_status =
         view.status == LoginStatus::mfa_required || view.status == LoginStatus::mfa_input_invalid ||
         view.status == LoginStatus::mfa_code_rejected;
-    return login_view_action_disabled(view) || (mfa_code_status && !view.mfa_code_ready) ||
+    // A phone shows the backup code's field during its countdown (Discord's app): the code waits for its end.
+    return login_view_action_disabled(view) ||
+        (mfa_code_status && (!view.mfa_code_ready || view.backup_acknowledgement_seconds != 0)) ||
         (login_phone_mode(view.status) && !view.phone_code_ready);
 }
 
@@ -82,6 +83,14 @@ void login_scene_apply_view(LoginScene* scene, const LoginView& view) noexcept {
     scene->captcha_action = login_view_captcha_action(view);
     scene->password_reveal_available = login_view_password_reveal_available(view);
     scene->password_revealed = scene->password_reveal_available && view.password_revealed;
+#if defined(MAICORD_TOUCH_SHELL)
+    scene->mfa_list = view.mfa_list && view.mfa_capabilities != 0;
+    scene->mfa_choice = scene->mfa_list ? static_cast<u8>(view.mfa_choice & view.mfa_capabilities) : u8{0};
+    scene->mfa_choice_from = scene->mfa_list ? view.mfa_choice_from : u8{0};
+    scene->mfa_choice_motion = view.mfa_choice_motion;
+    // The list's Continue takes the chosen method: no code to wait for.
+    if (scene->mfa_list) scene->submit_disabled = scene->action_disabled || !scene->mfa_choice;
+#endif
 }
 
 bool login_browser_mode(LoginStatus status) noexcept {
@@ -204,6 +213,7 @@ LoginAction login_control_action(LoginControl control, LoginStatus status,
     case LoginControl::mfa_sms:
     case LoginControl::mfa_backup:
     case LoginControl::mfa_webauthn: return LoginAction::mfa;
+    case LoginControl::mfa_other: return LoginAction::mfa_other;
     default: return LoginAction::none;
     }
 }

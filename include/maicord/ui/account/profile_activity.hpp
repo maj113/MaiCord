@@ -18,11 +18,7 @@ u32 profile_activity_clock_text(u64 seconds, const Slice<char>& output) noexcept
 // Progress bar ends: "mm:ss", or "hh:mm:ss" from an hour.
 u32 profile_activity_track_text(u64 seconds, const Slice<char>& output) noexcept;
 
-enum class ProfileActivityTimer : u8 {
-    none,
-    elapsed,
-    countdown
-};
+enum class ProfileActivityTimer : u8 { none, elapsed, countdown };
 struct ProfileActivityClock {
     ProfileActivityTimer timer;
     u64 seconds;
@@ -41,16 +37,7 @@ struct ProfileActivityProgress {
 };
 bool profile_activity_progress(const UserActivity&, u64 unix_now_ms, ProfileActivityProgress* output) noexcept;
 
-enum class ProfileActivityGlyph : u8 {
-    game,
-    music,
-    screen,
-    timer,
-    party,
-    episode,
-    stream,
-    competition
-};
+enum class ProfileActivityGlyph : u8 { game, music, screen, timer, party, episode, stream, competition };
 // The artwork slot's glyph while (or when) no image shows.
 ProfileActivityGlyph profile_activity_placeholder(UserActivityType) noexcept;
 enum class ProfileActivityAction : u8 {

@@ -1,7 +1,7 @@
+// Password recovery: the POST /auth/forgot request bytes, its responses (never an authentication), the CAPTCHA
+// challenge it can return, and the generations that keep a late or replayed response out.
 #include "maicord/protocol/auth/user_auth.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/ui/account/login_view.hpp"
-#include "maicord/ui/account/login_text_presentation.hpp"
 
 namespace maicord {
 void test_password_recovery(void (*check)(bool, const char*) noexcept) noexcept {
@@ -64,53 +64,5 @@ void test_password_recovery(void (*check)(bool, const char*) noexcept) noexcept 
     const auto old = state.generation; user_auth_state_cancel(&state);
     response.kind = UserAuthResponseKind::recovery_sent;
     check(!user_auth_state_apply(&state, old, response).ok(), "recovery cancellation rejects late response generation");
-    check(login_control_action(LoginControl::forgot_password, LoginStatus::idle, LoginRemoteStatus::idle) == LoginAction::recovery &&
-        login_control_action(LoginControl::login, LoginStatus::recovery_editing, LoginRemoteStatus::idle) == LoginAction::recovery_submit &&
-        login_control_action(LoginControl::password, LoginStatus::recovery_editing, LoginRemoteStatus::idle) == LoginAction::none &&
-        login_control_action(LoginControl::qr, LoginStatus::recovery_editing, LoginRemoteStatus::idle) == LoginAction::none &&
-        login_control_action(LoginControl::back, LoginStatus::recovery_pending, LoginRemoteStatus::idle) == LoginAction::back &&
-        login_control_action(LoginControl::submit, LoginStatus::recovery_rate_limited, LoginRemoteStatus::idle) == LoginAction::none,
-        "recovery native shared actions preserve identifier-only submit pending Back and cooldown gate");
-    LoginScene scene{};
-    UiTextCommand commands[kMaximumLoginTextCommands]{};
-    UiTextCommandStream stream{}; ui_text_command_stream_initialize(&stream, {commands, kMaximumLoginTextCommands});
-    const LoginStatus states[]{LoginStatus::recovery_editing, LoginStatus::recovery_pending, LoginStatus::recovery_sent,
-        LoginStatus::recovery_failed, LoginStatus::recovery_rate_limited, LoginStatus::recovery_captcha_required};
-    const float widths[]{320.0f, 400.0f, 1000.0f};
-    for (float width : widths) for (auto status : states) {
-        LoginView view{}; view.visible = true; view.status = status;
-        view.focus = login_recovery_editable(status) ? LoginControl::login : LoginControl::back;
-        login_scene_apply_view(&scene, view);
-        check(login_scene_layout(&scene, width, 700) && !scene.qr_visible &&
-            !login_scene_element(scene, LoginElement::password_field) &&
-            login_text_presentation_build(scene, view, kDefaultTheme, &stream),
-            "recovery native editing pending terminal and cooldown scenes render within ordinary responsive widget owner");
-        const auto heading = login_scene_rectangle(scene, LoginElement::heading);
-        const auto subtitle = login_scene_rectangle(scene, LoginElement::subtitle);
-        const auto form = login_scene_element(scene, LoginElement::form);
-        const auto next = login_scene_rectangle(scene, scene.back_only ? LoginElement::auxiliary : LoginElement::login_label);
-        check(form && stream.count >= 2 && ui_rect_width(heading) == ui_rect_width(form->content_rectangle) &&
-            ui_rect_width(subtitle) == ui_rect_width(form->content_rectangle) && ui_rect_width(heading) >= 288 &&
-            heading.bottom <= subtitle.top && ui_rect_height(subtitle) >= 44 && subtitle.bottom <= next.top &&
-            ui_rect_equal(stream.storage[0].rectangle, heading) && ui_rect_equal(stream.storage[1].rectangle, subtitle) &&
-            stream.storage[1].wrapping == TextWrapping::wrap,
-            "recovery heading uses the content width and a wrapped two-line subtitle stays before Back or the identifier label");
-    }
-    const LoginStatus availability[]{LoginStatus::idle, LoginStatus::profile_save_failed, LoginStatus::idle};
-    for (auto status : availability) {
-        LoginView view{}; view.visible = true; view.status = status;
-        login_scene_apply_view(&scene, view);
-        const bool ready = login_scene_layout(&scene, 500, 700);
-        const auto forgot = login_scene_rectangle(scene, LoginElement::forgot_password);
-        const auto submit = login_scene_rectangle(scene, LoginElement::submit);
-        const auto expected_control = status == LoginStatus::profile_save_failed ? LoginControl::none : LoginControl::forgot_password;
-        check(ready &&
-            login_scene_hit_test(scene, forgot.left + 1, forgot.top + 1) == expected_control &&
-            login_scene_hit_test(scene, submit.left + 1, submit.top + 1) == LoginControl::submit,
-            "native Forgot eligibility follows actual shared action through same-layout profile-save and restored-idle changes while Retry saving stays enabled");
-        check(login_scene_focus(&scene, LoginControl::forgot_password) == (expected_control != LoginControl::none),
-            "native unavailable Forgot rejects focus and restored idle admits it");
-    }
-    login_scene_release(&scene);
 }
 } // namespace maicord

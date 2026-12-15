@@ -22,6 +22,9 @@ enum class LoginControl : u8 {
     phone_code,
     phone_resend,
     browser_sign_in,
+    // On a phone: the link under the code field that opens the list of the other methods, and closes it again (it
+    // shares the Forgot/Back widget).
+    mfa_other,
 };
 
 enum LoginMfaCapability : u8 {
@@ -120,12 +123,38 @@ struct LoginScene {
     UiWidgetHandle elements[static_cast<u32>(LoginElement::count)];
     float layout_width;
     float layout_height;
+#if defined(MAICORD_TOUCH_SHELL)
+    // An edge-to-edge touch window's system bars, cutout and keyboard in DIPs (a desktop window has none): the card's
+    // surface may reach under them, its content keeps clear of them.
+    UiInsets insets;
+    UiInsets layout_insets;
+    // The device's font size over the default (the application sets it before each layout; the rows' heights follow
+    // it) and the one the layout was made for.
+    float text_scale;
+    float layout_text_scale;
+    // The window less its insets, as the last layout took it, and whether it is short; the form's scroll in DIPs,
+    // and the focus that the form last scrolled into view.
+    float inner_width;
+    float scroll;
+    LoginControl revealed;
+    bool compact;
+    // A phone's window (the application sets it with text_scale): the column is narrow, so every status wraps.
+    bool touch;
+    // The phone's multi-factor step lists the account's methods as radio rows in place of its code field (the methods
+    // have no toggle row there: the method's screen has a link to this list), with the chosen one's radio filled and
+    // Continue under them: mfa_choice, mfa_choice_from and mfa_choice_motion as LoginView has them.
+    bool mfa_list;
+    u8 mfa_choice;
+    u8 mfa_choice_from;
+    float mfa_choice_motion;
+#endif
     u32 layout_rebuilds;
     u32 layout_passes;
     LoginControl focus;
     u8 mfa_capabilities;
     u8 selected_mfa_capability;
     u8 layout_mfa_capabilities;
+    u8 layout_mfa_shape; // a phone's multi-factor screen the layout was built for (login_scene_layout)
     u8 layout_variant;
     bool credential_fields_hidden;
     bool layout_credential_fields_hidden;
@@ -173,14 +202,24 @@ LoginControl login_scene_hit_test(const LoginScene& scene, float x, float y) noe
 // Show/hide-password toggle box; empty unless the scene offers the toggle.
 UiRect login_password_reveal_rectangle(const LoginScene& scene) noexcept;
 bool login_password_reveal_hit_test(const LoginScene& scene, float x, float y) noexcept;
+// Which screen a phone's multi-factor step shows: none (no such step, or a desktop window, whose step keeps its row
+// of method toggles), the chosen method's screen, or the list of the other methods.
+enum class LoginMfaScreen : u8 { none, method, list };
+LoginMfaScreen login_scene_mfa_screen(const LoginScene& scene) noexcept;
 bool login_scene_focus(LoginScene* scene, LoginControl control) noexcept;
 LoginControl login_scene_move_focus(LoginScene* scene, bool reverse) noexcept;
 const UiLayoutNode* login_scene_element(const LoginScene& scene, LoginElement element) noexcept;
 UiRect login_scene_rectangle(const LoginScene& scene, LoginElement element) noexcept;
 UiRect login_scene_content_rectangle(const LoginScene& scene, LoginElement element) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The form's scroll, for a finger on a touch window: its viewport, how far its rows reach past it and the offset now,
+// in DIPs; false until the form is laid out. login_scene_scroll_to puts it at `offset` (kept within the rows) and lays
+// the form out again; false when the layout fails.
+bool login_scene_scroll_range(const LoginScene& scene, UiRect* viewport, float* most, float* offset) noexcept;
+bool login_scene_scroll_to(LoginScene* scene, float offset) noexcept;
+#endif
 inline UiCursor ui_login_scene_cursor(const LoginScene& scene, float x, float y) noexcept {
-    if (login_password_reveal_hit_test(scene, x, y))
-        return UiCursor::hand;
+    if (login_password_reveal_hit_test(scene, x, y)) return UiCursor::hand;
     const auto control = login_scene_hit_test(scene, x, y);
     return ui_action_cursor(control != LoginControl::none,
                             control == LoginControl::login || control == LoginControl::password ||

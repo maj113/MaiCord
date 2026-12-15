@@ -19,12 +19,23 @@ constexpr u32 kBadges = 12;
 constexpr u32 kXs = kTextStyleSizeCodeXs, kSm = kTextStyleSizeCodeSm, kMd = kTextStyleSizeCodeMd,
               kLg = text_style_heading_2, kXl = text_style_heading_1;
 constexpr float kPopoutWidth = 300, kPopoutBanner = 105, kModalBanner = 140;
-// The DM profile panel (the official sidebar redesign): a card inset 8 DIPs
-// in its slot with a 2 DIP border (a Nitro theme's gradient), a 105 DIP banner,
-// the 80 DIP avatar 16 and 57 from the card's corner, a 44 DIP "View Full
-// Profile" bar.
+// The DM profile panel (the official sidebar redesign): a card inset in its slot with a
+// border (a Nitro theme's gradient), a banner, the avatar and a "View Full Profile" bar.
 constexpr float kPanelInset = 8, kPanelBorder = 2, kPanelBanner = 105, kPanelAvatarTop = 57 - kPanelBorder,
                 kPanelFooter = 44;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch You page (the official mobile client's You screen): the banner, close button, avatar in its ring on
+// the banner's edge, Edit Profile button, tab row, the floating dock and the Friends row's faces.
+constexpr float kPageBanner = 144, kPageClose = 32, kPageAvatar = 80, kPageButton = 40, kPageTabs = 44,
+                kPageDockItem = 72, kPageDockHeight = 68, kPageFace = 24;
+bool page(const ProfileScene& s) noexcept;
+// The touch profile sheet (ProfileScene::sheet), laid out by layout_page like the You page.
+bool sheet(const ProfileScene& s) noexcept;
+bool layout_page(ProfileScene* s, const UiRect& viewport) noexcept;
+#else
+constexpr bool page(const ProfileScene&) noexcept { return false; }
+constexpr bool sheet(const ProfileScene&) noexcept { return false; }
+#endif
 constexpr u16 kNoPart = 0xFFFF;
 // A card's changing parts (indices into parts): the timer chip's label and
 // glyph, the progress bar's ends and track.
@@ -44,7 +55,7 @@ struct Storage {
     ProfilePart parts[capacity];
     // Owned labels; other parts borrow profile text.
     ProfileString<64> mutual_text[2], tab_text[2], member_since[2], friends_since;
-    // An empty tab's heading ("Name doesn't have any activity to share here").
+    // An empty tab's heading ("Name has no activity to show").
     ProfileString<192> empty_heading;
     // The Board's game tag rows' "+N".
     ProfileString<8> tags_more[kProfileWidgetGameMaximum];
@@ -73,7 +84,6 @@ struct Storage {
     // The chips of parts that draw one (ProfilePart::badge indexes it).
     UiBadgeWidget badges[kBadges];
     u32 badge_count;
-    // The bio parser's workspace.
     struct {
         u32 words[1024];
         TextStyleSpan spans[128];

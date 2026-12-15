@@ -57,12 +57,7 @@ enum class UiActivityCardAction : u8 {
     // Spotify: the album's page (the album art; its ID is in the metadata).
     spotify_album
 };
-enum class UiActivityCardTone : u8 {
-    normal,
-    strong,
-    subtle,
-    positive
-};
+enum class UiActivityCardTone : u8 { normal, strong, subtle, positive };
 struct UiActivityCardItem {
     UiRect rect;
     Utf8View text;
@@ -106,7 +101,6 @@ struct UiActivityCard {
     UiActivityCardItem items[kUiActivityCardItems];
     u32 count;
     float height;
-    // Played fraction of the progress bar.
     float fraction;
     UserActivityArtwork art;
     // The ticking items (kUiActivityCardNone when absent).
@@ -116,11 +110,7 @@ struct UiActivityCard {
 bool ui_activity_card_layout(const UserActivity&, const UiActivityCardInput&, UiActivityCard*) noexcept;
 // Advances the timer chip and progress bar to now in place. relayout: a time
 // changed its length or a timer ended.
-enum class UiActivityCardTick : u8 {
-    unchanged,
-    changed,
-    relayout
-};
+enum class UiActivityCardTick : u8 { unchanged, changed, relayout };
 UiActivityCardTick ui_activity_card_tick(UiActivityCard*, const UserActivity&, u64 now_ms) noexcept;
 bool ui_activity_card_timed(const UiActivityCard&) noexcept;
 

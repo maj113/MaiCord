@@ -35,29 +35,23 @@ bool friends_avatar_media_resolve(const UiFriendsScene& scene, const UserStore& 
 bool friends_avatar_media_current(const UiFriendsScene& scene, const UserStore& users,
     MediaAssetKey key) noexcept {
     if ((key.kind != MediaAssetKind::user_avatar && !is_default_avatar_key(key)) || !media_asset_key_valid(key)) return false;
-    const u32 count = friends_avatar_media_count(scene);
-    if (count > kUiFriendsMaximumVisibleRows + kUiFriendsActiveNowCards * kUiFriendsActiveNowAvatars) return false;
-    return avatar_media_current(0, count, key, [&](u32 slot, AvatarMedia* media) noexcept {
-        return friends_avatar_media_resolve(scene, users, slot, media);
-    });
+    return avatar_media_current(0, friends_avatar_media_count(scene), key,
+                                [&](u32 slot, AvatarMedia* media) noexcept {
+                                    return friends_avatar_media_resolve(scene, users, slot, media);
+                                });
 }
 FriendsAvatarMediaVisitResult friends_avatar_media_visit(const UiFriendsScene& scene,
     const UserStore& users, const FriendsAvatarMediaCallbacks& callbacks) noexcept {
-    FriendsAvatarMediaVisitResult result{0, 0, 0, true, false};
-    if (!callbacks.resident || !callbacks.observe_animation || !callbacks.request) { result.ok = false;return result; }
+    FriendsAvatarMediaVisitResult result{true, false};
     const u32 count = friends_avatar_media_count(scene);
-    if (count > kUiFriendsMaximumVisibleRows + kUiFriendsActiveNowCards * kUiFriendsActiveNowAvatars) { result.ok = false;return result; }
     for (u32 i = 0; i < count; ++i) {
-        ++result.visited;
         AvatarMedia media{};
         if (!friends_avatar_media_resolve(scene, users, i, &media)) continue;
-        ++result.candidates;
         const bool resident = callbacks.resident(callbacks.context, media.key);
         const bool animated = (media.key.flags & media_asset_flag_animated) != 0;
         const bool observed = animated && callbacks.observe_animation(callbacks.context, media.key);
         if (resident && (!animated || observed)) continue;
         bool stop = false;
-        ++result.requests;
         if (!callbacks.request(callbacks.context, media, animated && !observed, &stop)) { result.ok = false;return result; }
         if (stop) { result.stopped = true;return result; }
     }

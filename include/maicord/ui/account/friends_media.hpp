@@ -16,7 +16,6 @@ struct FriendsAvatarMediaCallbacks {
     bool (*request)(void*, const AvatarMedia&, bool force, bool* stop) noexcept;
 };
 struct FriendsAvatarMediaVisitResult {
-    u32 visited, candidates, requests;
     bool ok, stopped;
 };
 // Only retained rows intersecting the current viewport can reach a request.

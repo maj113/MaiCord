@@ -14,6 +14,7 @@
 #include "maicord/ui/account/activity_card.hpp"
 #include "maicord/ui/core/transition.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
+#include "maicord/ui/layout/density.hpp"
 // Not machine-outlined (see navigation_view.cpp): the layout and hit test code is 5 to 17 % faster.
 #pragma clang attribute push([[clang::no_outline]], apply_to = function)
 
@@ -27,8 +28,6 @@ constexpr float intro_height = 64, send_width = 152;
 constexpr float note_height = 48, note_counter_width = 36;
 // The toolbar: the people glyph and its gap, the title, then a divider before the tabs.
 constexpr float toolbar_glyph = 32, toolbar_title = 64, toolbar_requests_title = 156, toolbar_divider = 17;
-// Friend row actions: 36-DIP round icon buttons, 10 DIP apart. Text actions
-// keep their 48-DIP pill with a 2-DIP gap.
 constexpr float icon_action_extent = 36, icon_action_glyph = 20, icon_action_gap = 10;
 constexpr float text_action_width = 48, text_action_gap = 2;
 constexpr u32 maximum_visible = kUiFriendsMaximumVisibleRows;
@@ -44,8 +43,7 @@ template <u32 Count> struct Labels {
     template <usize Bytes> consteval Labels(const char (&names)[Bytes]) noexcept : text(names), start{} {
         u32 n = 0;
         for (u32 i = 0; i < Bytes; ++i)
-            if (!names[i])
-                start[++n] = static_cast<u16>(i + 1);
+            if (!names[i]) start[++n] = static_cast<u16>(i + 1);
         if (n != Count)
             start[Count + 1] = 0; // not a constant expression: the literal holds another count of labels
     }
@@ -57,7 +55,7 @@ constexpr Labels<6> kTabLabels{"Online\0" "All\0" "Pending\0" "Add Friend\0" "Re
 // By UiFriendsAction; actions named elsewhere (or not at all) are empty.
 constexpr Labels<27> kActionLabels{"\0" "\0" "Message\0" "Profile\0" "Accept\0" "Ignore\0" "Cancel\0" "Remove\0"
                                    "Block\0" "Add Friend\0" "Retry\0" "\0" "X\0" "More\0" "\0" "\0" "\0" "Clear all\0"
-                                   "Ignore\0" "\0" "\0" "\0" "\0" "\0" "Personalize your request (Optional)\0"
+                                   "Ignore\0" "\0" "\0" "\0" "\0" "\0" "Add a note (optional)\0"
                                    "Accept DM\0" "Ignore"};
 struct Entry {
     UiFriendsTarget target;
@@ -66,9 +64,7 @@ struct Entry {
     char section_label[48];
     u8 section_label_bytes;
 };
-Entry* entries(UiFriendsScene& s) noexcept {
-    return static_cast<Entry*>(s.storage.sidecar);
-}
+Entry* entries(UiFriendsScene& s) noexcept { return static_cast<Entry*>(s.storage.sidecar); }
 const Entry* entries(const UiFriendsScene& s) noexcept {
     return static_cast<const Entry*>(s.storage.sidecar);
 }
@@ -79,7 +75,6 @@ bool current(const UiFriendsScene& s) noexcept {
            (!s.sections || s.sections->revision == s.sections_revision) &&
            (!s.active_now || s.active_now->revision == s.active_now_revision);
 }
-// Whether the column fits beside a list of at least the minimum width.
 bool active_fits(const UiFriendsActiveNow* active, const UiRect& viewport, bool modal) noexcept {
     const float width = active && active->collapsed ? kUiFriendsActiveNowCollapsedWidth : kUiFriendsActiveNowWidth;
     return active && !modal && ui_rect_width(viewport) >= kUiFriendsActiveNowMinimumList + width;
@@ -103,8 +98,7 @@ float active_card_extent(const UiFriendsActiveCard& card) noexcept {
     return active_head(card) + (card.activity ? card.activity->height + active_detail_gap : 0.f);
 }
 u32 active_card_count(const UiFriendsScene& s) noexcept {
-    if (!s.active_visible || s.active_collapsed || !s.active_now)
-        return 0;
+    if (!s.active_visible || s.active_collapsed || !s.active_now) return 0;
     const float room = ui_rect_height(s.active_rect) - active_heading - active_padding;
     const u32 count = minimum(s.active_now->count, kUiFriendsActiveNowCards);
     float used = 0;
@@ -116,8 +110,7 @@ u32 active_card_count(const UiFriendsScene& s) noexcept {
 UiRect active_card_rect(const UiFriendsScene& s, u32 index) noexcept {
     const auto& r = s.active_rect;
     float top = r.top + active_heading;
-    for (u32 i = 0; i < index; ++i)
-        top += active_card_extent(s.active_now->cards[i]) + active_card_gap;
+    for (u32 i = 0; i < index; ++i) top += active_card_extent(s.active_now->cards[i]) + active_card_gap;
     return {r.left + active_padding, top, r.right - active_padding,
             top + active_card_extent(s.active_now->cards[index])};
 }
@@ -129,30 +122,29 @@ inline UiRect active_avatar_rect(const UiRect& card, u32 slot) noexcept {
     const float left = card.left + 14 + slot * active_avatar_step, top = card.top + 14;
     return {left, top, left + active_avatar, top + active_avatar};
 }
-bool searching(const UiFriendsScene& s) noexcept {
-    return s.search_active;
-}
-bool adding(const UiFriendsScene& s) noexcept {
-    return s.tab == UiFriendsTab::add_friend;
-}
-bool hidden(const UiFriendsScene& s) noexcept {
-    return s.sections && s.sections->hidden_view;
-}
-bool sectioned(const UiFriendsScene& s) noexcept {
-    return s.sections && !hidden(s);
-}
+bool searching(const UiFriendsScene& s) noexcept { return s.search_active; }
+bool adding(const UiFriendsScene& s) noexcept { return s.tab == UiFriendsTab::add_friend; }
+bool hidden(const UiFriendsScene& s) noexcept { return s.sections && s.sections->hidden_view; }
+bool sectioned(const UiFriendsScene& s) noexcept { return s.sections && !hidden(s); }
 // A loaded list tab without rows shows its empty state instead of headings.
 bool empty_state(const UiFriendsScene& s) noexcept {
     return s.phase == UiFriendsPhase::ready && !adding(s) && !hidden(s) && !s.source_count;
 }
-bool in_toolbar(const UiFriendsScene& s) noexcept {
-    return ui_rect_has_area(s.toolbar);
+bool in_toolbar(const UiFriendsScene& s) noexcept { return ui_rect_has_area(s.toolbar); }
+// A phone's title bar holds the title alone: the tabs take a row of their own under it, as wide as the page. Add
+// Friend's hint and its results wrap onto a second line.
+constexpr float touch_tabs_height = 48, touch_status_height = 48;
+bool touch_tabs(const UiFriendsScene& s) noexcept {
+    return g_ui_touch_lists && in_toolbar(s) && !hidden(s);
+}
+bool touch_wraps(const UiFriendsScene& s) noexcept { return g_ui_touch_lists && adding(s); }
+float touch_extra(const UiFriendsScene& s) noexcept {
+    return (touch_tabs(s) ? touch_tabs_height : 0) + (touch_wraps(s) ? touch_status_height - status_height : 0);
 }
 // The title and tabs: in the toolbar, or atop the page (taller for the requests dialog's explanation).
 float top_height(const UiFriendsScene& s) noexcept {
     return hidden(s) ? 96 : in_toolbar(s) ? ui_rect_height(s.toolbar) : header_height;
 }
-// What the page draws in: its viewport and the toolbar above it.
 UiRect bounds(const UiFriendsScene& s) noexcept {
     return in_toolbar(s) ? UiRect{minimum(s.viewport.left, s.toolbar.left), s.toolbar.top,
                                   maximum(s.viewport.right, s.toolbar.right), s.viewport.bottom}
@@ -161,11 +153,10 @@ UiRect bounds(const UiFriendsScene& s) noexcept {
 float height(const UiFriendsScene& s) noexcept {
     return maximum(1.f, ui_rect_height(s.surface) - top_height(s) - status_height -
                             (searching(s) ? search_height + (adding(s) ? note_height : 0) : 0) -
-                            (adding(s) ? intro_height : 0));
+                            (adding(s) ? intro_height : 0) - touch_extra(s));
 }
 UiRect surface(const UiRect& viewport, bool modal) noexcept {
-    if (!modal)
-        return viewport;
+    if (!modal) return viewport;
     const float width = minimum(480.f, ui_rect_width(viewport) - 32),
                 h = minimum(560.f, ui_rect_height(viewport) - 32);
     const float left = (viewport.left + viewport.right - width) * .5f,
@@ -174,16 +165,6 @@ UiRect surface(const UiRect& viewport, bool modal) noexcept {
 }
 u32 logical_count(const UiFriendsScene& s) noexcept {
     return s.phase == UiFriendsPhase::ready && s.tab != UiFriendsTab::add_friend ? s.source_count : 0;
-}
-inline const UiFriendsSection* section_at(const UiFriendsScene& s, u32 index) noexcept {
-    if (!sectioned(s))
-        return nullptr;
-    for (u32 i = 0; i < s.sections->count; ++i) {
-        const auto& section = s.sections->sections[i];
-        if (index >= section.first && index - section.first < section.count)
-            return &section;
-    }
-    return nullptr;
 }
 float extent(const UiFriendsScene& s) noexcept {
     if (!sectioned(s) || s.phase != UiFriendsPhase::ready || empty_state(s))
@@ -204,8 +185,7 @@ bool row_top(const UiFriendsScene& s, u32 index, float* out) noexcept {
     for (u32 i = 0; i < s.sections->count; ++i) {
         const auto& section = s.sections->sections[i];
         if (index >= section.first && index - section.first < section.count) {
-            if (section.collapsed)
-                return false;
+            if (section.collapsed) return false;
             *out = value + section_height + static_cast<float>(index - section.first) * row_height;
             return true;
         }
@@ -217,37 +197,29 @@ float clamp(const UiFriendsScene& s, float value) noexcept {
     return maximum(0.f, minimum(value, maximum(0.f, extent(s) - height(s))));
 }
 u32 expanded_count(const UiFriendsScene& s) noexcept {
-    if (!sectioned(s))
-        return logical_count(s);
-    if (s.phase != UiFriendsPhase::ready)
-        return 0;
+    if (!sectioned(s)) return logical_count(s);
+    if (s.phase != UiFriendsPhase::ready) return 0;
     u32 count = 0;
     for (u32 i = 0; i < s.sections->count; ++i)
-        if (!s.sections->sections[i].collapsed)
-            count += s.sections->sections[i].count;
+        if (!s.sections->sections[i].collapsed) count += s.sections->sections[i].count;
     return count;
 }
 u32 expanded_index(const UiFriendsScene& s, u32 rank) noexcept {
-    if (!sectioned(s))
-        return rank;
+    if (!sectioned(s)) return rank;
     for (u32 i = 0; i < s.sections->count; ++i) {
         const auto& section = s.sections->sections[i];
-        if (section.collapsed)
-            continue;
-        if (rank < section.count)
-            return section.first + rank;
+        if (section.collapsed) continue;
+        if (rank < section.count) return section.first + rank;
         rank -= section.count;
     }
     return kUiListNoSelection;
 }
 u32 expanded_rank(const UiFriendsScene& s, u32 index) noexcept {
-    if (!sectioned(s))
-        return index;
+    if (!sectioned(s)) return index;
     u32 rank = 0;
     for (u32 i = 0; i < s.sections->count; ++i) {
         const auto& section = s.sections->sections[i];
-        if (section.collapsed)
-            continue;
+        if (section.collapsed) continue;
         if (index >= section.first && index - section.first < section.count)
             return rank + index - section.first;
         rank += section.count;
@@ -276,8 +248,7 @@ Window window(const UiFriendsScene& s, float scroll) noexcept {
         result.rows = count;
         return result;
     }
-    if (s.phase != UiFriendsPhase::ready || empty_state(s))
-        return result;
+    if (s.phase != UiFriendsPhase::ready || empty_state(s)) return result;
     float top = 0;
     const float end = scroll + height(s) + row_height;
     for (u32 i = 0; i < s.sections->count; ++i) {
@@ -296,8 +267,7 @@ Window window(const UiFriendsScene& s, float scroll) noexcept {
                 const u32 last =
                     minimum(section.count, static_cast<u32>(maximum(0.f, end - top) / row_height) + 1);
                 for (u32 j = first; j < last && result.rows < maximum_visible; ++j) {
-                    if (!result.rows)
-                        result.first = section.first + j;
+                    if (!result.rows) result.first = section.first + j;
                     result.items[result.count++] = {section.first + j, top + static_cast<float>(j) * row_height,
                                                     static_cast<u8>(i), false};
                     ++result.rows;
@@ -308,32 +278,10 @@ Window window(const UiFriendsScene& s, float scroll) noexcept {
     }
     return result;
 }
-bool valid_sections(const UiFriendsSections* sections, const UiFriendsSource* source,
-                    UiFriendsTab tab) noexcept {
-    if (!sections)
-        return true;
-    if (tab != UiFriendsTab::pending || sections->count > 4 || (sections->count && !sections->sections) ||
-        sections->hidden_count > 16384 || (source && source->count > maximum_visible && !source->find))
-        return false;
-    if (sections->hidden_view)
-        return !sections->count && !sections->sections;
-    u32 end = 0, total = 0;
-    for (u32 i = 0; i < sections->count; ++i) {
-        const auto& section = sections->sections[i];
-        if ((i && section.kind <= sections->sections[i - 1].kind) || section.first != end ||
-            section.count > 16384 - end || section.total_count < section.count ||
-            section.total_count > 16384 - total || section.kind > UiFriendsSectionKind::outgoing)
-            return false;
-        end += section.count;
-        total += section.total_count;
-    }
-    return end == (source ? source->count : 0);
-}
 void section_heading(Entry& e, const UiFriendsSection& section) noexcept {
     u32 used = 0;
     const auto label = section.kind == UiFriendsSectionKind::incoming ? utf8_literal("Received") : utf8_literal("Sent");
-    for (u32 i = 0; i < label.bytes; ++i)
-        e.section_label[used++] = label.data[i];
+    for (u32 i = 0; i < label.bytes; ++i) e.section_label[used++] = label.data[i];
     e.section_label[used++] = ' ';
     e.section_label[used++] = static_cast<char>(0xe2);
     e.section_label[used++] = static_cast<char>(0x80);
@@ -344,22 +292,15 @@ void section_heading(Entry& e, const UiFriendsSection& section) noexcept {
     e.section_label[used++] = section.collapsed ? '+' : '-';
     e.section_label_bytes = static_cast<u8>(used);
 }
-inline Utf8View tab_label(UiFriendsTab t) noexcept {
-    return kTabLabels[static_cast<u32>(t)];
-}
-inline Utf8View action_label(UiFriendsAction a) noexcept {
-    return kActionLabels[static_cast<u32>(a)];
-}
+inline Utf8View tab_label(UiFriendsTab t) noexcept { return kTabLabels[static_cast<u32>(t)]; }
+inline Utf8View action_label(UiFriendsAction a) noexcept { return kActionLabels[static_cast<u32>(a)]; }
 inline Utf8View status_label(const UiFriendsScene& s) noexcept {
-    if (s.status.bytes)
-        return s.status;
-    if (s.phase == UiFriendsPhase::loading)
-        return utf8_literal("Loading friends…");
-    if (s.phase == UiFriendsPhase::error)
-        return utf8_literal("Friends could not be loaded. Try again.");
+    if (s.status.bytes) return s.status;
+    if (s.phase == UiFriendsPhase::loading) return utf8_literal("Loading friends…");
+    if (s.phase == UiFriendsPhase::error) return utf8_literal("Friends could not be loaded. Try again.");
     // Add Friend explains where its note shows up until a result replaces it.
     if (adding(s))
-        return utf8_literal("What you write here will also show up in your DM if you become friends.");
+        return utf8_literal("This note also shows in your direct messages if you become friends.");
     return {s.count_heading, s.count_heading_bytes};
 }
 // The centred message of a list tab without rows (by tab; Add Friend has none), then a search without results.
@@ -395,30 +336,8 @@ UiRect status_line(const UiRect& content, float actions_width) noexcept {
     return {content.left + 44, content.top + 23, maximum(content.left + 44, content.right - actions_width - 8),
             content.bottom};
 }
-bool valid_row(const UiFriendsRow& r, UiFriendsTab tab) noexcept {
-    if (!r.user_id || r.kind == UiFriendsKind::blocked || r.kind > UiFriendsKind::message_request ||
-        r.presence > UiPresence::offline || (!r.display_name.bytes && !r.username.bytes) ||
-        r.display_name.bytes > 256 || r.username.bytes > 256 || r.status.bytes > 512 ||
-        !utf8_validate(r.display_name).valid || !utf8_validate(r.username).valid || !utf8_validate(r.status).valid)
-        return false;
-    return ui_friends_tab_requests(tab) ? r.kind == UiFriendsKind::message_request
-           : tab == UiFriendsTab::pending
-               ? (r.kind == UiFriendsKind::incoming || r.kind == UiFriendsKind::outgoing)
-               : r.kind == UiFriendsKind::friend_user &&
-                     (tab != UiFriendsTab::online || r.presence == UiPresence::online ||
-                      r.presence == UiPresence::idle || r.presence == UiPresence::busy);
-}
 bool resolve(const UiFriendsScene& s, u32 index, UiFriendsRow* out) noexcept {
-    if (!s.source || !s.source->resolve || index >= logical_count(s) ||
-        !s.source->resolve(s.source->context, index, out) || !valid_row(*out, s.tab))
-        return false;
-    if (hidden(s))
-        return out->kind == UiFriendsKind::incoming && (out->spam || out->ignored);
-    const auto* section = section_at(s, index);
-    return !sectioned(s) ||
-           (section && (section->kind == UiFriendsSectionKind::outgoing
-                            ? out->kind == UiFriendsKind::outgoing
-                            : out->kind == UiFriendsKind::incoming && !out->spam && !out->ignored));
+    return index < logical_count(s) && s.source->resolve(s.source->context, index, out);
 }
 UiIcon action_icon(UiFriendsAction a) noexcept {
     switch (a) {
@@ -454,20 +373,15 @@ u32 actions(const UiFriendsRow& r, UiFriendsAction* out, bool hidden_view = fals
         out[n++] = UiFriendsAction::accept_dm;
         return n;
     }
-    if (r.kind == UiFriendsKind::friend_user)
-        out[n++] = UiFriendsAction::open_dm;
+    if (r.kind == UiFriendsKind::friend_user) out[n++] = UiFriendsAction::open_dm;
     else if (r.kind == UiFriendsKind::incoming) {
         out[n++] = UiFriendsAction::accept;
         out[n++] = UiFriendsAction::decline;
-    } else
-        out[n++] = UiFriendsAction::cancel;
-    if (!hidden_view)
-        out[n++] = UiFriendsAction::more;
+    } else out[n++] = UiFriendsAction::cancel;
+    if (!hidden_view) out[n++] = UiFriendsAction::more;
     return n;
 }
-constexpr u32 bit(UiFriendsAction a) noexcept {
-    return 1u << static_cast<u32>(a);
-}
+constexpr u32 bit(UiFriendsAction a) noexcept { return 1u << static_cast<u32>(a); }
 // By UiFriendsKind: what a row of that kind offers as buttons, More-menu entries and its Profile.
 constexpr u32 kKindActions[]{
     bit(UiFriendsAction::open_dm) | bit(UiFriendsAction::profile) | bit(UiFriendsAction::more) |
@@ -477,7 +391,6 @@ constexpr u32 kKindActions[]{
         bit(UiFriendsAction::more) | bit(UiFriendsAction::block),
     bit(UiFriendsAction::cancel) | bit(UiFriendsAction::profile) | bit(UiFriendsAction::more) |
         bit(UiFriendsAction::block),
-    bit(UiFriendsAction::profile) | bit(UiFriendsAction::more),
     bit(UiFriendsAction::open_dm) | bit(UiFriendsAction::profile) | bit(UiFriendsAction::ignore_dm) |
         bit(UiFriendsAction::accept_dm)};
 // A busy row keeps these: opening its DM, its Profile and the More menu.
@@ -487,13 +400,11 @@ bool allowed(const UiFriendsRow& r, UiFriendsAction a) noexcept {
         return !r.busy && (a == UiFriendsAction::unignore ? r.ignored : !r.ignored);
     return (kKindActions[static_cast<u32>(r.kind)] & bit(a)) && (!r.busy || (kBusyActions & bit(a)));
 }
-// The width a row's action buttons take, with their gaps (its lines stop before them).
 float actions_extent(const UiFriendsRow& r, bool hidden_view) noexcept {
     UiFriendsAction available[4];
     const u32 n = actions(r, available, hidden_view);
     float width = 0;
-    for (u32 i = 0; i < n; ++i)
-        width += action_step(available[i]);
+    for (u32 i = 0; i < n; ++i) width += action_step(available[i]);
     return width;
 }
 // What the edit fields paint themselves: the fields, the clear button without text and the Add Friend send button.
@@ -506,8 +417,7 @@ bool in_field(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
 // Received and Sent sections instead; an empty tab has none.
 void count_heading(UiFriendsScene& s) noexcept {
     s.count_heading_bytes = 0;
-    if (adding(s) || hidden(s) || sectioned(s) || empty_state(s))
-        return;
+    if (adding(s) || hidden(s) || sectioned(s) || empty_state(s)) return;
     // By tab (Add Friend has no list).
     static constexpr Labels<6> prefixes{"Online \xE2\x80\x94 \0" "All friends \xE2\x80\x94 \0" "All friends \xE2\x80\x94 \0"
                                  "\0" "Pending Requests \xE2\x80\x94 \0" "Spam \xE2\x80\x94 "};
@@ -516,25 +426,8 @@ void count_heading(UiFriendsScene& s) noexcept {
     s.count_heading_bytes = static_cast<u8>(label.bytes + decimal_write(s.count_heading + label.bytes, logical_count(s)));
 }
 bool find(const UiFriendsScene& s, u64 id, u32* index, UiFriendsRow* row) noexcept {
-    if (!id || !current(s) || !s.source || !logical_count(s))
-        return false;
-    if (s.source->find) {
-        u32 at = 0;
-        if (!s.source->find(s.source->context, id, &at) || !resolve(s, at, row) || row->user_id != id)
-            return false;
-        *index = at;
-        return true;
-    }
-    const u32 limit = s.sections ? minimum(logical_count(s), maximum_visible) : logical_count(s);
-    for (u32 i = 0; i < limit; ++i) {
-        if (!resolve(s, i, row))
-            return false;
-        if (row->user_id == id) {
-            *index = i;
-            return true;
-        }
-    }
-    return false;
+    return id && current(s) && logical_count(s) && s.source->find(s.source->context, id, index) &&
+           resolve(s, *index, row);
 }
 // One node's layout: fixed (or, when negative, filling) extent, flow, vertical
 // padding (12 DIPs across) and gap, end/centre alignment, a right margin and
@@ -555,15 +448,11 @@ UiWidgetHandle emit(UiFriendsScene& s, UiWidgetHandle parent, UiWidgetKind kind,
     st.flags |= ui_layout_node_allow_zero_size | ui_layout_node_clip_children |
                 (box.bits & box_scroll ? ui_layout_node_scroll_vertical : 0);
     st.flow = box.flow;
-    if (box.pad_y)
-        st.padding = {12, static_cast<float>(box.pad_y), 12, static_cast<float>(box.pad_y)};
+    if (box.pad_y) st.padding = {12, static_cast<float>(box.pad_y), 12, static_cast<float>(box.pad_y)};
     st.gap = box.gap;
-    if (box.bits & box_end)
-        st.horizontal_alignment = UiLayoutAlignment::end;
-    if (box.bits & box_middle)
-        st.horizontal_alignment = UiLayoutAlignment::center;
-    if (box.bits & box_center)
-        st.vertical_alignment = UiLayoutAlignment::center;
+    if (box.bits & box_end) st.horizontal_alignment = UiLayoutAlignment::end;
+    if (box.bits & box_middle) st.horizontal_alignment = UiLayoutAlignment::center;
+    if (box.bits & box_center) st.vertical_alignment = UiLayoutAlignment::center;
     st.margin.right = box.margin_right;
     const auto name = label.bytes ? label
                       : row_label ? (row.display_name.bytes ? row.display_name : row.username)
@@ -609,21 +498,17 @@ bool reveal(const UiFriendsScene& s, u64 id, float* offset) noexcept {
     u32 at = 0;
     UiFriendsRow row{};
     float top = 0;
-    if (!find(s, id, &at, &row) || !row_top(s, at, &top))
-        return false;
+    if (!find(s, id, &at, &row) || !row_top(s, at, &top)) return false;
     const float bottom = top + row_height;
     *offset = s.scroll_dips;
-    if (top < *offset)
-        *offset = top;
-    else if (bottom > *offset + height(s))
-        *offset = bottom - height(s);
+    if (top < *offset) *offset = top;
+    else if (bottom > *offset + height(s)) *offset = bottom - height(s);
     return true;
 }
 bool rebuild(UiFriendsScene& s) noexcept {
     const auto visible_window = window(s, s.scroll_dips);
     const u32 first = visible_window.first, count = visible_window.rows;
-    if (count > maximum_visible)
-        return false;
+    if (count > maximum_visible) return false;
     const u32 required = 28 + 4 * count;
     if (s.capacity < required) {
         ui_fixed_widget_storage_release(&s.storage);
@@ -633,8 +518,7 @@ bool rebuild(UiFriendsScene& s) noexcept {
         if (!ui_scene_open(&s.storage, &s.widgets, capacity, capacity * static_cast<u32>(sizeof(Entry)), alignof(Entry)))
             return false;
         s.capacity = capacity;
-    } else
-        ui_widget_manager_reset(&s.widgets);
+    } else ui_widget_manager_reset(&s.widgets);
     s.build_failed = false;
     const auto root = add(s, ui_widget_invalid_handle(), UiWidgetKind::container, {-1, -1, UiLayoutFlow::vertical});
     // In the toolbar: the glyph (from the toolbar's left edge), "Friends", a divider, then the tabs; atop the page:
@@ -644,17 +528,17 @@ bool rebuild(UiFriendsScene& s) noexcept {
     const auto header = add(s, root, UiWidgetKind::container,
                             bar ? Box{-1, top_height(s), UiLayoutFlow::horizontal}
                                 : Box{-1, top_height(s), UiLayoutFlow::vertical, 8, 4});
-    if (bar)
-        add(s, header, UiWidgetKind::container, {lead, -1});
+    if (bar) add(s, header, UiWidgetKind::container, {lead, -1});
     s.heading = add(s, header, UiWidgetKind::text,
                     bar ? Box{ui_friends_tab_requests(s.tab) ? toolbar_requests_title : toolbar_title, -1} : Box{-1, 24});
-    if (bar)
-        add(s, header, UiWidgetKind::container, {toolbar_divider, -1});
-    if (hidden(s))
-        s.status_widget = add(s, header, UiWidgetKind::text, {-1, 48});
+    if (bar) add(s, header, UiWidgetKind::container, {toolbar_divider, -1});
+    if (hidden(s)) s.status_widget = add(s, header, UiWidgetKind::text, {-1, 48});
     if (!hidden(s)) {
-        const auto tabs = add(s, header, UiWidgetKind::container,
-                              {-1, 32, UiLayoutFlow::horizontal, 0, 4, static_cast<u8>(bar ? box_center : 0)});
+        const bool below = touch_tabs(s);
+        const auto tabs = below ? add(s, root, UiWidgetKind::container,
+                                      {-1, touch_tabs_height, UiLayoutFlow::horizontal, 8, 4, box_center})
+                                : add(s, header, UiWidgetKind::container,
+                                      {-1, 32, UiLayoutFlow::horizontal, 0, 4, static_cast<u8>(bar ? box_center : 0)});
         // Friends: Pending grows by its badge of incoming requests. Message Requests: Requests and Spam, which
         // counts its spam ("Spam (2)").
         const bool requests = ui_friends_tab_requests(s.tab);
@@ -678,19 +562,20 @@ bool rebuild(UiFriendsScene& s) noexcept {
         const u32 first = requests ? static_cast<u32>(UiFriendsTab::requests) : 0, count = requests ? 2 : 4;
         float total = 4.f * (count - 1);
         for (u32 i = 0; i < count; ++i) total += sizes[i];
-        const float room = bar ? s.toolbar.right - s.surface.left - lead -
-                                     (requests ? toolbar_requests_title : toolbar_title) - toolbar_divider
-                               : ui_rect_width(s.viewport) - 40;
+        float room = bar ? s.toolbar.right - s.surface.left - lead -
+                               (requests ? toolbar_requests_title : toolbar_title) - toolbar_divider
+                         : ui_rect_width(s.viewport) - 40;
+        // The row's own 12 at each side.
+        if (below) room = ui_rect_width(s.viewport) - 24;
         const float tab_scale = minimum(1.f, maximum(1.f, room) / total);
         for (u32 i = 0; i < count; ++i)
             add(s, tabs, UiWidgetKind::button, {sizes[i] * tab_scale, 32}, UiFriendsAction::select_tab,
                 static_cast<UiFriendsTab>(first + i));
     }
-    // Add Friend: the title and hint, then the username field with its Send button.
     s.intro = s.empty = ui_widget_invalid_handle();
     if (adding(s))
         s.intro = emit(s, root, UiWidgetKind::text, {-1, intro_height, UiLayoutFlow::vertical, 8}, {}, empty_row,
-                       false, true, utf8_literal("You can add friends with their Discord username."));
+                       false, true, utf8_literal("Add a friend by their username."));
     s.search_field = s.clear_search = s.note_field = ui_widget_invalid_handle();
     if (searching(s)) {
         const auto search_row = add(s, root, UiWidgetKind::container, {-1, search_height, UiLayoutFlow::overlay, 6});
@@ -709,12 +594,12 @@ bool rebuild(UiFriendsScene& s) noexcept {
             s.note_field = add(s, note_row, UiWidgetKind::text_field, {-1, -1}, UiFriendsAction::note, s.tab);
         }
     }
-    const auto status_row = add(s, root, UiWidgetKind::container, {-1, status_height, UiLayoutFlow::horizontal, 2, 8});
-    if (!hidden(s))
-        s.status_widget = add(s, status_row, UiWidgetKind::text, {-1, -1});
-    if (s.sections && (s.sections->hidden_available || s.sections->hidden_view)) {
+    const float status_row_height = touch_wraps(s) ? touch_status_height : status_height;
+    const auto status_row =
+        add(s, root, UiWidgetKind::container, {-1, status_row_height, UiLayoutFlow::horizontal, 2, 8});
+    if (!hidden(s)) s.status_widget = add(s, status_row, UiWidgetKind::text, {-1, -1});
+    if (s.sections && (s.sections->hidden_available || s.sections->hidden_view))
         add(s, status_row, UiWidgetKind::button, {hidden(s) ? 64.f : 132.f, -1}, UiFriendsAction::toggle_hidden, s.tab);
-    }
     if (hidden(s) && s.sections->hidden_count > 1)
         add(s, status_row, UiWidgetKind::button, {64, -1}, UiFriendsAction::clear_hidden, s.tab);
     count_heading(s);
@@ -724,14 +609,12 @@ bool rebuild(UiFriendsScene& s) noexcept {
     u64 ids[maximum_visible]; // the user ids built so far: a repeated user rejects the source
     for (u32 i = 0; i < visible_window.count; ++i) {
         const auto& item = visible_window.items[i];
-        if (item.top > cursor)
-            add(s, s.body, UiWidgetKind::container, {-1, item.top - cursor});
+        if (item.top > cursor) add(s, s.body, UiWidgetKind::container, {-1, item.top - cursor});
         if (item.heading) {
             const auto& section = s.sections->sections[item.section];
             const auto h = emit(s, s.body, UiWidgetKind::button, {-1, section_height, UiLayoutFlow::overlay, 2},
                                 {UiFriendsAction::toggle_section, 0, s.tab, section.kind}, empty_row, false, true);
-            if (h.generation)
-                section_heading(entries(s)[h.slot], section);
+            if (h.generation) section_heading(entries(s)[h.slot], section);
             if (section.kind == UiFriendsSectionKind::incoming && section.allow_clear &&
                 section.count >= 5) {
                 add(s, h, UiWidgetKind::button, {64, 28, UiLayoutFlow::overlay, 0, 0, box_end},
@@ -742,8 +625,7 @@ bool rebuild(UiFriendsScene& s) noexcept {
         }
         UiFriendsRow r{};
         bool resolved = resolve(s, item.index, &r);
-        for (u32 j = 0; resolved && j < row_slot; ++j)
-            resolved = ids[j] != r.user_id;
+        for (u32 j = 0; resolved && j < row_slot; ++j) resolved = ids[j] != r.user_id;
         if (!resolved) {
             s.active = false; // the source changed or repeats a user: nothing half-built is kept
             return false;
@@ -756,8 +638,7 @@ bool rebuild(UiFriendsScene& s) noexcept {
         s.visible_rows[row_slot++] = row_parent;
         for (u32 j = 0; j < n; ++j) {
             float margin = 0;
-            for (u32 k = j + 1; k < n; ++k)
-                margin += action_step(available[k]);
+            for (u32 k = j + 1; k < n; ++k) margin += action_step(available[k]);
             const bool icon = action_icon(available[j]) != UiIcon::count;
             emit(s, row_parent, UiWidgetKind::button,
                  {action_width(available[j]), icon ? icon_action_extent : 30, UiLayoutFlow::overlay, 0, 0,
@@ -782,8 +663,7 @@ bool rebuild(UiFriendsScene& s) noexcept {
         !ui_widget_manager_layout_rectangle(&s.widgets, s.surface).ok())
         return false;
     auto focused = handle(s, s.focus);
-    if (focused.generation)
-        ui_widget_manager_focus(&s.widgets, focused);
+    if (focused.generation) ui_widget_manager_focus(&s.widgets, focused);
     s.first = first;
     s.count = count;
     s.section_mask = visible_window.mask;
@@ -795,19 +675,8 @@ bool ui_friends_scene_update(UiFriendsScene* scene, const UiFriendsSource* sourc
                              UiFriendsPhase phase, const Utf8View& status, const UiRect& viewport,
                              const UiFriendsContent* content, const UiFriendsSections* sections,
                              const UiFriendsActiveNow* active_now, const UiRect& toolbar) noexcept {
-    if (tab > UiFriendsTab::spam || phase > UiFriendsPhase::error ||
-        !ui_rect_valid(viewport) || ui_rect_width(viewport) < 320 || ui_rect_height(viewport) < 200 ||
-        ui_rect_height(viewport) > 8192 || status.bytes > 512 || !utf8_validate(status).valid ||
-        (source && (source->count > 16384 || (source->count && !source->resolve))) ||
-        (content && (content->total_count > 16384 || content->search.text.bytes > 256 ||
-                     !utf8_validate(content->search.text).valid ||
-                     content->search.anchor > content->search.text.bytes ||
-                     content->search.caret > content->search.text.bytes || content->note.text.bytes > 480 ||
-                     !utf8_validate(content->note.text).valid || content->note.anchor > content->note.text.bytes ||
-                     content->note.caret > content->note.text.bytes)) ||
-        !valid_sections(sections, source, tab) ||
-        (sections && sections->hidden_view && content && content->search.active) ||
-        (active_now && active_now->count && !active_now->cards))
+    if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 320 || ui_rect_height(viewport) < 200 ||
+        ui_rect_height(viewport) > 8192)
         return false;
     const bool modal = sections && sections->hidden_view;
     const UiRect bar = !modal && ui_rect_valid(toolbar) && ui_rect_has_area(toolbar) ? toolbar : UiRect{};
@@ -863,8 +732,7 @@ bool ui_friends_scene_update(UiFriendsScene* scene, const UiFriendsSource* sourc
     scene->viewport = viewport;
     scene->toolbar = bar;
     scene->surface = surface(viewport, modal);
-    if (ui_rect_has_area(bar))
-        scene->surface.top = bar.top;
+    if (ui_rect_has_area(bar)) scene->surface.top = bar.top;
     scene->active_visible = active_visible;
     scene->active_collapsed = active_collapsed;
     reset_value(&scene->active_rect);
@@ -875,22 +743,18 @@ bool ui_friends_scene_update(UiFriendsScene* scene, const UiFriendsSource* sourc
     }
     scene->active_hover = 0;
     scene->active = true;
-    if (changed_tab)
-        scene->scroll_dips = 0;
+    if (changed_tab) scene->scroll_dips = 0;
     scene->scroll_dips = clamp(*scene, scene->scroll_dips);
     UiFriendsTarget accepted{};
     const auto focus_fallback = [&]() noexcept {
         scene->focus = {hidden(*scene) ? UiFriendsAction::toggle_hidden : UiFriendsAction::select_tab, 0, tab};
     };
-    if (!ui_friends_scene_activation(*scene, scene->focus, &accepted))
-        focus_fallback();
+    if (!ui_friends_scene_activation(*scene, scene->focus, &accepted)) focus_fallback();
     if (scene->focus.user_id) {
         // Keyboard focus keeps its row in view. A row the pointer pressed stays where the pointer is.
         float offset = 0;
-        if (!reveal(*scene, scene->focus.user_id, &offset))
-            focus_fallback();
-        else if (scene->focus_reveal)
-            scene->scroll_dips = clamp(*scene, offset);
+        if (!reveal(*scene, scene->focus.user_id, &offset)) focus_fallback();
+        else if (scene->focus_reveal) scene->scroll_dips = clamp(*scene, offset);
     }
     if (!rebuild(*scene)) {
         ui_friends_scene_release(scene);
@@ -905,17 +769,14 @@ void ui_friends_scene_release(UiFriendsScene* s) noexcept {
     s->revision = revision;
 }
 bool ui_friends_scene_scroll(UiFriendsScene* s, float delta) noexcept {
-    if (!current(*s) || !ui_coordinate_valid(delta))
-        return false;
+    if (!current(*s) || !ui_coordinate_valid(delta)) return false;
     const auto next = clamp(*s, s->scroll_dips + delta);
-    if (next == s->scroll_dips)
-        return true;
+    if (next == s->scroll_dips) return true;
     const auto next_window = window(*s, next);
     const bool same = next_window.first == s->first && next_window.rows == s->count &&
                       next_window.mask == s->section_mask;
     s->scroll_dips = next;
-    if (!same)
-        return rebuild(*s);
+    if (!same) return rebuild(*s);
     // Only rebuild writes layout specifications, so the measured sizes are current.
     if (!ui_widget_manager_set_scroll(&s->widgets, s->body, {0, next}) ||
         !ui_widget_manager_layout_rectangle(&s->widgets, s->surface, true).ok())
@@ -924,12 +785,9 @@ bool ui_friends_scene_scroll(UiFriendsScene* s, float delta) noexcept {
     return true;
 }
 namespace {
-// Whether the scene currently offers the control `t` names.
 bool offered(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
-    if (!current(s) || t.action == UiFriendsAction::none || t.action > UiFriendsAction::ignore_dm)
-        return false;
-    if (t.action == UiFriendsAction::note)
-        return !t.user_id && t.tab == s.tab && adding(s) && searching(s);
+    if (!current(s) || t.action == UiFriendsAction::none) return false;
+    if (t.action == UiFriendsAction::note) return !t.user_id && t.tab == s.tab && adding(s) && searching(s);
     if (t.action == UiFriendsAction::active_toggle || t.action == UiFriendsAction::active_card) {
         if (!s.active_visible || (t.action == UiFriendsAction::active_toggle) == (t.user_id != 0))
             return false;
@@ -940,11 +798,9 @@ bool offered(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
     }
     if (t.action == UiFriendsAction::select_tab)
         return !t.user_id && ui_friends_tab_requests(t.tab) == ui_friends_tab_requests(s.tab) && !hidden(s);
-    if (t.tab != s.tab)
-        return false;
+    if (t.tab != s.tab) return false;
     if (t.action == UiFriendsAction::clear_incoming) {
-        if (t.user_id || !sectioned(s) || s.phase != UiFriendsPhase::ready)
-            return false;
+        if (t.user_id || !sectioned(s) || s.phase != UiFriendsPhase::ready) return false;
         for (u32 i = 0; i < s.sections->count; ++i) {
             const auto& section = s.sections->sections[i];
             if (section.kind == UiFriendsSectionKind::incoming && section.count >= 5 && section.allow_clear)
@@ -958,11 +814,9 @@ bool offered(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
         return !t.user_id && s.sections &&
                (s.sections->hidden_view || (s.phase == UiFriendsPhase::ready && s.sections->hidden_available));
     if (t.action == UiFriendsAction::toggle_section) {
-        if (t.user_id || !s.sections || s.phase != UiFriendsPhase::ready || empty_state(s))
-            return false;
+        if (t.user_id || !s.sections || s.phase != UiFriendsPhase::ready || empty_state(s)) return false;
         for (u32 i = 0; i < s.sections->count; ++i)
-            if (s.sections->sections[i].kind == t.section)
-                return true;
+            if (s.sections->sections[i].kind == t.section) return true;
         return false;
     }
     if (t.action == UiFriendsAction::search || t.action == UiFriendsAction::clear_search)
@@ -971,8 +825,7 @@ bool offered(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
     if (t.action == UiFriendsAction::add_friend)
         return !t.user_id && (adding(s) ? searching(s) && s.content->search.text.bytes && s.phase == UiFriendsPhase::ready
                                         : empty_offers_add(s));
-    if (t.action == UiFriendsAction::retry)
-        return !t.user_id && s.phase == UiFriendsPhase::error;
+    if (t.action == UiFriendsAction::retry) return !t.user_id && s.phase == UiFriendsPhase::error;
     u32 at = 0;
     UiFriendsRow row{};
     float top = 0;
@@ -982,15 +835,13 @@ bool offered(const UiFriendsScene& s, const UiFriendsTarget& t) noexcept {
 bool ui_friends_scene_activation(const UiFriendsScene& s, const UiFriendsTarget& t,
                                  UiFriendsTarget* out) noexcept {
     reset_value(out);
-    if (!offered(s, t))
-        return false;
+    if (!offered(s, t)) return false;
     *out = t;
     return true;
 }
 bool ui_friends_scene_focus(UiFriendsScene* s, const UiFriendsTarget& t, bool scroll) noexcept {
     UiFriendsTarget checked{};
-    if (!ui_friends_scene_activation(*s, t, &checked))
-        return false;
+    if (!ui_friends_scene_activation(*s, t, &checked)) return false;
     if (t.user_id && scroll) {
         float offset = 0;
         if (!reveal(*s, t.user_id, &offset) || !ui_friends_scene_scroll(s, offset - s->scroll_dips))
@@ -1002,8 +853,7 @@ bool ui_friends_scene_focus(UiFriendsScene* s, const UiFriendsTarget& t, bool sc
         for (u32 i = 0; i < s->sections->count; ++i) {
             const auto& section = s->sections->sections[i];
             if (section.kind == t.section) {
-                if (!ui_friends_scene_scroll(s, top - s->scroll_dips))
-                    return false;
+                if (!ui_friends_scene_scroll(s, top - s->scroll_dips)) return false;
                 h = handle(*s, t);
                 break;
             }
@@ -1011,8 +861,7 @@ bool ui_friends_scene_focus(UiFriendsScene* s, const UiFriendsTarget& t, bool sc
                 section_height + (section.collapsed ? 0 : static_cast<float>(section.count) * row_height);
         }
     }
-    if (!h.generation || !ui_widget_manager_focus(&s->widgets, h))
-        return false;
+    if (!h.generation || !ui_widget_manager_focus(&s->widgets, h)) return false;
     s->focus_reveal = scroll;
     if (!ui_friends_target_equal(s->focus, t)) {
         s->focus = t;
@@ -1021,18 +870,15 @@ bool ui_friends_scene_focus(UiFriendsScene* s, const UiFriendsTarget& t, bool sc
     return true;
 }
 u64 ui_friends_scene_hovered_row(const UiFriendsScene& s) noexcept {
-    if (!current(s))
-        return 0;
+    if (!current(s)) return 0;
     const auto h = s.widgets.hovered;
-    if (!h.generation || h.generation != s.widgets.generation || h.slot >= s.widgets.count)
-        return 0;
+    if (!h.generation || h.generation != s.widgets.generation || h.slot >= s.widgets.count) return 0;
     // A row's own actions keep its plate.
     return entries(s)[h.slot].row.user_id;
 }
 bool ui_friends_scene_name_hover(UiFriendsScene* s) noexcept {
     const u64 row = ui_friends_scene_hovered_row(*s);
-    if (row == s->name_row)
-        return false;
+    if (row == s->name_row) return false;
     s->name_row = row;
     ++s->revision;
     return true;
@@ -1050,8 +896,7 @@ UiFriendsTarget ui_friends_scene_focused(const UiFriendsScene& s) noexcept {
     return current(s) ? s.focus : UiFriendsTarget{};
 }
 UiFriendsTarget ui_friends_scene_hit_test(const UiFriendsScene& s, float x, float y) noexcept {
-    if (!current(s) || !ui_coordinate_valid(x) || !ui_coordinate_valid(y))
-        return {};
+    if (!current(s) || !ui_coordinate_valid(x) || !ui_coordinate_valid(y)) return {};
     if (s.active_visible && ui_rect_contains(s.active_rect, x, y)) {
         if (ui_rect_contains(active_toggle_rect(s), x, y))
             return {UiFriendsAction::active_toggle, 0, s.tab};
@@ -1065,11 +910,9 @@ UiFriendsTarget ui_friends_scene_hit_test(const UiFriendsScene& s, float x, floa
     for (u32 reverse = s.widgets.count; reverse; --reverse) {
         const u32 i = reverse - 1;
         const auto& e = entries(s)[i];
-        if (e.target.action == UiFriendsAction::none)
-            continue;
+        if (e.target.action == UiFriendsAction::none) continue;
         const UiWidgetHandle h{static_cast<u16>(i), s.widgets.generation};
-        if (e.target.action == UiFriendsAction::clear_search && !s.content->search.text.bytes)
-            continue;
+        if (e.target.action == UiFriendsAction::clear_search && !s.content->search.text.bytes) continue;
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
         if (node && ui_rect_contains(node->rectangle, x, y) && ui_rect_contains(node->clip_rectangle, x, y))
             return s.widgets.storage[i].flags & ui_widget_enabled ? e.target : UiFriendsTarget{};
@@ -1077,79 +920,63 @@ UiFriendsTarget ui_friends_scene_hit_test(const UiFriendsScene& s, float x, floa
     return {};
 }
 UiFriendsTarget ui_friends_scene_navigate(UiFriendsScene* s, UiListMove move) noexcept {
-    if (!current(*s) || !expanded_count(*s))
-        return {};
+    if (!current(*s) || !expanded_count(*s)) return {};
     u32 at = kUiListNoSelection;
     UiFriendsRow row{};
-    if (s->focus.user_id && find(*s, s->focus.user_id, &at, &row))
-        at = expanded_rank(*s, at);
+    if (s->focus.user_id && find(*s, s->focus.user_id, &at, &row)) at = expanded_rank(*s, at);
     const auto next =
         ui_list_move(expanded_count(*s), at, move, +[](void*, u32) noexcept { return true; }, nullptr);
-    if (next == kUiListNoSelection || !resolve(*s, expanded_index(*s, next), &row))
-        return {};
+    if (next == kUiListNoSelection || !resolve(*s, expanded_index(*s, next), &row)) return {};
     const UiFriendsTarget t{primary(row), row.user_id, s->tab};
     return ui_friends_scene_focus(s, t) ? t : UiFriendsTarget{};
 }
 UiFriendsTarget ui_friends_scene_page(UiFriendsScene* s, bool reverse) noexcept {
-    if (!current(*s) || !expanded_count(*s))
-        return {};
+    if (!current(*s) || !expanded_count(*s)) return {};
     u32 at = s->first;
     UiFriendsRow row{};
-    if (s->focus.user_id)
-        find(*s, s->focus.user_id, &at, &row);
+    if (s->focus.user_id) find(*s, s->focus.user_id, &at, &row);
     at = expanded_rank(*s, at);
-    if (at == kUiListNoSelection)
-        at = 0;
+    if (at == kUiListNoSelection) at = 0;
     const u32 distance = maximum(1u, static_cast<u32>(height(*s) / row_height));
     at = reverse ? (at > distance ? at - distance : 0) : minimum(expanded_count(*s) - 1, at + distance);
-    if (!resolve(*s, expanded_index(*s, at), &row))
-        return {};
+    if (!resolve(*s, expanded_index(*s, at), &row)) return {};
     const UiFriendsTarget t{primary(row), row.user_id, s->tab};
     return ui_friends_scene_focus(s, t) ? t : UiFriendsTarget{};
 }
 UiScrollbarGeometry ui_friends_scene_scrollbar(const UiFriendsScene& s) noexcept {
-    if (!current(s))
-        return {};
+    if (!current(s)) return {};
     const auto* node = ui_widget_manager_layout_node(s.widgets, s.body);
     return node ? ui_scrollbar_geometry(ui_rect_intersection(node->content_rectangle, node->clip_rectangle),
                                         s.scroll_dips, extent(s))
                 : UiScrollbarGeometry{};
 }
 UiFriendsSearchGeometry ui_friends_scene_search_geometry(const UiFriendsScene& s) noexcept {
-    if (!current(s) || !searching(s))
-        return {};
+    if (!current(s) || !searching(s)) return {};
     const auto* field = ui_widget_manager_layout_node(s.widgets, s.search_field);
     const auto* clear = ui_widget_manager_layout_node(s.widgets, s.clear_search);
-    if (!field || !clear)
-        return {};
+    if (!field || !clear) return {};
     return {field->rectangle,
             ui_rect_inset(field->content_rectangle, {10, 6, adding(s) ? send_width + 12 : 36.f, 6}), clear->rectangle};
 }
 UiFriendsSearchGeometry ui_friends_scene_note_geometry(const UiFriendsScene& s) noexcept {
     const auto* field = current(s) ? ui_widget_manager_layout_node(s.widgets, s.note_field) : nullptr;
-    if (!field)
-        return {};
+    if (!field) return {};
     const auto text = ui_rect_inset(field->content_rectangle, {10, 6, note_counter_width + 12, 6});
     return {field->rectangle, text, {text.right + 4, text.top, field->content_rectangle.right - 8, text.bottom}};
 }
 UiFriendsEditField ui_friends_scene_edit_field(const UiFriendsScene& s) noexcept {
-    if (!current(s) || !searching(s))
-        return {};
+    if (!current(s) || !searching(s)) return {};
     if (s.content->note.focused && s.note_field.generation)
         return {&s.content->note, ui_friends_scene_note_geometry(s).text};
     return {&s.content->search, ui_friends_scene_search_geometry(s).text};
 }
-u32 ui_friends_scene_visible_count(const UiFriendsScene& s) noexcept {
-    return current(s) ? s.count : 0;
-}
+u32 ui_friends_scene_visible_count(const UiFriendsScene& s) noexcept { return current(s) ? s.count : 0; }
 bool ui_friends_scene_visible_row(const UiFriendsScene& s, u32 slot, UiFriendsVisibleRow* out) noexcept {
     reset_value(out);
-    if (!current(s))
-        return false;
+    if (!current(s)) return false;
     const auto h = s.visible_rows[slot];
     const auto* node = ui_widget_manager_layout_node(s.widgets, h);
-    if (!node)
-        return false;
+    if (!node) return false;
     const auto& e = entries(s)[h.slot];
     const auto r = node->content_rectangle;
     const float top = (r.top + r.bottom - 32) * .5f;
@@ -1163,13 +990,10 @@ bool ui_friends_scene_visible_row(const UiFriendsScene& s, u32 slot, UiFriendsVi
 }
 bool ui_friends_scene_presence_paint(const UiFriendsScene& s, const Theme& theme,
                                      PaintStream* paint) noexcept {
-    if (!s.active)
-        return true;
-    if (!paint || !current(s))
-        return false;
+    if (!s.active) return true;
+    if (!current(s)) return false;
     const auto* body = ui_widget_manager_layout_node(s.widgets, s.body);
-    if (!body)
-        return false;
+    if (!body) return false;
     UiPaint p{paint, theme};
     p.clip(ui_rect_intersection(body->content_rectangle, body->clip_rectangle));
     for (u32 i = 0; p && i < s.count; ++i) {
@@ -1189,21 +1013,17 @@ bool ui_friends_scene_presence_paint(const UiFriendsScene& s, const Theme& theme
 }
 bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintStream* paint,
                             const UiEditGeometry* edit, u32 dpi) noexcept {
-    if (edit && edit->selection_count > 48)
-        return false;
-    if (!s.active)
-        return true;
-    if (!current(s))
-        return false;
+    if (!s.active) return true;
+    if (!current(s)) return false;
     UiPaint p{paint, theme};
     p.clip(bounds(s));
-    // The toolbar's people glyph before the title, and the divider between the title and the tabs.
     if (in_toolbar(s)) {
         const auto& t = s.toolbar;
         const float middle = (t.top + t.bottom) * .5f;
         p.icon(ui_friends_tab_requests(s.tab) ? UiIcon::direct_message : UiIcon::members,
                {t.left, middle - 12, t.left + 24, middle + 12}, theme.text_secondary);
-        if (const auto* title = ui_widget_manager_layout_node(s.widgets, s.heading)) {
+        // The divider leads the tabs, which a phone shows under the title bar.
+        if (const auto* title = ui_widget_manager_layout_node(s.widgets, s.heading); !touch_tabs(s) && title) {
             const float x = title->rectangle.right + toolbar_divider * .5f;
             p.fill({x, middle - 12, x + 1, middle + 12}, ui_separator_color(theme));
         }
@@ -1224,14 +1044,11 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
     UiRect previous_clip{};
     for (u32 i = 0; p && i < s.widgets.count; ++i) {
         const auto& e = entries(s)[i];
-        if (e.target.action == UiFriendsAction::none)
-            continue;
+        if (e.target.action == UiFriendsAction::none) continue;
         const UiWidgetHandle h{static_cast<u16>(i), s.widgets.generation};
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
-        if (in_field(s, e.target))
-            continue;
-        if (!node || !ui_rect_intersects(node->rectangle, node->clip_rectangle))
-            continue;
+        if (in_field(s, e.target)) continue;
+        if (!node || !ui_rect_intersects(node->rectangle, node->clip_rectangle)) continue;
         const bool focused = s.focus_visible && ui_widget_handle_equal(s.widgets.focused, h);
         const bool hovered = ui_widget_handle_equal(s.widgets.hovered, h);
         const bool pressed = hovered && ui_widget_handle_equal(s.widgets.captured, h);
@@ -1242,8 +1059,7 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
             e.target.action == UiFriendsAction::clear_incoming)
             clip = body_clip;
         if (!clip_open || !ui_rect_equal(previous_clip, clip)) {
-            if (clip_open)
-                p.unclip();
+            if (clip_open) p.unclip();
             p.clip(clip);
             previous_clip = clip;
             clip_open = true;
@@ -1261,16 +1077,13 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
                              ? ui_background_hover_color(theme, theme.interactive_hover, hovered ? .32f : .20f)
                          : hovered && enabled ? ui_background_hover_color(theme, theme.tokens.accent.brand, .85f)
                                               : theme.tokens.accent.brand;
-            if (!enabled)
-                fill = ui_theme_color_alpha(fill, .5f);
+            if (!enabled) fill = ui_theme_color_alpha(fill, .5f);
             p.rounded_border(node->rectangle, fill,
                              focused ? theme.tokens.border.focus : ui_theme_color_alpha(theme.tokens.border.focus, 0),
                              add_tab ? ui_rect_height(node->rectangle) * .5f : theme.scale.radius_sm,
                              focused ? 2.f : 0.f);
-            if (!add_tab)
-                continue;
+            if (!add_tab) continue;
         } else if (select_tab)
-            // The tab row: the shared pill tab, a plate only while selected or hot.
             p.look<kUiTab>(node->rectangle, static_cast<u8>((hovered ? ui_state_hovered : 0) |
                                                             (focused ? ui_state_focused : 0) |
                                                             (e.target.tab == s.tab ? ui_state_selected : 0)));
@@ -1344,8 +1157,7 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
             }
         }
     }
-    if (clip_open)
-        p.unclip();
+    if (clip_open) p.unclip();
     p.scrollbar(ui_friends_scene_scrollbar(s));
     if (searching(s)) {
         const auto g = ui_friends_scene_search_geometry(s);
@@ -1374,7 +1186,6 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
     }
     if (p && s.active_visible) {
         const auto& r = s.active_rect;
-        // A hairline divides the column from the list.
         p.fill({r.left, r.top, r.left + 1, r.bottom}, ui_separator_color(theme));
         const auto toggle = active_toggle_rect(s);
         const bool toggle_hover = s.active_hover == ~0u;
@@ -1413,16 +1224,11 @@ bool ui_friends_scene_paint(const UiFriendsScene& s, const Theme& theme, PaintSt
 }
 bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, UiTextOutput* stream,
                                   const UiEditGeometry* edit) noexcept {
-    if (edit && edit->selection_count > 48)
-        return false;
-    if (!s.active)
-        return true;
-    if (!current(s))
-        return false;
+    if (!s.active) return true;
+    if (!current(s)) return false;
     const auto* heading = ui_widget_manager_layout_node(s.widgets, s.heading);
     const auto* status = ui_widget_manager_layout_node(s.widgets, s.status_widget);
-    if (!heading || !status)
-        return false;
+    if (!heading || !status) return false;
     const UiRect panel = bounds(s);
     UiTextPen text{stream, s.widgets, panel};
     static constexpr Labels<3> titles{"Friends\0" "Message Requests\0" "Other requests"};
@@ -1431,6 +1237,7 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
                        heading->content_rectangle, theme.text_primary,
                        in_toolbar(s) ? text_style_bold : text_style_heading_2 | text_style_bold);
     const auto tone = s.content && !requests_dialog ? s.content->tone : UiFriendsTone::neutral;
+    const bool wrap = requests_dialog || touch_wraps(s);
     text.at(s.status_widget)(s.status_widget,
                              requests_dialog ? utf8_literal("Requests from people you've ignored and possible spam.")
                                              : status_label(s),
@@ -1438,14 +1245,14 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
                              tone == UiFriendsTone::positive ? theme.tokens.text.positive
                              : tone == UiFriendsTone::danger ? theme.tokens.text.danger
                                                              : theme.text_secondary,
-                             text_style_subtext, requests_dialog ? ui_text_wrap | ui_text_middle | ui_text_clip : 0);
+                             text_style_subtext, wrap ? ui_text_wrap | ui_text_middle | ui_text_clip : 0);
     if (const auto* intro = ui_widget_manager_layout_node(s.widgets, s.intro)) {
         auto r = intro->content_rectangle;
         r.bottom = r.top + 24;
         text.at(s.intro)(s.intro, utf8_literal("Add Friend"), r, theme.text_primary, text_style_bold);
         r.top = r.bottom;
         r.bottom = intro->content_rectangle.bottom;
-        text.at(s.intro)(s.intro, utf8_literal("You can add friends with their Discord username."), r,
+        text.at(s.intro)(s.intro, utf8_literal("Add a friend by their username."), r,
                          theme.text_secondary, text_style_subtext);
     }
     if (const auto* empty = ui_widget_manager_layout_node(s.widgets, s.empty))
@@ -1467,7 +1274,7 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
             const auto n = ui_friends_scene_note_geometry(s);
             if (text.ok() && !ui_edit_field_text_output(stream, {&s.widgets, s.note_field}, n.text, s.content->note,
                                                         note_focused ? edit : nullptr,
-                                                        utf8_literal("Personalize your request (Optional)"),
+                                                        utf8_literal("Add a note (optional)"),
                                                         theme.text_primary))
                 text.fail();
             // The characters left of the note's 120, red once none are.
@@ -1494,10 +1301,9 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
             const UiRect title{r.left + active_padding, r.top + active_heading + 24, r.right - active_padding,
                                r.top + active_heading + 48};
             const UiRect body{title.left, title.bottom + 4, title.right, title.bottom + 64};
-            line(s.heading, utf8_literal("It's quiet for now..."), title, theme.text_primary, text_style_bold);
+            line(s.heading, utf8_literal("No activity right now"), title, theme.text_primary, text_style_bold);
             line(s.heading,
-                 utf8_literal("When a friend starts an activity\xE2\x80\x94like playing a game or hanging out on "
-                              "voice\xE2\x80\x94we'll show it here!"),
+                 utf8_literal("A friend who plays a game or joins a voice channel shows here."),
                  body, theme.text_secondary, text_style_subtext, ui_text_wrap | ui_text_middle | ui_text_clip);
         }
         for (u32 i = 0; text.ok() && i < cards; ++i) {
@@ -1528,16 +1334,14 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
     }
     for (u32 i = 0; text.ok() && i < s.widgets.count; ++i) {
         const auto& e = entries(s)[i];
-        if (e.target.action == UiFriendsAction::none)
-            continue;
+        if (e.target.action == UiFriendsAction::none) continue;
         const UiWidgetHandle h{static_cast<u16>(i), s.widgets.generation};
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
         if (!node) {
             text.fail();
             break;
         }
-        if (in_field(s, e.target))
-            continue;
+        if (in_field(s, e.target)) continue;
         if (e.row_label) {
             auto r = node->content_rectangle;
             r.left += 44;
@@ -1560,8 +1364,7 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
                                                         TextWrapping::no_wrap, TextOverflow::ellipsis, UiTextFace::normal,
                                                         {}, {s.name_spans, 2}}))
                     text.fail();
-            } else
-                text.at(h)(h, name, r, theme.text_primary, text_style_bold);
+            } else text.at(h)(h, name, r, theme.text_primary, text_style_bold);
             r.top += 23;
             r.bottom = node->content_rectangle.bottom;
             // An online friend's activity or custom status replaces the presence label.
@@ -1573,8 +1376,7 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
                     used += utf8_copy_truncated(composed + used, sizeof(composed) - used, value);
                 };
                 put(activity.emoji);
-                if (activity.emoji.bytes && activity.text.bytes)
-                    put(utf8_literal(" "));
+                if (activity.emoji.bytes && activity.text.bytes) put(utf8_literal(" "));
                 put(activity.text);
                 const auto line = ui_activity_glyph_text(r, activity.glyph);
                 const UiRect clip = ui_rect_intersection(line, node->clip_rectangle);
@@ -1585,8 +1387,7 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
                                                         TextWrapping::no_wrap, TextOverflow::ellipsis,
                                                         UiTextFace::normal}))
                     text.fail();
-                if (used)
-                    continue;
+                if (used) continue;
             }
             // The row's state: by presence, then the request kinds and the requests dialog's reasons.
             static constexpr Labels<9> states{"Status unavailable\0" "Online\0" "Idle\0" "Do Not Disturb\0" "Offline\0"
@@ -1648,16 +1449,14 @@ bool ui_friends_scene_text_output(const UiFriendsScene& s, const Theme& theme, U
     return text.ok();
 }
 u32 ui_friends_scene_active_avatar_count(const UiFriendsScene& s) noexcept {
-    if (!current(s))
-        return 0;
+    if (!current(s)) return 0;
     u32 count = 0;
     for (u32 i = 0; i < active_card_count(s); ++i)
         count += minimum(s.active_now->cards[i].member_count, kUiFriendsActiveNowAvatars);
     return count;
 }
 bool ui_friends_scene_active_avatar(const UiFriendsScene& s, u32 index, UiFriendsActiveAvatar* out) noexcept {
-    if (!current(s))
-        return false;
+    if (!current(s)) return false;
     for (u32 i = 0; i < active_card_count(s); ++i) {
         const auto& card = s.active_now->cards[i];
         const u32 members = minimum(card.member_count, kUiFriendsActiveNowAvatars);
@@ -1672,44 +1471,36 @@ bool ui_friends_scene_active_avatar(const UiFriendsScene& s, u32 index, UiFriend
     return false;
 }
 bool ui_friends_scene_active_card(const UiFriendsScene& s, u32 index, UiRect* card, UiPoint* activity) noexcept {
-    if (!current(s) || index >= active_card_count(s))
-        return false;
+    if (!current(s) || index >= active_card_count(s)) return false;
     *card = active_card_rect(s, index);
     *activity = active_detail_origin(*card, s.active_now->cards[index]);
     return true;
 }
 bool ui_friends_scene_active_hover(UiFriendsScene* s, float x, float y) noexcept {
-    if (!current(*s))
-        return false;
+    if (!current(*s)) return false;
     u32 hover = 0;
     if (s->active_visible && ui_rect_contains(s->active_rect, x, y)) {
-        if (ui_rect_contains(active_toggle_rect(*s), x, y))
-            hover = ~0u;
+        if (ui_rect_contains(active_toggle_rect(*s), x, y)) hover = ~0u;
         for (u32 i = 0; !hover && i < active_card_count(*s); ++i)
-            if (ui_rect_contains(active_card_rect(*s, i), x, y))
-                hover = i + 1;
+            if (ui_rect_contains(active_card_rect(*s, i), x, y)) hover = i + 1;
     }
-    if (hover == s->active_hover)
-        return false;
+    if (hover == s->active_hover) return false;
     s->active_hover = hover;
     ++s->revision;
     return true;
 }
 bool ui_friends_scene_icon_action(const UiFriendsScene& s, bool keyboard, float x, float y,
                                   UiWidgetHandle* widget, UiFriendsTarget* target, Utf8View* tooltip) noexcept {
-    if (!current(s))
-        return false;
+    if (!current(s)) return false;
     for (u32 i = 0; i < s.widgets.count; ++i) {
         const auto& e = entries(s)[i];
-        if (e.row_label || !e.row.user_id || action_icon(e.target.action) == UiIcon::count)
-            continue;
+        if (e.row_label || !e.row.user_id || action_icon(e.target.action) == UiIcon::count) continue;
         const UiWidgetHandle h{static_cast<u16>(i), s.widgets.generation};
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
         const bool selected = keyboard ? ui_widget_handle_equal(s.widgets.focused, h)
                                        : node && ui_rect_contains(node->rectangle, x, y) &&
                                              ui_rect_contains(node->clip_rectangle, x, y);
-        if (!selected)
-            continue;
+        if (!selected) continue;
         *widget = h;
         *target = e.target;
         *tooltip = action_label(e.target.action);

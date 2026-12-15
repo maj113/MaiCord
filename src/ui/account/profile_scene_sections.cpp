@@ -11,21 +11,14 @@ namespace maicord {
 using namespace profile_scene_detail;
 
 namespace profile_scene_detail {
-Storage& labels(ProfileScene* s) noexcept {
-    return *reinterpret_cast<Storage*>(s->storage.base);
-}
+Storage& labels(ProfileScene* s) noexcept { return *reinterpret_cast<Storage*>(s->storage.base); }
 const Storage& labels(const ProfileScene& s) noexcept {
     return *reinterpret_cast<const Storage*>(s.storage.base);
 }
-bool interactive(const ProfileScene& s) noexcept {
-    return s.presentation != ProfilePresentation::preview;
-}
-bool modal(const ProfileScene& s) noexcept {
-    return s.presentation == ProfilePresentation::modal;
-}
+bool interactive(const ProfileScene& s) noexcept { return s.presentation != ProfilePresentation::preview; }
+bool modal(const ProfileScene& s) noexcept { return s.presentation == ProfilePresentation::modal; }
 UiSize measure(ProfileScene* s, const Utf8View& text, float width, bool wrap, u32 flags, UiTextFace face) noexcept {
-    if (!text.bytes)
-        return {};
+    if (!text.bytes) return {};
     UiTextMeasureValue result{};
     const TextStyleSpan span{0, text.bytes, flags};
     const u64 hash = hash64_words(kHash64Seed, text.data, text.bytes);
@@ -43,8 +36,7 @@ UiSize measure(ProfileScene* s, const Utf8View& text, float width, bool wrap, u3
     const float em = (flags & kTextStyleHeadingMask) == kXs ? 6.f : 7.f;
     const float line = (flags & kTextStyleHeadingMask) == kXs ? 16.f : 18.f;
     const float natural = text.bytes * em;
-    if (!wrap || natural <= width)
-        return {minimum(width, natural), line};
+    if (!wrap || natural <= width) return {minimum(width, natural), line};
     return {width, line * (1 + static_cast<u32>(natural / maximum(1.f, width)))};
 }
 float text_width(ProfileScene* s, const Utf8View& text, float limit, u32 flags, UiTextFace face) noexcept {
@@ -55,8 +47,7 @@ namespace {
 bool biography_revealed(void* context, u32 offset) noexcept {
     const auto& s = *static_cast<ProfileScene*>(context);
     for (u32 i = 0; i < s.bio_revealed_count; ++i)
-        if (s.bio_revealed[i] == offset)
-            return true;
+        if (s.bio_revealed[i] == offset) return true;
     return false;
 }
 // Bios read as text-sm: every byte gets a span with that size, keeping the
@@ -70,8 +61,7 @@ void size_biography(ProfileScene* s, const TextStyleSpan* styles, u32 count) noe
     };
     for (u32 i = 0; i < count; ++i) {
         const auto& span = styles[i];
-        if (span.byte_offset < cursor || span.byte_offset + span.byte_count > bytes)
-            continue;
+        if (span.byte_offset < cursor || span.byte_offset + span.byte_count > bytes) continue;
         push(cursor, span.byte_offset - cursor, 0);
         push(span.byte_offset, span.byte_count, span.flags);
         cursor = span.byte_offset + span.byte_count;
@@ -82,8 +72,7 @@ void size_biography(ProfileScene* s, const TextStyleSpan* styles, u32 count) noe
 void prepare_biography(ProfileScene* s, const Utf8View& source) noexcept {
     u64 signature = hash64_words(kHash64Seed, source.data, source.bytes);
     signature = hash64_words(signature, s->bio_revealed, s->bio_revealed_count * sizeof(u32));
-    if (s->bio_signature == signature)
-        return;
+    if (s->bio_signature == signature) return;
     // The parser's workspace lives in the card's storage, not on the stack; the parser writes it before it reads.
     auto& work = labels(s).bio_work;
     MessageMarkdownOptions options{};
@@ -94,8 +83,7 @@ void prepare_biography(ProfileScene* s, const Utf8View& source) noexcept {
                                                {work.spans, 128}, options, {s->bio_semantics, 64});
     // An unparsable bio shows its source text plainly.
     const bool parsed = result.ok();
-    if (!parsed)
-        copy_bytes(s->bio_display.data, source.data, source.bytes);
+    if (!parsed) copy_bytes(s->bio_display.data, source.data, source.bytes);
     s->bio_display.bytes = static_cast<u16>(parsed ? result.text.bytes : source.bytes);
     s->bio_semantic_count = parsed ? result.semantic_count : 0;
     size_biography(s, work.spans, parsed ? result.span_count : 0);
@@ -114,12 +102,14 @@ ProfilePart* add(ProfileScene* s, UiWidgetHandle parent, const UiRect& r, const 
                  ProfileAction action, u32 flags,
                  ProfileLook look, ProfileTone tone,
                  bool clip) noexcept {
-    if (s->part_count + 1 >= capacity)
-        return sink(s, true);
-    if (!ui_rect_has_area(r))
-        return sink(s, false);
-    // The editor preview is a picture of the card: nothing in it is a control.
+    if (s->part_count + 1 >= capacity) return sink(s, true);
+    if (!ui_rect_has_area(r)) return sink(s, false);
+    // The editor preview is a picture of the card: nothing in it is a control (on touch, but its edit buttons).
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!interactive(*s) && action != ProfileAction::edit_banner && action != ProfileAction::edit_avatar)
+#else
     if (!interactive(*s))
+#endif
         action = ProfileAction::none;
     auto style = ui_layout_style();
     style.width = ui_layout_fixed(ui_rect_width(r));
@@ -140,9 +130,8 @@ ProfilePart* add(ProfileScene* s, UiWidgetHandle parent, const UiRect& r, const 
                                          : UiWidgetKind::button,
          static_cast<u16>(ui_widget_enabled |
                           (action == ProfileAction::none ? 0 : ui_widget_hit_test | ui_widget_focusable)),
-         {utf8_literal("ProfilePart"), style, {}, id}});
-    if (!widget.ok())
-        return sink(s, true);
+         {utf8_literal("ProfilePart"), style}});
+    if (!widget.ok()) return sink(s, true);
     auto& part = s->parts[s->part_count++];
     new (&part) ProfilePart{};
     part.widget = widget.handle;
@@ -154,7 +143,6 @@ ProfilePart* add(ProfileScene* s, UiWidgetHandle parent, const UiRect& r, const 
     part.icon = kProfileNoIcon;
     return &part;
 }
-// A label-less part: the common shape of backgrounds, rules, dots and hit areas.
 ProfilePart* blank(ProfileScene* s, UiWidgetHandle parent, const UiRect& r,
                    ProfileAction action, ProfileLook look) noexcept {
     return add(s, parent, r, {}, action, 0, look);
@@ -165,7 +153,6 @@ ProfilePart* icon(ProfileScene* s, UiWidgetHandle parent, const UiRect& r, UiIco
     part->icon = static_cast<u16>(glyph);
     return part;
 }
-// A plain label: no action, the usual shape of a text part.
 ProfilePart* caption(ProfileScene* s, UiWidgetHandle parent, const UiRect& r, const Utf8View& label, u32 flags,
                      ProfileTone tone) noexcept {
     return add(s, parent, r, label, ProfileAction::none, flags, ProfileLook::plain, tone);
@@ -193,13 +180,11 @@ UiBadgeWidget& attach_badge(ProfileScene* s, ProfilePart* part) noexcept {
     return l.badges[l.badge_count++];
 }
 template <u32 N> bool append_number(ProfileString<N>* s, u64 n) noexcept {
-    if (s->bytes + decimal_digits(n) > N)
-        return false;
+    if (s->bytes + decimal_digits(n) > N) return false;
     s->bytes += static_cast<u16>(decimal_write(s->data + s->bytes, n));
     return true;
 }
 } // namespace
-// "N Mutual Friend(s)" or "N Mutual Server(s)".
 void mutual_count(ProfileString<64>* text, u32 n, bool servers) noexcept {
     text->bytes = 0;
     append_number(text, n);
@@ -254,20 +239,39 @@ float nameplate_row(ProfileScene* s, UiWidgetHandle owner, float left, float top
     s->row_name_widget = caption(s, owner, {left + 52, row + 11, left + 52 + name_width, row + 31}, display, kMd)->widget;
     return 24 + 42;
 }
-bool bot(const ProfileScene& s) noexcept {
-    return s.profile->user_appearance.bot;
-}
-bool self(const ProfileScene& s) noexcept {
-    return s.profile->user_id == s.self_id;
-}
+bool bot(const ProfileScene& s) noexcept { return s.profile->user_appearance.bot; }
+bool self(const ProfileScene& s) noexcept { return s.profile->user_id == s.self_id; }
 
 void unfocusable(ProfileScene* s, const ProfilePart* part) noexcept {
     if (auto* widget = part ? ui_widget_manager_resolve(&s->widgets, part->widget) : nullptr)
         widget->flags = static_cast<u16>(widget->flags & ~ui_widget_focusable);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// The touch status editor's preview: the typed status in the bubble, or the editor's prompt (muted) while it is empty.
+float draft_bubble(ProfileScene* s, UiWidgetHandle owner, float left, float top, float max_width) noexcept {
+    const bool typed = s->status_draft.bytes != 0;
+    const Utf8View text = typed ? s->status_draft : utf8_literal("Type a status");
+    const float limit = minimum(155.f, max_width - 26);
+    if (limit < 32) return 0;
+    const float natural = text_width(s, text, 4096, kSm);
+    const float content_height =
+        natural <= limit ? 18.f : maximum(18.f, minimum(36.f, measure(s, text, limit, true, kSm).height));
+    const float width = minimum(natural, limit) + 26, height = content_height + 18;
+    blank(s, owner, {left, top, left + width, top + height}, ProfileAction::none, ProfileLook::bubble);
+    caption(s, owner, {left + 13, top + 9, left + width - 13, top + 9 + content_height}, text, kSm,
+            typed ? ProfileTone::normal : ProfileTone::muted)
+        ->wrap = content_height > 18;
+    return height;
+}
+} // namespace
+#endif
 // The custom status thought bubble. Returns its height (0 when there is no
 // custom status). max_width bounds the whole bubble.
 float status_bubble(ProfileScene* s, UiWidgetHandle owner, float left, float top, float max_width) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s->status_draft.data) return draft_bubble(s, owner, left, top, max_width);
+#endif
     const auto* status = appearance(*s, appearance_activity);
     if (!status || (!status->activity.bytes && !status->status_emoji.bytes && !status->status_emoji_id))
         return 0;
@@ -277,20 +281,17 @@ float status_bubble(ProfileScene* s, UiWidgetHandle owner, float left, float top
     for (u32 i = 0; !emoji && s->activity_set && i < s->activity_set->count; ++i) {
         char line[160];
         const u32 bytes = user_activity_summary(s->activity_set->items[i], {line, sizeof(line)});
-        if (bytes && utf8_equal(status->activity.view(), {line, bytes}))
-            return 0;
+        if (bytes && utf8_equal(status->activity.view(), {line, bytes})) return 0;
     }
     const Utf8View text = status->activity.view();
     const float content_limit = minimum(155.f, max_width - 26);
-    if (content_limit < 32)
-        return 0;
+    if (content_limit < 32) return 0;
     const bool emoji_only = emoji && !text.bytes;
     const float emoji_width = emoji_only ? 32.f : emoji ? 20.f : 0.f;
     float content_width = emoji_width, content_height = emoji_only ? 32.f : 18.f;
     if (text.bytes) {
         const float natural = text_width(s, text, 4096, kSm);
-        if (natural + emoji_width <= content_limit)
-            content_width += natural;
+        if (natural + emoji_width <= content_limit) content_width += natural;
         else {
             content_width = content_limit;
             content_height = minimum(36.f, measure(s, text, content_limit - emoji_width, true, kSm).height);
@@ -306,8 +307,7 @@ float status_bubble(ProfileScene* s, UiWidgetHandle owner, float left, float top
         auto* e = add(s, owner, {x, y + (emoji_only ? 0.f : 1.f), x + size, y + size + (emoji_only ? 0.f : 1.f)},
                       status->status_emoji_id ? Utf8View{} : status->status_emoji.view(), ProfileAction::none,
                       emoji_only ? kXl : kSm);
-        if (status->status_emoji_id)
-            e->media = ProfileMediaKind::status_emoji;
+        if (status->status_emoji_id) e->media = ProfileMediaKind::status_emoji;
     }
     if (text.bytes)
         caption(s, owner, {x + emoji_width, y, left + width - 13, y + content_height}, text, kSm)->wrap =
@@ -316,7 +316,6 @@ float status_bubble(ProfileScene* s, UiWidgetHandle owner, float left, float top
 }
 
 namespace {
-// Whether a role's pill carries its remove button.
 bool role_removable(const ProfileScene& s, const RoleEditPolicy& policy, const RoleRecord& role) noexcept {
     return interactive(s) && !s.roles_busy && role_editable(policy, role);
 }
@@ -325,13 +324,10 @@ bool role_removable(const ProfileScene& s, const RoleEditPolicy& policy, const R
 // the add button.
 bool roles_shown(const ProfileScene& s) noexcept {
     const auto& p = *s.profile;
-    if (!s.state || !p.guild_id)
-        return false;
-    if (interactive(s) && s.can_manage_roles && !s.roles_busy)
-        return true;
+    if (!s.state || !p.guild_id) return false;
+    if (interactive(s) && s.can_manage_roles && !s.roles_busy) return true;
     for (u32 i = 0; i < p.role_count && i < sizeof(p.roles) / sizeof(p.roles[0]); ++i)
-        if (chat_state_store_find_role(*s.state, p.guild_id, p.roles[i]))
-            return true;
+        if (chat_state_store_find_role(*s.state, p.guild_id, p.roles[i])) return true;
     return false;
 }
 // Role pills. Popouts show at most two lines within the content width and end
@@ -339,8 +335,7 @@ bool roles_shown(const ProfileScene& s) noexcept {
 // block height (0 without roles or add button).
 float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, bool clamp) noexcept {
     const auto& p = *s->profile;
-    if (!s->state || !p.guild_id)
-        return 0;
+    if (!s->state || !p.guild_id) return 0;
     const auto policy = role_edit_policy(*s->state, p.guild_id);
     // The profile lists the member's roles in wire order; pills follow the role hierarchy,
     // linked roles last.
@@ -361,8 +356,7 @@ float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float 
         widths[i] = minimum(width, 2 + 4 + 12 + 4 + label + (removable ? 24.f : 8.f));
     }
     const bool add_button = interactive(*s) && s->can_manage_roles && !s->roles_busy;
-    if (!count && !add_button)
-        return 0;
+    if (!count && !add_button) return 0;
     const float add_width = count ? 24.f : text_width(s, utf8_literal("Add role"), width, kXs) + 16;
     // Lines used by the first k pills followed by the tail controls.
     const auto lines = [&](u32 k, bool more, float more_width) noexcept {
@@ -375,12 +369,9 @@ float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float 
             }
             x += w + 4;
         };
-        for (u32 i = 0; i < k; ++i)
-            put(widths[i]);
-        if (more)
-            put(more_width);
-        if (add_button)
-            put(add_width);
+        for (u32 i = 0; i < k; ++i) put(widths[i]);
+        if (more) put(more_width);
+        if (add_button) put(add_width);
         return used;
     };
     u32 visible = count;
@@ -400,11 +391,9 @@ float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float 
     } else if (clamp && !s->roles_expanded && lines(count, false, 0) > 2) {
         for (visible = count; visible > 0; --visible) {
             set_more(count - visible);
-            if (lines(visible, true, more_width) <= 2)
-                break;
+            if (lines(visible, true, more_width) <= 2) break;
         }
-        if (!visible)
-            set_more(count);
+        if (!visible) set_more(count);
     }
     float x = 0, y = 0;
     const auto slot = [&](float w) noexcept {
@@ -437,21 +426,18 @@ float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float 
         auto* more = add(s, owner, r, collapse ? Utf8View{} : more_text.view(), ProfileAction::roles_toggle, kXs,
                          ProfileLook::pill);
         more->centered = true;
-        if (collapse)
-            more->icon = static_cast<u16>(UiIcon::chevron_up);
+        if (collapse) more->icon = static_cast<u16>(UiIcon::chevron_up);
     }
     if (add_button) {
         const auto r = slot(add_width);
         auto* plus = add(s, owner, r, count ? Utf8View{} : utf8_literal("Add role"), ProfileAction::choose_roles,
                          kXs, ProfileLook::pill, ProfileTone::subtle);
         plus->centered = true;
-        if (count)
-            plus->icon = static_cast<u16>(UiIcon::plus);
+        if (count) plus->icon = static_cast<u16>(UiIcon::plus);
     }
     return y + 24;
 }
 
-// Plugin profile-section nodes: chips, then full-width link rows.
 float plugin_section(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
     UiPluginSlotNode nodes[8];
     const u32 count = ui_plugin_slots(kUiPluginSlotProfileSection, 0, 0, s->profile->user_id, {nodes, 8});
@@ -460,8 +446,7 @@ float plugin_section(ProfileScene* s, UiWidgetHandle owner, float left, float to
     for (u32 i = 0; i < count; ++i) {
         const auto& node = nodes[i];
         const Utf8View label = node.text.bytes ? node.text : node.tooltip;
-        if (!label.bytes || node.kind == ui_plugin_node_link)
-            continue;
+        if (!label.bytes || node.kind == ui_plugin_node_link) continue;
         const float chip =
             ui_rect_width(ui_badge_layout(s->measure, label, {0, 0, width, 26}, true, text_style_subtext).outer);
         if (x > 0 && x + chip > width) {
@@ -478,16 +463,13 @@ float plugin_section(ProfileScene* s, UiWidgetHandle owner, float left, float to
         x += chip + 6;
         chips = true;
     }
-    if (chips)
-        y += 26;
+    if (chips) y += 26;
     // Link rows open their URL through the link confirmation (application side).
     for (u32 i = 0; i < count; ++i) {
         const auto& node = nodes[i];
         const Utf8View label = node.text.bytes ? node.text : node.tooltip;
-        if (!label.bytes || node.kind != ui_plugin_node_link)
-            continue;
-        if (y > 0)
-            y += 4;
+        if (!label.bytes || node.kind != ui_plugin_node_link) continue;
+        if (y > 0) y += 4;
         auto* part = add(s, owner, {left, top + y, left + width, top + y + 20}, label, ProfileAction::plugin_slot,
                          kSm, ProfileLook::plain, ProfileTone::link);
         part->target = i;
@@ -536,8 +518,7 @@ float name_block(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
         }
         x += tag;
     }
-    if (note)
-        icon(s, owner, {x, top, x + 24, top + 24}, UiIcon::file_text, ProfileAction::open_note);
+    if (note) icon(s, owner, {x, top, x + 24, top + 24}, UiIcon::file_text, ProfileAction::open_note);
     float y = top + line;
     // Username row wraps; column gap is 6 with pronouns or a bot tag, else 9.33.
     const auto pronouns = p.guild_pronouns.bytes ? p.guild_pronouns.view() : p.pronouns.view();
@@ -568,8 +549,7 @@ float name_block(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
         tag.bytes = 0;
         char digits[4];
         u32 n = p.discriminator;
-        for (u32 i = 4; i-- > 0; n /= 10)
-            digits[i] = static_cast<char>('0' + n % 10);
+        for (u32 i = 4; i-- > 0; n /= 10) digits[i] = static_cast<char>('0' + n % 10);
         append(&tag, username);
         append(&tag, "#");
         append(&tag, Utf8View{digits, 4});
@@ -618,8 +598,7 @@ float name_block(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
               ProfileLook::badge_box);
         for (u32 i = 0; i < shown; ++i) {
             const float bx = row.left + 3 + i * 22.f;
-            if (bx + 20 > left + width)
-                break;
+            if (bx + 20 > left + width) break;
             badge(bx, row.top + 2, i);
         }
         if (hidden) {
@@ -636,8 +615,7 @@ float name_block(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
         const auto block = slot(minimum(block_w, width), block_h);
         for (u32 i = 0; i < shown; ++i) {
             const float bx = block.left + (i % per_row) * 22.f, by = block.top + 1 + (i / per_row) * 22.f;
-            if (bx + 20 > left + width)
-                continue;
+            if (bx + 20 > left + width) continue;
             badge(bx, by, i);
         }
     }
@@ -647,12 +625,11 @@ float name_block(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
 // Relationship notices: the incoming friend request
 // card with Accept, or "You blocked them".
 float notices(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, bool large) noexcept {
-    if (self(*s) || (s->relation != 2 && s->relation != 4))
-        return 0;
+    if (self(*s) || (s->relation != 2 && s->relation != 4)) return 0;
     const float pad = large ? 12.f : 16.f;
     if (s->relation == 4) {
         blank(s, owner, {left, top, left + width, top + 18 + pad * 2}, ProfileAction::none, ProfileLook::card);
-        caption(s, owner, {left + pad, top + pad, left + width - pad, top + pad + 18}, utf8_literal("You blocked them"),
+        caption(s, owner, {left + pad, top + pad, left + width - pad, top + pad + 18}, utf8_literal("Blocked"),
                 kSm | text_style_bold);
         return 18 + pad * 2;
     }
@@ -662,7 +639,7 @@ float notices(ProfileScene* s, UiWidgetHandle owner, float left, float top, floa
     const float name_width = text_width(s, name, width - pad * 2, kSm | text_style_bold);
     caption(s, owner, {left + pad, top + pad, left + pad + name_width, top + pad + line}, name, kSm | text_style_bold);
     caption(s, owner, {left + pad + name_width, top + pad, left + width - pad, top + pad + line},
-            utf8_literal(" sent you a friend request."), kSm);
+            utf8_literal(" wants to be your friend."), kSm);
     if (interactive(*s))
         button(s, owner, left + pad, button_top, utf8_literal("Accept"), UiIcon::count, ProfileAction::accept_friend,
                true);
@@ -685,7 +662,6 @@ void peer_row(ProfileScene* s, UiWidgetHandle owner, bool friends, u32 index, co
     face->media = friends ? ProfileMediaKind::peer_avatar : ProfileMediaKind::peer_guild;
 }
 namespace {
-// One chip of the mutuals row: its hit area, the stacked faces and the count text.
 void mutual_chip(ProfileScene* s, UiWidgetHandle owner, float x, float top, float w, float stack, u32 faces,
                  ProfileAction action, ProfileMediaKind media, const Utf8View& text, u32 flags) noexcept {
     blank(s, owner, {x, top, x + w, top + 24}, action);
@@ -702,10 +678,10 @@ void mutual_chip(ProfileScene* s, UiWidgetHandle owner, float x, float top, floa
 float mutuals(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width) noexcept {
     const auto& p = *s->profile;
     const u32 friends = p.mutual_friend_count, servers = p.mutual_guild_count;
-    if (self(*s) || (!friends && !servers))
-        return 0;
+    if (self(*s) || (!friends && !servers)) return 0;
     auto& l = labels(s);
-    const u32 flags = friends && servers ? kXs : kSm;
+    // The touch sheet's line is as large as the username line above it (Discord's), both counts or one.
+    const u32 flags = friends && servers && !sheet(*s) ? kXs : kSm;
     float x = left;
     if (friends) {
         auto& text = l.mutual_text[0];
@@ -739,8 +715,7 @@ float mutuals(ProfileScene* s, UiWidgetHandle owner, float left, float top, floa
 float biography(ProfileScene* s, UiWidgetHandle owner, float left, float top, float width, bool clamp,
                 bool view_bio) noexcept {
     const auto source = profile_display(*s->profile).bio;
-    if (!source.bytes)
-        return 0;
+    if (!source.bytes) return 0;
     prepare_biography(s, source);
     auto bio = s->bio_display.view();
     UiTextMeasureValue size{};
@@ -764,10 +739,8 @@ float biography(ProfileScene* s, UiWidgetHandle owner, float left, float top, fl
         s->bio_signature = 0;
         bio = s->bio_display.view();
         size.size = measure(s, bio, width, true, kSm);
-    } else if (!s->measure)
-        size.size = measure(s, bio, width, true, kSm);
-    if (!bio.bytes)
-        return 0;
+    } else if (!s->measure) size.size = measure(s, bio, width, true, kSm);
+    if (!bio.bytes) return 0;
     float height = maximum(18.f, size.size.height);
     // The bio is clamped to three lines, the
     // third ending in an ellipsis when more follows. Without line counts
@@ -780,8 +753,7 @@ float biography(ProfileScene* s, UiWidgetHandle owner, float left, float top, fl
     auto* text = caption(s, owner, {left, top, left + width, top + height}, bio, 0, ProfileTone::strong);
     text->wrap = true;
     s->bio_widget = text->widget;
-    if (!overflow || !view_bio || !interactive(*s))
-        return height;
+    if (!overflow || !view_bio || !interactive(*s)) return height;
     constexpr auto label = utf8_literal("View Full Bio");
     const float w = text_width(s, label, width, kXs) + 24;
     blank(s, owner, {left, top + height + 8, left + w, top + height + 40}, ProfileAction::view_bio,
@@ -798,8 +770,7 @@ float game_collection(ProfileScene* s, UiWidgetHandle owner, float left, float t
     bool listed = false;
     for (u32 i = 0; s->presentation != ProfilePresentation::preview && i < p.widget_count; ++i)
         listed |= p.widgets[i].kind != ProfileWidgetKind::application;
-    if (!listed)
-        return 0;
+    if (!listed) return 0;
     u64 ids[kProfileWidgetGameMaximum];
     const u32 total = profile_widget_game_ids(p, ids, kProfileWidgetGameMaximum);
     u64 shown[4];
@@ -891,30 +862,23 @@ void resolve_theme(ProfileScene* s) noexcept {
     s->has_banner_color = d.has_color;
     s->banner_color = d.color;
 }
-// A part that takes text input: its widget becomes a text field.
 UiWidgetHandle text_field(ProfileScene* s, const ProfilePart* part) noexcept {
     if (auto* widget = ui_widget_manager_resolve(&s->widgets, part->widget))
         widget->kind = UiWidgetKind::text_field;
-    else
-        labels(s).failed = true;
+    else labels(s).failed = true;
     return part->widget;
 }
-bool can_message(const ProfileScene& s) noexcept {
-    return !self(s) && s.relation != 4;
-}
-// The header rectangles from card coordinates to screen coordinates.
+bool can_message(const ProfileScene& s) noexcept { return !self(s) && s.relation != 4; }
 void header_to_screen(ProfileScene* s, float dx, float dy) noexcept {
     UiRect* const rects[]{&s->banner, &s->avatar, &s->decoration, &s->status};
-    for (auto* r : rects)
-        *r = {dx + r->left, dy + r->top, dx + r->right, dy + r->bottom};
+    for (auto* r : rects) *r = {dx + r->left, dy + r->top, dx + r->right, dy + r->bottom};
 }
 // The More and relationship buttons of a live card; bx is the left of More.
 void header_buttons(ProfileScene* s, float bx, float by) noexcept {
     icon(s, s->panel, {bx, by, bx + 32, by + 32}, UiIcon::ellipsis, ProfileAction::more, ProfileTone::normal,
          ProfileLook::header_button);
     bx -= 40;
-    if (bot(*s) || s->relation == 4)
-        return;
+    if (bot(*s) || s->relation == 4) return;
     const UiIcon glyph = s->relation == 1 ? UiIcon::user_check : s->relation >= 2 ? UiIcon::recent : UiIcon::user_plus;
     icon(s, s->panel, {bx, by, bx + 32, by + 32}, glyph,
          s->relation ? ProfileAction::relationship : ProfileAction::add_friend, ProfileTone::normal,
