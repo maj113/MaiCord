@@ -210,8 +210,11 @@ everything while it shows.
   (`media/image/qr_decode.hpp`) on that reader's own thread, one at a time; pictures that come meanwhile are dropped.
   The page commits its memory (the reader's 50 KB among it) when it opens and releases it when it closes.
 - **A code read** stops the camera at the next turn and closes the page. A login link opens the confirmation
-  (`app/account/remote_auth_login.cpp`); another web link opens as a message's link does; any other text shows that
-  the code is not a login code. A refused camera shows why; a camera that fails asks to try again.
+  (`app/account/remote_auth_login.cpp`); a Discord link (an invite, a channel or message link, `discord://`) opens in
+  MaiCord through the desktop link route, as one from another app does; anything else (another site, a store link,
+  plain text) shows that the code has no Discord login or link (`scanned_code_read`, `share_route.hpp`). As in
+  Discord's app, whose scanner routes a code with external apps disallowed, a code never opens a browser or another
+  app. A refused camera shows why; a camera that fails asks to try again.
 - **The confirmation** is a dialog page (the settings dialogs' touch page) on the details lane, one question or result
   at a time: a round glyph tile over a centred title, its text and a warning, its buttons across the page's bottom. A
   spinner shows while Create Remote Auth Session runs, then the question with Log in (ready a second after it shows,

@@ -1,22 +1,21 @@
 #include "../shell/qr_scanner.hpp"
 #include "../account/remote_auth_login.hpp"
+#include "../notifications/desktop.hpp"
 #include "../shell/state.hpp"
 #include "../shell/toast.hpp"
-#include "android.hpp"
-#include "maicord/core/ascii.hpp"
 #include "maicord/core/log_event.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/media/image/qr_decode.hpp"
-#include "maicord/os/text.hpp"
 #include "maicord/os/wait.hpp"
 #include "maicord/platform/capture/camera_capture.hpp"
 #include "maicord/protocol/auth/remote_auth.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
+#include "share_route.hpp"
 
 namespace maicord::app_detail {
 namespace {
 
-constexpr u32 kPayloadBytes = 1024;
+constexpr u32 kPayloadBytes = kScannedCodeMaximumBytes;
 constexpr MediaAssetKey kPicture = media_asset_call_video(1, 0x51524353);
 static_assert(media_asset_key_valid(kPicture));
 
@@ -87,19 +86,17 @@ void open_code() noexcept {
     copy_bytes(text, g->payload, bytes);
     close();
     const Utf8View value{text, bytes};
-    const Utf8View fingerprint = remote_auth_link_fingerprint(value);
-    if (fingerprint.bytes) {
-        if (!application_remote_auth_open(fingerprint))
+    wchar_t link[kDesktopUrlCapacity];
+    u32 units = 0;
+    const ScannedCode code = scanned_code_read(value, {link, kDesktopUrlCapacity}, &units);
+    if (code == ScannedCode::login) {
+        if (!application_remote_auth_open(remote_auth_link_fingerprint(value)))
             fail(utf8_literal("The QR code login could not start. Scan the code again."));
         return;
     }
-    wchar_t url[kPayloadBytes];
-    const bool web = (bytes > 7 && ascii_equal_ignore_case({text, 7}, utf8_literal("http://"))) ||
-                     (bytes > 8 && ascii_equal_ignore_case({text, 8}, utf8_literal("https://")));
-    const u32 units = web ? utf8_to_utf16(text, bytes, url, kPayloadBytes - 1, true) : 0;
-    url[units] = 0;
-    if (!units || !application_android_open_link(url, units))
-        fail(utf8_literal("This QR code has no login link or web link."));
+    // A code never leaves the app: a Discord link goes to the in-app link route, other text is refused.
+    if (code != ScannedCode::discord_link || !application_desktop_open_link({link, units}))
+        fail(utf8_literal("This QR code has no Discord login, invite or message link."));
 }
 
 }

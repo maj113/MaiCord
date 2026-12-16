@@ -2,6 +2,8 @@
 
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/slice.hpp"
+#include "maicord/os/text.hpp"
+#include "maicord/protocol/auth/remote_auth.hpp"
 
 namespace maicord::app_detail {
 
@@ -42,6 +44,21 @@ inline u32 android_discord_link(ConstSlice<wchar_t> url, Slice<wchar_t> output) 
     for (u32 i = 0; i < used; ++i) output[i] = prefix[i];
     for (u32 i = rest; i < url.count; ++i) output[used++] = url[i];
     return used;
+}
+
+// What Scan QR Code does with a code's text, as Discord's app does: a login link (remote_auth_link_fingerprint) opens
+// the login confirmation, a link to Discord opens in the app, and nothing else opens (Discord's scanner routes a code
+// with external apps disallowed). For a Discord link, `link` receives it as android_discord_link writes it, `*units`
+// long. Text longer than kScannedCodeMaximumBytes is refused.
+enum class ScannedCode : u8 { login, discord_link, refused };
+inline constexpr u32 kScannedCodeMaximumBytes = 1024;
+inline ScannedCode scanned_code_read(Utf8View text, Slice<wchar_t> link, u32* units) noexcept {
+    *units = 0;
+    if (remote_auth_link_fingerprint(text).bytes) return ScannedCode::login;
+    wchar_t url[kScannedCodeMaximumBytes];
+    const u32 wide = utf8_to_utf16(text.data, text.bytes, url, kScannedCodeMaximumBytes, true);
+    *units = wide ? android_discord_link({url, wide}, link) : 0;
+    return *units ? ScannedCode::discord_link : ScannedCode::refused;
 }
 
 // A direct share's shortcut id: the conversation tag of the notifications, "<profile hex>:<channel hex>" with 16
