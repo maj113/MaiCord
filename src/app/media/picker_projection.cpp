@@ -783,10 +783,14 @@ bool switch_tab(ApplicationMediaPicker& p, UiMediaPickerKind kind) noexcept {
         application_emoji_preferences_open();
         if (!open_emoji_model(p)) emoji_unavailable(p);
     } else if (kind == UiMediaPickerKind::gif && p.gif_favorites_view) {
+        // Favorites first: their change repaints the picker at once (application_media_picker_favorites_changed),
+        // and the favorites view has no projection yet. Its item count would be the last tab's, the scene would
+        // refuse it, and the picker would close.
+        if (!enable_favorites(p)) return false;
         ++p.generation;
         p.favorites_view = true;
         p.wanted = false;
-        if (!enable_favorites(p) || !projection(p)) return false;
+        if (!projection(p)) return false;
         ++p.source.revision;
     } else if (kind == UiMediaPickerKind::gif) {
         if (!enable_favorites(p)) return false;
