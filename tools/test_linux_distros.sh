@@ -214,11 +214,20 @@ for distro in "${selected[@]}"; do
     name="maicord-$distro-$$"
     # io_uring is the network loop's only backend and the engines' default seccomp profiles refuse it (Docker EPERM,
     # Podman ENOSYS), so the containers run without the profile.
-    # A registry that refuses a pull now and then (rate limit, outage) gets two more tries.
+    # Docker Hub refuses the shared CI addresses at times ("toomanyrequests"), so its images come from Google's
+    # unauthenticated mirror first, tagged under their Docker Hub name; Docker Hub itself is the fallback. Each source
+    # gets a second try after a pause.
     pull_image() {
-        for wait in 15 45 0; do
-            "$engine" pull -q "$image" >/dev/null && return 0
-            [ "$wait" -eq 0 ] || sleep "$wait"
+        local sources=("$image")
+        case "$image" in docker.io/*) sources=("mirror.gcr.io/${image#docker.io/}" "$image") ;; esac
+        for source in "${sources[@]}"; do
+            for wait in 15 0; do
+                if "$engine" pull -q "$source" >/dev/null; then
+                    [ "$source" = "$image" ] || "$engine" tag "$source" "$image"
+                    return
+                fi
+                [ "$wait" -eq 0 ] || sleep "$wait"
+            done
         done
         return 1
     }
