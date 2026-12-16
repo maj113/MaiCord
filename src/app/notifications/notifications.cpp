@@ -160,6 +160,11 @@ struct ApplicationNotifications {
     bool live, ready, snapshot, snapshot_failed, enrolled, focused, has_create_sequence, snapshot_partial, work_pending,
         backpressured, audio_backpressured, audio_failed, audio_preference, voice_sounds, mention_on_all, display_deferred,
         unread_settings;
+#if defined(__ANDROID__)
+    // Enable Notifications asked for the permission (application_notifications_ask); the answer's wake reads Android's
+    // setting again.
+    bool asked;
+#endif
     Utf8View status;
 #if defined(MAICORD_NOTIFICATIONS_ANDROID)
     // The last notifications admitted, by their message (a reaction's: the message reacted to; a friend request's:
@@ -707,9 +712,18 @@ void application_notifications_settings_refresh(Application* a) noexcept {
     auto* n=ensure(a); if(!n) return;
     audio_preferences(*a,*n); audio_observe(*n);
     if(!n->enrolled) return;
+#if defined(__ANDROID__)
+    // A change of Android's setting (the permission's answer, the system's settings) redraws the Notifications page.
+    const u32 seen=n->os_setting;
     const auto result=desktop_notifications_setting(&n->native,&n->os_setting);
     transport_error(*n,result);
     if(!result.ok()) return;
+    if(n->os_setting!=seen) application_request_frame();
+#else
+    const auto result=desktop_notifications_setting(&n->native,&n->os_setting);
+    transport_error(*n,result);
+    if(!result.ok()) return;
+#endif
     // Windows.UI.Notifications.NotificationSetting.
     switch(n->os_setting) {
     case 0: n->status=utf8_literal("Notifications are on."); break;
@@ -763,6 +777,16 @@ bool application_notifications_setup(Application* a) noexcept {
     if(result.ok()) application_notifications_settings_refresh(a);
     return result.ok();
 }
+#if defined(__ANDROID__)
+bool application_notifications_blocked(const Application* a) noexcept {
+    return a->notifications && a->notifications->enrolled && a->notifications->os_setting!=0;
+}
+bool application_notifications_ask(Application* a) noexcept {
+    if(!a->notifications || !a->notifications->enrolled || !desktop_notifications_android_ask()) return false;
+    a->notifications->asked=true;
+    return true;
+}
+#endif
 Utf8View application_notifications_status(const Application* a) noexcept {
     return a->notifications?a->notifications->status:MAICORD_OS_TEXT3("Desktop notifications aren't set up yet. Select Set up to turn them on.",
         "Desktop notifications aren't set up yet. Select Set up to turn them on.",
@@ -1058,6 +1082,12 @@ void application_notifications_drain(Application* a) noexcept {
 void application_notifications_wake(Application* a) noexcept {
     if(a->notifications) a->notifications->work_pending=true;
     if(kDeferShow && a->notifications) a->notifications->display_deferred=false;
+#if defined(__ANDROID__)
+    if(a->notifications && a->notifications->asked && !desktop_notifications_android_asking()) {
+        a->notifications->asked=false;
+        application_notifications_settings_refresh(a);
+    }
+#endif
 }
 void application_notifications_account_stop(Application* a) noexcept {
     if(!a->notifications) return;

@@ -55,6 +55,14 @@ void application_notifications_voice_sounds(Application*, bool enabled) noexcept
 void application_notifications_voice_sound(Application*, VoiceConnectionSound, u32 volume_percent) noexcept;
 bool application_notifications_setup(Application*) noexcept;
 Utf8View application_notifications_status(const Application*) noexcept;
+#if defined(__ANDROID__)
+// Android blocks MaiCord's notifications (the permission refused or the app's notifications turned off), as the last
+// application_notifications_settings_refresh saw it.
+bool application_notifications_blocked(const Application*) noexcept;
+// The Enable Notifications switch turned on: asks for the notification permission while it is missing
+// (desktop_notifications_android_ask). The answer's wake reads Android's setting again, which redraws the page.
+bool application_notifications_ask(Application*) noexcept;
+#endif
 // Server-confirmed notification settings; null before the first READY.
 const MessageNotificationStore* application_notifications_store(const Application*) noexcept;
 // The account's notification settings separate unreads from notifications (USE_NEW_NOTIFICATIONS): channels follow

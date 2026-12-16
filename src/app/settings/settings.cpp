@@ -604,6 +604,14 @@ bool application_settings_synchronize() noexcept {
         application_notifications_settings_refresh(&g_app);
         project(*settings);
     } else if (!notifications) settings->notifications_active = false;
+#if defined(__ANDROID__)
+    // The permission's answer, and a change in Android's settings that the activity's focus brought
+    // (application_notifications_settings_refresh), show on the page.
+    if (notifications && settings->notifications_blocked != application_notifications_blocked(&g_app)) {
+        settings->notifications_blocked = !settings->notifications_blocked;
+        project(*settings);
+    }
+#endif
     if (settings->choice.active && !choice_popup_current(settings->choice)) close_choice();
     ui_settings_scene_set_focus_visible(&settings->scene, g_app.keyboard_focus_visible);
     if (!update_scene(*settings, application_viewport_dips())) return recover_rejected_page(*settings);

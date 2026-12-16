@@ -259,6 +259,12 @@ static bool project_node(const ApplicationSettings& settings, u32 panel, u32 ind
         control->checked = value.checked;
         control->selected_choice = value.choice;
     }
+#if defined(__ANDROID__)
+    // Android has no setup row: Enable Notifications says when Android blocks MaiCord's notifications.
+    if (binding == SettingBinding::desktop_notifications && application_notifications_blocked(&g_app))
+        control->description =
+            utf8_literal("Android blocks MaiCord's notifications. Allow them in System notification settings below.");
+#endif
     // The default group spacing, and its highlighted mark, follow the message
     // display: 16px cozy, 0px compact.
     if (binding == SettingBinding::group_spacing) {

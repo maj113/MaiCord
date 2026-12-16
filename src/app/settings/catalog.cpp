@@ -334,7 +334,6 @@ struct LinuxText {
 constexpr char kLinuxNodeText[] =
     "notifications.desktop\0" "Enable Notifications\0"
     "For per-channel or per-server notifications, long-press a server icon and open Notification Settings.\0" "\0"
-    "notifications.setup\0" "Set up notifications\0" "\0" "permission enable notification service\0"
     "notifications.windows\0" "System notification settings\0"
     "Choose how Android shows MaiCord's notifications: sound, vibration and the lock screen.\0"
     "system permission channels sound vibration lock screen\0"
@@ -812,7 +811,9 @@ bool settings_binding_unavailable(SettingBinding binding) noexcept {
 #if defined(__ANDROID__)
     // The desktop's rows are not in the Android catalog (ui_settings_schema_desktop). Echo Cancellation and Automatic
     // Gain Control show where the device has the effect to switch on its own (voice_effects_controlled). Noise
-    // Suppression always shows: the voice communication input backs it.
+    // Suppression always shows: the voice communication input backs it. Notifications need no setup: the service
+    // starts with the client, and Enable Notifications asks for the permission.
+    if (binding == SettingBinding::notification_setup) return true;
     return (binding == SettingBinding::voice_echo_cancellation || binding == SettingBinding::voice_gain_control) &&
            !(voice_effects_controlled(voice_audio_capture_effects_available()) &
              (binding == SettingBinding::voice_echo_cancellation ? voice_effect_echo : voice_effect_gain));

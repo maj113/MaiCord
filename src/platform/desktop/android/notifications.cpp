@@ -529,6 +529,18 @@ void desktop_notifications_permission_answered() noexcept {
     window_post(g_runtime.wake, 0, 0);
 }
 
+bool desktop_notifications_android_ask() noexcept {
+    if (!g_runtime.initialized || g_runtime.asking) return g_runtime.asking;
+    JniScope jni;
+    if (!jni.ok() || !look_up(jni) || android_permission_granted(jni, kPermission) ||
+        !jni.call<jboolean>(jni_activity(), "android/app/Activity", "hasWindowFocus", "()Z"))
+        return false;
+    g_runtime.asking = android_permission_request(jni, &kPermission, 1, 1);
+    return g_runtime.asking;
+}
+
+bool desktop_notifications_android_asking() noexcept { return g_runtime.asking; }
+
 void desktop_notifications_android_route(void (*route)(jobject intent) noexcept) noexcept {
     g_route = route;
 }

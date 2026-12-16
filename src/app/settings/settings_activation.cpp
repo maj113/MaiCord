@@ -430,6 +430,12 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
     if (binding == SettingBinding::desktop_notifications || binding == SettingBinding::message_sounds ||
         binding == SettingBinding::selected_channel_sounds || binding == SettingBinding::output_volume)
         application_notifications_settings_refresh(&g_app);
+#if defined(__ANDROID__)
+    // Turned on while the notification permission is missing: Android asks now, the activity being in front, and the
+    // page shows the answer (application_settings_synchronize).
+    if (binding == SettingBinding::desktop_notifications && next.desktop_enabled)
+        (void)application_notifications_ask(&g_app);
+#endif
     animate_toggle(*settings, target, request);
     application_preferences_apply();
     // Text size in chat and Saturation are applied where the theme is published; zoom scales the interface.

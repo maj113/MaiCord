@@ -67,6 +67,10 @@ struct ApplicationSettings {
     u32 pressed_revision;
     bool previous_composer_focus, save_failed;
     bool notifications_active, notifications_settings_failed;
+#if defined(__ANDROID__)
+    // Android blocks MaiCord's notifications, as the Notifications page last showed it.
+    bool notifications_blocked;
+#endif
     bool scrollbar_dragging, scrollbar_sidebar;
     bool slider_dragging;
     u16 slider_generation;

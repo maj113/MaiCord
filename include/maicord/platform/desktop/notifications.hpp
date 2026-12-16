@@ -91,6 +91,11 @@ void desktop_notifications_release(DesktopNotifications*) noexcept;
 // The activity's onRequestPermissionsResult (MainActivity.onPermissionsResult): the deferred notification is shown or,
 // when the user refused, dropped at the wake this posts.
 void desktop_notifications_permission_answered() noexcept;
+// The notification permission's request at once, for a switch the user turned on with the activity in front: true while
+// the request waits for the answer (desktop_notifications_android_asking); false when the permission is granted, the
+// activity is not in front or the request could not start.
+bool desktop_notifications_android_ask() noexcept;
+bool desktop_notifications_android_asking() noexcept;
 // The broadcasts of a notification's Reply and Mark as Read (android/java/.../Broadcasts.java): the intent's longs
 // "profile", "channel" and "message" name the message (desktop_notifications_android_target reads them), RemoteInput's
 // result "reply" holds the reply's text.
