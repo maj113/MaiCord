@@ -127,12 +127,12 @@ set client_libs maicord_core maicord_text maicord_ui maicord_model maicord_clien
     maicord_edit_history maicord_platform maicord_sspicli gdi32 ole32 maicord_combase maicord_media_codec
     maicord_window_win32 maicord_user32 maicord_window_post crypt32 mfuuid ntdll maicord_kernelbase maicord_protocol
     maicord_unicode maicord_compression
-program MaiCord WIN32 ${client_sources} ENTRY maicord_entry OBJECTS maicord_runtime
-    # The resources merge into .rdata; an 80-byte DOS stub keeps the headers of the four sections in one 512-byte
-    # sector. LTO code generation stays in one partition (lld's default): with the machine outliner, one partition links
-    # 28 KB smaller than three. The link waits for the source rules (below).
-    LINK config/maicord.rc ${tree}/notification_sounds.rc -Map=${map} --delayload=${delay_loads}
-        --dos-stub=${source}/config/dos_stub.bin --merge=.rsrc=.rdata @${tree}/source_rules.stamp
+# The client's link options, the perf probe's too: the resources merge into .rdata; an 80-byte DOS stub keeps the
+# headers of the four sections in one 512-byte sector. LTO code generation stays in one partition (lld's default): with
+# the machine outliner, one partition links 28 KB smaller than three. The link waits for the source rules (below).
+set client_link config/maicord.rc ${tree}/notification_sounds.rc --delayload=${delay_loads}
+    --dos-stub=${source}/config/dos_stub.bin --merge=.rsrc=.rdata @${tree}/source_rules.stamp
+program MaiCord WIN32 ${client_sources} ENTRY maicord_entry OBJECTS maicord_runtime LINK ${client_link} -Map=${map}
     LIBS ${client_libs}
 # The image audit (tools/audit_image.py) after every link: no test hooks in a shipping client, no C or C++ runtime, no
 # debug data, the mitigations, these exact import sets and the .data budget. A failed audit fails the link step.
@@ -144,17 +144,18 @@ check MaiCord RUN ${python} -B ${source}/tools/audit_image.py ${out}/MaiCord.exe
 options DEFINES startup_probe:MAICORD_STARTUP_PROBE=1 FILES src/app/shell/main.cpp src/app/shell/window.cpp
     src/app/windows/platform_window.cpp src/app/windows/entry.cpp src/app/shell/frame_presentation.cpp
     src/app/shell/shutdown_metrics.cpp
-# -PerfProbe (tools/perf): the client's sources with MAICORD_PERF_PROBE and shipping code generation, and a synthetic
-# account module that serves a large offline session. run_perf.ps1 builds these two targets and resolves allocation call
-# stacks through the probe's map.
+# -PerfProbe (tools/perf): the client's sources, compile and link options with MAICORD_PERF_PROBE, the probe's sources
+# and the account fake, and a synthetic account module that serves a large offline session. run_perf.ps1 builds these
+# two targets and resolves allocation call stacks through the probe's map; with --option unwind_tables (-Stacks) the
+# allocation hook walks the whole stack.
 program MaiCordPerfAccount SHARED tools/perf/ perf_account perf_account_fixture ENTRY maicord_perf_account_entry
     OBJECTS maicord_runtime LINK
     --export=maicord_account_get_api --export=maicord_perf_account_control --export=maicord_perf_account_counters LIBS
     maicord_core maicord_platform maicord_protocol maicord_app_core maicord_model kernel32 crypt32
 program MaiCordPerfProbe WIN32 ${client_sources} tools/perf/ perf_probe perf_probe_hooks perf_probe_report perf_startup
     perf_owners perf_account_load tests/support/ account_module_fake INCLUDES src/app DEFINES MAICORD_PERF_PROBE=1 ENTRY
-    maicord_entry OBJECTS maicord_runtime LINK config/maicord.rc ${tree}/notification_sounds.rc
-    -Map=${out}/MaiCordPerfProbe.map --delayload=${delay_loads} LIBS ${client_libs}
+    maicord_entry OBJECTS maicord_runtime LINK ${client_link} -Map=${out}/MaiCordPerfProbe.map LIBS ${client_libs}
+options DEFINES unwind_tables:MAICORD_UNWIND_TABLES=1 FILES tools/perf/perf_probe_hooks.cpp
 end
 # The version and the commit, written into the linked client: a new commit relinks nothing.
 set client windows:${out}/MaiCord.exe linux:${out}/MaiCord android:${out}/libmaicord.so

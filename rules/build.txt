@@ -97,9 +97,12 @@ set vex_only -x86-vex-only-symbols=memcpy -x86-vex-only-symbols=memmove -x86-vex
 set fork_options windows:-x86-internal-cc -enable-ipra -x86-ipra-nocsr=false -x86-function-alignment=1
     -x86-minsize-jump-table-entries=10 linux:-x86-vex-only-callees ${vex_only}
 set android_fork -homogeneous-prolog-epilog -enable-ipra -aarch64-outliner-ipra-regsave -aarch64-ipra-nocsr=false
-# No unwind tables, and the code generation that relies on that, but for -PerfProbe: its stack walkers read them.
-flags windows:fork:!perf_probe:-mllvm=${fork_options} !perf_probe:-fno-asynchronous-unwind-tables
-    windows:!perf_probe:-mllvm=-enable-shrink-wrap=true linux:fork:-mllvm=${fork_options}
+# No unwind tables, and the code generation that relies on that: Windows' unwind codes describe one prologue in the
+# entry block (shrink wrapping moves it), the internal call contract leaves functions with unwind tables alone and the
+# machine outliner writes none for its functions. --option unwind_tables (tools/perf/run_perf.ps1 -Stacks) keeps the
+# tables and so drops that code generation, for stack walkers; the perf probe otherwise builds as the client ships.
+flags windows:fork:!unwind_tables:-mllvm=${fork_options} !unwind_tables:-fno-asynchronous-unwind-tables
+    windows:!unwind_tables:-mllvm=-enable-shrink-wrap=true linux:fork:-mllvm=${fork_options}
     android:fork:-mllvm=${android_fork} ${target}
 # The fork's machine code generation of the LTO links on this many threads (--lto-cg-threads in both linkers):
 # the image is the same as the serial link's. 8 threads took the Windows client's link from 29.6 to 17.6 s, the Linux
@@ -109,8 +112,8 @@ set codegen_threads 8
 if windows
 # The link contract: lld-link's defaults are not repeated.
 link --nodefaultlib --gc-sections --icf=all --cetcompat --no-bind --merge=.pdata=.rdata -mllvm=-align-loops=1
-    !perf_probe:-mllvm=-enable-machine-outliner !perf_probe:-mllvm=-enable-shrink-wrap=true
-    fork:!perf_probe:-mllvm=${fork_options} fork:!perf_probe:--branch-relax
+    !unwind_tables:-mllvm=-enable-machine-outliner !unwind_tables:-mllvm=-enable-shrink-wrap=true
+    fork:!unwind_tables:-mllvm=${fork_options} fork:!unwind_tables:--branch-relax
     fork:--lto-cg-threads=${codegen_threads}
 end
 include generated.txt

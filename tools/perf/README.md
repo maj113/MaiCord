@@ -3,7 +3,7 @@
 ## Offline workload
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\perf\run_perf.ps1 [-Runs 2] [-WarmOnly] [-Raw] [-Sampling] [-Debugger]
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\perf\run_perf.ps1 [-Runs 2] [-WarmOnly] [-Raw] [-Sampling] [-Stacks] [-Debugger]
 ```
 
 `run_perf.ps1` builds `MaiCordPerfProbe.exe` and `MaiCordPerfAccount.dll` through
@@ -28,16 +28,20 @@ The build time is separate from the timeout for each launch.
 | `-Runs N` | Repeats (1-10, default 2): a cold launch on a fresh profile, then a warm launch on the same profile. Tables show medians. |
 | `-WarmOnly` | Skip the cold launches; all runs reuse one profile. |
 | `-Raw` | Also print each probe's raw report. |
-| `-Sampling` | 1 kHz in-process sampling of the main thread (see below). |
+| `-Sampling` | 1 kHz in-process sampling of the main thread (see below). Implies `-Stacks`. |
+| `-Stacks` | Build with unwind tables, so the allocation call stacks have four frames. This is not the shipping code generation: use separate runs for the numbers. |
 | `-Owners` | Attribute other modules' heap blocks and private regions (see below). Slows startup. |
 | `-Debugger` | Run each launch under `cdb` and print the faulting stack. Diagnosis only. |
 
 - **MaiCordPerfProbe** is the shipping client source set built with
-  `MAICORD_PERF_PROBE` and shipping code generation (full LTO). The define skips
+  `MAICORD_PERF_PROBE` and the client's compile and link options (`rules/build.txt`, `rules/client.txt`,
+  `rules/size_policy.txt`): Zap's code generation, full LTO, the machine outliner, shrink wrapping and no unwind
+  tables. The define skips
   desktop integration, notifications, updates and instance forwarding
-  (`MAICORD_ISOLATED_MAIN`). Unlike the client,
-  the probe configuration keeps unwind tables (`MAICORD_UNWIND_TABLES`): the
-  sampler and the allocation call stacks walk them.
+  (`MAICORD_ISOLATED_MAIN`). The image adds the probe's sources and the account fake, and links its map beside it.
+  Without unwind tables an allocation call stack has only its caller. `-Stacks` and `-Sampling` build with
+  `--option unwind_tables` (`MAICORD_UNWIND_TABLES`): the tables, without the code generation that needs their
+  absence (Zap's internal call contract, the machine outliner, shrink wrapping, IPRA and the other Zap options).
 - **MaiCordPerfAccount.dll** implements the account module's entry points offline (the probe links the account fake of
   `tests/support/account_module_fake.hpp` in place of the module and fills it from the library; the client calls its linked module directly): a
   deterministic READY (100 guilds, ~2,600 channels, 2,000 users, 300 friends,
@@ -56,7 +60,7 @@ It builds the client through `tools\build.cmd -StartupProbe`, and the normal cli
 It builds the actual `MaiCord.exe` with `MAICORD_STARTUP_PROBE` and the real account backend.
 The build script refuses to overwrite a client that runs from the Release directory.
 The default is three fresh/warm pairs. `-Runs 5` requests five pairs, or ten launches.
-`-ProductionStartup` does not accept `-WarmOnly`, `-Sampling`, `-Owners` or `-Debugger`.
+`-ProductionStartup` does not accept `-WarmOnly`, `-Sampling`, `-Stacks`, `-Owners` or `-Debugger`.
 
 Each pair starts with a fresh temporary profile in the single Release directory.
 The warm launch reuses that profile. A cold launch means a fresh application profile, not empty Windows filesystem caches.
@@ -147,7 +151,7 @@ focused window (it pauses media animations only after a real deactivation).
   files. Heap blocks above the heap's virtual-memory threshold count as heap memory.
   Synthetic module and probe memory are reported separately. Each heap and the
   largest write-combined and other private regions are listed.
-- **VirtualAlloc calls:** each client `VirtualAlloc` call by its first four caller frames, with the calls in each
+- **VirtualAlloc calls:** each client `VirtualAlloc` call by its caller (with `-Stacks`, its first four caller frames), with the calls in each
   phase and the bytes it committed. A snapshot shows only the regions that exist at its time. This table also shows a
   region that the client makes and frees inside one phase. The runner lists the call stacks that run after `startup`.
 - **Written image data** (end): the private pages of the image's data sections, charged to the symbols of the link
@@ -179,7 +183,7 @@ progress when they were allocated (device creation, shader creation, `Map`, `Pre
 other) and by block size. Allocations from ntdll itself, from before a module's imports
 were bound, or through `GetProcAddress` stay unattributed.
 
-`-Sampling` unwinds through `.pdata` (no symbols needed) and reports CPU-weighted
+`-Sampling` unwinds through `.pdata` (no symbols needed; the build of `-Stacks`) and reports CPU-weighted
 hot functions per phase: self, inclusive, and time in system DLLs charged to the
 nearest client caller. The startup phase is sampled by wall clock so waits show.
 Sampling perturbs the timing columns; use separate runs for timings.

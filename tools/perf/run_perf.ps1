@@ -19,7 +19,11 @@ param(
     [switch]$Debugger,
     # 1 kHz in-process sampling of the main thread; prints hot functions per
     # phase. It perturbs the timing columns, so profile runs are separate.
+    # Implies -Stacks.
     [switch]$Sampling,
+    # Build with unwind tables (--option unwind_tables) for the stack walkers:
+    # whole allocation call stacks, but not the shipping code generation.
+    [switch]$Stacks,
     # Attribute heap blocks and private regions of other modules (GPU driver,
     # system DLLs) through their import tables. Slows startup; separate runs.
     [switch]$Owners
@@ -27,8 +31,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($ProductionStartup) {
-    if ($WarmOnly -or $Debugger -or $Sampling -or $Owners) {
-        throw '-ProductionStartup does not support -WarmOnly, -Debugger, -Sampling or -Owners.'
+    if ($WarmOnly -or $Debugger -or $Sampling -or $Stacks -or $Owners) {
+        throw '-ProductionStartup does not support -WarmOnly, -Debugger, -Sampling, -Stacks or -Owners.'
     }
     if (!$PSBoundParameters.ContainsKey('Runs')) { $Runs = 3 }
 }
@@ -43,7 +47,8 @@ if (!$Execute) {
     $build = Join-Path $repository 'tools\build.cmd'
     $outputs = 'MaiCordPerfProbe.exe', 'MaiCordPerfAccount.dll', 'MaiCordPerfProbe.map'
     try {
-        if ($ProductionStartup) { & $build -StartupProbe } else { & $build -PerfProbe MaiCordPerfProbe MaiCordPerfAccount }
+        $unwind = if ($Sampling -or $Stacks) { '--option', 'unwind_tables' } else { @() }
+        if ($ProductionStartup) { & $build -StartupProbe } else { & $build -PerfProbe @unwind MaiCordPerfProbe MaiCordPerfAccount }
         if ($LASTEXITCODE) { throw "tools\build.cmd failed ($LASTEXITCODE)." }
         $root = Join-Path $release 'tree\perf-profile'
         [void](New-Item -ItemType Directory -Force -Path "$root\Temp")
@@ -587,17 +592,22 @@ function Resolve-Rva([UInt64]$Rva) {
     if ($name -match '^\?([^@]+)@') { $name = $Matches[1] }
     return "$name+0x{0:x}" -f ($Rva - $best.Rva)
 }
+# A site's frames, innermost first, without the trailing ones it lacks (a probe without -Stacks knows only the caller).
+function Format-Frames([string]$Frames) {
+    $names = @($Frames -split '/' | ForEach-Object { Resolve-Rva ([Convert]::ToUInt64($_.Substring(2), 16)) })
+    $count = $names.Count
+    while ($count -gt 1 -and $names[$count - 1] -eq '0x0') { $count-- }
+    return $names[0..($count - 1)] -join ' < '
+}
 Write-Host ''
 Write-Host 'client VirtualAlloc sites (end, by committed KiB):'
 foreach ($site in $warm[0].sites | Select-Object -First 25) {
-    $frames = @($site.frames -split '/' | ForEach-Object { Resolve-Rva ([Convert]::ToUInt64($_.Substring(2), 16)) })
-    Write-Host ('  {0,8} commit{1,8} PWS{2,5}x  {3}' -f $site.commit_kb, $site.pws_kb, $site.regions, ($frames -join ' < '))
+    Write-Host ('  {0,8} commit{1,8} PWS{2,5}x  {3}' -f $site.commit_kb, $site.pws_kb, $site.regions, (Format-Frames $site.frames))
 }
 Write-Host ''
 Write-Host 'client VirtualAlloc calls after startup (first warm run; calls by phase, committed KiB in all phases):'
 foreach ($site in $warm[0].calls | Where-Object { $_.phases -and $_.phases -notmatch '^startup:\d+$' }) {
-    $frames = @($site.frames -split '/' | ForEach-Object { Resolve-Rva ([Convert]::ToUInt64($_.Substring(2), 16)) })
-    Write-Host ('  {0,8} KiB  {1}  {2}' -f $site.commit_kb, $site.phases, ($frames -join ' < '))
+    Write-Host ('  {0,8} KiB  {1}  {2}' -f $site.commit_kb, $site.phases, (Format-Frames $site.frames))
 }
 if ($ownerLines['end/gpu_resource']) {
     Write-Host ''

@@ -3,6 +3,7 @@
 #include "../../src/render/d3d11/renderer_draw.hpp"
 #include "maicord/core/win32_user.hpp"
 #include "maicord/sys/d3d11.hpp"
+#include "maicord/sys/intrin.hpp"
 #include "maicord/sys/process_info.hpp"
 #include "maicord/core/win32_exception.hpp"
 
@@ -433,7 +434,12 @@ LPVOID WINAPI hook_virtual_alloc(LPVOID address, SIZE_T bytes, DWORD type, DWORD
     LPVOID result = g_virtual_alloc(address, bytes, type, protect);
     InterlockedIncrement64(&g_alloc.virtual_alloc_calls);
     void* frames[kSiteFrames + 1]{};
+#if defined(MAICORD_UNWIND_TABLES)
     RtlCaptureStackBackTrace(1, kSiteFrames, frames, nullptr);
+#else
+    // The shipping code generation has no unwind tables: only the caller is known.
+    frames[0] = _ReturnAddress();
+#endif
     u64 rounded = 0;
     if (result) {
         if (type & MEM_COMMIT) {
