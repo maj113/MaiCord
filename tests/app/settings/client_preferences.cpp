@@ -277,15 +277,17 @@ void test_client_preferences(void (*check)(bool, const char*) noexcept) noexcept
     access.data_saving = true;
     access.video_uploads = client_video_uploads_data_saver;
     access.external_browser = true;
+    // The desktop's server list along the top (left by default) is bit 6.
+    access.server_list_top = true;
     check(round(access) && record[72] == 20 && record[73] == 65 && record[74] == 125 && record[75] == 40 &&
               record[76] == (2 | 4 | 8 | 32 | 64) && record[77] == (1 | 2 | 4 | 8 | 32 | 64) && record[78] == 1 &&
-              record[79] == (1 | 2 | 4 | 16 | 32) && byte_load_le64(record + 80) == 0x1122334455667788ull,
-          "preferences: accessibility, Streamer Mode, speech, test mode, tabs, double tap, data saving, video upload "
-          "and web browser fields roundtrip at bytes 72..87");
+              record[79] == (1 | 2 | 4 | 16 | 32 | 64) && byte_load_le64(record + 80) == 0x1122334455667788ull,
+          "preferences: accessibility, Streamer Mode, speech, test mode, tabs, double tap, data saving, video upload, "
+          "web browser and server list fields roundtrip at bytes 72..87");
     decoded = sentinel;
     bool access_bounds = true;
     constexpr u8 invalid_access[][2]{{72, 11}, {72, 25}, {73, 101}, {74, 49}, {74, 201}, {75, 41},
-                                     {76, 3 << 3}, {76, 128}, {77, 128}, {78, 3}, {79, 3 << 3}, {79, 64}, {79, 0x80}};
+                                     {76, 3 << 3}, {76, 128}, {77, 128}, {78, 3}, {79, 3 << 3}, {79, 0x80}};
     for (const auto& entry : invalid_access)
         access_bounds = access_bounds && refuses_byte(entry[0], entry[1]);
     check(access_bounds, "preferences: out-of-range accessibility values are rejected on decode");

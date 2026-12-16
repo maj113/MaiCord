@@ -56,16 +56,24 @@ UiIcon channel_row_icon(const ChannelViewRow& row) noexcept {
     }
 }
 
-// Keep fractional DIPs here; the renderer maps them to physical pixels.
-bool paint_guild_indicator(PaintStream* stream, float left, UiRect row, const GuildRailIndicator* motion,
-                           bool selected, bool hovered, bool unread, Color color) noexcept {
+// Keep fractional DIPs here; the renderer maps them to physical pixels. The pill rides the rail's outer edge: its left
+// edge beside the tile, or along the top (`top`) the band's top edge above it.
+bool paint_guild_indicator(PaintStream* stream, const UiRect& rail, bool top, UiRect row,
+                           const GuildRailIndicator* motion, bool selected, bool hovered, bool unread,
+                           Color color) noexcept {
     const bool sampled = motion && motion->height.scope.owner;
     const float height = sampled ? 8 + 32 * motion->height.value : selected ? 40 : hovered ? 20 : 8;
     const float visible = sampled ? motion->visibility.value : selected || hovered || unread ? 1.f : 0.f;
     if (visible <= 0) return true;
-    const float center = (row.top + row.bottom) * .5f;
-    const float right = left + 4 * visible;
     color.alpha *= visible;
+    if (top) {
+        const float middle = (row.left + row.right) * .5f;
+        const float bottom = rail.top + 4 * visible;
+        return paint_stream_push_rounded(stream, middle - height * .5f, bottom - 8, middle + height * .5f, bottom,
+                                         color, 4);
+    }
+    const float center = (row.top + row.bottom) * .5f;
+    const float right = rail.left + 4 * visible;
     return paint_stream_push_rounded(stream, right - 8, center - height * .5f, right, center + height * .5f, color, 4);
 }
 
@@ -266,7 +274,7 @@ Color folder_color(const Theme& theme, const GuildViewRow& row, float alpha) noe
 }
 
 // Expanded (or animating) folders sit on one tinted, outlined plate spanning
-// the header and its visible members, 4 DIPs outside their tiles.
+// the header and its visible members, 4 DIPs outside their tiles (a row of them along the top).
 bool paint_folder_groups(PaintStream* stream, const GuildRailScene& scene, const Theme& theme) noexcept {
     for (u32 i = 0; i < scene.count;) {
         const auto& first = scene.rows[i];
@@ -281,7 +289,7 @@ bool paint_folder_groups(PaintStream* stream, const GuildRailScene& scene, const
             const auto* top = guild_rail_scene_layout_node(scene, first);
             const auto* bottom = guild_rail_scene_layout_node(scene, scene.rows[end - 1]);
             if (!top || !bottom) return false;
-            const UiRect plate{top->rectangle.left - 4, top->rectangle.top - 4, top->rectangle.right + 4,
+            const UiRect plate{top->rectangle.left - 4, top->rectangle.top - 4, bottom->rectangle.right + 4,
                                bottom->rectangle.bottom + 4};
             if (!paint_stream_push_rounded_border(stream, plate.left, plate.top, plate.right, plate.bottom,
                                                   folder_color(theme, first.view, .15f), theme.tokens.border.subtle,
@@ -679,13 +687,17 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
         return false;
 
     // Home: the MaiCord mark (on touch the Messages bubble) on a rail tile that takes the accent (the brand gradient
-    // in the built-in flat themes) while hovered or selected, then the separator one gap below it.
+    // in the built-in flat themes) while hovered or selected, then the separator one gap below it (along the top, one
+    // gap right of it, upright). The band clips Home's pill as the list's viewport clips the servers'.
     const bool home_hovered = ui_widget_handle_equal(scene.widgets.hovered, ui_scene_widget(scene, UiSemantic::home_button));
     const bool home_selected = navigation && !navigation->selected_guild_id;
     const bool home_accent = home_selected || home_hovered;
-    if (!paint_guild_indicator(stream, guild->rectangle.left, home->rectangle,
+    const bool rail_top = (scene.layout_flags & ui_shell_layout_rail_top) != 0;
+    if ((rail_top && !paint_stream_push_clip(stream, guild->rectangle)) ||
+        !paint_guild_indicator(stream, guild->rectangle, rail_top, home->rectangle,
                                guild_scene ? &guild_scene->home_indicator : nullptr, home_selected,
                                home_hovered, false, theme.text_primary) ||
+        (rail_top && !paint_stream_pop_clip(stream)) ||
         !paint_home_tile(stream, home->rectangle, home_accent, theme) ||
         (touch_chrome ? !ui_icon_paint(stream, UiIcon::direct_message, ui_rect_centered(home->rectangle, 24),
                                        rail_tile_ink(home_accent, theme))
@@ -693,13 +705,22 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
                                           home_brand_tile(home_accent, theme) ? color_from_rgb24(0xFFFFFF)
                                                                               : rail_tile_ink(home_accent, theme))))
         return false;
-    const float separator_center = (home->rectangle.left + home->rectangle.right) * .5f;
-    const float separator_top = home->rectangle.bottom + (touch_chrome ? kUiTouchGuildRailGap : kUiGuildRailGap);
-    if (!paint_stream_push_rounded(stream, separator_center - kUiGuildRailSeparatorWidth * .5f, separator_top,
-                                   separator_center + kUiGuildRailSeparatorWidth * .5f,
-                                   separator_top + kUiGuildRailSeparatorHeight, ui_separator_color(theme),
-                                   theme.scale.radius_xs * .5f))
-        return false;
+    if (rail_top) {
+        const float middle = (home->rectangle.top + home->rectangle.bottom) * .5f;
+        const float left = home->rectangle.right + kUiGuildRailGap;
+        if (!paint_stream_push_rounded(stream, left, middle - kUiGuildRailSeparatorWidth * .5f,
+                                       left + kUiGuildRailSeparatorHeight, middle + kUiGuildRailSeparatorWidth * .5f,
+                                       ui_separator_color(theme), theme.scale.radius_xs * .5f))
+            return false;
+    } else {
+        const float separator_center = (home->rectangle.left + home->rectangle.right) * .5f;
+        const float separator_top = home->rectangle.bottom + (touch_chrome ? kUiTouchGuildRailGap : kUiGuildRailGap);
+        if (!paint_stream_push_rounded(stream, separator_center - kUiGuildRailSeparatorWidth * .5f, separator_top,
+                                       separator_center + kUiGuildRailSeparatorWidth * .5f,
+                                       separator_top + kUiGuildRailSeparatorHeight, ui_separator_color(theme),
+                                       theme.scale.radius_xs * .5f))
+            return false;
+    }
     // Friend and message requests badge Home, cut out of the rail like a server badge.
     if (navigation && navigation->home_badge &&
         !paint_rail_badge(stream, ui_mention_badge_guild_rectangle(home->rectangle, navigation->home_badge), theme))
@@ -717,11 +738,12 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
             const bool header = row.folder_role == GuildFolderRole::header;
             const UiRect rectangle = guild_rail_icon_rectangle(layout->rectangle);
             const bool row_hovered = hovered_row == &row_widget;
-            if (rectangle.bottom <= guild->rectangle.top || rectangle.top >= guild->rectangle.bottom)
+            if (rail_top ? rectangle.right <= guild->rectangle.left || rectangle.left >= guild->rectangle.right
+                         : rectangle.bottom <= guild->rectangle.top || rectangle.top >= guild->rectangle.bottom)
                 continue;
             // An expanded header hands selection and unread state to its members.
             const bool collapsed_header = header && !row.folder_expanded;
-            if (!paint_guild_indicator(stream, guild->rectangle.left, rectangle, &row_widget.indicator,
+            if (!paint_guild_indicator(stream, guild->rectangle, rail_top, rectangle, &row_widget.indicator,
                                        !row.unavailable && row.selected && (!header || collapsed_header),
                                        !row.unavailable && row_hovered,
                                        !row.unavailable && row.unread && (!header || collapsed_header),
@@ -1800,9 +1822,10 @@ bool shell_presentation_build_guild_rail_overlay(const UiScene& scene, const Gui
         const UiLayoutNode* layout = guild_rail_scene_layout_node(*guild_scene, row_widget);
         if (!layout) return false;
         const UiRect rectangle = guild_rail_icon_rectangle(layout->rectangle);
-        if (rectangle.bottom <= guild->rectangle.top || rectangle.top >= guild->rectangle.bottom ||
-            (row.folder_role == GuildFolderRole::header && row.folder_expanded))
-            continue;
+        const bool outside = scene.layout_flags & ui_shell_layout_rail_top
+                                 ? rectangle.right <= guild->rectangle.left || rectangle.left >= guild->rectangle.right
+                                 : rectangle.bottom <= guild->rectangle.top || rectangle.top >= guild->rectangle.bottom;
+        if (outside || (row.folder_role == GuildFolderRole::header && row.folder_expanded)) continue;
         if (row.mention_count != 0 &&
             !paint_rail_badge(stream, ui_mention_badge_guild_rectangle(rectangle, row.mention_count), theme))
             return false;

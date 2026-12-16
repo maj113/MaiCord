@@ -671,6 +671,7 @@ SettingBackend settings_binding_backend(SettingBinding binding) noexcept {
     case SettingBinding::streamer_disable_notifications:
     case SettingBinding::streamer_hide_window:
     case SettingBinding::speak_messages:
+    case SettingBinding::server_list:
 #if defined(__ANDROID__)
     case SettingBinding::data_saving:
     case SettingBinding::video_uploads:
@@ -1095,6 +1096,10 @@ bool settings_store_read(const ClientPreferences& p, SettingBinding binding, Set
         // Choices in the official order: all channels, the selected channel, never.
         value->choice = client_speak_messages_all - u32{p.speak_messages};
         return true;
+    case SettingBinding::server_list:
+        // Left, then Top.
+        value->choice = p.server_list_top;
+        return true;
 #if defined(__ANDROID__)
     case SettingBinding::video_uploads:
         // Choices in Discord's order: Best Quality, Standard (recommended), Data Saver. The order swaps the first two
@@ -1189,6 +1194,10 @@ bool settings_store_write(ClientPreferences* p, SettingBinding binding, SettingV
     case SettingBinding::speak_messages:
         if (value.choice > client_speak_messages_all) return false;
         p->speak_messages = static_cast<u8>(client_speak_messages_all - value.choice);
+        return true;
+    case SettingBinding::server_list:
+        if (value.choice > 1) return false;
+        p->server_list_top = value.choice == 1;
         return true;
 #if defined(__ANDROID__)
     case SettingBinding::video_uploads:

@@ -25,7 +25,15 @@ float minimum_client_width_dips(const Application& application) noexcept {
         application.member_pane_visible
             ? (application.member_pane_width > 0.0f ? application.member_pane_width : metrics.shell_member_width)
             : 0.0f;
-    return metrics.shell_rail_width + navigation + members + kMinimumAccountMessageWidthDips;
+    // Along the top the rail takes height instead of width.
+    return (application_server_list_top() ? 0.0f : metrics.shell_rail_width) + navigation + members +
+           kMinimumAccountMessageWidthDips;
+}
+
+// The client's minimum height: the panes' own, and the server list's band above them while it runs along the top.
+float minimum_client_height_dips(const Application& application) noexcept {
+    const bool band = application.account_ui && !application.login.visible && application_server_list_top();
+    return kMinimumClientHeightDips + (band ? ui_theme_metrics(application_theme().styles).shell_rail_width : 0.0f);
 }
 
 }
@@ -36,7 +44,7 @@ void application_minimum_client_size(u32* width, u32* height) noexcept {
     const u32 dpi = queried_dpi != 0 ? queried_dpi : maximum(g_app.renderer.dpi, 96u);
     *width = static_cast<u32>(minimum_client_width_dips(g_app) * static_cast<float>(dpi) / 96.0f + 0.999f);
     // The rows of the caption bar lie above the content.
-    *height = static_cast<u32>(kMinimumClientHeightDips * static_cast<float>(dpi) / 96.0f + 0.999f) +
+    *height = static_cast<u32>(minimum_client_height_dips(g_app) * static_cast<float>(dpi) / 96.0f + 0.999f) +
               application_caption_pixels(dpi);
 }
 

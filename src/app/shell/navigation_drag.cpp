@@ -78,6 +78,7 @@ ChannelReorderDrop reorder_drop(NavigationDropKind drop) noexcept {
            : drop == NavigationDropKind::before ? ChannelReorderDrop::before
                                                 : ChannelReorderDrop::after;
 }
+// The rail's rows in its own axes (guild_rail_drag_axes): along the top the drop geometry reads x as y.
 u32 guild_rows() noexcept {
     const auto& scene = g_app.guild_rail_scene;
     u32 count = 0;
@@ -85,7 +86,8 @@ u32 guild_rows() noexcept {
         const auto& row = scene.rows[i];
         const auto* layout = guild_rail_scene_layout_node(scene, row);
         if (!layout || row.reveal <= 0) continue;
-        g_rows[count++] = {guild_item_id(row.view), layout->rectangle, guild_kind(row.view)};
+        g_rows[count++] = {guild_item_id(row.view), guild_rail_drag_axes(scene, layout->rectangle),
+                           guild_kind(row.view)};
     }
     return count;
 }
@@ -117,8 +119,12 @@ void retarget() noexcept {
     const float y = g_drag.drag.pointer.y;
     NavigationDragTarget target{};
     if (g_drag.drag.list == NavigationDragList::guilds) {
+        const auto& rail = g_app.guild_rail_scene;
         const u32 count = guild_rows();
-        target = navigation_drag_guild_target(g_drag.drag, {g_rows, count}, y, kGuildRailRowGapDips);
+        target = navigation_drag_guild_target(g_drag.drag, {g_rows, count},
+                                              guild_rail_scene_horizontal(rail) ? g_drag.drag.pointer.x : y,
+                                              kGuildRailRowGapDips);
+        target.indicator = guild_rail_drag_axes(rail, target.indicator);
     } else {
         const u32 count = channel_rows();
         target = navigation_drag_channel_target(g_drag.drag, {g_rows, count}, y);
@@ -292,8 +298,11 @@ void application_navigation_drag_tick(u64 now_ms) noexcept {
     const u64 elapsed = now_ms > g_drag.last_tick_ms ? now_ms - g_drag.last_tick_ms : 0;
     g_drag.last_tick_ms = now_ms;
     const bool guilds = g_drag.drag.list == NavigationDragList::guilds;
-    const UiRect viewport = guilds ? g_app.guild_rail_scene.viewport : g_app.shell_navigation_scene.viewport;
-    const float delta = navigation_drag_autoscroll(viewport, g_drag.drag.pointer.y, elapsed);
+    const auto& rail = g_app.guild_rail_scene;
+    const bool sideways = guilds && guild_rail_scene_horizontal(rail);
+    const UiRect viewport = guilds ? guild_rail_drag_axes(rail, rail.viewport) : g_app.shell_navigation_scene.viewport;
+    const float delta =
+        navigation_drag_autoscroll(viewport, sideways ? g_drag.drag.pointer.x : g_drag.drag.pointer.y, elapsed);
     if (delta == 0) return;
     bool changed = false;
     auto& view = g_app.account_ui->navigation_view;

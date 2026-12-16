@@ -98,6 +98,9 @@ enum UiShellLayoutFlags : u16 {
     ui_shell_layout_guild_banner = 1u << 10,
     // Touch Home: a friend shows an activity, so the Active Now strip sits under the Messages header.
     ui_shell_layout_active_now = 1u << 11,
+    // Desktop (Appearance > Server list): the server rail runs along the top, a band guild_rail_width high across the
+    // window, and the panes lie below it from the window's left edge.
+    ui_shell_layout_rail_top = 1u << 12,
 };
 
 struct UiShellLayoutMetrics {
@@ -130,6 +133,15 @@ struct UiShellLayoutMetrics {
     // (UiSemantic::private_identity; ui_private_header_identity).
     float private_identity_width;
 };
+
+// The rail's share of the window's width beside the panes, none while it runs along the top.
+constexpr float ui_shell_rail_inline(const UiShellLayoutMetrics& metrics) noexcept {
+    return metrics.flags & ui_shell_layout_rail_top ? 0.0f : metrics.guild_rail_width;
+}
+// The rail's share of the window's height above the panes: its band along the top, else none.
+constexpr float ui_shell_rail_block(const UiShellLayoutMetrics& metrics) noexcept {
+    return metrics.flags & ui_shell_layout_rail_top ? metrics.guild_rail_width : 0.0f;
+}
 
 // A server channel's shell layout. The theme sets the widths, gutters and header heights.
 constexpr UiShellLayoutMetrics ui_guild_channel_shell_layout_metrics(const UiThemeMetrics& theme_metrics) noexcept {

@@ -171,6 +171,11 @@ bool friends_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* ta
            widget_target(scene->widgets, widget, scope, source.user_id, scene->revision,
                          0xe00u + static_cast<u32>(source.action), label, target);
 }
+// The server list's hints open beside its tiles: right of the rail, or below the band along the top.
+UiTooltipPlacement rail_placement() noexcept {
+    return guild_rail_scene_horizontal(g_app.guild_rail_scene) ? UiTooltipPlacement::below
+                                                               : UiTooltipPlacement::right;
+}
 bool guild_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
     const auto& scene = g_app.guild_rail_scene;
     if (!scene.active) return false;
@@ -179,14 +184,14 @@ bool guild_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* targ
     if (!row && ui_widget_handle_matches(scene.add_button, handle)) {
         if (!widget_target(scene.widgets, handle, scope, 0, 1, 0xd01u, utf8_literal("Add a server"), target))
             return false;
-        target->placement = UiTooltipPlacement::right;
+        target->placement = rail_placement();
         return true;
     }
     char name[kUiTooltipMaximumTextBytes];
     const Utf8View label = row ? application_guild_rail_label(row->view, {name, sizeof(name)}) : Utf8View{};
     if (!row || !widget_target(scene.widgets, handle, scope, row->view.id, row->view.revision, 0xd00u, label, target))
         return false;
-    target->placement = UiTooltipPlacement::right;
+    target->placement = rail_placement();
     return true;
 }
 bool composer_target(UiPoint point, bool keyboard, u64 scope, UiTooltipTarget* target) noexcept {
@@ -623,7 +628,7 @@ bool plugin_surface_target(UiPoint point, u64 scope, UiTooltipTarget* target) no
                hit.label};
     if (hit.target.surface == kUiPluginSlotGuildRail || hit.target.surface == kUiPluginSlotServerTop ||
         hit.target.surface == kUiPluginSlotServerBottom)
-        target->placement = UiTooltipPlacement::right;
+        target->placement = rail_placement();
     return true;
 }
 // The media viewer's toolbar and chevrons, and a media page's header buttons (`identity` tells their owners apart:

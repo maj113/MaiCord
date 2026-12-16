@@ -21,7 +21,10 @@ void set_pane_width(PaneResizeKind kind, float width) noexcept {
     g_app.pane_layout_pending = true;
     application_request_frame();
 }
-float rail_width() noexcept { return ui_theme_metrics(application_theme().styles).shell_rail_width; }
+// The rail's width left of the channel list; none while it runs along the top.
+float rail_width() noexcept {
+    return application_server_list_top() ? 0.0f : ui_theme_metrics(application_theme().styles).shell_rail_width;
+}
 inline UiSplitterLimits pane_resize_limits(PaneResizeKind kind) noexcept {
     const float other = kind == PaneResizeKind::channels
                             ? (g_app.member_pane_visible ? g_app.member_pane_width : 0.0f)

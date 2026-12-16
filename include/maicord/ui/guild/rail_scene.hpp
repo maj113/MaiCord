@@ -74,6 +74,7 @@ struct GuildRailScene {
     UiRect viewport;
     const GuildViewRow* source_rows;
     u64 focused_guild_id;
+    // The list's extent and scroll offset along its rows: down the rail, or across the band along the top.
     float content_height;
     float scroll_dips;
     u32 source_revision;
@@ -101,8 +102,30 @@ struct GuildRailScene {
     float touch_tile;
     // Host-set (touch): the server of the call you are in, whose tile carries Discord's green speaker badge; 0 none.
     u64 touch_voice_guild;
+#else
+    // The list runs along the top of the window (Appearance > Server list; ui_shell_layout_rail_top): its tiles along
+    // x, scrolling sideways. Set through guild_rail_scene_set_horizontal.
+    bool horizontal;
 #endif
 };
+
+// The tiles run along x (the desktop's server list along the top); never on a touch screen.
+constexpr bool guild_rail_scene_horizontal([[maybe_unused]] const GuildRailScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return false;
+#else
+    return scene.horizontal;
+#endif
+}
+// The viewport's extent along the rows (content_height and scroll_dips measure the same axis).
+constexpr float guild_rail_scene_viewport_extent(const GuildRailScene& scene) noexcept {
+    return guild_rail_scene_horizontal(scene) ? ui_rect_width(scene.viewport) : ui_rect_height(scene.viewport);
+}
+#if !defined(MAICORD_TOUCH_SHELL)
+// Lays the tiles out along x (true) or down the rail. A change drops the materialized rows (the focused guild and the
+// scroll offset stay), so the next update lays them out along the new axis.
+void guild_rail_scene_set_horizontal(GuildRailScene* scene, bool horizontal) noexcept;
+#endif
 
 // The add button's laid-out rectangle; empty while it is not materialized.
 UiRect guild_rail_scene_add_rectangle(const GuildRailScene& scene) noexcept;
@@ -131,6 +154,12 @@ bool guild_rail_scene_folder_toggled(GuildRailScene* scene, u64 folder_id, bool 
 // Advances folder transitions; true when the host must re-run the update.
 bool guild_rail_scene_tick(GuildRailScene* scene, u64 now_ms, bool animate) noexcept;
 u64 guild_rail_scene_next_wake(const GuildRailScene& scene) noexcept;
+// The rectangles of a drag over the rail in the rail's own axes: x and y swap along the top, so the drop geometry
+// (navigation_drag.hpp), which reads rows down a list, places tiles along x. Swapping again maps a result back.
+constexpr UiRect guild_rail_drag_axes(const GuildRailScene& scene, UiRect rectangle) noexcept {
+    return guild_rail_scene_horizontal(scene) ? UiRect{rectangle.top, rectangle.left, rectangle.bottom, rectangle.right}
+                                              : rectangle;
+}
 // Collapsed folder preview: 2x2 member icons with 3 DIP padding and 2 DIP gap
 // (16-DIP icons in a 40-DIP tile).
 inline UiRect guild_rail_folder_preview_rectangle(const UiRect& tile, u32 index) noexcept {

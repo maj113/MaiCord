@@ -39,14 +39,52 @@ GuildRailSceneResult scene_error(const GuildRailScene* scene, GuildRailSceneErro
     return GuildRailSceneResult{error, scene->first, scene->count, scene->scroll_dips, false};
 }
 
-// Rows are centred in whatever width the theme gives the rail.
+// Rows are centred across whatever thickness the theme gives the rail; along the top they run left to right.
 UiLayoutStyle row_style(const GuildRailScene& scene, float reveal) noexcept {
     UiLayoutStyle style = ui_layout_style();
+    if (guild_rail_scene_horizontal(scene)) {
+        style.width = ui_layout_fixed(row_extent(scene) * reveal);
+        style.height = ui_layout_fixed(row_extent(scene));
+        style.vertical_alignment = UiLayoutAlignment::center;
+        style.margin.right = row_gap(scene) * reveal;
+        return style;
+    }
     style.width = ui_layout_fixed(row_extent(scene));
     style.height = ui_layout_fixed(row_extent(scene) * reveal);
     style.horizontal_alignment = UiLayoutAlignment::center;
     style.margin.bottom = row_gap(scene) * reveal;
     return style;
+}
+
+// The list's viewport: a vertical stack, or along the top a horizontal one scrolling sideways.
+UiLayoutStyle root_style(const GuildRailScene& scene) noexcept {
+    UiLayoutStyle style = ui_layout_scroll_root_style();
+    if (guild_rail_scene_horizontal(scene)) {
+        style.flow = UiLayoutFlow::horizontal;
+        style.flags =
+            static_cast<u16>((style.flags & ~ui_layout_node_scroll_vertical) | ui_layout_node_scroll_horizontal);
+    }
+    return style;
+}
+
+// The filler before the first materialized row, `extent` along the list.
+UiLayoutStyle spacer_style(const GuildRailScene& scene, float extent) noexcept {
+    UiLayoutStyle style = ui_layout_spacer_style(extent);
+    if (guild_rail_scene_horizontal(scene)) {
+        style.width = ui_layout_fixed(extent);
+        style.height = ui_layout_fill();
+        style.horizontal_alignment = UiLayoutAlignment::start;
+    }
+    return style;
+}
+
+UiPoint scroll_point(const GuildRailScene& scene, float scroll) noexcept {
+    return guild_rail_scene_horizontal(scene) ? UiPoint{scroll, 0.0f} : UiPoint{0.0f, scroll};
+}
+
+// The extent of `viewport` along the list.
+float viewport_extent(const GuildRailScene& scene, const UiRect& viewport) noexcept {
+    return guild_rail_scene_horizontal(scene) ? ui_rect_width(viewport) : ui_rect_height(viewport);
 }
 
 const UiMotionTransition* folder_slot(const GuildRailScene& scene, u64 folder_id) noexcept {
@@ -241,7 +279,7 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
     ui_widget_manager_reset(&scene->widgets);
     const UiWidgetResult root = ui_widget_manager_add_keyed(
         &scene->widgets, ui_widget_invalid_handle(), kGuildRailRootWidgetId, UiWidgetKind::scroll_view,
-        ui_widget_enabled, "GuildRail", ui_layout_scroll_root_style());
+        ui_widget_enabled, "GuildRail", root_style(*scene));
     if (!root.ok()) return rebuild_failed(scene, GuildRailSceneError::widget);
     scene->root = root.handle;
     for (auto& tile : scene->plugin_tiles) tile = ui_widget_invalid_handle();
@@ -258,7 +296,7 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
     };
     const UiWidgetResult spacer = ui_widget_manager_add_keyed(
         &scene->widgets, root.handle, kGuildRailSpacerWidgetId, UiWidgetKind::container, ui_widget_enabled,
-        "TopInset", ui_layout_spacer_style(range.spacer));
+        "TopInset", spacer_style(*scene, range.spacer));
     if (!spacer.ok() || !add_tiles(0, range.tiles_top))
         return rebuild_failed(scene, GuildRailSceneError::widget);
     bool added_all = true;
@@ -291,7 +329,7 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
     if (!add_tiles(kGuildRailPluginTiles, range.tiles_bottom))
         return rebuild_failed(scene, GuildRailSceneError::widget);
 
-    if (!ui_widget_manager_set_scroll(&scene->widgets, root.handle, UiPoint{0.0f, scroll}) ||
+    if (!ui_widget_manager_set_scroll(&scene->widgets, root.handle, scroll_point(*scene, scroll)) ||
         !ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok())
         return rebuild_failed(scene, GuildRailSceneError::layout);
 
@@ -342,14 +380,14 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
                                 scene->source_count != view->guild_count;
     // Folder transitions change extents without a source revision.
     const float height = content_height(*scene, view);
-    const float maximum_scroll =
-        height > ui_rect_height(viewport) ? height - ui_rect_height(viewport) : 0.0f;
+    const float extent = viewport_extent(*scene, viewport);
+    const float maximum_scroll = height > extent ? height - extent : 0.0f;
     const float scroll = minimum(maximum(requested_scroll_dips, 0.0f), maximum_scroll);
     if (!source_changed && scene->active && ui_rect_equal(scene->viewport, viewport) &&
         scene->scroll_dips == scroll && scene->content_height == height)
         return GuildRailSceneResult{GuildRailSceneError::none, scene->first, scene->count, scroll, false};
 
-    VisibleRange range = visible_range(*scene, *view, scroll, ui_rect_height(viewport));
+    VisibleRange range = visible_range(*scene, *view, scroll, extent);
     if (range.count > scene->rows.count &&
         (!scene->row_storage || !ui_virtual_row_storage_grow(scene->row_storage, range.count)))
         return scene_error(scene, GuildRailSceneError::capacity);
@@ -368,7 +406,7 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
         update_retained_rows(scene, *view, range);
         if (geometry_changed) {
             // Only materialize() writes layout specifications, so the measured sizes are current.
-            if (!ui_widget_manager_set_scroll(&scene->widgets, scene->root, UiPoint{0.0f, scroll}) ||
+            if (!ui_widget_manager_set_scroll(&scene->widgets, scene->root, scroll_point(*scene, scroll)) ||
                 !ui_widget_manager_layout_rectangle(&scene->widgets, viewport, true).ok())
                 return scene_error(scene, GuildRailSceneError::layout);
             saturating_increment(scene->layout_passes);
@@ -459,7 +497,7 @@ bool guild_rail_scene_reveal_guild(GuildRailScene* scene, const NavigationView& 
             while (target && view.guild_rows[target].folder_role != GuildFolderRole::header)
                 --target;
         const float top = row_top(*scene, view, target);
-        const float height = ui_rect_height(scene->viewport);
+        const float height = guild_rail_scene_viewport_extent(*scene);
         float scroll = scene->scroll_dips;
         if (!ui_scroll_reveal_offset(top, top + row_extent(*scene), scroll, scroll + height, scroll,
                 maximum(0.0f, content_height(*scene, &view) - height), &scroll)) return false;
@@ -494,7 +532,8 @@ GuildRailHit guild_rail_scene_page(GuildRailScene* scene, const NavigationView& 
         for (u32 i = 0; i < view.guild_count; ++i)
             if (view.guild_rows[i].id == scene->focused_guild_id) { current = i; break; }
     const auto target = ui_list_page(view.guild_count, current, ui_extent_units(scene->scroll_dips),
-        ui_extent_units(ui_rect_height(scene->viewport)), ui_extent_units(content_height(*scene, &view)), reverse,
+        ui_extent_units(guild_rail_scene_viewport_extent(*scene)), ui_extent_units(content_height(*scene, &view)),
+        reverse,
         [](void* context, u32 index) noexcept {
             const auto& s = *static_cast<Source*>(context);
             return UiListRowBounds{s.tops[index], s.tops[index] + s.extents[index]};
@@ -510,6 +549,14 @@ GuildRailHit guild_rail_scene_page(GuildRailScene* scene, const NavigationView& 
     const auto* row = guild_rail_scene_resolve(*scene, scene->widgets.focused);
     return row ? hit_of(*row) : GuildRailHit{id, scene->widgets.focused, target.index, true, false};
 }
+
+#if !defined(MAICORD_TOUCH_SHELL)
+void guild_rail_scene_set_horizontal(GuildRailScene* scene, bool horizontal) noexcept {
+    if (scene->horizontal == horizontal) return;
+    scene->horizontal = horizontal;
+    clear_materialization(scene);
+}
+#endif
 
 bool guild_rail_scene_folder_toggled(GuildRailScene* scene, u64 folder_id, bool expanded, u64 now_ms,
                                      bool animate) noexcept {

@@ -73,7 +73,7 @@ void describe_guild(void*, const UiWidgetManager&, UiWidgetHandle handle,
         info->role = UiAccessRole::list;
         info->name = utf8_literal("Servers");
         info->actions = ui_access_action_scroll;
-        info->scroll = scroll_state(scene.scroll_dips, scene.content_height, ui_rect_height(scene.viewport));
+        info->scroll = scroll_state(scene.scroll_dips, scene.content_height, guild_rail_scene_viewport_extent(scene));
         return;
     }
     if (ui_widget_handle_equal(handle, scene.add_button)) {

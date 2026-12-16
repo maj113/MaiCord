@@ -212,6 +212,8 @@ enum class SettingBinding : u16 {
     test_mode,
     // Registered Games' running game row (application_activity_settings_*).
     current_game,
+    // Appearance > Server list (ClientPreferences::server_list_top): Left or Top, on the desktop.
+    server_list,
 #if defined(__ANDROID__)
     // Android's Stay connected (src/app/android/stay_connected.cpp), in the row of taskbar flashing (catalog.cpp).
     stay_connected,

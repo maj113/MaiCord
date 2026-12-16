@@ -142,7 +142,7 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
         if (!g_app.guild_rail_scene.active) return false;
         *range = {g_app.guild_rail_scene.viewport, g_app.guild_rail_scene.scroll_dips,
                   maximum(0.0f, g_app.guild_rail_scene.content_height -
-                                    ui_rect_height(g_app.guild_rail_scene.viewport)),
+                                    guild_rail_scene_viewport_extent(g_app.guild_rail_scene)),
                   32, 1};
         return true;
     case channels:
@@ -362,7 +362,12 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
     const double scale = 96.0 / maximum(g_app.renderer.dpi, 1u);
     const UiPoint point = client_wheel_dip(event);
     const WheelScroll wheel_scroll = application_wheel_scroll();
-    const i32 delta = static_cast<i16>(event.wheel.dy120);
+    // The server list along the top scrolls sideways under the wheel, Shift+wheel and a sideways wheel alike (a
+    // notch right moves it as a notch down does).
+    const bool band = g_app.guild_rail_scene.active && guild_rail_scene_horizontal(g_app.guild_rail_scene) &&
+                      ui_rect_contains(g_app.guild_rail_scene.viewport, point.x, point.y);
+    const i32 delta = band && input_horizontal_wheel(event) ? -static_cast<i16>(event.wheel.dx120)
+                                                            : static_cast<i16>(event.wheel.dy120);
     const u64 now = application_now_us();
     const auto wheel = [&](u64 surface) noexcept {
         return ui_scroll_host_wheel(&g_app.scroll_host, {nullptr, surface, read_surface, write_surface}, point,

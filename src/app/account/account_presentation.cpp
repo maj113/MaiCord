@@ -318,6 +318,10 @@ bool synchronize_shell_widget_scenes() noexcept {
     // The touch shell's rail holds Discord's 48-DIP tiles (rail_scene.cpp).
     g_app.guild_rail_scene.touch_tile =
         g_app.shell_scene.layout_flags & ui_shell_layout_touch ? kUiTouchGuildRailTile : 0.f;
+#else
+    // The shell's band along the top holds the tiles in a row.
+    guild_rail_scene_set_horizontal(&g_app.guild_rail_scene,
+                                    (g_app.shell_scene.layout_flags & ui_shell_layout_rail_top) != 0);
 #endif
     u64 stage = 1;
     do {
@@ -421,6 +425,7 @@ bool synchronize_shell_layout() noexcept {
     metrics.navigation_footer_reserve = application_voice_panel_reserve();
     metrics.notice_height = g_app.shell_scene.notice ? g_app.shell_scene.notice->height : 0.f;
     metrics.flags = static_cast<u16>(metrics.flags | shell_header_flags(friends));
+    if (application_server_list_top()) metrics.flags = static_cast<u16>(metrics.flags | ui_shell_layout_rail_top);
     const UiShellView view = friends ? UiShellView::friends
                              : g_app.account_ui && g_app.account_ui->chat_state.home_selected
                                  ? UiShellView::private_channels
@@ -465,7 +470,7 @@ bool synchronize_shell_layout() noexcept {
     }
     if (!friends) {
         const bool navigation = (metrics.flags & ui_shell_layout_navigation) != 0;
-        const float content_left = metrics.guild_rail_width + metrics.content_gutter_before +
+        const float content_left = ui_shell_rail_inline(metrics) + metrics.content_gutter_before +
                                    (navigation ? metrics.navigation_width + metrics.navigation_gutter_before : 0.f);
         if (const float split = application_call_chat_split(width_dip - content_left); split > 0) {
             metrics.content_gutter_before += split;

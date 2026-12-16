@@ -418,7 +418,8 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
     // Developer Mode is the account's: saved there first, since applying the preferences mirrors the account's value.
     if (binding == SettingBinding::developer_mode)
         (void)application_user_settings_set_developer_mode(next.developer_mode);
-    const bool shell_changed = next.member_pane_visible != g_app.preferences.member_pane_visible;
+    const bool shell_changed = next.member_pane_visible != g_app.preferences.member_pane_visible ||
+                               next.server_list_top != g_app.preferences.server_list_top;
     const auto prior_preferences = g_app.preferences;
     g_app.preferences = next;
     if (theme_binding(binding) &&

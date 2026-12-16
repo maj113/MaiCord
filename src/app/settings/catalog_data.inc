@@ -87,6 +87,7 @@ static constexpr UiSettingsSchemaNode notifications[]{
 
 static constexpr Utf8View spoiler_choices[]{utf8_literal("On click"), utf8_literal("Always"),
                                             utf8_literal("On servers I moderate")};
+constexpr Utf8View server_list_positions[]{utf8_literal("Left"), utf8_literal("Top")};
 constexpr UiSettingsSchemaNode appearance[]{
     node(utf8_literal("appearance.theme"), K::palette, utf8_literal("Theme"),
          utf8_literal("Choose a light or dark look for MaiCord."), utf8_literal("dark mode light mode amoled black"),
@@ -204,6 +205,10 @@ constexpr UiSettingsSchemaNode appearance[]{
     node(utf8_literal("appearance.member_list"), K::toggle, utf8_literal("Show member list"),
          utf8_literal("Show the member list beside server channels."), utf8_literal("members users sidebar"),
          SettingBinding::member_list, {}, none, {}, desktop),
+    node(utf8_literal("appearance.server_list"), K::segments, utf8_literal("Server list"),
+         utf8_literal("Show the server list down the left side or along the top of the window."),
+         utf8_literal("servers guilds rail sidebar horizontal top left position layout"), SettingBinding::server_list,
+         {server_list_positions, 2}, 0, {}, desktop),
     node(utf8_literal("appearance.show_hidden_channels"), K::toggle, utf8_literal("Show hidden channels"),
          utf8_literal("List channels you can't view with a lock. Nothing in them is requested; selecting one "
                       "shows who can see it."),

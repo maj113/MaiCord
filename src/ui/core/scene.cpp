@@ -123,7 +123,7 @@ bool shell_metrics_valid(const UiShellLayoutMetrics& metrics) noexcept {
     constexpr u16 known_flags =
         static_cast<u16>(ui_shell_layout_navigation | ui_shell_layout_members | ui_shell_layout_composer |
                          ui_shell_layout_pins | ui_shell_layout_threads | ui_shell_layout_private |
-                         ui_shell_layout_guild_invite | ui_shell_layout_page
+                         ui_shell_layout_guild_invite | ui_shell_layout_page | ui_shell_layout_rail_top
 #if defined(MAICORD_TOUCH_SHELL)
                          | ui_shell_layout_guild_members | ui_shell_layout_guild_banner | ui_shell_layout_active_now
 #endif
@@ -151,7 +151,7 @@ bool shell_metrics_valid(const UiShellLayoutMetrics& metrics) noexcept {
 }
 
 float shell_content_left(const UiShellLayoutMetrics& metrics, bool navigation) noexcept {
-    return metrics.guild_rail_width + metrics.content_gutter_before +
+    return ui_shell_rail_inline(metrics) + metrics.content_gutter_before +
            (navigation ? metrics.navigation_width + metrics.navigation_gutter_before : 0.f);
 }
 
@@ -335,8 +335,12 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     // desktop layout loads the theme's width as before.
     const auto rail_width = [&]() noexcept { return kTouch ? kUiTouchGuildRailWidth : metrics.guild_rail_width; };
     const float rail_tile = kTouch ? kUiTouchGuildRailTile : kUiGuildRailTileExtent;
-    UiLayoutStyle rail_style = fixed_width(rail_width());
-    rail_style.flow = UiLayoutFlow::vertical;
+    // Along the top (desktop) the rail is a band as high as it is wide down the side, its tiles in a row; the panes
+    // start below it, at the window's left edge.
+    const bool rail_top = !kTouch && shell_flag(metrics, ui_shell_layout_rail_top);
+    const float band = kTouch ? 0.f : ui_shell_rail_block(metrics);
+    UiLayoutStyle rail_style = rail_top ? fixed_height(rail_width()) : fixed_width(rail_width());
+    rail_style.flow = rail_top ? UiLayoutFlow::horizontal : UiLayoutFlow::vertical;
     if constexpr (kTouch) {
         rail_style.margin.left = pane_left(touch, UiTouchPage::root, width);
         rail_style.margin.bottom = kUiTouchYouBarHeight;
@@ -344,15 +348,23 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     if (!add_node(scene, UiSemantic::guild_rail, root, rail_style)) return false;
     const UiWidgetHandle rail = scene->semantics[static_cast<u32>(UiSemantic::guild_rail)];
     // Home is a rail tile directly below the caption; the server list starts
-    // below the separator, one gap under Home.
+    // below the separator, one gap under Home. Along the top Home leads the band, as far in from the window's
+    // edge as it sits from the band's, and the list starts one gap right of the separator.
     UiLayoutStyle home_style = fixed_height(rail_tile);
     home_style.width = ui_layout_fixed(rail_tile);
     home_style.horizontal_alignment = UiLayoutAlignment::center;
+    if (rail_top) {
+        home_style = fixed_width(rail_tile);
+        home_style.height = ui_layout_fixed(rail_tile);
+        home_style.vertical_alignment = UiLayoutAlignment::center;
+        home_style.margin.left = (rail_width() - rail_tile) * .5f;
+    }
     home_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
                                         ui_layout_node_text_content);
     UiLayoutStyle guild_navigation_style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children);
-    guild_navigation_style.margin.top = (kTouch ? kUiTouchGuildRailGap : kUiGuildRailGap) + kUiGuildRailSeparatorHeight;
-    if (navigation && metrics.navigation_footer_height > 0)
+    (rail_top ? guild_navigation_style.margin.left : guild_navigation_style.margin.top) =
+        (kTouch ? kUiTouchGuildRailGap : kUiGuildRailGap) + kUiGuildRailSeparatorHeight;
+    if (navigation && metrics.navigation_footer_height > 0 && !rail_top)
         guild_navigation_style.margin.bottom = account_band;
     if (!add_node(scene, UiSemantic::home_button, rail, home_style) ||
         !add_node(scene, UiSemantic::guild_navigation, rail, guild_navigation_style))
@@ -363,8 +375,10 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
         UiLayoutStyle channels_style =
             fixed_width(kTouch ? home_width - rail_width() : metrics.navigation_width);
         channels_style.flow = UiLayoutFlow::vertical;
-        channels_style.margin.left = rail_width() + (kTouch ? pane_left(touch, UiTouchPage::root, width)
-                                                            : metrics.navigation_gutter_before);
+        channels_style.margin.left = (rail_top ? 0.f : rail_width()) +
+                                     (kTouch ? pane_left(touch, UiTouchPage::root, width)
+                                             : metrics.navigation_gutter_before);
+        channels_style.margin.top = band;
         if constexpr (kTouch)
             channels_style.margin.bottom = kUiTouchYouBarHeight;
         if (!add_node(scene, UiSemantic::channel_sidebar, root, channels_style)) return false;
@@ -375,6 +389,7 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     content_style.flow = UiLayoutFlow::vertical;
     const float content_left = shell_content_left(metrics, (variant & 1u) != 0);
     content_style.margin.left = content_left;
+    content_style.margin.top = band;
     content_style.margin.right = (variant & 2u) ? metrics.member_sidebar_width : 0.f;
     content_style.horizontal_alignment = UiLayoutAlignment::stretch;
     content_style.vertical_alignment = UiLayoutAlignment::stretch;
@@ -389,7 +404,7 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     if (!kTouch && (variant & 2u) != 0) {
         UiLayoutStyle members_style = fixed_width(metrics.member_sidebar_width);
         members_style.horizontal_alignment = UiLayoutAlignment::end;
-        members_style.margin.top = metrics.member_sidebar_top;
+        members_style.margin.top = metrics.member_sidebar_top + band;
         members_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
                                                ui_layout_node_scroll_vertical);
         if (!add_node(scene, UiSemantic::member_sidebar, root, members_style)) return false;
@@ -516,9 +531,9 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
                                                   ui_layout_node_scroll_vertical);
         navigation_style.margin.bottom = account_band;
         // Floats over the bottom of both columns, from the rail's left edge to
-        // the channel list's right edge.
+        // the channel list's right edge (along the top, over the channel list's alone).
         UiLayoutStyle footer_style = ui_layout_style();
-        const float footer_width = metrics.guild_rail_width + metrics.navigation_gutter_before +
+        const float footer_width = ui_shell_rail_inline(metrics) + metrics.navigation_gutter_before +
                                    metrics.navigation_width - 2 * kUiFloatingSurfaceInset;
         footer_style.width = ui_layout_fixed(maximum(0.f, footer_width));
         footer_style.height = ui_layout_fixed(metrics.navigation_footer_height);
@@ -555,6 +570,7 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     UiLayoutStyle title_style = fixed_height(metrics.title_bar_height);
     title_style.flow = UiLayoutFlow::overlay;
     title_style.margin.left = content_left;
+    title_style.margin.top = band;
     title_style.padding = metrics.title_bar_padding;
 #if defined(MAICORD_TOUCH_SHELL)
     if constexpr (kTouch)

@@ -598,6 +598,15 @@ inline float application_user_color_saturation() noexcept {
     const auto& preferences = g_app.preferences;
     return preferences.desaturate_user_colors ? static_cast<float>(100 - preferences.desaturation) / 100.f : 1.f;
 }
+// Appearance > Server list: the server rail runs along the top of the window (the desktop's choice; a touch screen
+// keeps its rail).
+inline bool application_server_list_top() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return false;
+#else
+    return g_app.preferences.server_list_top;
+#endif
+}
 // The DPI the interface lays out and draws at: the window's, scaled by Accessibility's Zoom level.
 inline u32 application_zoomed_dpi(u32 window_dpi) noexcept {
     const u32 zoom = g_app.preferences.zoom ? g_app.preferences.zoom : 100;

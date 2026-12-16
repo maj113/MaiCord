@@ -13,12 +13,12 @@ constexpr u32 kHeaderBytes = 16;
 constexpr u32 kChecksumOffset = 88;
 constexpr u8 kKnownFlags = 127;
 constexpr u32 kBuiltInFlags = 63;
-// Byte 79: the title bar's channel tabs, and on a touch screen double tap to react off, Data Saving Mode, Video
-// Uploads (bits 3 and 4) and the External Browser (bit 5).
+// Byte 79: the title bar's channel tabs, on a touch screen double tap to react off, Data Saving Mode, Video Uploads
+// (bits 3 and 4) and the External Browser (bit 5), and the desktop's server list along the top (bit 6).
 #if defined(MAICORD_TOUCH_SHELL)
-constexpr u32 kKnown79 = 63;
+constexpr u32 kKnown79 = 127;
 #else
-constexpr u32 kKnown79 = 1;
+constexpr u32 kKnown79 = 65;
 #endif
 
 ClientPreferencesResult failure(ClientPreferencesError error, u32 native_error = 0) noexcept {
@@ -88,7 +88,7 @@ static_assert(!kDefaults.chat_font_size && !kDefaults.desaturation && kDefaults.
               !kDefaults.streamer_auto &&
               kDefaults.streamer_hide_personal && kDefaults.streamer_hide_invites && kDefaults.streamer_disable_sounds &&
               kDefaults.streamer_disable_notifications && !kDefaults.streamer_hide_window && !kDefaults.speak_messages &&
-              !kDefaults.tabs_enabled && !kDefaults.test_mode_application);
+              !kDefaults.tabs_enabled && !kDefaults.server_list_top && !kDefaults.test_mode_application);
 }
 
 bool client_preferences_valid(const ClientPreferences& preferences) noexcept {
@@ -142,9 +142,9 @@ ClientPreferencesResult client_preferences_encode(const ClientPreferences& prefe
 #if defined(MAICORD_TOUCH_SHELL)
     out[79] = static_cast<u8>(preferences.tabs_enabled | !preferences.double_tap_react << 1 |
                               preferences.data_saving << 2 | preferences.video_uploads << 3 |
-                              preferences.external_browser << 5);
+                              preferences.external_browser << 5 | preferences.server_list_top << 6);
 #else
-    out[79] = preferences.tabs_enabled;
+    out[79] = static_cast<u8>(preferences.tabs_enabled | preferences.server_list_top << 6);
 #endif
     byte_store_le64(out + 80, preferences.test_mode_application);
     byte_store_le64(record.data + kChecksumOffset, hash64_bytes(kHash64Seed, record.data, kChecksumOffset));
@@ -205,8 +205,9 @@ ClientPreferencesResult client_preferences_decode(ConstSlice<u8> record,
     decoded.video_uploads = static_cast<u8>(data[79] >> 3 & 3);
     decoded.external_browser = (data[79] & 32) != 0;
 #else
-    decoded.tabs_enabled = data[79] != 0;
+    decoded.tabs_enabled = (data[79] & 1) != 0;
 #endif
+    decoded.server_list_top = (data[79] & 64) != 0;
     decoded.test_mode_application = byte_load_le64(data + 80);
     if (!decoded.image_zoom_factor) decoded.image_zoom_factor = kClientPreferencesDefaultZoomFactor;
     if (!decoded.image_zoom_size) decoded.image_zoom_size = kClientPreferencesDefaultZoomSize;
