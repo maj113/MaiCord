@@ -295,6 +295,9 @@ struct StatusMetaPart {
     Utf8View text;
     UiRect rect;
     bool lead;
+#if defined(MAICORD_TOUCH_SHELL)
+    bool wrap; // wider than the box: the part wraps in its rectangle
+#endif
 };
 u32 status_meta_flow(UiTextMeasureCache* measure, const Utf8View& meta, const UiRect& box, StatusMetaPart* out,
                      u32* count) noexcept;

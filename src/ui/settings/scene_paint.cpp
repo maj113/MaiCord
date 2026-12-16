@@ -801,7 +801,16 @@ bool paint_row(const UiSettingsScene& scene, const Theme& theme, const UiSetting
                 p.use<ui_settings_button_progress_paint>(t, r.control, meter_fraction(scene.content.meters[index]), state);
             else p.button(t, r.control, button, state);
             // A running action keeps its place: a spinner leads the (disabled) button's label.
+#if defined(MAICORD_TOUCH_SHELL)
+            // A touch card's full-width button centres the spinner and the label together.
+            if (c.checked && context.touch) {
+                UiRect glyph;
+                status_button_label(scene.measure, c.action_label, r.control, &glyph);
+                p.spinner(glyph, ui_settings_button_text(t, UiSettingsButtonVariant::secondary, state), scene.spinner_phase);
+            } else if (c.checked)
+#else
             if (c.checked)
+#endif
                 p.spinner({r.control.left + 12, (r.control.top + r.control.bottom) * .5f - 8, r.control.left + 28,
                            (r.control.top + r.control.bottom) * .5f + 8},
                           ui_settings_button_text(t, UiSettingsButtonVariant::secondary, state), scene.spinner_phase);
@@ -1332,16 +1341,25 @@ __declspec(noinline) void row_text(UiTextPen<>& pen, UiTextOutput* output, const
             text(c.detail, r.value, tc.critical_text, kUiKitTextBody, ui_text_center | ui_text_wrap);
             return;
         }
-#endif
+        // A touch card's title wraps beside its tile, and the caption is centred under the full-width button.
+        const bool touch = context.touch;
+        text(c.label, r.label, tc.text_strong, kUiKitTextHeading, touch ? ui_text_wrap : 0u);
+#else
         text(c.label, r.label, tc.text_strong, kUiKitTextHeading);
+#endif
         if (look.more & ui_settings_more_meta_parts) {
             // Whole parts flow left to right; the identity leads in bold and the brighter ink.
             StatusMetaPart parts[kStatusMetaParts];
             u32 count = 0;
             status_meta_flow(scene.measure, c.description, r.description, parts, &count);
             for (u32 i = 0; i < count; ++i)
+#if defined(MAICORD_TOUCH_SHELL)
+                text(parts[i].text, parts[i].rect, parts[i].lead ? tc.text_default : tc.text_subtle,
+                     parts[i].lead ? kUiKitTextSmallBold : text_description, parts[i].wrap ? ui_text_wrap : 0u);
+#else
                 text(parts[i].text, parts[i].rect, parts[i].lead ? tc.text_default : tc.text_subtle,
                      parts[i].lead ? kUiKitTextSmallBold : text_description);
+#endif
         } else text(c.description, r.description, tc.text_subtle, text_description, ui_text_wrap);
         if (ui_rect_has_area(r.chips)) {
             UiRect chips[8];
@@ -1357,7 +1375,15 @@ __declspec(noinline) void row_text(UiTextPen<>& pen, UiTextOutput* output, const
             const bool filled = progress_fill(scene.content, index);
             UiRect label = r.control;
             u32 mode = ui_text_center;
+#if defined(MAICORD_TOUCH_SHELL)
+            if (c.checked && touch) {
+                UiRect glyph;
+                label = status_button_label(scene.measure, c.action_label, r.control, &glyph);
+                mode = 0;
+            } else if (c.checked) label.left += 28;
+#else
             if (c.checked) label.left += 28;
+#endif
             else if (c.action_label.bytes && !filled) { // status_glyph()
                 UiRect glyph;
                 label = status_button_label(scene.measure, c.action_label, r.control, &glyph);
@@ -1368,7 +1394,11 @@ __declspec(noinline) void row_text(UiTextPen<>& pen, UiTextOutput* output, const
                         : ui_settings_button_text(t, status_button(look.variant), state),
                  text_button, mode);
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        text(c.detail, r.value, tc.text_subtle, text_description, touch ? ui_text_center : ui_text_end);
+#else
         text(c.detail, r.value, tc.text_subtle, text_description, ui_text_end);
+#endif
         return;
     }
     if (c.kind == UiSettingsControlKind::disclosure) {

@@ -178,9 +178,23 @@ u32 status_meta_flow(UiTextMeasureCache* measure, const Utf8View& meta, const Ui
                 left = x + kGap;
             } else ++lines;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // A part wider than the box (on a phone, an install's refusal) wraps on lines of its own.
+        u32 rows = 1;
+        if (left == 0 && label_width > width) {
+            rows = maximum(1u, static_cast<u32>(ui_kit_text_height(measure, label, parts ? kUiKitTextSmall : kUiKitTextSmallBold,
+                                                                   width) / line + .5f));
+            label_width = width;
+        }
+        if (out)
+            out[parts] = {label, {box.left + left, box.top + static_cast<float>(lines - 1) * line, box.left + left + label_width,
+                                  box.top + static_cast<float>(lines - 1 + rows) * line}, parts == 0, rows > 1};
+        lines += rows - 1;
+#else
         if (out)
             out[parts] = {label, {box.left + left, box.top + static_cast<float>(lines - 1) * line, box.left + left + label_width,
                                   box.top + static_cast<float>(lines) * line}, parts == 0};
+#endif
         x = left + label_width;
         ++parts;
         begin = end + (end < meta.bytes ? 4 : 0);
@@ -575,6 +589,51 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             bottom = r.value.bottom;
         }
         r.height = bottom - top + kTouchHeroGap;
+        r.row = {left, top, left + width, top + r.height};
+        return r;
+    }
+    if (context.touch && c.kind == UiSettingsControlKind::status) {
+        // A touch page's status card, stacked: the tile with the whole title beside it (wrapped), the meta line and the
+        // chips (a wrapping row) across the card under them, then the action as a full-width button kUiTouchTarget tall
+        // with its caption centred under it, and an optional meter along the bottom.
+        const float pad = m.card_inset, icon = m.status_icon, gap = 12;
+        const bool button = c.action_label.bytes != 0, caption = c.detail.bytes != 0;
+        const float text_left = left + pad, right = left + width - pad, text_width = maximum(1.f, right - text_left);
+        const float title_left = text_left + icon + gap, title_width = maximum(1.f, right - title_left);
+        const float title = ui_kit_text_height(measure, c.label, kUiKitTextHeading, title_width);
+        const float head = maximum(icon, title), head_top = top + pad;
+        r.lead = {text_left, head_top + (head - icon) * .5f, text_left + icon, head_top + (head + icon) * .5f};
+        r.label = {title_left, head_top + (head - title) * .5f, right, head_top + (head + title) * .5f};
+        float bottom = head_top + head;
+        const float meta_height = look.more & ui_settings_more_meta_parts
+                                      ? static_cast<float>(status_meta_flow(measure, c.description, {0, 0, text_width, 0}, nullptr, nullptr)) *
+                                            ui_kit_line_height(kUiKitTextSmall)
+                                      : ui_kit_text_height(measure, c.description, kUiKitTextSmall, text_width);
+        if (meta_height > 0) {
+            r.description = {text_left, bottom + gap, right, bottom + gap + meta_height};
+            bottom = r.description.bottom;
+        }
+        UiRect chip_rects[8];
+        float chips_height = 0;
+        flow_chips(c, measure, text_left, 0, text_width, chip_rects, &chips_height);
+        if (chips_height > 0) {
+            r.chips = {text_left, bottom + m.field_gap, right, bottom + m.field_gap + chips_height};
+            bottom = r.chips.bottom;
+        }
+        if (button) {
+            r.control = {text_left, bottom + 16, right, bottom + 16 + kUiTouchTarget};
+            bottom = r.control.bottom;
+        }
+        if (caption) {
+            const float at = bottom + (button ? 8 : gap);
+            r.value = {text_left, at, right, at + kUiSettingsCaptionLine};
+            bottom = r.value.bottom;
+        }
+        if (content.meters && content.meters[index] != kUiSettingsNoMeter && !(look.more & ui_settings_more_progress_button)) {
+            r.meter = {text_left, bottom + 16, right, bottom + 16 + kMeterHeight};
+            bottom = r.meter.bottom;
+        }
+        r.height = bottom - top + pad;
         r.row = {left, top, left + width, top + r.height};
         return r;
     }

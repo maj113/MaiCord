@@ -670,7 +670,9 @@ MainActivity as its status receiver (`INSTALL_STATUS` intents through `onOpen` a
 confirmation starts from the status, a cancel or a refusal returns to Install update with the reason
 (`install.hpp`'s steps). Only an APK signed by the release certificate (`MAICORD_UPDATE_ANDROID_CERTIFICATE`,
 the build identity of `rules/client.txt`) checks for updates: Android refuses an update from another signer, so a debug
-build says on the page that it does not update itself.
+build says on the page that it does not update itself. The page's status card is stacked for a phone: the tile with the
+whole title beside it, the status lines and the chips across the card, then a full-width Install update (or Check now)
+button with its caption under it.
 
 ## Not yet
 
