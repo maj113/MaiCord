@@ -1,6 +1,5 @@
 # Contributing to MaiCord
 
-MaiCord is a small, opinionated codebase; these notes keep changes easy to review and the client small and fast.
 [AGENTS.md](AGENTS.md) is the one-page rule sheet: read it first. This guide has the procedures behind it, and each area's
 design notes are in the `README.md` beside its code ([Per-system seams](#per-system-seams) lists them).
 
