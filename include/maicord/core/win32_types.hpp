@@ -8,16 +8,6 @@
 #include "maicord/os/linux/types.hpp"
 #else
 
-#include "maicord/sys/sdk.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <WinSock2.h>
-#include <wtypesbase.h>
-#define SECURITY_WIN32
-#include <sspi.h>
-#endif
-
 // <minwindef.h>
 #define MAX_PATH 260
 #define FALSE 0
@@ -136,7 +126,6 @@ typedef LONG SCODE;
 typedef UINT_PTR SOCKET;
 typedef LONG SECURITY_STATUS;
 
-MAICORD_SYS_TYPES_BEGIN
 // <winnt.h>
 struct _FILE_ID_128 {
     BYTE Identifier[16];
@@ -213,10 +202,8 @@ struct tagCOPYDATASTRUCT {
     PVOID lpData;
 };
 typedef tagCOPYDATASTRUCT COPYDATASTRUCT;
-MAICORD_SYS_TYPES_END
 
-// Inline definitions; the SDK's own with MAICORD_SDK_INCLUDES.
-#if !defined(MAICORD_SDK_INCLUDES)
+// Inline definitions.
 extern "C" __inline
 void *
 LongToHandle(
@@ -225,7 +212,6 @@ LongToHandle(
 {
     return((void *) (INT_PTR) h );
 }
-#endif
 
 namespace maicord {
 // WM_APP: private window messages start here.

@@ -3,15 +3,9 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/dxgi.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <d3d11_4.h>
-#endif
-
 // <d3d11.h>
 #define D3D11_SDK_VERSION ( 7 )
 
-MAICORD_SYS_TYPES_BEGIN
 struct ID3D11Asynchronous;
 struct ID3D11BlendState;
 struct ID3D11Buffer;
@@ -936,7 +930,6 @@ struct __declspec(uuid("6543dbb6-1b48-42f5-ab82-e97ec74326f6")) __declspec(novta
     MAICORD_COM_UNUSED(GetNumMessagesDeniedByStorageFilter);
     virtual UINT64 __stdcall GetNumStoredMessages() = 0;
 };
-MAICORD_SYS_TYPES_END
 
 // <d3d11.h>
 DEFINE_GUID(D3D11_DECODER_PROFILE_H264_VLD_NOFGT, 0x1b81be68, 0xa0c7, 0x11d3, 0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5);

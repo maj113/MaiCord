@@ -3,21 +3,11 @@
 // Windows Runtime activation and HSTRING, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <roapi.h>
-#include <winstring.h>
-#include <activation.h>
-#include <NotificationActivationCallback.h>
-#endif
 
 struct HSTRING__;
 typedef HSTRING__* HSTRING;
 
-MAICORD_SYS_TYPES_BEGIN
 struct INotificationActivationCallback;
 
 // <NotificationActivationCallback.h>
@@ -39,7 +29,6 @@ struct HSTRING_HEADER {
 // <roapi.h>
 enum RO_INIT_TYPE {
 };
-MAICORD_SYS_TYPES_END
 
 // <roapi.h>
 extern "C" __declspec(dllimport) HRESULT WINAPI RoInitialize(RO_INIT_TYPE initType);

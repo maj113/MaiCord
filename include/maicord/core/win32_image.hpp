@@ -5,10 +5,6 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
 #define IMAGE_DOS_SIGNATURE 0x5A4D
 #define IMAGE_NT_SIGNATURE 0x00004550
 #define IMAGE_FILE_EXECUTABLE_IMAGE 0x0002
@@ -23,7 +19,6 @@
 #define IMAGE_ORDINAL64(Ordinal) (Ordinal & 0xffff)
 #define IMAGE_SNAP_BY_ORDINAL64(Ordinal) ((Ordinal & IMAGE_ORDINAL_FLAG64) != 0)
 
-MAICORD_SYS_TYPES_BEGIN
 #pragma pack(push, 2)
 struct _IMAGE_DOS_HEADER {
     WORD e_magic;
@@ -158,4 +153,3 @@ struct _IMAGE_DELAYLOAD_DESCRIPTOR {
 };
 #pragma pack(pop)
 typedef _IMAGE_DELAYLOAD_DESCRIPTOR IMAGE_DELAYLOAD_DESCRIPTOR;
-MAICORD_SYS_TYPES_END

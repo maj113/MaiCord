@@ -12,7 +12,7 @@
 #                                   variable's value)
 #   includes|flags|link WORD...     the compile contract's include directories and options, and the link contract's
 #   library|objects|program NAME SOURCE... [INCLUDES ...] [FLAGS ...] [DEFINES ...] [DEPENDS target...]
-#       [OBJECTS target...] [LINK option-or-resource-script...] [ENTRY symbol] [STD standard] [WIN32] [SDK] [SHARED]
+#       [OBJECTS target...] [LINK option-or-resource-script...] [ENTRY symbol] [STD standard] [WIN32] [SHARED]
 #       [BARE: no contract options] [TEST: a test program, linking the twins of its libraries] [CRT: a Windows image
 #       with the C runtime's entry; LINK names the subsystem] [RESOURCE option...: of its resource scripts]
 #       [BUNDLE bundle: a test program's member] [LIBS ...]: a program's LIBS are its whole link line of
@@ -32,8 +32,8 @@
 #   identity COMMAND...             the release identity (client.txt); default TARGET-OR-FILE...
 # Patterns are globs: * (also over /), ? and {a,b}. In a target's sources and in FILES and EXCLUDE, a word ending in /
 # is the directory of the relative words after it, and a name without an extension or wildcard is a .cpp file. A command
-# whose first word is =NAME runs inside the tool (=copy). Tags: c:, cxx:, sdk:, nosdk: and test: (a target's language
-# and traits) apply per compile; a system or --option tag (windows:, fork:) applies at once.
+# whose first word is =NAME runs inside the tool (=copy). Tags: c:, cxx: and test: (a target's language and traits)
+# apply per compile; a system or --option tag (windows:, fork:) applies at once.
 format 2
 project MaiCord
 set project_version 0.9.0
@@ -59,19 +59,16 @@ set size !test:-Oz test:-O0 test:-fno-math-errno test:-mllvm=-enable-ipra=false 
     linux:-mprefer-vector-width=128
 set balanced -Os
 set fold -finline-functions
-# The compile contract. -nostdinc: MaiCord's own headers only; a target marked SDK compiles against the Windows SDK (the
-# conformance units) with the Win32 macros its headers read. Linux and Android state what the Windows target implies
+# The compile contract. -nostdinc: MaiCord's own headers only. Linux and Android state what the Windows target implies
 # (the MSVC dialect, UTF-16 wchar_t, no math errno, no CET) and the ELF image's hidden visibility and PIE (Android: PIC,
 # the image is a shared library); cross: the target of a build for another system than the host's. Android's atomics are
 # Armv8.0's LL/SC sequences inline (the helpers that pick LSE at run time are compiler-rt's, which the image does not
 # link); plain char is signed as on x86; no branch protection (BTI's landing pads took 18 KB) and no frame pointers. Its
 # processor: Armv8.0-A with NEON, CRC32, AES and PMULL. Windows names the MSVC version _MSC_VER reports (the toolset's
 # 19.52.37025), so the compiler does not search for cl.exe to find it.
-includes ${source}/include nosdk:${source}/include/maicord/sys/libc
-set sdk_defines MAICORD_SDK_INCLUDES WIN32 _WINDOWS UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
-    WINVER=0x0A00
+includes ${source}/include ${source}/include/maicord/sys/libc
 set target linux:cross:--target=x86_64-unknown-linux-gnu android:--target=aarch64-linux-android33
-flags nosdk:-nostdinc -fno-builtin-strlen -fno-builtin-wcslen -mno-outline cxx:-fno-exceptions cxx:-fno-rtti
+flags -nostdinc -fno-builtin-strlen -fno-builtin-wcslen -mno-outline cxx:-fno-exceptions cxx:-fno-rtti
     cxx:-fno-threadsafe-statics -fms-volatile -ffunction-sections -fdata-sections -fno-stack-protector -ffp-contract=off
     windows:-O3 windows:-mno-incremental-linker-compatible windows:-fms-compatibility-version=19.52.37025
     !windows:-fno-math-errno !windows:-fms-extensions

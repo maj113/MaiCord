@@ -5,15 +5,10 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
 #define TIME_NOSECONDS 0x00000002
 #define DATE_SHORTDATE 0x00000001
 #define DATE_LONGDATE 0x00000002
 
-MAICORD_SYS_TYPES_BEGIN
 struct _SYSTEMTIME {
     WORD wYear;
     WORD wMonth;
@@ -28,7 +23,6 @@ typedef _SYSTEMTIME SYSTEMTIME;
 typedef _SYSTEMTIME* LPSYSTEMTIME;
 // <timezoneapi.h>
 typedef struct _TIME_ZONE_INFORMATION TIME_ZONE_INFORMATION;
-MAICORD_SYS_TYPES_END
 
 extern "C" __declspec(dllimport) void WINAPI GetLocalTime(LPSYSTEMTIME lpSystemTime);
 // <timezoneapi.h>

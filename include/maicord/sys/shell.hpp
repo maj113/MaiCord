@@ -7,13 +7,6 @@
 #include "maicord/core/win32_user.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <shellapi.h>
-#include <shlobj.h>
-#include <shobjidl.h>
-#endif
-
 // <shellapi.h>
 #define NIN_SELECT (WM_USER + 0)
 #define NINF_KEY 0x1
@@ -45,7 +38,6 @@ typedef struct HDROP__* HDROP;
 typedef DWORD SICHINTF;
 typedef DWORD FILEOPENDIALOGOPTIONS;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IFileDialog;
 struct IFileDialogEvents;
 struct IFileOpenDialog;
@@ -241,7 +233,6 @@ struct _DROPFILES {
 };
 #pragma pack(pop)
 typedef _DROPFILES DROPFILES;
-MAICORD_SYS_TYPES_END
 
 // <shellapi.h>
 extern "C" __declspec(dllimport) UINT WINAPI DragQueryFileW(HDROP hDrop, UINT iFile, LPWSTR lpszFile, UINT cch);

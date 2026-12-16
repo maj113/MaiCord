@@ -7,13 +7,6 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/com.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <ole2.h>
-#include <olectl.h>
-#include <propsys.h>
-#endif
-
 // <wtypes.h>
 #define VARIANT_TRUE ((VARIANT_BOOL)-1)
 #define VARIANT_FALSE ((VARIANT_BOOL)0)
@@ -45,7 +38,6 @@ typedef WORD PROPVAR_PAD1;
 typedef WORD PROPVAR_PAD2;
 typedef WORD PROPVAR_PAD3;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IAdviseSink;
 struct IBindCtx;
 struct IDataObject;
@@ -493,7 +485,6 @@ struct __declspec(uuid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")) __declspec(novta
     virtual HRESULT __stdcall SetValue(const PROPERTYKEY& key, const PROPVARIANT& propvar) = 0;
     virtual HRESULT __stdcall Commit() = 0;
 };
-MAICORD_SYS_TYPES_END
 
 // <oleauto.h>
 extern "C" __declspec(dllimport) BSTR WINAPI SysAllocString(const OLECHAR* psz);

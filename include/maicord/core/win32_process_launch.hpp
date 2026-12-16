@@ -5,14 +5,9 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
 // <WinBase.h>
 #define STARTF_USESTDHANDLES 0x00000100
 
-MAICORD_SYS_TYPES_BEGIN
 // <processthreadsapi.h>
 struct _PROCESS_INFORMATION {
     HANDLE hProcess;
@@ -44,7 +39,6 @@ struct _STARTUPINFOW {
 };
 typedef _STARTUPINFOW STARTUPINFOW;
 typedef _STARTUPINFOW* LPSTARTUPINFOW;
-MAICORD_SYS_TYPES_END
 
 extern "C" __declspec(dllimport) BOOL WINAPI CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
     LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles,

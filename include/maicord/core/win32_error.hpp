@@ -4,12 +4,7 @@
 // maicord/sys/sdk.hpp.
 
 #include "maicord/core/base.hpp"
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
 
 // <winerror.h>
 #define FACILITY_ITF 4
@@ -101,11 +96,9 @@
 #define DXGI_ERROR_WAS_STILL_DRAWING _HRESULT_TYPEDEF_(0x887A000AL)
 #define _HRESULT_TYPEDEF_(_sc) ((HRESULT)_sc)
 
-// Inline definitions; the SDK's own with MAICORD_SDK_INCLUDES.
-#if !defined(MAICORD_SDK_INCLUDES)
+// Inline definitions.
 extern "C" constexpr
 __forceinline   HRESULT HRESULT_FROM_WIN32(unsigned long x) { return (HRESULT)(x) <= 0 ? (HRESULT)(x) : (HRESULT) (((x) & 0x0000FFFF) | (7 << 16) | 0x80000000);}
-#endif
 
 namespace maicord {
 

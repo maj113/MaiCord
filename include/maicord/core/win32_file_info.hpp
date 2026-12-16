@@ -4,11 +4,6 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 // <winbase.h>
 struct _FILE_BASIC_INFO {
     LARGE_INTEGER CreationTime;
@@ -26,4 +21,3 @@ struct _FILE_STANDARD_INFO {
     BOOLEAN Directory;
 };
 typedef _FILE_STANDARD_INFO FILE_STANDARD_INFO;
-MAICORD_SYS_TYPES_END

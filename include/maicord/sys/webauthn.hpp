@@ -1,12 +1,6 @@
 #pragma once
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <webauthn.h>
-#endif
 
 // <webauthn.h>
 #define WEBAUTHN_API_VERSION_1 1
@@ -38,7 +32,6 @@
 #define WEBAUTHN_CTAP_TRANSPORT_BLE 0x00000004
 #define WEBAUTHN_CTAP_TRANSPORT_HYBRID 0x00000020
 
-MAICORD_SYS_TYPES_BEGIN
 // <webauthn.h>
 struct _WEBAUTHN_CLIENT_DATA {
     DWORD dwVersion;
@@ -232,4 +225,3 @@ struct _WEBAUTHN_CREDENTIAL_ATTESTATION {
     PBYTE pbRegistrationResponseJSON;
 };
 typedef _WEBAUTHN_CREDENTIAL_ATTESTATION* PWEBAUTHN_CREDENTIAL_ATTESTATION;
-MAICORD_SYS_TYPES_END

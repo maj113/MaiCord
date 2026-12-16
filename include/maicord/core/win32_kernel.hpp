@@ -8,14 +8,8 @@
 #include "maicord/os/linux/kernel.hpp"
 #else
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_error.hpp"
 #include "maicord/sys/intrin.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <winternl.h>
-#endif
 
 // <winnt.h>
 #define NTAPI __stdcall
@@ -183,7 +177,6 @@ typedef PTHREAD_START_ROUTINE LPTHREAD_START_ROUTINE;
 typedef void(__stdcall* PTIMERAPCROUTINE)(LPVOID lpArgToCompletionRoutine, DWORD dwTimerLowValue,
     DWORD dwTimerHighValue);
 
-MAICORD_SYS_TYPES_BEGIN
 struct _CONTEXT;
 struct _EXCEPTION_POINTERS;
 struct _EXCEPTION_RECORD;
@@ -380,7 +373,6 @@ struct _FILE_DISPOSITION_INFO {
     BOOLEAN DeleteFileW;
 };
 typedef _FILE_DISPOSITION_INFO FILE_DISPOSITION_INFO;
-MAICORD_SYS_TYPES_END
 
 // <processenv.h>
 extern "C" __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
@@ -610,8 +602,7 @@ extern "C" __declspec(dllimport) int WINAPI GetUserDefaultLocaleName(LPWSTR lpLo
 typedef LONG NTSTATUS;
 extern "C" ULONG NTAPI RtlNtStatusToDosError(NTSTATUS Status);
 
-// Inline definitions; the SDK's own with MAICORD_SDK_INCLUDES.
-#if !defined(MAICORD_SDK_INCLUDES)
+// Inline definitions.
 extern "C" __forceinline
 LONG64
 _InlineInterlockedAdd64 (
@@ -662,7 +653,6 @@ RtlSecureZeroMemory(
     __stosb((PBYTE )((DWORD64)vptr), 0, cnt);
     return ptr;
 }
-#endif
 
 namespace maicord {
 

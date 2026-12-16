@@ -1,16 +1,7 @@
 #pragma once
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/com.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <WinSock2.h>
-#include <WS2tcpip.h>
-#include <MSWSock.h>
-#include <mstcpip.h>
-#endif
 
 // <inaddr.h>
 #define s_addr S_un.S_addr
@@ -71,8 +62,6 @@ typedef unsigned short u_short;
 typedef unsigned long u_long;
 typedef USHORT ADDRESS_FAMILY;
 typedef unsigned int GROUP;
-
-MAICORD_SYS_TYPES_BEGIN
 
 // <inaddr.h>
 struct in_addr {
@@ -190,7 +179,6 @@ struct _TCP_INITIAL_RTO_PARAMETERS {
     UCHAR MaxSynRetransmissions;
 };
 typedef _TCP_INITIAL_RTO_PARAMETERS TCP_INITIAL_RTO_PARAMETERS;
-MAICORD_SYS_TYPES_END
 
 // <WinSock2.h>
 extern "C" __declspec(dllimport) SOCKET WINAPI accept(SOCKET s, struct sockaddr* addr, int* addrlen);

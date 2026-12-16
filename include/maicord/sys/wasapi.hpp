@@ -6,12 +6,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <mmdeviceapi.h>
-#include <audioclient.h>
-#endif
-
 // <mmeapi.h>
 #define WAVE_FORMAT_PCM 1
 
@@ -36,7 +30,6 @@
 
 typedef LONGLONG REFERENCE_TIME;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IAudioCaptureClient;
 struct IAudioClient2;
 struct IAudioClient;
@@ -146,4 +139,3 @@ struct __declspec(uuid("CD63314F-3FBA-4a1b-812C-EF96358728E7")) __declspec(novta
 struct __declspec(uuid("87CE5498-68D6-44E5-9215-6DA47EF883D8")) __declspec(novtable) ISimpleAudioVolume : IUnknown {
     virtual HRESULT __stdcall SetMasterVolume(float fLevel, LPCGUID EventContext) = 0;
 };
-MAICORD_SYS_TYPES_END

@@ -5,10 +5,6 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
 typedef struct _TP_CALLBACK_INSTANCE* PTP_CALLBACK_INSTANCE;
 typedef struct _TP_WORK* PTP_WORK;
 typedef void __stdcall TP_WORK_CALLBACK(PTP_CALLBACK_INSTANCE Instance, PVOID Context, PTP_WORK Work);

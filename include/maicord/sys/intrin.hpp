@@ -9,13 +9,8 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #include "maicord/os/linux/intrin.hpp"
 #else
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/crt.hpp"
 #include "maicord/sys/intrin_mem.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <intrin.h>
-#endif
 
 extern "C" {
 

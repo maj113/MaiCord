@@ -19,8 +19,6 @@
 #define MAICORD_HASWELL_FMA
 #endif
 
-#if !defined(MAICORD_SDK_INCLUDES)
-
 // The 256-bit integer intrinsics, defined as clang's headers define them.
 typedef long long __m256i __attribute__((__vector_size__(32), __aligned__(32)));
 typedef long long __m256i_u __attribute__((__vector_size__(32), __aligned__(1)));
@@ -396,5 +394,3 @@ MAICORD_SIMD_FMA(128) __m128 _mm_fmadd_ss(__m128 __A, __m128 __B, __m128 __C) {
 #undef MAICORD_SIMD_FMA
 
 #undef MAICORD_SIMD_HASWELL
-
-#endif

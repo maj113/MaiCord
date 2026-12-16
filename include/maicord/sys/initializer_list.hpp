@@ -3,11 +3,6 @@
 // std::initializer_list as the compiler's <initializer_list> declares it: the
 // compiler constructs it from a pointer pair; see maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <initializer_list>
-#else
 namespace std {
 
 template <class _Elem> class initializer_list {
@@ -25,4 +20,3 @@ private:
 };
 
 } // namespace std
-#endif

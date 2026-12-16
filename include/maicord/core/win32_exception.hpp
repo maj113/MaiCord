@@ -5,16 +5,11 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
-
 #define CONTEXT_AMD64 0x00100000L
 #define CONTEXT_CONTROL (CONTEXT_AMD64 | 0x00000001L)
 #define CONTEXT_INTEGER (CONTEXT_AMD64 | 0x00000002L)
 typedef LONG(__stdcall* PVECTORED_EXCEPTION_HANDLER)(struct _EXCEPTION_POINTERS* ExceptionInfo);
 
-MAICORD_SYS_TYPES_BEGIN
 // <excpt.h>
 enum _EXCEPTION_DISPOSITION {
 };
@@ -161,7 +156,6 @@ struct _IMAGE_RUNTIME_FUNCTION_ENTRY {
 };
 #pragma pack(pop)
 typedef PCONTEXT LPCONTEXT;
-MAICORD_SYS_TYPES_END
 
 // <winnt.h>
 extern "C" __declspec(dllimport) WORD WINAPI RtlCaptureStackBackTrace(DWORD FramesToSkip, DWORD FramesToCapture,

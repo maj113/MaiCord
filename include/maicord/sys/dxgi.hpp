@@ -4,11 +4,6 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/com.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <dxgi1_4.h>
-#endif
-
 // <dxgi.h>
 #define DXGI_USAGE_RENDER_TARGET_OUTPUT 0x00000020UL
 // <winerror.h>
@@ -16,7 +11,6 @@
 
 typedef UINT DXGI_USAGE;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IDXGIAdapter1;
 struct IDXGIAdapter2;
 struct IDXGIAdapter3;
@@ -286,4 +280,3 @@ struct __declspec(uuid("645967A4-1392-4310-A798-8053CE3E93FD")) __declspec(novta
     virtual HRESULT __stdcall QueryVideoMemoryInfo(UINT NodeIndex, DXGI_MEMORY_SEGMENT_GROUP MemorySegmentGroup,
         DXGI_QUERY_VIDEO_MEMORY_INFO* pVideoMemoryInfo) = 0;
 };
-MAICORD_SYS_TYPES_END

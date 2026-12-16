@@ -2,12 +2,6 @@
 
 /* <stdint.h> for -nostdinc builds, as the compiler declares it; see maicord/sys/sdk.hpp. */
 
-#include "maicord/sys/sdk.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <stdint.h>
-#endif
-
 typedef signed char int8_t;
 typedef short int16_t;
 typedef int int32_t;

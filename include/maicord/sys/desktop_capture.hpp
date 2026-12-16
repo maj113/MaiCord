@@ -3,12 +3,7 @@
 // The user32 calls screen and window capture makes (the sources, the cursor, window pictures), declared as the SDK
 // declares them; see maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
 
 // <winuser.h>
 #define CURSOR_SHOWING 0x00000001
@@ -18,7 +13,6 @@
 
 typedef BOOL(CALLBACK* MONITORENUMPROC)(HMONITOR, HDC, LPRECT, LPARAM);
 
-MAICORD_SYS_TYPES_BEGIN
 // <winuser.h>
 struct tagCURSORINFO {
     DWORD cbSize;
@@ -37,7 +31,6 @@ struct _ICONINFO {
 };
 typedef _ICONINFO ICONINFO;
 typedef _ICONINFO* PICONINFO;
-MAICORD_SYS_TYPES_END
 
 // <winuser.h>
 extern "C" __declspec(dllimport) BOOL WINAPI EnumDisplayMonitors(HDC hdc, LPCRECT lprcClip, MONITORENUMPROC lpfnEnum,

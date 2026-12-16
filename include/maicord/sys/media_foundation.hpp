@@ -3,15 +3,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mftransform.h>
-#include <mferror.h>
-#include <strmif.h>
-#endif
-
 // <mfapi.h>
 #define MF_SDK_VERSION 0x0002
 #define MF_API_VERSION 0x0070
@@ -24,7 +15,6 @@
 #define MF_E_TRANSFORM_STREAM_CHANGE _HRESULT_TYPEDEF_(0xC00D6D61L)
 #define MF_E_TRANSFORM_NEED_MORE_INPUT _HRESULT_TYPEDEF_(0xC00D6D72L)
 
-MAICORD_SYS_TYPES_BEGIN
 // <mfobjects.h>
 struct __declspec(uuid("2cd2d921-c447-44a7-a13c-4adabfc247e3")) __declspec(novtable) IMFAttributes : IUnknown {
     MAICORD_COM_UNUSED(GetItem);
@@ -178,7 +168,6 @@ struct __declspec(uuid("bf94c121-5b05-4e6f-8000-ba598961414d")) __declspec(novta
     virtual HRESULT __stdcall ProcessOutput(DWORD dwFlags, DWORD cOutputBufferCount,
         MFT_OUTPUT_DATA_BUFFER* pOutputSamples, DWORD* pdwStatus) = 0;
 };
-MAICORD_SYS_TYPES_END
 
 // <mfapi.h>
 DEFINE_GUID(MF_MT_MAJOR_TYPE, 0x48eba18e, 0xf8c9, 0x4687, 0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f);

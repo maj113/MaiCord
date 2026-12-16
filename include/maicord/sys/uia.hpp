@@ -6,12 +6,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <ole2.h>
-#include <UIAutomation.h>
-#endif
-
 // <UIAutomationCoreApi.h>
 #define UIA_E_ELEMENTNOTENABLED 0x80040200
 #define UIA_E_ELEMENTNOTAVAILABLE 0x80040201
@@ -23,7 +17,6 @@ typedef int TEXTATTRIBUTEID;
 typedef int CONTROLTYPEID;
 typedef void* UIA_HWND;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IExpandCollapseProvider;
 struct IGridItemProvider;
 struct IGridProvider;
@@ -246,4 +239,3 @@ struct __declspec(uuid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee")) __declspec(novta
         IUIAutomationCondition** newCondition) = 0;
 };
 class __declspec(uuid("ff48dba4-60ef-4201-aa87-54103eef594e")) CUIAutomation;
-MAICORD_SYS_TYPES_END

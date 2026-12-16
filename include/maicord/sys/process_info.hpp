@@ -3,13 +3,7 @@
 // Process information: PSAPI, the system process list and process queries, and winternl.h's file calls, declared as
 // the SDK declares them; see maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <psapi.h>
-#endif
 
 // <psapi.h>
 #define GetProcessMemoryInfo K32GetProcessMemoryInfo
@@ -28,7 +22,6 @@
 #define FILE_SYNCHRONOUS_IO_NONALERT 0x00000020
 #define FILE_NON_DIRECTORY_FILE 0x00000040
 
-MAICORD_SYS_TYPES_BEGIN
 // <psapi.h>
 struct _MODULEINFO {
     LPVOID lpBaseOfDll;
@@ -147,7 +140,6 @@ enum _SYSTEM_INFORMATION_CLASS {
 typedef _SYSTEM_INFORMATION_CLASS SYSTEM_INFORMATION_CLASS;
 enum _PROCESSINFOCLASS { ProcessBasicInformation = 0 };
 typedef _PROCESSINFOCLASS PROCESSINFOCLASS;
-MAICORD_SYS_TYPES_END
 
 // <psapi.h>
 extern "C" BOOL WINAPI K32EnumProcessModules(HANDLE hProcess, HMODULE* lphModule, DWORD cb, LPDWORD lpcbNeeded);

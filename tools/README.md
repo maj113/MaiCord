@@ -59,8 +59,8 @@ LLVM (`-LlvmBin`) builds without them, so a stock LLVM builds a bigger client in
 
 Windows has no developer shell: the build tool finds the `.vsconfig` components where VsDevCmd would. It puts the
 toolchain first on `PATH`, then the newest Windows SDK's `bin\<version>\x64` (`rc`, `mt`, `fxc`). It sets `LIB` to the
-SDK's import libraries and `INCLUDE` to its headers and the MSVC toolset's C and C++ headers, for the units compiled
-against the SDK.
+SDK's import libraries and `INCLUDE` to its headers and the MSVC toolset's C and C++ headers; no unit of the build
+compiles against them.
 
 ## Linux integration runs
 

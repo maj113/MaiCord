@@ -3,14 +3,8 @@
 // COM: GUIDs, IUnknown and the COM runtime, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
 #include "maicord/sys/crt_extra.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <objbase.h>
-#endif
 
 // <guiddef.h>
 #define REFGUID const GUID &
@@ -22,13 +16,11 @@
 #define IID_PPV_ARGS(ppType) __uuidof(**(ppType)), IID_PPV_ARGS_Helper(ppType)
 
 // <guiddef.h>
-#if !defined(MAICORD_SDK_INCLUDES)
 #if defined(INITGUID)
 #define DEFINE_GUID(name, l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8)                                                  \
     extern "C" const GUID __declspec(selectany) name = {l, w1, w2, {b1, b2, b3, b4, b5, b6, b7, b8}}
 #else
 #define DEFINE_GUID(name, l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) extern "C" const GUID name
-#endif
 #endif
 
 struct CO_MTA_USAGE_COOKIE__;
@@ -37,7 +29,6 @@ typedef OLECHAR* LPOLESTR;
 typedef double DOUBLE;
 typedef struct CO_MTA_USAGE_COOKIE__* CO_MTA_USAGE_COOKIE;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IClassFactory;
 struct IUnknown;
 
@@ -80,7 +71,6 @@ enum tagCOINIT {
     COINIT_MULTITHREADED = COINITBASE_MULTITHREADED,
     COINIT_DISABLE_OLE1DDE = 0x4,
 };
-MAICORD_SYS_TYPES_END
 
 // <combaseapi.h>
 extern "C" __declspec(dllimport) void WINAPI CoUninitialize();
@@ -97,16 +87,13 @@ extern "C" __declspec(dllimport) HRESULT WINAPI CoCreateGuid(GUID* pguid);
 extern "C" __declspec(dllimport) LPVOID WINAPI CoTaskMemAlloc(SIZE_T cb);
 extern "C" __declspec(dllimport) void WINAPI CoTaskMemFree(LPVOID pv);
 
-// Inline definitions; the SDK's own with MAICORD_SDK_INCLUDES.
-#if !defined(MAICORD_SDK_INCLUDES)
+// Inline definitions.
 extern "C" __inline int IsEqualGUID(const GUID & rguid1, const GUID & rguid2)
 {
     return !memcmp(&rguid1, &rguid2, sizeof(GUID));
 }
-#endif
 
-// Inline definitions; the SDK's own with MAICORD_SDK_INCLUDES.
-#if !defined(MAICORD_SDK_INCLUDES)
+// Inline definitions.
 // <guiddef.h>
 __inline bool operator==(const GUID& guidOne, const GUID& guidOther) {
     return !!IsEqualGUID(guidOne, guidOther);
@@ -120,4 +107,3 @@ template <typename T> void** IID_PPV_ARGS_Helper(T** pp) {
     return reinterpret_cast<void**>(pp);
 }
 }
-#endif

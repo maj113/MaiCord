@@ -1,17 +1,6 @@
 #pragma once
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/crypto.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#define SECURITY_WIN32
-#include <Security.h>
-// SCH_CREDENTIALS is declared only with SCHANNEL_USE_BLACKLISTS, which needs UNICODE_STRING (winternl.h).
-#include <winternl.h>
-#define SCHANNEL_USE_BLACKLISTS
-#include <Schannel.h>
-#endif
 
 // <sspi.h>
 #define SecInvalidateHandle( x ) ((PSecHandle) (x))->dwLower = ((PSecHandle) (x))->dwUpper = ((ULONG_PTR) ((INT_PTR)-1)) ;
@@ -50,7 +39,6 @@ typedef WCHAR SEC_WCHAR;
 typedef void(__stdcall* SEC_GET_KEY_FN)(void* Arg, void* Principal, unsigned long KeyVer, void** Key,
     SECURITY_STATUS* Status);
 
-MAICORD_SYS_TYPES_BEGIN
 // <sspi.h>
 struct _SecHandle {
     ULONG_PTR dwLower;
@@ -115,7 +103,6 @@ struct _SCH_CREDENTIALS {
     struct _TLS_PARAMETERS* pTlsParameters;
 };
 typedef _SCH_CREDENTIALS SCH_CREDENTIALS;
-MAICORD_SYS_TYPES_END
 
 // <sspi.h>
 extern "C" __declspec(dllimport) SECURITY_STATUS WINAPI AcquireCredentialsHandleW(LPWSTR pszPrincipal,

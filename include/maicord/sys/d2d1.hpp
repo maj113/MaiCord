@@ -3,15 +3,8 @@
 // Direct2D's common types (<dcommon.h>) that DirectComposition takes, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <d2d1.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 struct D2D_RECT_F {
     FLOAT left;
     FLOAT top;
@@ -36,4 +29,3 @@ struct D2D_MATRIX_3X2_F {
         FLOAT m[3] [2];
     };
 };
-MAICORD_SYS_TYPES_END

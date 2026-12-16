@@ -3,16 +3,7 @@
 // CNG (bcrypt, ncrypt) and DPAPI, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <wincrypt.h>
-#include <bcrypt.h>
-#include <ncrypt.h>
-#include <dpapi.h>
-#endif
 
 // <bcrypt.h>
 #define BCRYPT_KDF_RAW_SECRET L"TRUNCATE"
@@ -62,7 +53,6 @@ typedef void* HCERTSTORE;
 typedef ULONG_PTR HCRYPTPROV_LEGACY;
 typedef HANDLE HCERTCHAINENGINE;
 
-MAICORD_SYS_TYPES_BEGIN
 // <bcrypt.h>
 struct _BCRYPT_OAEP_PADDING_INFO {
     LPCWSTR pszAlgId;
@@ -176,7 +166,6 @@ struct _HTTPSPolicyCallbackData {
     WCHAR* pwszServerName;
 };
 typedef _HTTPSPolicyCallbackData SSL_EXTRA_CERT_CHAIN_POLICY_PARA;
-MAICORD_SYS_TYPES_END
 
 // <bcrypt.h>
 extern "C" NTSTATUS WINAPI BCryptOpenAlgorithmProvider(BCRYPT_ALG_HANDLE* phAlgorithm, LPCWSTR pszAlgId,

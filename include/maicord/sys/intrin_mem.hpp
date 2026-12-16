@@ -4,12 +4,7 @@
 // intrin.hpp so the units that include memory.hpp (nearly all) do not parse the interlocked, bit-scan and
 // processor-register declarations they never call.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/crt.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <intrin.h>
-#endif
 
 #if defined(__cplusplus)
 extern "C" {

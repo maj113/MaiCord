@@ -1,11 +1,6 @@
 #pragma once
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
 
 // <wingdi.h>
 #define GDI_ERROR (0xFFFFFFFFL)
@@ -24,7 +19,6 @@
 
 typedef long FXPT2DOT30;
 
-MAICORD_SYS_TYPES_BEGIN
 // <wingdi.h>
 struct tagCIEXYZ {
     FXPT2DOT30 ciexyzX;
@@ -105,7 +99,6 @@ struct tagLOGFONTW {
     WCHAR lfFaceName[32];
 };
 typedef tagLOGFONTW LOGFONTW;
-MAICORD_SYS_TYPES_END
 
 // <wingdi.h>
 extern "C" __declspec(dllimport) HDC WINAPI CreateCompatibleDC(HDC hdc);

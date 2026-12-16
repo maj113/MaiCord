@@ -4,12 +4,6 @@
 #include "maicord/sys/d2d1.hpp"
 #include "maicord/sys/dxgi.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <dcomp.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 struct IDCompositionAnimation;
 struct IDCompositionClip;
 struct IDCompositionDevice;
@@ -44,7 +38,6 @@ struct __declspec(uuid("4d93059d-097b-4651-9a60-f0f25116e2f3")) __declspec(novta
     virtual __declspec(nothrow) HRESULT __stdcall SetClip(IDCompositionClip* clip) = 0;
     virtual __declspec(nothrow) HRESULT __stdcall SetContent(IUnknown* content) = 0;
 };
-MAICORD_SYS_TYPES_END
 
 // <dcomp.h>
 extern "C" HRESULT WINAPI DCompositionCreateDevice2(IUnknown* renderingDevice, const IID& iid, void** dcompositionDevice);

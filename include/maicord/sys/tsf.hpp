@@ -6,13 +6,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <msctf.h>
-#include <textstor.h>
-#include <inputscope.h>
-#endif
-
 // <textstor.h>
 #define TS_E_INVALIDPOS MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0200)
 #define TS_E_NOLOCK MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0201)
@@ -52,7 +45,6 @@ typedef __declspec(uuid("7213778c-7bb0-4270-b050-6189ee594e97")) DWORD TfEditCoo
 typedef __declspec(uuid("88a9c478-f3ec-4763-8345-cd9250443f8d")) DWORD TfGuidAtom;
 typedef __declspec(uuid("de403c21-89fd-4f85-8b87-64584d063fbc")) DWORD TfClientId;
 
-MAICORD_SYS_TYPES_BEGIN
 struct IEnumTfRanges;
 struct ITextStoreACP;
 struct ITextStoreACPSink;
@@ -350,4 +342,3 @@ struct __declspec(uuid("fde1eaee-6924-4cdf-91e7-da38cff5559d")) __declspec(novta
     virtual HRESULT __stdcall GetSRGS(BSTR* pbstrSRGS) = 0;
     virtual HRESULT __stdcall GetXML(BSTR* pbstrXML) = 0;
 };
-MAICORD_SYS_TYPES_END

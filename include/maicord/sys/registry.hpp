@@ -4,12 +4,7 @@
 // KernelBase.dll (src/platform/desktop/kernelbase.def). Tests link advapi32.lib, which also has RegDeleteKeyW,
 // RegQueryInfoKeyW and RegOverridePredefKey.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
 
 // <winreg.h>
 #define RRF_RT_REG_SZ 0x00000002

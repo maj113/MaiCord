@@ -3,12 +3,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <sapi.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 struct ISpEventSource;
 struct ISpNotifySource;
 struct ISpVoice;
@@ -48,4 +42,3 @@ struct __declspec(uuid("6C44DF74-72B9-4992-A1EC-EF996E0422D4")) __declspec(novta
     virtual HRESULT __stdcall SetRate(long RateAdjust) = 0;
     virtual HRESULT __stdcall GetRate(long* pRateAdjust) = 0;
 };
-MAICORD_SYS_TYPES_END

@@ -3,12 +3,6 @@
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <spellcheck.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 struct IEnumSpellingError;
 struct ISpellChecker;
 struct ISpellCheckerFactory;
@@ -36,4 +30,3 @@ struct __declspec(uuid("8E018A9D-2415-4677-BF08-794EA61F94BB")) __declspec(novta
     virtual HRESULT __stdcall IsSupported(LPCWSTR languageTag, BOOL* value) = 0;
     virtual HRESULT __stdcall CreateSpellChecker(LPCWSTR languageTag, ISpellChecker** value) = 0;
 };
-MAICORD_SYS_TYPES_END

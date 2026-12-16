@@ -4,13 +4,6 @@
 // maicord/sys/sdk.hpp. C as well as C++: the MP3 decoder includes it through sys/libc. memcmp, abs and _alloca are in
 // crt_extra.hpp.
 
-#include "maicord/sys/sdk.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <string.h>
-#include <new>
-#endif
-
 // <vcruntime.h>
 #if defined(__cplusplus)
 #define NULL 0

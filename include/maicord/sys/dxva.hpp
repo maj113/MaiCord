@@ -3,15 +3,8 @@
 // DXVA picture parameter buffers, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#include <dxva.h>
-#endif
-
-MAICORD_SYS_TYPES_BEGIN
 // <dxva.h>
 #pragma pack(push, 1)
 struct _DXVA_PicEntry_H264 {
@@ -465,7 +458,6 @@ struct _DXVA_Tile_AV1 {
 };
 #pragma pack(pop)
 typedef _DXVA_Tile_AV1 DXVA_Tile_AV1;
-MAICORD_SYS_TYPES_END
 
 // <dxva.h>
 DEFINE_GUID(DXVA_NoEncrypt, 0x1b81beD0, 0xa0c7, 0x11d3, 0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5);

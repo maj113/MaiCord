@@ -2,12 +2,6 @@
 
 /* <stddef.h> for -nostdinc builds, as the compiler declares it (x64); see maicord/sys/sdk.hpp. */
 
-#include "maicord/sys/sdk.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <stddef.h>
-#endif
-
 #if defined(__linux__)
 typedef __SIZE_TYPE__ size_t;
 #else

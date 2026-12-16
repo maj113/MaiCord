@@ -20,11 +20,6 @@
 #define MAICORD_SIMD_X86 0
 #endif
 
-#if defined(MAICORD_SDK_INCLUDES)
-#include <immintrin.h>
-#include <wmmintrin.h>
-#else
-
 #if MAICORD_SIMD_X86 && !defined(__AVX__)
 #error "maicord/sys/simd.hpp needs /arch:AVX"
 #endif
@@ -646,5 +641,3 @@ MAICORD_SIMD(256) __m256 _mm256_permute2f128_ps(__m256 __a, __m256 __b, int __m)
 #undef MAICORD_SIMD
 #undef MAICORD_SIMD_RUNTIME
 #undef MAICORD_SIMD_CONSTEXPR
-
-#endif

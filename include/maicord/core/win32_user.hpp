@@ -3,12 +3,7 @@
 // user32: windows, messages, input and the clipboard, declared as the SDK declares them; see
 // maicord/sys/sdk.hpp.
 
-#include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
-
-#if defined(MAICORD_SDK_INCLUDES)
-#include <Windows.h>
-#endif
 
 // <winuser.h>
 #define MAKEINTRESOURCEW(i) ((LPWSTR)((ULONG_PTR)((WORD)(i))))
@@ -259,7 +254,6 @@ typedef void(__stdcall* TIMERPROC)(HWND, UINT, UINT_PTR, DWORD);
 typedef BOOL(__stdcall* WNDENUMPROC)(HWND, LPARAM);
 typedef LRESULT(__stdcall* HOOKPROC)(int, WPARAM, LPARAM);
 
-MAICORD_SYS_TYPES_BEGIN
 // <winuser.h>
 struct tagWNDCLASSEXW {
     UINT cbSize;
@@ -416,7 +410,6 @@ struct tagMSLLHOOKSTRUCT {
     ULONG_PTR dwExtraInfo;
 };
 typedef tagMSLLHOOKSTRUCT MSLLHOOKSTRUCT;
-MAICORD_SYS_TYPES_END
 
 // <winuser.h>
 extern "C" __declspec(dllimport) int __cdecl wsprintfA(LPSTR, LPCSTR, ...);
