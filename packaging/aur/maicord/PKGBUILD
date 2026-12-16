@@ -10,8 +10,8 @@
 # Per release: set pkgver, and _zap to the tag of tools/llvm_toolchain.json; `updpkgsums`,
 # `makepkg --printsrcinfo > .SRCINFO`, push to the AUR repository.
 pkgname=maicord
-pkgver=0.9.0
-_zap=zap-2026.12.15
+pkgver=0.9.1
+_zap=zap-2026.12.16.1
 pkgrel=1
 pkgdesc='A lightweight, native Discord client (unofficial), built from source'
 arch=('x86_64')
@@ -48,7 +48,7 @@ source=("git+https://github.com/maj113/MaiCord.git#tag=v$pkgver"
         "https://github.com/maj113/zap/releases/download/$_zap/zap-x86_64-linux.tar.xz")
 noextract=('zap-x86_64-linux.tar.xz')
 sha256sums=('SKIP'
-            '54f63bda55e3067f28287aa2d062603cbe2c65240c87484bbd0dbe89df5eba38')
+            'c2ac6ed1626755156516aa995bec920daf0819f5fa519c64a625e601646edbc2')
 
 prepare() {
     # The pinned Zap release where tools/build.sh looks for it, so the script fetches nothing

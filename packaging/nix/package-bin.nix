@@ -12,12 +12,12 @@
   # The source package, for its run-time libraries.
   maicord,
   stdenv,
-  version ? "0.9.0",
+  version ? "0.9.1",
   # Not called src: callPackage would fill that from the (renamed) top-level attribute of nixpkgs.
   tarball ? fetchurl {
     url = "https://github.com/maj113/MaiCord/releases/download/v${version}/maicord-${version}-linux-x86_64.tar.gz";
     # Per version: the release's .sha256 asset (nix-prefetch-url prints the same hash; hex is accepted).
-    sha256 = "77aee0079b5179e3a27db0872353fe746ffee062113bd5d08f6713088999e518";
+    sha256 = "3752c544a7b35f6a7c0f3a2a757f981e29122aa9ef8735d2541e63bdc17a8402";
   },
 }:
 
