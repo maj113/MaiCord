@@ -445,13 +445,15 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     return true;
 }
 
+// saturation_add follows CSS calc(min(1, s) * (s * k + add)) on percentages: a grey stays grey.
 Color profile_tone(const Color& c, float light_scale, float floor = 0, float saturation_scale = 1,
-                   float light_add = 0, float ceiling = 1) noexcept {
+                   float light_add = 0, float ceiling = 1, float saturation_add = 0) noexcept {
     const float hi = maximum(c.red, maximum(c.green, c.blue)),
                 lo = minimum(c.red, minimum(c.green, c.blue));
     const float old_l = (hi + lo) * .5f, old_c = hi - lo;
     const float denominator = 1 - (old_l > .5f ? 2 * old_l - 1 : 1 - 2 * old_l);
-    const float saturation = denominator > 0 ? minimum(1.f, old_c / denominator * saturation_scale) : 0;
+    const float old_s = denominator > 0 ? old_c / denominator : 0;
+    const float saturation = minimum(1.f, old_s * saturation_scale + minimum(1.f, old_s * 100) * saturation_add);
     const float l = minimum(ceiling, maximum(floor, old_l * light_scale + light_add));
     const float chroma = (1 - (l > .5f ? 2 * l - 1 : 1 - 2 * l)) * saturation;
     const float scale = old_c > 0 ? chroma / old_c : 0, minimum_channel = l - chroma * .5f;
@@ -621,6 +623,9 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             material.colors[4] = profile_tone(base, .2f);
             material.colors[5] = profile_tone(base, .4f, .12f);
             material.colors[6] = profile_tone(base, 1, 0, 1.2f, .1f, .6f);
+            // Neon's flash: the official keyframes' hsl(from main h calc(min(1, s) * (s * 1.1 + 10)) 85), a pale
+            // tint the letters stay legible on, not the main colour itself.
+            if (command.effect.kind == 3) material.colors[7] = profile_tone(base, 0, 0, 1.1f, .85f, 1, .1f);
         }
         if (command.effect.kind == 7) {
             auto system = renderer_text_system(renderer, face);

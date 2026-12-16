@@ -199,7 +199,8 @@ float4 glyph_pixel(GlyphVertexOutput input) : SV_Target0 {
             }
             glow=saturate(glow*.2);
             float flash=input.glyph_parameters.z;
-            float3 face=lerp(float3(1,1,1),effect.colors[0].rgb,flash);
+            // The face flashes to the pale tint in colors[7] (renderer_text_content.cpp), not to the main colour.
+            float3 face=lerp(float3(1,1,1),effect.colors[7].rgb,flash);
             float alpha=coverage+(1-coverage)*stroke+(1-coverage)*(1-stroke)*glow;
             float3 rgb=face*coverage+effect.colors[6].rgb*(1-coverage)*stroke+
                 effect.colors[0].rgb*(1-coverage)*(1-stroke)*glow;

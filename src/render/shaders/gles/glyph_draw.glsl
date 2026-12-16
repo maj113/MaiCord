@@ -1,4 +1,4 @@
-// twin: src/render/shaders/glyph_draw.hlsl 80f807b8388ac72b
+// twin: src/render/shaders/glyph_draw.hlsl ca744d181ef977d2
 // Text quads and text effects: glyph_vertex (STAGE_VS) and glyph_pixel (STAGE_PS). The atlases are paged surfaces
 // (see media_draw.glsl): each draw binds the page its quads sample, and their v is in that page's rows.
 
@@ -219,7 +219,8 @@ vec4 shade() {
             }
             glow = clamp(glow * 0.2, 0.0, 1.0);
             float flash = v_glyph.z;
-            vec3 face = mix(vec3(1.0), text_fx.effects[index].colors[0].rgb, flash);
+            // The face flashes to the pale tint in colors[7] (renderer_text_content.cpp), not to the main colour.
+            vec3 face = mix(vec3(1.0), text_fx.effects[index].colors[7].rgb, flash);
             float alpha = coverage + (1.0 - coverage) * stroke + (1.0 - coverage) * (1.0 - stroke) * glow;
             vec3 rgb = face * coverage + text_fx.effects[index].colors[6].rgb * (1.0 - coverage) * stroke +
                        text_fx.effects[index].colors[0].rgb * (1.0 - coverage) * (1.0 - stroke) * glow;
