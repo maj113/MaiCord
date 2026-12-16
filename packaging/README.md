@@ -130,7 +130,7 @@ information into the runtime's `.upd_info` section, the bytes `appimagetool` wri
   the in-app updates are; the release's `SHA256SUMS` and build provenance attestation cover the file for anyone who checks.
 * **Start-up.** The FUSE mount and `AppRun` (a shell script that `exec`s the program) add about 6 ms to a launch (a stand-in that exits
   at once: 1.3 ms directly, 7.5 ms through the AppImage, on a busy machine); nothing after. `APPIMAGE_EXTRACT_AND_RUN=1` also writes the
-  whole image to `$TMPDIR` on every launch, which costs more (the program is 6.5 MB).
+  whole image to `$TMPDIR` on every launch, which costs more (the program is about 6 MB).
 
 ## The one-line installer
 
@@ -224,7 +224,7 @@ or when the recipes that take a release tarball name different releases.
 
 ### Building from source in a distribution
 
-`tools/build.sh` is the entry for the project and for a distribution. It builds with the LLVM release pinned in
+`tools/build.sh` is the entry for the project and for a distribution. It builds with the Zap release pinned in
 `tools/llvm_toolchain.json`, or with the one `MAICORD_LLVM_BIN` names: a directory with `clang`, `clang++`, `ld.lld` and `llvm-ar`.
 With the distribution's own LLVM it fetches nothing and builds offline, which is all the Nix recipe and the AUR package do:
 
