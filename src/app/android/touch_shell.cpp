@@ -380,28 +380,39 @@ bool settings_swipe(const UiGestureEvent& event) noexcept {
 // A form over the pages (a colour picker, a name, a confirmation) or the profile editor's dialog (the image editor, a
 // picker) takes every gesture, and none reaches the pages, the stack or the lists under it: a tap is its click, a pan
 // from what it drags (a colour square or hue bar, the picture or its zoom slider) drags as the mouse does (pointer
-// down, moves, up), and any other pan scrolls it. False while neither shows.
-bool g_form_drag;
+// down, moves, up), and any other pan scrolls it. A form's sheet (the image description's) closes at a downward
+// swipe from it, off its field, while it shows its top: let go kUiTouchFormSwipe lower or faster than the sheets'
+// fling. False while neither shows.
+constexpr float kUiTouchFormSwipe = 64;
+bool g_form_drag, g_form_swipe;
+float g_form_swipe_y;
 bool form_gesture(const UiGestureEvent& event) noexcept {
     const bool form = g_app.text_form != nullptr;
-    if (!form && !application_profile_editor_dialog()) return g_form_drag = false;
+    if (!form && !application_profile_editor_dialog()) return g_form_drag = g_form_swipe = false;
     switch (event.kind) {
     case UiGestureKind::tap: click(event.x, event.y); break;
     case UiGestureKind::pan_start: {
         const float x = event.x - event.dx, y = event.y - event.dy;
         g_form_drag = form ? application_text_form_touch_drag(x, y) : application_profile_editor_touch_drag(x, y);
+        g_form_swipe = form && !g_form_drag && event.axis == UiGestureAxis::vertical && event.dy > 0 &&
+                       application_text_form_touch_swipe(x, y);
+        g_form_swipe_y = y;
         if (g_form_drag) application_android_pointer(EventType::pointer_down, x, y);
     }
         [[fallthrough]];
     case UiGestureKind::pan:
         if (g_form_drag) application_android_pointer(EventType::pointer_move, event.x, event.y);
+        else if (g_form_swipe) break;
         else if (form) application_text_form_touch_scroll(-event.dy);
         else application_profile_editor_touch_scroll(-event.dy);
         break;
     case UiGestureKind::pan_end:
     case UiGestureKind::cancel:
         if (g_form_drag) application_android_pointer(EventType::pointer_up, event.x, event.y);
-        g_form_drag = false;
+        if (g_form_swipe && event.kind == UiGestureKind::pan_end &&
+            (event.y - g_form_swipe_y >= kUiTouchFormSwipe || event.vy >= kUiTouchSheetFling))
+            application_text_form_touch_dismiss();
+        g_form_drag = g_form_swipe = false;
         break;
     default: break;
     }

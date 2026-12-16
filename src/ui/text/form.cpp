@@ -14,6 +14,9 @@
 #include "maicord/core/color_hex.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/ui/text/measure_cache.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -142,11 +145,24 @@ u32 text_style(TextFormElement element) noexcept {
                ? text_style_subtext | text_style_bold
                : text_style_none;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A sheet's title is the sheets' (heading-md bold, as popup_presentation's sheet titles).
+u32 text_style(const TextFormContent& content, TextFormElement element) noexcept {
+    return content.sheet && element == TextFormElement::title ? text_style_heading_3 | text_style_bold
+                                                              : text_style(element);
+}
+// A sheet's field: kUiTouchSheetField high.
+constexpr float kUiTouchSheetField = 120;
+#endif
 bool measure_text(TextFormScene* scene, TextFormElement element, UiSize constraint,
                   UiTextMeasureValue* value) noexcept {
     const auto text = label(scene->content, element);
     const u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
+#if defined(MAICORD_TOUCH_SHELL)
+    const TextStyleSpan style{0, text.bytes, text_style(scene->content, element)};
+#else
     const TextStyleSpan style{0, text.bytes, text_style(element)};
+#endif
     return ui_text_measure_cache_measure(
                scene->measure,
                {{0x54455854464F524Dull, signature, 1, static_cast<u16>(element), scene->measure_revision},
@@ -379,6 +395,9 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
     signature = hash64_mix(signature, content.page);
     // A secret page's actions sit at its bottom; its eye shows whether the text shows.
     signature = hash64_mix(signature, content.secret_page | content.revealed << 1);
+    // A sheet rides on what its insets keep it clear of (the keyboard among them).
+    signature = hash64_mix(signature, content.sheet | content.sheet_counter << 1);
+    signature = hash64_words(signature, &content.sheet_insets, sizeof(content.sheet_insets));
 #endif
     for (u32 i = 0; i < kTextFormElements; ++i) {
         if (i == index(TextFormElement::edit) ||
@@ -479,6 +498,10 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
             // A touch page's one-line field is Discord's 48-DIP input.
             if (content.page && content.single_line && !collapsed)
                 edit_layout->spec.style.height = ui_layout_fixed(maximum(48.f, edit_layout->spec.style.height.value));
+            if (content.sheet && !collapsed)
+                edit_layout->spec.style.height =
+                    ui_layout_fixed(content.single_line ? maximum(48.f, edit_layout->spec.style.height.value)
+                                                        : kUiTouchSheetField);
 #endif
         }
         auto* panel = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(TextFormElement::panel)]);
@@ -504,6 +527,19 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
             panel->spec.style.maximum_size.height = ui_rect_height(viewport);
             panel->spec.style.padding = UiInsets{16, 16, 16, 16};
         } else panel->spec.style.height = ui_layout_content();
+        // A sheet: along the bottom of the viewport clear of its insets, as wide as a sheet, its content under the
+        // drag handle's band (touch_table.hpp).
+        auto* root = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(TextFormElement::root)]);
+        root->spec.style.padding = content.sheet ? content.sheet_insets : UiInsets{};
+        if (content.sheet) {
+            const UiInsets& in = content.sheet_insets;
+            panel->spec.style.vertical_alignment = UiLayoutAlignment::end;
+            panel->spec.style.width = ui_layout_fixed(
+                minimum(ui_rect_width(viewport) - in.left - in.right, kUiTouchSheetMaximumWidth));
+            panel->spec.style.maximum_size.height = maximum(64.f, ui_rect_height(viewport) - in.top - in.bottom);
+            panel->spec.style.padding =
+                UiInsets{kUiTouchCardMargin, kUiTouchSheetContentTop, kUiTouchCardMargin, kUiTouchSheetPadding};
+        }
 #endif
         if (content.picker && content.color.suggested.count) {
             auto* swatches = ui_widget_manager_layout_node(&scene->widgets,
@@ -518,8 +554,8 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         UiTextMeasureValue labels[2]{};
         float button_height = metrics.control_height + 4;
 #if defined(MAICORD_TOUCH_SHELL)
-        // Discord's large (48) buttons on a touch page.
-        if (content.page) button_height = maximum(button_height, 48.f);
+        // Discord's large (48) buttons on a touch page or sheet.
+        if (content.page || content.sheet) button_height = maximum(button_height, 48.f);
 #endif
         for (u32 i = 0; i < 2; ++i) {
             if (!built(*scene, buttons[i])) continue;
@@ -540,13 +576,16 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         }
 #if defined(MAICORD_TOUCH_SHELL)
         // A secret page: Accept across the page over Cancel (a text button), the pair at the page's bottom (below).
+        // A sheet: its one action across the sheet.
         const bool secret = content.page && content.secret_page;
-        actions->spec.style.flow = secret ? UiLayoutFlow::overlay : UiLayoutFlow::horizontal_wrap;
+        actions->spec.style.flow = secret ? UiLayoutFlow::overlay
+                                   : content.sheet ? UiLayoutFlow::vertical
+                                                   : UiLayoutFlow::horizontal_wrap;
         actions->spec.style.height = secret ? ui_layout_fixed(2 * button_height + gap) : ui_layout_content();
         for (u32 i = 0; i < 2; ++i)
             if (auto* button = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(buttons[i])])) {
-                button->spec.style.width = secret ? ui_layout_fill() : ui_layout_content();
-                if (secret) button->spec.style.minimum_size.width = 0;
+                button->spec.style.width = secret || content.sheet ? ui_layout_fill() : ui_layout_content();
+                if (secret || content.sheet) button->spec.style.minimum_size.width = 0;
                 button->spec.style.vertical_alignment = !secret ? ui_layout_style().vertical_alignment
                                                         : buttons[i] == TextFormElement::cancel
                                                             ? UiLayoutAlignment::end
@@ -585,6 +624,9 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
                                               : 0;
         scene->color_values[2][bytes] = 0;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    scene->remaining_bytes = static_cast<u8>(decimal_write(scene->remaining, content.remaining));
+#endif
     scene->text_signature = text_signature;
     scene->composition_signature = composition_signature;
     scene->active = true;
@@ -629,6 +671,12 @@ UiRect text_form_reveal_box(const TextFormScene& scene) noexcept {
     const UiRect& r = node->rectangle;
     const float middle = (r.top + r.bottom) * .5f;
     return {r.right - kRevealSide, middle - kRevealSide * .5f, r.right, middle + kRevealSide * .5f};
+}
+bool text_form_sheet_swipe(const TextFormScene& scene, float x, float y) noexcept {
+    const auto* panel = text_form_node(scene, TextFormElement::panel);
+    const auto* edit = scene.content.confirmation_only ? nullptr : text_form_node(scene, TextFormElement::edit);
+    return scene.active && scene.content.sheet && panel && ui_rect_contains(panel->rectangle, x, y) &&
+           panel->scroll_offset.y <= 0 && !(edit && ui_rect_contains(edit->rectangle, x, y));
 }
 #endif
 namespace {
@@ -682,13 +730,31 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
     if (!scene.active) return true;
     const auto* panel = text_form_node(scene, TextFormElement::panel);
     if (!panel || !paint_stream_push_clip(paint, scene.viewport)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet: the sheets' scrim and ground (its top corners rounded, its bottom running under the bars and the
+    // keyboard) and the drag handle.
+    const UiTouchTableColors touch = ui_touch_table_colors(theme);
+    bool valid = true;
+    if (scene.content.sheet) {
+        const UiRect& r = panel->rectangle;
+        const float middle = (r.left + r.right) * .5f;
+        valid = fill(paint, scene.viewport, touch.scrim) &&
+                ui_touch_ground_paint(paint, {r.left, r.top, r.right, scene.viewport.bottom + kUiTouchSheetRadius},
+                                      theme, kUiTouchSheetRadius) &&
+                paint_stream_push_rounded(paint, middle - kUiTouchHandleWidth * .5f, r.top + kUiTouchHandleTop,
+                                          middle + kUiTouchHandleWidth * .5f,
+                                          r.top + kUiTouchHandleTop + kUiTouchHandleHeight, touch.handle,
+                                          kUiTouchHandleHeight * .5f);
+    } else
+        valid = fill(paint, scene.viewport, theme.tokens.overlay.scrim) &&
+                ui_surface_paint(paint, panel->rectangle, theme, UiElevation::dialog,
+                                 scene.content.page ? 0.f : theme.scale.radius_lg);
+#else
     bool valid =
         fill(paint, scene.viewport, theme.tokens.overlay.scrim) &&
         ui_surface_paint(paint, panel->rectangle, theme, UiElevation::dialog,
-#if defined(MAICORD_TOUCH_SHELL)
-                         scene.content.page ? 0.f :
-#endif
                          theme.scale.radius_lg);
+#endif
     if (valid && built(scene, TextFormElement::qr)) {
         // As the sign-in QR: light surface, dark modules, its 8 DIP padding the quiet zone; clipped to the panel.
         const auto* node = text_form_node(scene, TextFormElement::qr);
@@ -727,6 +793,16 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
         if (element == TextFormElement::edit) {
             // An error keeps its outline while focused, like settings fields.
             const bool error = scene.content.error;
+#if defined(MAICORD_TOUCH_SHELL)
+            // A touch page's or sheet's field is a card of the theme (touch_table.hpp: translucent over a gradient
+            // theme), its border the accent while it has the focus, as the touch fields' (the New Message page's).
+            if (scene.content.page || scene.content.sheet)
+                valid = paint_stream_push_rounded_border(
+                    paint, node->rectangle, touch.card,
+                    error ? theme.tokens.text.danger : focused ? theme.tokens.emphasis.fill : touch.divider,
+                    kUiTouchCardRadius, error || focused ? 2.0f : 1.0f);
+            else
+#endif
             valid = paint_stream_push_rounded_border(paint, node->rectangle, theme.base_lowest, error ? theme.tokens.text.danger : outlined ? theme.tokens.border.focus : theme.interactive, metrics.compact_radius, error || outlined ? 2.0f : 1.0f);
             const auto swatch = text_form_swatch_box(scene);
             if (valid && ui_rect_has_area(swatch)) {
@@ -872,13 +948,21 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
                         : ui_surface_foreground(theme, fill);
             if (!button_enabled(scene, element)) color.alpha *= .5f;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // A sheet's context (the file the description is for) is its subtitle, muted.
+        if (scene.content.sheet && element == TextFormElement::context) color = theme.text_secondary;
+#endif
         if (!ui_text_output_push(
                 stream, {text,
                          {&scene.widgets, scene.elements[i]},
                          element == TextFormElement::edit && !hint ? edit.text_rectangle : node->content_rectangle,
                          clip,
                          color,
+#if defined(MAICORD_TOUCH_SHELL)
+                         text_style(scene.content, element),
+#else
                          text_style(element),
+#endif
                          button ? UiTextAlignment::center : UiTextAlignment::start,
                          // A button's label sits in the middle of the button, however tall the theme or a touch page
                          // makes it.
@@ -889,6 +973,19 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
                          button ? TextOverflow::ellipsis : TextOverflow::clip}))
             return false;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet's counter of the characters left, at the end of the field's label line; the danger colour at none.
+    if (const auto* node = text_form_node(scene, TextFormElement::label);
+        scene.content.sheet_counter && built(scene, TextFormElement::label) && node &&
+        !ui_text_output_push(stream, {{scene.remaining, scene.remaining_bytes},
+                                      {&scene.widgets, scene.elements[index(TextFormElement::label)]},
+                                      node->content_rectangle,
+                                      ui_rect_overlap(node->content_rectangle, node->clip_rectangle),
+                                      scene.content.remaining ? theme.text_secondary : theme.tokens.text.danger,
+                                      text_style_subtext, UiTextAlignment::end, UiTextAlignment::start,
+                                      TextWrapping::no_wrap, TextOverflow::clip}))
+        return false;
+#endif
     return true;
 }
 } // namespace maicord

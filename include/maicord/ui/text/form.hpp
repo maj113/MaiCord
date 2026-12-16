@@ -131,6 +131,14 @@ struct TextFormContent {
     // gives the text itself, else bullets), and the actions cross the page's bottom, above the keyboard: Accept a
     // full-width button over Cancel as a text button.
     bool secret_page = false, revealed = false;
+    // An editor as a touch bottom sheet (Discord Android's image description editor), instead of a page: the panel
+    // along the bottom of the viewport clear of `sheet_insets` (the system bars and the keyboard, which it rides on),
+    // as wide as a sheet (kUiTouchSheetMaximumWidth at most), on the sheets' ground with the drag handle, under the
+    // sheets' scrim; the title heading-md, the field on a card, Accept one full-width button (with single_action).
+    // `remaining` (sheet_counter) counts the characters left at the label's end.
+    bool sheet = false, sheet_counter = false;
+    UiInsets sheet_insets{};
+    u32 remaining = 0;
 #endif
 };
 
@@ -152,6 +160,11 @@ struct TextFormScene {
     u64 built;
     // A colour picker's square, hue and keyboard swatch as screen readers read them.
     char color_values[3][40];
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet's counter (TextFormContent::remaining) as text.
+    char remaining[12];
+    u8 remaining_bytes;
+#endif
     u32 revision;
     bool active;
 };
@@ -188,6 +201,9 @@ bool text_form_scroll(TextFormScene* scene, float delta) noexcept;
 // A secret page's eye at the editor's end (TextFormContent::secret_page); empty on other forms. A tap there shows or
 // hides the text (the host's), before the editor takes it.
 UiRect text_form_reveal_box(const TextFormScene& scene) noexcept;
+// Whether a downward swipe from (x, y) closes a sheet (TextFormContent::sheet): it starts on the sheet but not on its
+// field, while the sheet shows its top.
+bool text_form_sheet_swipe(const TextFormScene& scene, float x, float y) noexcept;
 #endif
 bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edit, const Theme& theme,
                      PaintStream* paint) noexcept;

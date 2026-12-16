@@ -100,6 +100,12 @@ struct ApplicationTextFormRequest {
     ConstSlice<u32> suggested_colors;
     void (*color_changed)(TextFormOwnerKey key, u32 rgb) noexcept;
     bool (*color_save)(TextFormOwnerKey key, u32 rgb) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Editors only: the touch layout shows the editor as a bottom sheet (TextFormContent::sheet) instead of a page:
+    // Accept its one button, a swipe down, Back or a tap on the scrim its dismissal, and with maximum_codepoints a
+    // counter of the characters left.
+    bool sheet;
+#endif
 };
 // Check for colour editors: #RGB or #RRGGBB, with or without the '#'.
 inline bool application_text_form_color_check(TextFormOwnerKey, Utf8View text, u32* swatch_rgba) noexcept {
@@ -130,6 +136,10 @@ bool application_text_form_set_slider(UiPoint point, double value) noexcept;
 // pointer (a colour picker's square or hue bar), else the pan scrolls the form by `delta` DIPs.
 bool application_text_form_touch_drag(float x, float y) noexcept;
 void application_text_form_touch_scroll(float delta) noexcept;
+// Whether a downward swipe from a DIP point closes the open form (a sheet's, text_form_sheet_swipe), and closing it
+// that way (as Cancel does, when the form may be dismissed).
+bool application_text_form_touch_swipe(float x, float y) noexcept;
+void application_text_form_touch_dismiss() noexcept;
 #endif
 // A modal form takes the input from the chat surface. Text input, drags, typing and the popup end, and the draft
 // loses the focus. Returns whether the draft had the focus.

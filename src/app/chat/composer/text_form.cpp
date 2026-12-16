@@ -128,10 +128,18 @@ bool progress(ApplicationTextForm* form, bool* changed, bool* complete) noexcept
 bool touch_page(const ApplicationTextForm* form) noexcept {
     return !form->request.confirmation_only && application_touch_layout();
 }
+// An editor the request shows as a bottom sheet there: the whole window under its scrim, the sheet clear of the
+// insets (touch_sheet_insets).
+bool touch_sheet(const ApplicationTextForm* form) noexcept {
+    return touch_page(form) && form->request.sheet;
+}
+UiInsets touch_sheet_insets(const ApplicationTextForm* form) noexcept {
+    return touch_sheet(form) ? application_touch_insets() : UiInsets{};
+}
 #endif
 UiRect form_viewport(const ApplicationTextForm* form) noexcept {
 #if defined(MAICORD_TOUCH_SHELL)
-    if (touch_page(form)) return application_touch_page_dips();
+    if (touch_page(form) && !touch_sheet(form)) return application_touch_page_dips();
 #else
     static_cast<void>(form);
 #endif
@@ -216,9 +224,17 @@ bool project(ApplicationTextForm* form) noexcept {
         }
     }
 #if defined(MAICORD_TOUCH_SHELL)
-    content.page = touch_page(form);
+    content.sheet = touch_sheet(form);
+    content.page = touch_page(form) && !content.sheet;
     content.secret_page = content.page && request.secret;
     content.revealed = content.secret_page && form->revealed;
+    if (content.sheet) {
+        content.single_action = true;
+        content.sheet_insets = touch_sheet_insets(form);
+        content.sheet_counter = request.maximum_codepoints != 0;
+        const u32 used = utf8_validate(shown).codepoints;
+        content.remaining = request.maximum_codepoints > used ? request.maximum_codepoints - used : 0;
+    }
 #endif
     return text_form_update(&form->scene, content, form_viewport(form), form->measure);
 }
@@ -866,6 +882,16 @@ void application_text_form_touch_scroll(float delta) noexcept {
     auto* form = current_form();
     if (form && text_form_scroll(&form->scene, delta)) refresh(form);
 }
+
+bool application_text_form_touch_swipe(float x, float y) noexcept {
+    const auto* form = current_form();
+    return form && user_dismissible(*form) && text_form_sheet_swipe(form->scene, x, y);
+}
+
+void application_text_form_touch_dismiss() noexcept {
+    const auto* form = current_form();
+    if (form && user_dismissible(*form)) application_text_form_close();
+}
 #endif
 
 bool application_text_form_set_slider(UiPoint point, double value) noexcept {
@@ -980,6 +1006,12 @@ bool application_text_form_synchronize() noexcept {
     if (form->scene.content.focus_visible != g_app.keyboard_focus_visible ||
         !ui_rect_equal(form_viewport(form), form->scene.viewport))
         return refresh(form);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A sheet rides on the keyboard: it moves as its insets do.
+    const UiInsets in = touch_sheet_insets(form), was = form->scene.content.sheet_insets;
+    if (in.left != was.left || in.top != was.top || in.right != was.right || in.bottom != was.bottom)
+        return refresh(form);
+#endif
     return true;
 }
 bool application_text_form_input(UiInputKind kind, u32 code, bool repeated) noexcept {

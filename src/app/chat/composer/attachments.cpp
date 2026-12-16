@@ -547,10 +547,25 @@ bool application_attachment_action(u32 action) noexcept {
     if (action == popup_action_attachment_description) {
         const TextFormOwnerKey key{state->profile_id, g_app.account_ui->active_channel_id, state->detail_id};
         if (!description_owner_valid(key)) { close_menu(); return refresh_message_composer_ui(); }
+#if defined(MAICORD_TOUCH_SHELL)
+        ApplicationTextFormRequest request{utf8_literal("Description (alt text)"),
+#else
         const ApplicationTextFormRequest request{utf8_literal("Description (alt text)"),
+#endif
             message_attachment_drafts_filename(&state->drafts, key.item), utf8_literal("Add a description (up to 1024 characters)"),
             utf8_literal("Save description"), message_attachment_drafts_description(&state->drafts, key.item),
             key, description_owner_valid, save_description, 1024};
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch layout's editor is Discord Android's: a sheet titled Image Description over the file's name, the
+        // field "Description (Alt Text)" with its hint and the characters left, and Save.
+        if (application_touch_layout()) {
+            request.sheet = true;
+            request.title = utf8_literal("Image Description");
+            request.label = utf8_literal("Description (Alt Text)");
+            request.placeholder = utf8_literal("Add a description");
+            request.accept = utf8_literal("Save");
+        }
+#endif
         close_menu();
         return application_text_form_open(request);
     }
