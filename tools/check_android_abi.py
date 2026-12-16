@@ -95,6 +95,7 @@ CONSTANTS = {
     "kErrorNoEntry": "ENOENT", "kErrorInterrupted": "EINTR", "kErrorBadDescriptor": "EBADF", "kErrorAgain": "EAGAIN",
     "kErrorNoMemory": "ENOMEM", "kErrorAccess": "EACCES", "kErrorExists": "EEXIST", "kErrorNotDirectory": "ENOTDIR",
     "kErrorIsDirectory": "EISDIR", "kErrorInvalid": "EINVAL", "kErrorTimedOut": "ETIMEDOUT", "kErrorPipe": "EPIPE",
+    "kErrorLoop": "ELOOP",
     "kErrorMessageSize": "EMSGSIZE", "kErrorAddressFamily": "EAFNOSUPPORT", "kErrorAddressInUse": "EADDRINUSE",
     "kErrorAddressNotAvailable": "EADDRNOTAVAIL", "kErrorNetworkUnreachable": "ENETUNREACH",
     "kErrorConnectionAborted": "ECONNABORTED", "kErrorConnectionReset": "ECONNRESET",
