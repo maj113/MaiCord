@@ -1,10 +1,10 @@
 {
   "repository": "maj113/zap",
-  "tag": "zap-2026.12.15",
+  "tag": "zap-2026.12.16.1",
   "asset": "zap-x86_64-windows.zip",
-  "sha256": "0e6313c703f16219ace36320c5c93f37d1ce01c7e4245c91eb447ecfce117950",
+  "sha256": "d5b840f92cd2e54760e566a849a110eeac76db45a79936eb077dd05632b267a8",
   "linux": {
     "asset": "zap-x86_64-linux.tar.xz",
-    "sha256": "54f63bda55e3067f28287aa2d062603cbe2c65240c87484bbd0dbe89df5eba38"
+    "sha256": "c2ac6ed1626755156516aa995bec920daf0819f5fa519c64a625e601646edbc2"
   }
 }

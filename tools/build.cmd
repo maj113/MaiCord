@@ -2,8 +2,10 @@
 rem The build: the build tool zap-build of the Zap toolchain pinned in tools\llvm_toolchain.json, with the rules in
 rem rules\. AGENTS.md lists its options (-Test or --test, and so on). The tool finds Visual Studio, the SDK and the
 rem toolchain and takes the build directory's lock. This script fetches the pinned toolchain into
-rem %LOCALAPPDATA%\MaiCord-toolchain\TAG when it is missing (curl and tar, the SHA-256 checked). MAICORD_LLVM_BIN (or
-rem -LlvmBin DIR) names another LLVM; one that ships zap-build.exe (a Zap toolchain) also supplies the tool.
+rem %LOCALAPPDATA%\MaiCord-toolchain\TAG when it is missing (curl and tar, the SHA-256 checked). The release zip
+rem carries each image once; the script adds the names the Linux and Android builds run as hard links: clang++.exe
+rem (clang.exe) and ld.lld.exe (lld-link.exe). MAICORD_LLVM_BIN (or -LlvmBin DIR) names another LLVM; one that ships
+rem zap-build.exe (a Zap toolchain) also supplies the tool.
 setlocal
 for %%i in ("%~dp0..") do set "checkout=%%~fi"
 set "cache=%LOCALAPPDATA%\MaiCord-toolchain"
@@ -46,6 +48,11 @@ if not exist "%bin%\zap-build.exe" (
         exit /b 1
     )
     "%SystemRoot%\System32\tar.exe" -xf "%staging%\%asset%" -C "%staging%\toolchain" || exit /b 1
+    for %%n in (clang++:clang ld.lld:lld-link) do for /f "tokens=1,2 delims=:" %%a in ("%%n") do (
+        if not exist "%staging%\toolchain\bin\%%a.exe" (
+            mklink /h "%staging%\toolchain\bin\%%a.exe" "%staging%\toolchain\bin\%%b.exe" >nul || exit /b 1
+        )
+    )
     move "%staging%\toolchain" "%cache%\%tag%" >nul || exit /b 1
     rd /s /q "%staging%"
 )
