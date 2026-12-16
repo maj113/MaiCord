@@ -33,7 +33,10 @@ bool acceptance_record_path_valid(const ConstSlice<wchar_t>& path) noexcept;
 // Copies path and appends a NUL (output holds count + 1 characters).
 void acceptance_record_terminate(const ConstSlice<wchar_t>& path, wchar_t* output) noexcept;
 // Fixed drive, and every ancestor of the NUL-terminated path an existing
-// directory without a reparse point (`path`). path is restored before return.
+// directory without a reparse point (`path`). On Linux an ancestor may be a
+// link to a directory when root or the user owns it and the directory that
+// holds it is root's or the user's and others cannot rename entries in it.
+// path is restored before return.
 AcceptanceRecordResult acceptance_record_ancestors(wchar_t* path, u32 count) noexcept;
 // An open handle on a regular disk file, not a directory or reparse point (`file`).
 AcceptanceRecordResult acceptance_record_disk_file(HANDLE file) noexcept;

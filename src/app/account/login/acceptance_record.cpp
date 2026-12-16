@@ -6,6 +6,10 @@
 #include "maicord/core/data_path.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/os/path.hpp"
+#if !defined(_WIN32)
+#include "maicord/sys/linux/calls.hpp"
+#include "maicord/sys/linux/path.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -31,6 +35,30 @@ u32 android_data_root(const wchar_t* path, u32 count) noexcept {
         g_followed = file_path_kind(root, &kind) && kind == FileKind::directory;
     }
     return g_followed ? length : 0;
+}
+#endif
+#if !defined(_WIN32)
+// Whether the walk may pass the link `path` ends at (on Fedora Atomic systems /home is one, to var/home): root or the
+// user owns it, it leads to a directory, and the directory that holds it is root's or the user's and nobody else can
+// rename entries in it (writable by others only when sticky, by the group only when the user's own).
+bool link_trusted(const wchar_t* path) noexcept {
+    constexpr u32 kNeeded = kStatxType | kStatxMode | kStatxUser;
+    char text[3 * kAcceptanceRecordMaximumPathCharacters + 1];
+    u32 bytes = path_to_utf8(path, text, sizeof(text));
+    const u32 user = static_cast<u32>(sys_geteuid());
+    Statx stat;
+    if (!bytes || sys_statx(kAtCurrentDirectory, text, kAtSymlinkNoFollow, kStatxUser, &stat) < 0 ||
+        !(stat.mask & kStatxUser) || (stat.user != 0 && stat.user != user) ||
+        sys_statx(kAtCurrentDirectory, text, 0, kStatxType, &stat) < 0 || !(stat.mask & kStatxType) ||
+        (stat.mode & kModeTypeMask) != kModeDirectory)
+        return false;
+    while (bytes > 1 && text[bytes - 1] != '/') --bytes;
+    text[bytes > 1 ? bytes - 1 : 1] = 0;
+    if (sys_statx(kAtCurrentDirectory, text, 0, kNeeded, &stat) < 0 || (stat.mask & kNeeded) != kNeeded ||
+        (stat.mode & kModeTypeMask) != kModeDirectory || (stat.user != 0 && stat.user != user))
+        return false;
+    if ((stat.mode & kModeOtherWrite) && !(stat.mode & kModeSticky)) return false;
+    return !(stat.mode & kModeGroupWrite) || (stat.mode & kModeSticky) || stat.user == user;
 }
 #endif
 }
@@ -96,6 +124,9 @@ AcceptanceRecordResult acceptance_record_ancestors(wchar_t* path, u32 count) noe
         FileKind kind{};
         const bool found = file_path_kind(path, &kind);
         const u32 native = found ? 0 : thread_last_error();
+#if !defined(_WIN32)
+        if (found && kind == FileKind::link && link_trusted(path)) kind = FileKind::directory;
+#endif
         path[i] = kPathSeparator;
         if (!found) return fail(AcceptanceRecordError::path, native);
         if (kind != FileKind::directory) return fail(AcceptanceRecordError::path, ERROR_BAD_PATHNAME);

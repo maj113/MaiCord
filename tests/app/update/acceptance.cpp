@@ -3,6 +3,10 @@
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/hash.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#if !defined(_WIN32)
+#include "maicord/sys/linux/calls.hpp"
+#include "maicord/sys/linux/path.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -25,9 +29,60 @@ void append(const wchar_t* base, const wchar_t* suffix, wchar_t* output) noexcep
     do { output[i + j] = suffix[j]; } while (suffix[j++]);
 }
 void checksum(u8* record) noexcept { byte_store_le64(record + 120, hash64_bytes(kHash64Seed, record, 120)); }
+#if !defined(_WIN32)
+// Issue 54: on Fedora Atomic systems /home is a link to var/home, so every record of the AppImage sits below a linked
+// ancestor. A link of the user's in a directory nobody else can change is followed; one in a directory everyone can
+// write is not.
+void test_linked_ancestor(void (*check)(bool, const char*) noexcept) noexcept {
+    constexpr long kSysSymlink = 88;
+    wchar_t temp[MAX_PATH]{}, base[MAX_PATH]{}, real[MAX_PATH + 8]{}, alias[MAX_PATH + 8]{}, lock[MAX_PATH + 32]{};
+    wchar_t record[MAX_PATH + 32]{}, open[MAX_PATH + 8]{}, open_alias[MAX_PATH + 16]{}, refused[MAX_PATH + 32]{};
+    const DWORD count = GetTempPathW(MAX_PATH, temp);
+    const bool created = count && count < MAX_PATH && GetTempFileNameW(temp, L"MUL", 0, base) && DeleteFileW(base) &&
+                         CreateDirectoryW(base, nullptr);
+    check(created, "acceptance: linked-ancestor fixture directory is created");
+    if (!created) return;
+    append(base, L"/real", real);
+    append(base, L"/alias", alias);
+    append(alias, L"/acceptance.bin", record);
+    append(real, L"/acceptance.bin.lock", lock);
+    append(base, L"/open", open);
+    append(open, L"/alias", open_alias);
+    append(open_alias, L"/acceptance.bin", refused);
+    char from[3 * MAX_PATH], to[3 * MAX_PATH];
+    auto link = [&](const wchar_t* target, const wchar_t* at) noexcept {
+        return path_to_utf8(target, from, sizeof(from)) && path_to_utf8(at, to, sizeof(to)) &&
+               syscall3(kSysSymlink, reinterpret_cast<long>(from), reinterpret_cast<long>(to), 0) == 0;
+    };
+    auto view = [](const wchar_t* path) noexcept {
+        u32 length = 0;
+        while (path[length]) ++length;
+        return ConstSlice<wchar_t>{path, length};
+    };
+    check(CreateDirectoryW(real, nullptr) && link(L"real", alias) && CreateDirectoryW(open, nullptr) &&
+              link(real, open_alias) && path_to_utf8(open, from, sizeof(from)) && sys_chmod(from, 0777) == 0,
+          "acceptance: links in a private and in a world-writable directory are made");
+    UpdateAcceptanceTransaction transaction{};
+    check(update_acceptance_begin(view(record), &transaction, true).ok() && transaction.lock &&
+              update_acceptance_release(&transaction).ok(),
+          "acceptance: a record below a link of the user's in a trusted directory is enrolled");
+    const auto refused_result = update_acceptance_begin(view(refused), &transaction, true);
+    check(refused_result.error == UpdateAcceptanceError::path && !transaction.lock,
+          "acceptance: a link in a directory everyone can write is not followed");
+    DeleteFileW(lock);
+    DeleteFileW(open_alias);
+    DeleteFileW(alias);
+    RemoveDirectoryW(open);
+    RemoveDirectoryW(real);
+    RemoveDirectoryW(base);
+}
+#endif
 } // namespace
 
 void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept {
+#if !defined(_WIN32)
+    test_linked_ancestor(check);
+#endif
     UpdateAcceptanceState state{};
     state.channels[0].highest_version = 6;
     state.channels[0].present = true;
