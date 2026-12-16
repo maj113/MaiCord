@@ -1,20 +1,19 @@
 <div align="center">
 
-<img src=".github/assets/banner.svg" alt="MaiCord, a native Discord client for Windows and Linux" width="100%">
+<img src=".github/assets/banner.svg" alt="MaiCord, a lightweight native Discord client for Windows, Linux and Android" width="100%">
 
-**Written from scratch in C++ and drawn on the GPU.**<br>
-No Electron, no browser engine: one ~6.5 MB program on Windows and on Linux.
+**A lightweight, native Discord client for Windows, Linux and Android (experimental).**<br>
+Written from scratch in C++ and drawn on the GPU. No Electron and no browser engine: each client is one program of
+about 6 MB.
 
 [![Latest release](https://img.shields.io/github/v/release/maj113/MaiCord?sort=semver&display_name=tag)](https://github.com/maj113/MaiCord/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/maj113/MaiCord/total)](https://github.com/maj113/MaiCord/releases)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-informational)](#requirements)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-informational)](#requirements)
 [![License](https://img.shields.io/badge/license-MPL--2.0-brightgreen)](LICENSE)
 [![CI](https://github.com/maj113/MaiCord/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/maj113/MaiCord/actions/workflows/ci.yml)
 
-[![Download](https://img.shields.io/badge/Download-8b5cf6?style=for-the-badge)](https://github.com/maj113/MaiCord/releases/latest)
-[![Install](https://img.shields.io/badge/Install-8b5cf6?style=for-the-badge)](#install)
-[![Website](https://img.shields.io/badge/Website-8b5cf6?style=for-the-badge)](https://maicord.com/)
-[![Themes, effects and plugins](https://img.shields.io/badge/Themes%2C%20effects%20and%20plugins-8b5cf6?style=for-the-badge)](https://maicord.com/plugins/)
+**[Download](https://maicord.com/#download)** · [Website](https://maicord.com/) ·
+[Themes, effects and plugins](https://maicord.com/plugins/) · [Changelog](https://maicord.com/#changelog)
 
 <br>
 
@@ -29,21 +28,44 @@ No Electron, no browser engine: one ~6.5 MB program on Windows and on Linux.
 > Using third-party clients may violate [Discord's Terms of Service](https://discord.com/terms) and could put your
 > account at risk. Use it at your own discretion. See the [FAQ](#faq).
 
-## Why MaiCord
+## About
 
-- **Native.** Freestanding C++23 (no STL, CRT, exceptions or RTTI). MaiCord shapes and rasterizes its own text and
-  draws its own interface with Direct3D 11 on Windows and OpenGL ES on Wayland.
-- **Small.** One executable of about 6.5 MB on each system, and a download of 5.4 MB on Windows.
-- **Quiet.** Nothing redraws while nothing changes: no CPU time measured over 20 s of idle.
-- **Yours.** Themes, GPU background effects and native plugins, from a reviewed catalog or your own files.
+MaiCord is an unofficial Discord desktop and mobile client written in freestanding C++23 (no STL, CRT, exceptions or
+RTTI). It shapes and rasterizes its own text and draws its own interface with Direct3D 11 on Windows and OpenGL ES on
+Linux (Wayland) and Android. It redraws only what changes, so an idle window uses no measurable CPU time.
+
+It has text chat, voice and video with Discord's end-to-end encryption, Go Live screen sharing, and themes, GPU
+background effects and native plugins from a reviewed catalog or your own files.
+
+## Status
+
+The latest release is **[0.9.1](https://github.com/maj113/MaiCord/releases/tag/v0.9.1)** (16 December 2026).
+
+| System | State | Downloads of 0.9.1 | Program |
+| --- | --- | --- | --- |
+| Windows 10 1809+ and 11, x64 | stable | portable zip, 5.0 MB | `MaiCord.exe`, 6,176,768 bytes |
+| Linux x86-64, Wayland, glibc or musl | stable | tarball 5.0 MB, AppImage 5.6 MB, `.deb` 4.7 MB, `.rpm` 4.8 MB, Arch package 5.3 MB; apt, dnf and pacman repositories | `maicord`, 6,236,312 bytes |
+| Android 13+, 64-bit ARM | experimental (since 0.9.0) | APK, 5.3 MB | |
+
+- **Update channels.** *Stable* gets the tagged releases. *Preview* gets a build of every change to `master` that
+  passes CI. Choose the channel in *Settings > Updates*. Both channels are signed, and the client checks every
+  update against a key built into it before it installs the update.
+- **Android** follows the layout of Discord's mobile app. Not on Android yet: plugins, security keys, push-to-talk and
+  custom keybinds, title bar tabs, Registered Games, Streamer Mode and spoken notifications. Expect faults from some
+  phones' GPU drivers.
+- **Open work** is in the [issues](https://github.com/maj113/MaiCord/issues): missing Discord features have the
+  [parity](https://github.com/maj113/MaiCord/issues?q=is%3Aopen+label%3Aparity) label (for example the decorations
+  toggle, middle-click autoscroll and text file previews), and requests such as
+  [proxy support](https://github.com/maj113/MaiCord/issues/38) have the
+  [enhancement](https://github.com/maj113/MaiCord/issues?q=is%3Aopen+label%3Aenhancement) label.
 
 <details>
 <summary><b>Measured numbers</b></summary>
 
 | | Windows | Linux |
 | --- | --- | --- |
-| Download | 5.4 MB zip, portable | 5.4 MB tarball or 6.0 MB AppImage |
-| Executable | one 6.18 MB EXE | one 6.24 MB program |
+| Download | 5.0 MB zip, portable | 5.0 MB tarball or 5.6 MB AppImage |
+| Executable | one 6,176,768-byte EXE | one 6,236,312-byte program |
 | On disk | the EXE plus its profile fonts and license notices, ~9 MB together | the same, ~9 MB together |
 | Dependencies | only DLLs that ship with Windows | the C library, and what a desktop has: OpenSSL, Wayland, EGL and GLES |
 | First frame | ~0.1 s | ~0.6 s (Mesa d3d12) to ~0.9 s (llvmpipe, software) |
@@ -52,8 +74,9 @@ No Electron, no browser engine: one ~6.5 MB program on Windows and on Linux.
 
 Measured on one machine (Ryzen 7 5800X, Radeon RX 9070 XT): a Release build on Windows, and the Linux build in WSL2
 under headless sway, each on a fresh profile at the signed-out screen, with the idle figures over 20 seconds. The
-executable sizes are 0.9.1's, the downloads 0.8.0's, the Linux figures 0.7.0's, and the Windows startup, idle and memory
-figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
+executable and download sizes are 0.9.1's (downloads in binary megabytes, as GitHub shows them), the Linux figures
+0.7.0's, and the Windows startup, idle and memory figures 0.6.6's. Other machines and drivers differ, Linux memory most
+of all.
 
 </details>
 
@@ -217,6 +240,17 @@ figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
 - The window opens where you closed it: size, place and maximized state (on Linux the size and maximized state)
 - Signed automatic updates from GitHub releases (see [Install](#install) for what updates itself on Linux)
 
+**Android (experimental)**
+- The layout of Discord's mobile app, on phones and tablets
+- Sign-in with a password, an authenticator app, SMS, a backup code or a QR code; *Scan QR Code* in Settings signs a
+  computer in; several accounts
+- Servers, DMs, threads, forums, search, notifications, For Later, Server and Channel Settings, themes and background
+  effects
+- Voice and video calls with your camera, screen sharing, picture-in-picture, Bluetooth and headset buttons
+- Shares from other apps, Discord links, TalkBack and the system font size
+- Notifications while the app is closed come from the optional *Stay connected* background service, because Discord
+  gives third-party clients no push channel
+
 </details>
 
 ## Themes, effects and plugins
@@ -242,11 +276,11 @@ with entries from the [MaiCord-plugins](https://github.com/maj113/MaiCord-plugin
 - **Themes** are JSON files that start from the Dark, Light or AMOLED base and can override any design token, name an
   animated background, and change with the time of day.
 - **Background effects** are `.mcfx` packages of shaders and textures: data, not code. MaiCord validates them and caps
-  the GPU time an effect may use. One file serves Windows and Linux.
-- **Plugins** are native code (a DLL on Windows, a shared object on Linux) with a stable C ABI and a header-only C++
-  SDK. Catalog plugins are built by CI from reviewed source and listed in a signed index; you approve each plugin's
-  permissions and network hosts before any of its code runs, and they install, update, roll back and toggle without a
-  restart. Plugins are native code, so only install ones you trust.
+  the GPU time an effect may use. One file serves every system.
+- **Plugins** run on Windows and Linux. They are native code (a DLL on Windows, a shared object on Linux) with a stable
+  C ABI and a header-only C++ SDK. Catalog plugins are built by CI from reviewed source and listed in a signed index;
+  you approve each plugin's permissions and network hosts before any of its code runs, and they install, update, roll
+  back and toggle without a restart. Plugins are native code, so only install ones you trust.
 - Anything not from the catalog is marked *not reviewed*, shown with a live preview first, and never updates on its own.
 
 **Make your own:** the [plugin SDK](include/maicord/sdk/README.md), [sample plugins](samples/plugins) and
@@ -257,6 +291,9 @@ and [maicord.com/effects/develop](https://maicord.com/effects/develop/). The the
 [samples/effects/README.md](samples/effects/README.md#the-mcfx-package).
 
 ## Install
+
+The [download section of maicord.com](https://maicord.com/#download) picks the right file for your system. Every file
+is also on the [latest release](https://github.com/maj113/MaiCord/releases/latest) page.
 
 <details open>
 <summary><b>Windows</b></summary>
@@ -299,6 +336,19 @@ details.
 
 </details>
 
+<details open>
+<summary><b>Android (experimental)</b></summary>
+
+1. Download `MaiCord-<version>-android-arm64.apk` from the [latest release](https://github.com/maj113/MaiCord/releases/latest)
+   on the phone.
+2. Open it and allow your browser or file manager to install apps when Android asks.
+
+The APK from the release updates itself from *Settings > Updates*: Android asks once to allow MaiCord to install
+apps, then asks you to confirm each update. An APK that you build yourself cannot use the updater. Keep Discord's own
+app if you depend on it.
+
+</details>
+
 ### Requirements
 
 <details>
@@ -312,6 +362,16 @@ details.
 - A graphics driver of WDDM 2.0 or newer, with Direct3D 11 fences: the GPU maker's current Windows 10 driver for every
   GPU above is one (NVIDIA Fermi and later, AMD GCN and later, Intel Broadwell and later)
 - MaiCord refuses to start on a GPU or driver below these and says so
+
+</details>
+
+<details>
+<summary><b>Android</b>: Android 13 or later on 64-bit ARM</summary>
+
+- Android 13 (API 33) or later
+- A 64-bit ARM processor with Armv8.0-A, NEON, CRC32, AES and PMULL; MaiCord checks for them when it starts
+- A GPU driver with OpenGL ES. Drivers differ from phone to phone: the Adreno, Mali and PowerVR faults found so far are
+  fixed, and a background effect that crashes on a phone is turned off there until the next update
 
 </details>
 
@@ -336,9 +396,13 @@ details.
 
 ## Building from source
 
+MaiCord builds with [Zap](https://github.com/maj113/zap), an LLVM fork that also ships the build tool (`zap-build`).
+`tools/llvm_toolchain.json` pins one Zap release; the first run of `tools\build.cmd` or `tools/build.sh` downloads
+it, checks its SHA-256 and caches it. Another LLVM also builds MaiCord, with a bigger client. Each client has a size
+budget of 6,500,000 bytes (the Linux program stripped).
+
 **Windows** needs two Visual Studio 2026 Build Tools components, the MSVC x64 toolset and the Windows SDK (import
-`.vsconfig` in the Visual Studio Installer; no IDE or developer shell) and Python 3.10+; the first build fetches its
-pinned LLVM toolchain and compiles the build tool.
+`.vsconfig` in the Visual Studio Installer; no IDE or developer shell) and Python 3.10+.
 
 ```bat
 git clone https://github.com/maj113/MaiCord.git
@@ -346,9 +410,9 @@ cd MaiCord
 tools\build.cmd
 ```
 
-**Linux** needs Ubuntu 24.04+, Debian 13+ or similar (glibc 2.38; WSL2 works) with Python 3, git, curl and rsync; the
-first build fetches its pinned LLVM toolchain, and `sh tools/build.sh --install` installs everything on Debian and
-Ubuntu. Older systems build with a stock LLVM ([CONTRIBUTING.md](CONTRIBUTING.md#linux)).
+**Linux** needs Ubuntu 24.04+, Debian 13+ or similar (glibc 2.38; WSL2 works) with Python 3, git, curl and rsync;
+`sh tools/build.sh --install` installs them on Debian and Ubuntu. Older systems build with a stock LLVM
+([CONTRIBUTING.md](CONTRIBUTING.md#linux)).
 
 ```sh
 git clone https://github.com/maj113/MaiCord.git
@@ -356,8 +420,23 @@ cd MaiCord
 sh tools/build.sh
 ```
 
+**Android**: `tools\build.cmd -Android` builds the APK on Windows; it needs the Android SDK and a JDK
+([CONTRIBUTING.md](CONTRIBUTING.md#android)).
+
 Add `-Test` (or `--test`) to build and run the test suite. Toolchain details, build outputs, tests and the project
 layout are in [CONTRIBUTING.md](CONTRIBUTING.md#building-and-testing).
+
+## Reporting bugs
+
+Use the [issue forms](https://github.com/maj113/MaiCord/issues/new/choose): one each for Windows, Linux and Android
+bugs, performance problems, missing Discord features and feature requests. A bug report needs the log:
+
+- Windows: `maicord.log` in `%LOCALAPPDATA%\MaiCord\logs`
+- Linux: `maicord.log` in `~/.local/state/maicord/logs` (`$XDG_STATE_HOME/maicord/logs`)
+- Android: a logcat captured right after the fault (the Android form shows how)
+
+MaiCord keeps passwords, tokens and message content out of its log. Report security problems privately, as
+[SECURITY.md](SECURITY.md) describes.
 
 ## FAQ
 
@@ -374,9 +453,10 @@ It is your choice to make; if your account matters to you, weigh that first.
 <details>
 <summary><b>Is my token safe?</b></summary>
 
-Your sign-ins stay on your computer. On Windows they are in `%LOCALAPPDATA%\MaiCord`, encrypted with Windows Data
+Your sign-ins stay on your device. On Windows they are in `%LOCALAPPDATA%\MaiCord`, encrypted with Windows Data
 Protection for your Windows account. On Linux they are in `~/.local/share/maicord`, encrypted with a key held by your
-desktop's Secret Service keyring (or a private `0600` key file when there is none). MaiCord sends the token only to
+desktop's Secret Service keyring (or a private `0600` key file when there is none). On Android they are in the app's
+private storage, encrypted with a key that the Android Keystore holds and never exports. MaiCord sends the token only to
 Discord. Plugins get no function that exposes tokens, credentials or cookies, but they are native code, so only install
 ones you trust. The code is all here to read, and updates are checked against a signature before they install.
 
@@ -386,16 +466,19 @@ ones you trust. The code is all here to read, and updates are checked against a 
 <summary><b>Why not Electron?</b></summary>
 
 The official desktop app is a web page running in a bundled browser. MaiCord draws its own interface on the GPU and
-only redraws what changes, so it is one small program that starts fast and sits idle without using the CPU. See the
-[measured numbers](#why-maicord).
+only redraws what changes, so it is one small program that starts in about 0.1 s on Windows and uses no measurable CPU
+time when idle. See the [measured numbers](#status).
 
 </details>
 
 <details>
 <summary><b>Which features are missing?</b></summary>
 
-- Sending camera video (you can share your screen, join voice and watch streams and cameras)
-- macOS, phones, and X11 on Linux (it needs a Wayland session)
+- Sending camera video on Windows and Linux (Android calls send your camera; on every system you can share your
+  screen, join voice and watch streams and cameras)
+- macOS, iOS, and X11 on Linux (it needs a Wayland session)
+- On Android: plugins, security keys, push-to-talk and custom keybinds, title bar tabs, Registered Games, Streamer Mode
+  and spoken notifications
 - A Windows installer (the zip is portable)
 - More plugin APIs: on-demand Discord fetches and the voice panel
 - Other Discord features, tracked in [issues](https://github.com/maj113/MaiCord/issues?q=is%3Aopen+label%3Aparity)
@@ -404,9 +487,7 @@ only redraws what changes, so it is one small program that starts fast and sits 
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report
-security problems privately through
-[GitHub security advisories](https://github.com/maj113/MaiCord/security/advisories/new).
+Bug reports, ideas and pull requests are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
