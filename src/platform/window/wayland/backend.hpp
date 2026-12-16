@@ -181,9 +181,11 @@ struct TextState {
 struct ExtrasState {
     xdg_activation_token_v1* token;
     zwp_idle_inhibitor_v1* inhibitor;
-    // wl_output scales, for compositors without fractional scale.
+    // wl_output scales, for compositors without fractional scale, and the refresh rate of each output's current mode
+    // (millihertz; 0 until the compositor sends it).
     wl_output* outputs[8];
     u32 output_scale[8];
+    u32 output_refresh[8];
     bool output_entered[8];
     u32 preferred_integer;  // wl_surface.preferred_buffer_scale, 0 until sent
     // xdg-foreign: the window's export; its handle goes to the portals (dbus::portal_set_parent_window).

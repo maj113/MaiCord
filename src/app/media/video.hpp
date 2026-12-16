@@ -24,6 +24,8 @@ bool application_video_pump(bool* repaint) noexcept;
 // the account, taking frames or submitting playback/network commands.
 bool application_video_synchronize() noexcept;
 u64 application_video_next_wake() noexcept;
+// A present that drew: the session's converted picture, if one waits, reached the window ([media] video_pacing).
+void application_video_presented() noexcept;
 bool application_video_pointer(const WindowEvent& event) noexcept;
 bool application_video_key(u32 key, bool shift, bool repeat) noexcept;
 // The character of a key the player took as a shortcut is not text: true for the character event that follows it

@@ -45,6 +45,10 @@ bool window_wayland_watch_idle(Window window, u32 timeout_ms) noexcept;
 // word arrives as a display event, so it wakes the main loop: a reader that compares the count needs no timer.
 u32 window_wayland_idle_changes() noexcept;
 
+// The refresh rate of the outputs the window is on (the highest of their current modes) in millihertz; 0 before the
+// window entered an output or when the compositor sent no mode.
+u32 window_wayland_refresh_millihertz() noexcept;
+
 // Rings the compositor's system bell for the window (xdg-system-bell-v1); false where it has none.
 bool window_wayland_system_bell() noexcept;
 

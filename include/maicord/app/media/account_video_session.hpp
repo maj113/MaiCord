@@ -68,12 +68,17 @@ struct AccountVideoStatus {
         release_pending;
     AccountPlaybackKind kind;
     bool live;
+    // Pictures the session dropped because the clock had passed their end before they were shown (the [media]
+    // video_pacing line); it only counts up.
+    u32 expired_pictures;
 };
 static_assert(sizeof(AccountVideoStatus) == 136);
 struct AccountVideoService {
     Mp4DecodedFrame frame;
     u64 playback_epoch, frame_serial;
     u32 next_service_delay_ms{kInfiniteWaitMilliseconds};
+    // A ready frame's decoder time in microseconds (AccountVideoSession::held_decode_us).
+    u32 decode_us;
     bool frame_ready, needs_service, interrupted;
 };
 enum class AccountVideoFrameDue : u8 { invalid, expired, future, ready };
@@ -103,6 +108,8 @@ struct AccountVideoSession {
     Mp4AudioDemuxer audio_metadata;
     AccountVideoStatus status;
     Mp4DecodedFrame held_frame;
+    // The decoder calls' time of the held picture (the calls before it that gave none included), until it goes.
+    u32 held_decode_us;
     u64 qpc_frequency, qpc_anchor, frame_counter, playback_epoch{1};
     i64 qpc_origin, seek_target;
     u32 thread_id;

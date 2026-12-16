@@ -560,7 +560,9 @@ bool account_media_video_dispatch(AccountMediaWorkerLane* lane, bool* stopped) n
                          service.frame.presentation_time_us,
                          service.frame.source_duration_us,
                          service.frame.display_width,
-                         service.frame.display_height};
+                         service.frame.display_height,
+                         service.decode_us,
+                         clock_now_microseconds()};
             }
             publish_status(v, fetch, service.frame_ready ? &frame : nullptr);
         }

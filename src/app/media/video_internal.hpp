@@ -44,6 +44,30 @@ struct InlineMediaSource {
     VideoHost host;
     u8 page_id;
 };
+// The [media] video_pacing line: what became of the session's pictures, from the decoder to the window, written every
+// 10 s while pictures come (at the first picture 10 s after the line before) and when the session closes. Fields:
+// seconds the line covers; pictures the decoder handed out (`pictures`), of which the UI converted `shown` (the others
+// came while the player was hidden), `presented` reached the window and `replaced` were converted over before any
+// present; `expired`: pictures the decoder dropped because the clock had passed them; the longest decoder time of a
+// picture (every call up to it, `decode_max_us`), the wait from hand-out to
+// conversion (`take_max_us`) and from conversion to the present (`present_max_us`); `cadence_mean_us` and
+// `cadence_max_us`: how far the time between two presented pictures differed from the time between their presentation
+// times; `interval_us`: the mean time between presentation times (1000000 / frame rate); `clock_timeouts`: frame clock
+// watchdog fallbacks; on Linux also `callbacks` (the compositor's frame callbacks) and `refresh_mhz` (the outputs'
+// refresh rate, 0 unknown). Times in microseconds.
+struct VideoPacing {
+    u64 since_ms;      // the start of the line's span; 0 before its first picture
+    u64 converted_us;  // when the picture waiting for its present was converted; 0 when none waits
+    i64 converted_pts_us;
+    u64 presented_us;  // the present of the last presented picture, and its presentation time
+    i64 presented_pts_us;
+    i64 first_pts_us, last_pts_us;
+    u64 cadence_sum_us;
+    u32 cadence_count;
+    u32 pictures, shown, presented, replaced;
+    u32 expired_base, timeouts_base, callbacks_base;
+    u32 decode_max_us, take_max_us, present_max_us, cadence_max_us;
+};
 struct InlineAudioSceneSelection {};
 struct InlineVideoSceneSelection {};
 union InlinePlaybackSceneStorage {
@@ -78,6 +102,7 @@ struct ApplicationVideo {
     bool hidden_pause{};
     bool input_focus{};
     bool presentation_failed{};
+    VideoPacing pacing{};
     // The media lane reported an expired signed URL; the next source request forces a refresh.
     bool source_refresh{};
     // A hidden page's video plays on as sound only: the session decodes no picture until the page shows again.
@@ -185,6 +210,8 @@ bool visible_source_at(UiPoint point, InlineMediaSource* source, const MessageRi
                        u32* item_out) noexcept;
 bool video_scene_pointer_event(ApplicationVideo& video, VideoPointer pointer, UiPoint point) noexcept;
 void close_video_session(AccountVideoIdentity* retired_identity) noexcept;
+// Writes the [media] video_pacing line of the pictures since the last one (none without pictures) and starts the next.
+void log_video_pacing(ApplicationVideo& video) noexcept;
 bool position_video_scene(ApplicationVideo* video, InlineMediaSource& positioned) noexcept;
 bool update_video_extent(ApplicationVideo& video, const GpuVideoFrame& frame) noexcept;
 bool project_video_scene(ApplicationVideo* video, const InlineMediaSource& positioned, bool visible, bool* repaint) noexcept;

@@ -436,8 +436,10 @@ bool application_present_frame() noexcept {
         }
         return present_rejected("renderer");
     }
-    if (after != before)
+    if (after != before) {
         MAICORD_PERF_FIRST_PRESENT();
+        application_video_presented();
+    }
     application_composer_text_input_notify_layout();
     if (after != before && !g_app.login.visible && !application_settings_active() &&
         !application_friends_active() && g_app.load_trace.channel_started) {

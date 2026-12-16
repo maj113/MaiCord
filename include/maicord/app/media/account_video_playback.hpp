@@ -35,5 +35,8 @@ struct AccountVideoFrame {
     MediaAssetKey key;AccountVideoIdentity identity;const GpuVideoFrame* gpu;
     u64 playback_epoch,frame_serial;i64 presentation_time_us;u64 duration_us;
     u16 display_width,display_height;
+    // For the [media] video_pacing line: AccountVideoService's decode_us, and when the frame was handed out
+    // (clock_now_microseconds).
+    u32 decode_us;u64 published_us;
 };
 }

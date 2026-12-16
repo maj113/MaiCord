@@ -1,6 +1,7 @@
 #include "video_internal.hpp"
 #include "video.hpp"
 #include "../shell/frame_presentation.hpp"
+#include "../shell/window.hpp"
 #include "../voice/call.hpp"
 #include "../chat/application_link_trust.hpp"
 #include "maicord/ui/voice/video_scene.hpp"
@@ -12,6 +13,103 @@
 #include "maicord/media/core/asset.hpp"
 
 namespace maicord::app_detail {
+namespace {
+
+u32 clamp_us(u64 value) noexcept { return static_cast<u32>(minimum<u64>(value, ~u32{0})); }
+
+// A picture the UI took, for the [media] video_pacing line (VideoPacing): every one counts, a converted one is shown.
+void pace_picture(ApplicationVideo& video, const AccountVideoFrame& frame, bool shown) noexcept {
+    VideoPacing& p = video.pacing;
+    const u64 now_ms = clock_monotonic_milliseconds();
+    if (p.since_ms && now_ms - p.since_ms >= 10'000) log_video_pacing(video);
+    if (!p.since_ms) {
+        p.since_ms = now_ms;
+        p.expired_base = video.status.playback.expired_pictures;
+        p.timeouts_base = g_app.frame_clock_timeouts;
+#if !defined(_WIN32) && !defined(__ANDROID__)
+        p.callbacks_base = application_platform_frame_callbacks();
+#endif
+    }
+    ++p.pictures;
+    if (!shown) return;
+    const u64 now_us = clock_now_microseconds();
+    if (p.converted_us) ++p.replaced;
+    p.converted_us = now_us;
+    p.converted_pts_us = frame.presentation_time_us;
+    if (!p.shown++) p.first_pts_us = frame.presentation_time_us;
+    p.last_pts_us = frame.presentation_time_us;
+    p.decode_max_us = maximum(p.decode_max_us, frame.decode_us);
+    p.take_max_us = maximum(p.take_max_us, clamp_us(now_us > frame.published_us ? now_us - frame.published_us : 0));
+}
+
+}
+
+namespace video_detail {
+
+void log_video_pacing(ApplicationVideo& video) noexcept {
+    VideoPacing& p = video.pacing;
+    if (!p.since_ms) return;
+    if (p.pictures) {
+        const i64 span = p.last_pts_us - p.first_pts_us;
+        // A restarted session (a live restart, the next track) counts from 0 again.
+        const u32 expired = video.status.playback.expired_pictures;
+        const u64 values[] = {(clock_monotonic_milliseconds() - p.since_ms) / 1000,
+                              p.pictures,
+                              p.shown,
+                              p.presented,
+                              p.replaced,
+                              expired >= p.expired_base ? expired - p.expired_base : expired,
+                              p.decode_max_us,
+                              p.take_max_us,
+                              p.present_max_us,
+                              p.cadence_count ? p.cadence_sum_us / p.cadence_count : 0,
+                              p.cadence_max_us,
+                              p.shown > 1 && span > 0 ? static_cast<u64>(span) / (p.shown - 1) : 0,
+                              g_app.frame_clock_timeouts - p.timeouts_base};
+        LogEvent line("video_pacing");
+        line.fields("seconds\0pictures\0shown\0presented\0replaced\0expired\0decode_max_us\0take_max_us\0"
+                    "present_max_us\0cadence_mean_us\0cadence_max_us\0interval_us\0clock_timeouts",
+                    values);
+#if !defined(_WIN32) && !defined(__ANDROID__)
+        line.field("callbacks", application_platform_frame_callbacks() - p.callbacks_base)
+            .field("refresh_mhz", application_platform_refresh_millihertz());
+#endif
+        line.write(LogLevel::info, "media");
+    }
+    // The picture waiting for its present and the last presented one carry over into the next line.
+    const u64 converted_us = p.converted_us, presented_us = p.presented_us;
+    const i64 converted_pts_us = p.converted_pts_us, presented_pts_us = p.presented_pts_us;
+    reset_value(&p);
+    p.converted_us = converted_us;
+    p.converted_pts_us = converted_pts_us;
+    p.presented_us = presented_us;
+    p.presented_pts_us = presented_pts_us;
+}
+
+}
+
+void application_video_presented() noexcept {
+    auto* video = g_app.video;
+    if (!video || !video->pacing.converted_us) return;
+    VideoPacing& p = video->pacing;
+    const u64 now_us = clock_now_microseconds();
+    ++p.presented;
+    p.present_max_us = maximum(p.present_max_us, clamp_us(now_us - p.converted_us));
+    if (p.presented_us) {
+        // A pause or a seek between the two pictures is no cadence.
+        const i64 shown_gap = static_cast<i64>(now_us - p.presented_us);
+        const i64 picture_gap = p.converted_pts_us - p.presented_pts_us;
+        const i64 error = shown_gap > picture_gap ? shown_gap - picture_gap : picture_gap - shown_gap;
+        if (picture_gap > 0 && error < 1'000'000) {
+            p.cadence_sum_us += static_cast<u64>(error);
+            ++p.cadence_count;
+            p.cadence_max_us = maximum(p.cadence_max_us, static_cast<u32>(error));
+        }
+    }
+    p.presented_us = now_us;
+    p.presented_pts_us = p.converted_pts_us;
+    p.converted_us = 0;
+}
 
 bool application_video_pump(bool* repaint) noexcept {
     application_call_pump(repaint);
@@ -150,7 +248,7 @@ bool application_video_pump(bool* repaint) noexcept {
         }
         AccountVideoFrame frame{};
         if (account_module_video_take(g_app.account.instance, &frame)) {
-            bool geometry_changed = false;
+            bool geometry_changed = false, shown = false;
             const bool current =
                 account_video_identity_equal(frame.identity, video->status.playback.identity) &&
                 media_asset_key_equal(frame.key, video->source.key);
@@ -160,6 +258,7 @@ bool application_video_pump(bool* repaint) noexcept {
                 const auto uploaded = renderer_present_video_frame(&g_app.renderer, frame.key, *frame.gpu,
                                                                   maximum(1u, extent));
                 if (uploaded.ok()) {
+                    shown = true;
                     video->provider_frame_ready = video->source.provider;
                     geometry_changed = update_video_extent(*video, *frame.gpu);
                     *repaint = true;
@@ -169,6 +268,7 @@ bool application_video_pump(bool* repaint) noexcept {
                     log_write(LogLevel::warning, "media", "video_frame_presentation_failed");
                 }
             }
+            if (current && frame.gpu) pace_picture(*video, frame, shown);
             if (!account_module_video_acknowledge(g_app.account.instance, &frame)) return false;
             if (geometry_changed) {
                 if (!refresh_account_text(true)) {

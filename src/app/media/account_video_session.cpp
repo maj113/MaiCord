@@ -1,4 +1,5 @@
 #include "maicord/core/win32_process.hpp"
+#include "maicord/core/time.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "account_video_session_internal.hpp"
 
@@ -144,7 +145,11 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             return out;
         }
         if (!s->held) {
+            // A picture may take several calls (each submits at most 4 units): their times add up.
+            const u64 decode_begin_us = clock_now_microseconds();
             s->held_frame = mp4_decoder_read_selected(s->video);
+            s->held_decode_us = static_cast<u32>(
+                minimum<u64>(s->held_decode_us + (clock_now_microseconds() - decode_begin_us), ~u32{0}));
             if (s->held_frame.error == Mp4DecodeError::data_pending) {
                 set_pending(*s, &s->video_pending, true);
                 break;
@@ -209,6 +214,7 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             return out;
         }
         if (due == AccountVideoFrameDue::expired) {
+            ++s->status.expired_pictures;
             if (!drop_frame(*s)) return out;
             out.needs_service = true;
             continue;
@@ -227,6 +233,7 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
         out.frame = frame;
         out.frame_ready = true;
         out.frame_serial = s->frame_counter;
+        out.decode_us = s->held_decode_us;
         break;
     }
     // Future-frame/EOF readiness has no UI copy acknowledgement to wake us.

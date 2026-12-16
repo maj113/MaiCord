@@ -59,6 +59,12 @@ inline void application_platform_desktop_fonts() noexcept {}
 #else
 void application_platform_desktop_fonts() noexcept;
 #endif
+#if !defined(_WIN32) && !defined(__ANDROID__)
+// The display's side of the [media] video_pacing line on Linux: the compositor's frame callbacks since the start, and
+// the refresh rate of the outputs the window is on in millihertz (the highest; 0 while unknown).
+u32 application_platform_frame_callbacks() noexcept;
+u32 application_platform_refresh_millihertz() noexcept;
+#endif
 // Borderless main window covering its monitor; off restores the saved
 // placement and style. Returns false when the state did not change.
 bool application_window_set_fullscreen(bool on) noexcept;

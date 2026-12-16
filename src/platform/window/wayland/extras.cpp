@@ -34,7 +34,12 @@ void update_integer_scale() noexcept {
 }
 
 void on_output_geometry(void*, wl_output*, i32, i32, i32, i32, i32, const char*, const char*, i32) noexcept {}
-void on_output_mode(void*, wl_output*, u32, i32, i32, i32) noexcept {}
+void on_output_mode(void*, wl_output* output, u32 flags, i32, i32, i32 refresh) noexcept {
+    constexpr u32 kModeCurrent = 1; // WL_OUTPUT_MODE_CURRENT
+    const u32 slot = output_slot(output);
+    if (slot == kMaxOutputs || !(flags & kModeCurrent) || refresh < 0) return;
+    g.extras.output_refresh[slot] = static_cast<u32>(refresh);
+}
 void on_output_done(void*, wl_output*) noexcept {}
 void on_output_name(void*, wl_output*, const char*) noexcept {}
 void on_output_description(void*, wl_output*, const char*) noexcept {}
@@ -244,6 +249,14 @@ bool window_wayland_watch_idle(Window window, u32 timeout_ms) noexcept {
 }
 
 u32 window_wayland_idle_changes() noexcept { return g.extras.idle_changes; }
+
+u32 window_wayland_refresh_millihertz() noexcept {
+    const ExtrasState& extras = g.extras;
+    u32 refresh = 0;
+    for (u32 i = 0; i < kMaxOutputs; ++i)
+        if (extras.output_entered[i] && extras.output_refresh[i] > refresh) refresh = extras.output_refresh[i];
+    return refresh;
+}
 
 bool window_wayland_system_bell() noexcept {
     if (!g.bell) return false;

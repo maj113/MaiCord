@@ -613,6 +613,7 @@ void close_video_session(AccountVideoIdentity* retired_identity) noexcept {
     if (retired_identity) reset_value(retired_identity);
     auto* video = g_app.video;
     if (!video) return;
+    log_video_pacing(*video);
     application_video_cancel_pointer();
     if (video->source.host == VideoHost::page) release_page(*video);
     const bool had_scene = unbind_playback_scenes();

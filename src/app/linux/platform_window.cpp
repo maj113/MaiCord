@@ -10,9 +10,12 @@
 namespace maicord::app_detail {
 namespace {
 
+u32 g_frame_callbacks;
+
 // The compositor's frame callback is the frame clock: the surface asks for one before every swap and the window
 // reports it here. The renderer (and so its surface) is made and remade after the window, hence the checks.
 void frame_done(u32) noexcept {
+    ++g_frame_callbacks;
     if (g_app.renderer_ready && gpu_surface_valid(&g_app.renderer.graphics.surface))
         gpu_surface_frame_callback(&g_app.renderer.graphics.surface);
 }
@@ -45,5 +48,9 @@ bool application_platform_window_create(Window* out, const char** failure) noexc
 }
 
 void application_platform_window_show(ShowMode mode) noexcept { window_show(g_app.window, mode); }
+
+u32 application_platform_frame_callbacks() noexcept { return g_frame_callbacks; }
+
+u32 application_platform_refresh_millihertz() noexcept { return window_wayland_refresh_millihertz(); }
 
 }

@@ -340,6 +340,7 @@ bool drop_frame(AccountVideoSession& s) noexcept {
         return false;
     }
     s.held = s.published = false;
+    s.held_decode_us = 0;
     reset_value(&s.held_frame);
     return true;
 }
