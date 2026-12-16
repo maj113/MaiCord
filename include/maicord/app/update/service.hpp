@@ -42,11 +42,13 @@ bool update_paths_build(ConstSlice<wchar_t> base, ConstSlice<wchar_t> executable
 // %LOCALAPPDATA%\MaiCord\updates and this process's executable. On Android the
 // stage, <cache>/maicord/updates/MaiCord.apk.update (the APK the package installer
 // reads), and the package download beside it are the cache's: the system may
-// clear them, and the next check downloads again.
+// clear them, and the next check downloads again. A file or a link where a
+// directory of that path belongs is removed first.
 bool update_paths_default(UpdatePaths*) noexcept;
 // Startup: deletes <executable>.old and a stage an earlier session left
-// behind (on Linux whole directories). A stage is only ever swapped in by the process that verified it; a
-// package that session kept is verified and staged again by the next check.
+// behind (on Linux and Android whatever is at their names, a directory included). A stage is only ever swapped in by
+// the process that verified it; a package that session kept is verified and staged again by the next check. On Android
+// a download that this user cannot open for writing goes too.
 void update_paths_cleanup(const UpdatePaths&) noexcept;
 
 // permission and signer: Android's package installer refused the staged APK, for want of the user's permission to

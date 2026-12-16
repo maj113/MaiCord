@@ -1,7 +1,8 @@
 #pragma once
 
-// The updater's on-disk helpers on Linux (stage.cpp). The stage and the replaced install are directories there, where
-// Windows has one executable file each, so what Windows removes with file_remove is a tree here.
+// The updater's on-disk helpers on Linux and Android (stage.cpp). The stage and the replaced install are directories on
+// Linux, where Windows has one executable file each, so what Windows removes with file_remove is a tree here. Android's
+// stage is one file, but its cache directory may hold anything at that name.
 namespace maicord {
 
 // Removes the file at `path`, or the directory and everything below it; a link is removed, never followed. True when

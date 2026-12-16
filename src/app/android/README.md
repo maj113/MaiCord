@@ -658,7 +658,10 @@ is `MainActivity` (`onProxy`): no class of its own in the dex.
 The shared updater (`src/app/update`) runs as on the desktop: the signed manifest of `updates/p2/android/`
 (architecture `android-arm64`) offers `MaiCord-<version>-android-arm64.apk.zst`, the release's signed APK as one zstd
 frame (the transfer is compressed; the APK inside keeps its library stored). The worker downloads it into the cache,
-checks its size and SHA-256, and unpacks it to `<cache>/maicord/updates/MaiCord.apk.update` (`package.cpp`); a toast
+checks its size and SHA-256, and unpacks it to `<cache>/maicord/updates/MaiCord.apk.update` (`package.cpp`). At start
+the updater removes from the cache what it cannot use: an old stage, a download it cannot write, and a file or a link
+where one of its directories belongs (`[update] cleanup` and `[update] cache_repair` in the log). Else the updater stays
+stuck until the app's cache is cleared. A toast
 and a quiet notification (channel Updates) say when it is ready. Install update on the Updates page (Settings), or a tap
 on the notification (an `INSTALL_UPDATE` intent to MainActivity, signed out too), hands it to the package installer
 (`install.cpp`, all through JNI): Android's "Install unknown apps" page first when MaiCord may not install apps

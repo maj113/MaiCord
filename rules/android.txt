@@ -51,6 +51,7 @@ library maicord_app_net src/app/net/ file_persistence rest_client rest_client_tr
     account_logout client_session_metadata user_client_configuration android/client_identity
 library maicord_app_update src/app/ update/manifest update/artifact update/acceptance update/fetch update/https
     update/service update/changelog account/login/acceptance_record update/android/package update/android/install
+    update/linux/stage
 library maicord_app_packages src/app/packages/ link mcfx install
 library maicord_app_catalog_index src/app/plugins/catalog_index
 # The application proper, as on Linux: every unit of src/app the libraries above do not hold, but the shell, the entries,

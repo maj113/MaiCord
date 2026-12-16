@@ -1,6 +1,8 @@
 // The Linux self-updater's stage and swap (service.hpp). The install is a directory (packaging/README.md): the program,
 // fonts/ and licenses/. A stage is a directory of the same names beside the program (<executable>.update), and the swap
 // moves each live entry into <executable>.old and each staged one in, so the old version stays whole for a rollback.
+// Android builds the tree removal and the startup cleanup alone: its stage and download are files in the app's cache
+// directory, which may hold anything an earlier version or the system left there.
 #include "maicord/app/update/log.hpp"
 #include "maicord/app/update/service.hpp"
 #include "maicord/core/memory.hpp"
@@ -13,13 +15,16 @@ namespace {
 
 constexpr u32 kPathCharacters = 1024;
 constexpr u32 kMaximumDepth = 4;
+#if !defined(__ANDROID__)
 constexpr wchar_t kFonts[] = L"fonts", kLicenses[] = L"licenses", kStagedExecutable[] = L"MaiCord";
+#endif
 
 struct Path {
     wchar_t text[kPathCharacters];
     u32 count;
 };
 
+#if !defined(__ANDROID__)
 bool join(Path* out, const wchar_t* base, u32 base_count, const wchar_t* leaf, u32 leaf_count) noexcept {
     if (base_count + 1 + leaf_count >= kPathCharacters) return false;
     copy_bytes(out->text, base, base_count * sizeof(wchar_t));
@@ -29,6 +34,7 @@ bool join(Path* out, const wchar_t* base, u32 base_count, const wchar_t* leaf, u
     out->text[out->count] = 0;
     return true;
 }
+#endif
 u32 length(const wchar_t* text) noexcept {
     u32 n = 0;
     while (text[n]) ++n;
@@ -65,6 +71,7 @@ bool remove_directory(Path* path, u32 depth) noexcept {
     return false;
 }
 
+#if !defined(__ANDROID__)
 // The three things a swap moves: fonts/, licenses/ and the executable (last: the program comes in first and goes out
 // last, so the gap in which the install has no program is the pair of renames at its end).
 struct Item {
@@ -120,6 +127,7 @@ void restore(Item* items, UpdateSwapResult* result) noexcept {
         }
     }
 }
+#endif
 
 }
 
@@ -134,6 +142,23 @@ bool update_tree_remove(const wchar_t* path) noexcept {
     return kind == FileKind::directory ? remove_directory(&text, 0) : file_remove(text.text);
 }
 
+#if defined(__ANDROID__)
+// Android: a stage is never kept across starts, and the download is kept only while this user can write it again.
+// Anything else at these names (a directory, a link, a read-only or foreign file) goes, so the next check downloads
+// and stages anew instead of failing at the same name each time.
+void update_paths_cleanup(const UpdatePaths& paths) noexcept {
+    const bool replaced = exists(paths.replaced), stale = exists(paths.staged);
+    const FileHandle download = file_open(paths.download, {FileAccess::write, FileCreate::existing, 0, kFileNoFollow});
+    const bool unusable = download == INVALID_HANDLE_VALUE && !win32_error_is_missing_file(thread_last_error());
+    if (download != INVALID_HANDLE_VALUE) file_close(download);
+    if (!replaced && !stale && !unusable) return;
+    bool removed = !replaced || update_tree_remove(paths.replaced);
+    removed = (!stale || update_tree_remove(paths.staged)) && removed;
+    removed = (!unusable || update_tree_remove(paths.download)) && removed;
+    UpdateLog("cleanup").field("replaced", replaced).field("stale_stage", stale).field("unusable_download", unusable)
+        .field("native", removed ? 0 : thread_last_error()).write(removed ? LogLevel::info : LogLevel::warning);
+}
+#else
 void update_paths_cleanup(const UpdatePaths& paths) noexcept {
     const bool replaced = exists(paths.replaced) && update_tree_remove(paths.replaced);
     const bool stale = exists(paths.staged) && update_tree_remove(paths.staged);
@@ -184,5 +209,6 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
     dir_remove(paths.staged);
     return r;
 }
+#endif
 
 }

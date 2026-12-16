@@ -8,7 +8,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/path.hpp"
 #include "maicord/os/file.hpp"
-#if !defined(_WIN32) && !defined(__ANDROID__)
+#if !defined(_WIN32)
 #include "linux/tree.hpp"
 #endif
 
@@ -218,11 +218,38 @@ inline const wchar_t* acceptance_file() noexcept {
     return L"acceptance.bin";
 }
 // The stage this session left or an earlier one did: one file on Windows, on Android and for an AppImage, a directory
-// tree for the tarball.
-#if defined(_WIN32) || defined(__ANDROID__)
+// tree for the tarball. Off Windows anything at its name goes.
+#if defined(_WIN32)
 bool remove_stage(const UpdatePaths& paths) noexcept { return file_remove(paths.staged); }
 #else
 bool remove_stage(const UpdatePaths& paths) noexcept { return update_tree_remove(paths.staged); }
+#endif
+#if defined(__ANDROID__)
+// <cache>/maicord/updates/MaiCord.apk into `stage`, with the directories that hold it. Something other than a directory
+// at <cache>/maicord or <cache>/maicord/updates (a file or a link that an earlier version or the system left) is
+// removed and the directory made: else no check would run again until the user cleared the app's cache.
+DataPathResult stage_directory(wchar_t* stage) noexcept {
+    const DataPathResult made = cache_path(stage, kUpdatePathCapacity, L"updates\\MaiCord.apk", true);
+    if (made.error != DataPathError::directory) return made;
+    // A failed cache_path leaves the whole path in `stage`. The separators before "MaiCord.apk" and before "updates" end
+    // the two directories.
+    u32 cut = wide_length(stage, kUpdatePathCapacity);
+    while (cut && stage[--cut] != kPathSeparator) {}
+    u32 outer = cut;
+    while (outer && stage[--outer] != kPathSeparator) {}
+    bool removed = false;
+    const u32 ends[2]{outer, cut};
+    for (const u32 end : ends) {
+        stage[end] = 0;
+        FileKind kind{};
+        if (file_path_kind(stage, &kind) && kind != FileKind::directory) removed = file_remove(stage) || removed;
+        stage[end] = kPathSeparator;
+    }
+    const DataPathResult again = cache_path(stage, kUpdatePathCapacity, L"updates\\MaiCord.apk", true);
+    UpdateLog("cache_repair").field("removed", removed).field("native", made.native_error).field("made", again.ok())
+        .write(LogLevel::warning);
+    return again;
+}
 #endif
 }
 
@@ -258,7 +285,7 @@ bool update_paths_default(UpdatePaths* out) noexcept {
 #if defined(__ANDROID__)
     // No executable: the stage is <cache>/maicord/updates/MaiCord.apk.update, and the download goes beside it.
     const DataPathResult built = data_path(base, kUpdatePathCapacity, L"updates");
-    const DataPathResult cached = cache_path(executable, kUpdatePathCapacity, L"updates\\MaiCord.apk", true);
+    const DataPathResult cached = stage_directory(executable);
     UpdatePaths paths{};
     if (!built.ok() || !cached.ok() || !update_paths_build({base, built.length}, {executable, cached.length}, &paths))
         return false;
@@ -279,7 +306,7 @@ bool update_paths_default(UpdatePaths* out) noexcept {
     return built.ok() && n && update_paths_build({base, built.length}, {executable, n}, out);
 #endif
 }
-#if defined(_WIN32) || defined(__ANDROID__)
+#if defined(_WIN32)
 void update_paths_cleanup(const UpdatePaths& paths) noexcept {
     const bool replaced = file_remove(paths.replaced);
     const bool stale = file_remove(paths.staged);
