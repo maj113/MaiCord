@@ -2217,6 +2217,27 @@ void record_drawn_media(D3D11Renderer* renderer) noexcept {
     renderer->drawn_media_changed = true;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+// Two poses stay on at rest: a bottom sheet draws its surface (dx, dy) DIPs from where it is laid out
+// (renderer_set_sheet_pose and renderer_set_sheet_card), and the expression keyboard's grid draws its cells `scroll` DIPs
+// higher until it is laid out again (renderer_set_grid_scroll), while a change in them (an animation frame, a name
+// effect) damages where it is laid out. The damage grows to cover that place moved by either pose and by both. Without
+// it a still sheet or grid repainted the wrong place, and each window buffer kept what it last drew there: animations
+// and name effects flickered and ran in jumps, and a picture split at the edge of other damage. False while predictive
+// back scales the sheet: the whole frame repaints.
+bool cover_resting_poses(const D3D11Renderer& renderer, PresentationDamageRect* rectangle) noexcept {
+    if (renderer.sheet_scale > 0) return false;
+    const bool card = ui_rect_has_area(renderer.sheet_container);
+    const float dx = card ? renderer.sheet_dx : 0, dy = renderer.sheet_shift + (card ? renderer.sheet_dy : 0);
+    const float scroll = -renderer.stretch.scroll;
+    rectangle->left += minimum(0.f, dx);
+    rectangle->right += maximum(0.f, dx);
+    rectangle->top += minimum(minimum(0.f, dy), minimum(scroll, dy + scroll));
+    rectangle->bottom += maximum(maximum(0.f, dy), maximum(scroll, dy + scroll));
+    return true;
+}
+#endif
+
 } // namespace
 
 void d3d11_renderer_shell_segment_release(RendererShellSegment* segment) noexcept {
@@ -2289,6 +2310,7 @@ bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
     PresentationDamage damage =
         presentation_damage_current(renderer->presentation_damage, viewport_width, viewport_height);
     if (damage.valid && !damage.full && (MAICORD_TOUCH_LAYOUT(renderer_pose_moves(renderer->stretch) ||)
+                                         MAICORD_TOUCH_LAYOUT(!cover_resting_poses(*renderer, &damage.rectangle) ||)
                                          !retained_root_is_opaque(*renderer, viewport_width, viewport_height))) {
         presentation_damage_invalidate_full(&renderer->presentation_damage);
         damage =

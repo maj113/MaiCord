@@ -126,7 +126,11 @@ with the pose at rest and only while that transition runs).
 Four more poses move laid-out content without a rebuild. A bottom sheet (`renderer_set_sheet_pose`) draws the popup
 scene's menu, or the gallery layer of the expression picker, that many DIPs below its laid-out place while it slides or
 a finger holds it, over a black scrim (the transition's one-quad draw) that dims everything under it; the menu has a
-layer of its own over the popup layer, so the Notifications page's inbox stays with its page under the sheet. The
+layer of its own over the popup layer, so the Notifications page's inbox stays with its page under the sheet. A popout
+shown as a sheet (`renderer_set_sheet_card`: the profile and server tag popouts) draws at its place in the sheet at rest
+too, as the expression keyboard's grid draws scrolled until its next layout (`renderer_set_grid_scroll`), so a partial
+present also covers its damage moved by both poses (`cover_resting_poses`): otherwise a GIF's next frame or a name effect
+there repainted its laid-out place, and each window buffer kept what it last drew. The
 stretch overscroll (`renderer_set_stretch`) and a message swiped to reply (`renderer_set_row_shift`) pose only a list's
 scrolling content (`stretch_pose.hpp`): the batches its clip holds, its paint, glyphs and media alike, so a row takes
 one transform; a shell list's labels whose ink fits their own clip share a wider one, so those centred in the list are
