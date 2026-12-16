@@ -2088,9 +2088,16 @@ bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, flo
     // (and the button beside an edit field).
     RowLayout row;
     UiRect clip;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!row_layout_for(scene, SceneTokens(scene), handle, index, &row, &clip)) return false;
+    if (c.kind == UiSettingsControlKind::action && row_context(scene).touch) row.control = touch_button_target(row.control);
+    return ui_rect_contains(ui_rect_overlap(row.control, clip), x, y) ||
+           (c.kind == UiSettingsControlKind::edit && ui_rect_contains(ui_rect_overlap(row.value, clip), x, y));
+#else
     return row_layout_for(scene, SceneTokens(scene), handle, index, &row, &clip) &&
            (ui_rect_contains(ui_rect_overlap(row.control, clip), x, y) ||
             (c.kind == UiSettingsControlKind::edit && ui_rect_contains(ui_rect_overlap(row.value, clip), x, y)));
+#endif
 }
 } // namespace
 u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& content, const UiSettingsStyle& style,

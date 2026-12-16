@@ -974,6 +974,14 @@ bool ui_settings_scene_button_hit(const UiSettingsScene& scene, const UiSettings
                (ui_rect_contains(ui_rect_overlap(row.value, clip), x, y) ||
                 (cell && ui_rect_contains(ui_rect_overlap(row.lead, clip), x, y)));
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (c && c->kind == UiSettingsControlKind::action && c->action_label.bytes && row_context(scene).touch) {
+        RowLayout row;
+        UiRect clip;
+        return row_layout_for(scene, SceneTokens(scene), target_handle(scene, target), index, &row, &clip) &&
+               ui_rect_contains(ui_rect_overlap(touch_button_target(row.control), clip), x, y);
+    }
+#endif
     UiSettingsControlGeometry geometry;
     return c && (c->kind == UiSettingsControlKind::notice || c->kind == UiSettingsControlKind::action ||
                  c->kind == UiSettingsControlKind::status || c->kind == UiSettingsControlKind::footnote ||

@@ -139,6 +139,13 @@ inline bool touch_danger_row(const UiSettingsControl& c, UiSettingsVariant varia
     return context.touch && card && c.kind == UiSettingsControlKind::action && !c.action_label.bytes &&
            variant == UiSettingsVariant::critical;
 }
+// A touch page's row button answers a tap in at least kUiTouchTarget square around its smaller pill, as Android's
+// 48dp touch target: the press (row_pointer_region) and the release (ui_settings_scene_button_hit) both take it.
+inline UiRect touch_button_target(const UiRect& pill) noexcept {
+    const float x = maximum(0.f, (kUiTouchTarget - ui_rect_width(pill)) * .5f),
+                y = maximum(0.f, (kUiTouchTarget - ui_rect_height(pill)) * .5f);
+    return ui_rect_inset(pill, {-x, -y, -x, -y});
+}
 #endif
 #if defined(MAICORD_TOUCH_SHELL)
 // The footer's save button as the touch shell's page header shows it (Discord's "Save"): its own label, else Save.
