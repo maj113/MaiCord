@@ -53,8 +53,8 @@ struct UiSettingsMetrics {
     // Inner padding of text fields and selects (the theme's form field padding).
     float field_padding;
     // How much a hovered, dragged or focused slider's grabber and bar grow,
-    // whatever their resting size.
-    float slider_grabber_grow, slider_bar_grow;
+    // whatever their resting size; the least room between two of its mark labels.
+    float slider_grabber_grow, slider_bar_grow, slider_label_gap;
 };
 // The farthest a focus ring draws outside its control: around a selection ring (a selected swatch).
 // Scroll viewports keep this much room past their content's edges, so a ring at an edge stays whole.

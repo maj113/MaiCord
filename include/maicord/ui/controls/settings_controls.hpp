@@ -65,6 +65,10 @@ u32 ui_slider_page_step(u32 count) noexcept;
 // value does not jump; a press elsewhere on the track centres it (0).
 float ui_slider_grab_offset(const UiRect& grabber, float x, float y) noexcept;
 UiRect ui_slider_mark_label(const UiSettingsLayoutTokens&, const UiSliderGeometry&, u32 count, u32 index) noexcept;
+// The mark labels shown (bit i: label i, count <= 32), given each label's text width: all of them when every two
+// neighbours keep slider_label_gap apart; else the ends, the selected one and an even pattern of the others that fits.
+u32 ui_slider_mark_labels(const UiSettingsLayoutTokens&, const UiSliderGeometry&, u32 count, u32 selected,
+                          const float* widths) noexcept;
 // Meter slider (input sensitivity): the level fills the track, faint below the
 // thumb and positive past it; no brand fill.
 bool ui_slider_meter_paint(PaintStream*, const UiSettingsTokens&, const UiSliderGeometry&, u32 count, u32 level,

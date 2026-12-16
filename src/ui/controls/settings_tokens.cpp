@@ -82,6 +82,7 @@ void set_layout_tokens(UiSettingsLayoutTokens& t, const UiThemeSettings& s, floa
     m.field_padding = ui_theme_metrics(styles).form_field_padding;
     m.slider_grabber_grow = 4;
     m.slider_bar_grow = 2;
+    m.slider_label_gap = 2 * space;
     t.disabled_alpha = .5f;
     t.duration = {s.switch_ms, s.switch_reduced_ms, s.modal_enter_ms, s.flash_ms, s.flash_fade_ms};
 }

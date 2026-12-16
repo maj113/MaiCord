@@ -1627,10 +1627,15 @@ __declspec(noinline) void row_text(UiTextPen<>& pen, UiTextOutput* output, const
         if ((look.flags & ui_settings_presentation_marks) && c.choices.count <= 32) {
             const auto g = ui_slider_geometry(t, r.control, c.choices.count, c.selected_choice, true);
             const u32 fallback = default_choice(scene.content, index);
+            float widths[32];
             for (u32 i = 0; i < c.choices.count; ++i)
-                text.dimmed(c.choices[i], ui_slider_mark_label(t, g, c.choices.count, i),
-                            i == fallback ? tc.positive : i == c.selected_choice ? tc.text_strong : tc.text_subtle, dim,
-                            text_description, ui_text_center);
+                widths[i] = ui_kit_text_width(scene.measure, c.choices[i], text_description);
+            const u32 shown = ui_slider_mark_labels(t, g, c.choices.count, c.selected_choice, widths);
+            for (u32 i = 0; i < c.choices.count; ++i)
+                if ((shown >> i) & 1u)
+                    text.dimmed(c.choices[i], ui_slider_mark_label(t, g, c.choices.count, i),
+                                i == fallback ? tc.positive : i == c.selected_choice ? tc.text_strong : tc.text_subtle,
+                                dim, text_description, ui_text_center);
         } else if (c.selected_choice < c.choices.count)
             text.dimmed(c.choices[c.selected_choice], r.value, tc.text_default, dim,
                         text_value, ui_text_end);

@@ -3,7 +3,7 @@
 
 namespace maicord {
 namespace {
-constexpr float kTrackInset = 5;
+constexpr float kTrackInset = 5, kMarkLabelHalf = 28;
 // A hovered, dragged or focused slider grows its grabber and bar about their
 // centres; hit-testing keeps the resting geometry.
 UiSliderGeometry active(const UiSettingsTokens& tokens, UiSliderGeometry g, UiControlState state) noexcept {
@@ -70,8 +70,59 @@ float ui_slider_grab_offset(const UiRect& grabber, float x, float y) noexcept {
 UiRect ui_slider_mark_label(const UiSettingsLayoutTokens& tokens, const UiSliderGeometry& geometry, u32 count,
                             u32 index) noexcept {
     const float x = ui_slider_position(geometry, count, index);
-    const float half = 28;
-    return {x - half, geometry.bounds.top, x + half, geometry.bounds.top + tokens.metric.slider_mark_height - 6};
+    return {x - kMarkLabelHalf, geometry.bounds.top, x + kMarkLabelHalf,
+            geometry.bounds.top + tokens.metric.slider_mark_height - 6};
+}
+
+namespace {
+// The mark labels' text spans: centred on their marks, each at most its label box wide.
+struct MarkLabelSpans {
+    const UiSliderGeometry& geometry;
+    const float* widths;
+    u32 count;
+    float gap;
+    // Whether labels a and b (a < b) keep the gap between them.
+    bool apart(u32 a, u32 b) const noexcept {
+        const float right = ui_slider_position(geometry, count, a) + minimum(widths[a] * .5f, kMarkLabelHalf);
+        const float left = ui_slider_position(geometry, count, b) - minimum(widths[b] * .5f, kMarkLabelHalf);
+        return right + gap <= left;
+    }
+    bool fits(u32 shown) const noexcept {
+        for (u32 i = 0, previous = count; i < count; ++i) {
+            if (!((shown >> i) & 1u)) continue;
+            if (previous < count && !apart(previous, i)) return false;
+            previous = i;
+        }
+        return true;
+    }
+};
+} // namespace
+
+u32 ui_slider_mark_labels(const UiSettingsLayoutTokens& tokens, const UiSliderGeometry& geometry, u32 count,
+                          u32 selected, const float* widths) noexcept {
+    const u32 all = count >= 32 ? ~0u : (1u << count) - 1;
+    const MarkLabelSpans spans{geometry, widths, count, tokens.metric.slider_label_gap};
+    if (count < 3 || spans.fits(all)) return all;
+    // The ends and the selected label stay; the selected one wins over an end it would touch.
+    const u32 last = count - 1;
+    u32 fixed = 1u | (1u << last);
+    if (selected > 0 && selected < last) {
+        fixed |= 1u << selected;
+        if (!spans.apart(0, selected)) fixed &= ~1u;
+        if (!spans.apart(selected, last)) fixed &= ~(1u << last);
+    }
+    // Then every step-th of the others, the first step whose labels fit, without those that would touch a fixed one.
+    for (u32 step = 2; step < last; ++step) {
+        u32 shown = fixed;
+        for (u32 i = step; i < last; i += step) {
+            bool clear = !((fixed >> i) & 1u);
+            for (u32 j = 0; clear && j < count; ++j)
+                if ((fixed >> j) & 1u) clear = j < i ? spans.apart(j, i) : spans.apart(i, j);
+            if (clear) shown |= 1u << i;
+        }
+        if (spans.fits(shown)) return shown;
+    }
+    return fixed;
 }
 
 bool ui_slider_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiSliderGeometry& resting, u32 count,
