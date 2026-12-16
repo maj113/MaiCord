@@ -9,7 +9,7 @@ describes the build and test runs. [`perf/`](perf/README.md) and [`release/`](re
 | `pack_apk.java` | The APK that the Android build (`build.cmd -Android`) packs and signs ([CONTRIBUTING.md](../CONTRIBUTING.md#android)) |
 | `check_android_apk.py APK`, `check_android_abi.py [--ndk DIR]`, `check_jni_natives.py` | The APK's budget and layout and the Android declarations against the NDK's headers (CI), and the Java natives that must wake the loop (the source rules) |
 | `android_startup_trace.cpp`, `android_startup_order.py` | Write `rules/android_startup.order` from a trace of an Android start (`--option startup_trace`) |
-| `llvm_toolchain.json` | The pinned toolchain ([below](#the-llvm-toolchain)) |
+| `llvm_toolchain.json` | The pinned toolchain ([below](#the-zap-toolchain)) |
 | The scripts that `../rules` runs | Generated inputs: packed data (`pack_*.py`, `optimal_deflate.py`, `deflate_cache.txt`, `embed_fixture.py`), the shader packs, the icon pack, regional flags, the emoji catalog and Wayland bindings |
 | `test_deflate_cache_writers.py` | A registered test: builds that update `deflate_cache.txt` at the same time keep each other's streams |
 | `audit_image.py [--no-test-hooks] [--processor-entry-map MAP]` | The PE and ELF audit that every client link runs |
@@ -30,7 +30,7 @@ describes the build and test runs. [`perf/`](perf/README.md) and [`release/`](re
 | `test_*.sh`, `client_flow.py`, `sway_test.sh`, `qa_common.sh`, `dbus_test_bus.sh`, `wayland_pointer.py` | The Linux integration runs ([below](#linux-integration-runs)) |
 | `analysis/` | The CodeQL gate of `.github/workflows/analysis.yml` |
 
-## The LLVM toolchain
+## The Zap toolchain
 
 Local builds and CI (`.github/actions/setup-toolchain`) fetch the [Zap](https://github.com/maj113/zap/releases)
 release pinned in `llvm_toolchain.json` through `build.cmd` / `build.sh` (curl and tar). They check the pinned SHA-256
@@ -41,12 +41,13 @@ GNU-style driver on both systems.
 
 Each Zap toolchain release of `maj113/zap` (`.github/workflows/zap-release.yml` there) must provide:
 
-- a tag `zap-YYYY.MM.DD`;
-- the asset `zap-x86_64-windows.zip`, whose root is the toolchain directory: `bin\clang.exe`, `bin\clang++.exe`,
-  `bin\lld-link.exe`, `bin\ld.lld.exe`, `bin\llvm-ar.exe`, `bin\zap-build.exe` (the build tool, which `build.cmd`
-  runs) and `bin\zap-build-linux` (its Linux build, which runs the cases of `-System linux -Test` in WSL), and clang's
-  resource headers in `lib\clang\<major>\include`. The executables import only ntdll and kernel32, so no redistributable
-  is needed;
+- a tag `zap-YYYY.MM.DD` or `zap-YYYY.MM.DD.N`;
+- the asset `zap-x86_64-windows.zip`, whose root is the toolchain directory: `bin\clang.exe`, `bin\lld-link.exe`,
+  `bin\llvm-ar.exe`, `bin\zap-build.exe` (the build tool, which `build.cmd` runs) and `bin\zap-build-linux` (its Linux
+  build, which runs the cases of `-System linux -Test` in WSL), and clang's resource headers in
+  `lib\clang\<major>\include`. The zip carries each program once: `build.cmd` adds `bin\clang++.exe` (of `clang.exe`)
+  and `bin\ld.lld.exe` (of `lld-link.exe`) as hard links when it fetches the toolchain. The executables import only
+  ntdll and kernel32, so no redistributable is needed;
 - the asset `zap-x86_64-linux.tar.xz`, whose root is the toolchain directory too: `bin/clang`, `bin/clang++`,
   `bin/ld.lld`, `bin/llvm-ar` and `bin/zap-build` (the build tool, which `build.sh` runs; built on Ubuntu 24.04), and
   clang's resource headers in `lib/clang/<major>/include` (the ABI checks compile the system's headers with them);

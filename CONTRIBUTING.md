@@ -98,7 +98,7 @@ backend in [`src/platform/window/android`](src/platform/window/android/README.md
 Both systems build with the [Zap](https://github.com/maj113/zap/releases) release (an LLVM 24 fork) pinned in
 `tools/llvm_toolchain.json`. The first run of `tools\build.cmd` or `tools/build.sh` downloads and checks it, and CI caches
 the same pin. Another LLVM: `-LlvmBin DIR` or `MAICORD_LLVM_BIN`, and on Linux `MAICORD_LLVM_MAJOR` for a major other than
-24. A stock LLVM builds a bigger client. [tools/README.md](tools/README.md#the-llvm-toolchain) has the cache, the contents
+24. A stock LLVM builds a bigger client. [tools/README.md](tools/README.md#the-zap-toolchain) has the cache, the contents
 of a toolchain release and a new pin.
 
 ### Test hooks and the fake Discord
