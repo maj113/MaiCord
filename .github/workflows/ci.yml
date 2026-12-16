@@ -390,8 +390,17 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -eu
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "linux-portable-$ATTEMPT" --dir "$RUNNER_TEMP/portable"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "linux-client-$ATTEMPT" --dir "$RUNNER_TEMP/client"
+          # A rerun of only the failed jobs keeps the build jobs' artifacts of the attempt that made them: take the newest.
+          fetch() {
+            attempt=$ATTEMPT
+            while [ "$attempt" -ge 1 ]; do
+              gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$1-$attempt" --dir "$2" && return 0
+              attempt=$((attempt - 1))
+            done
+            return 1
+          }
+          fetch linux-portable "$RUNNER_TEMP/portable"
+          fetch linux-client "$RUNNER_TEMP/client"
 
       - name: Run them in ${{ matrix.distro }}
         env:

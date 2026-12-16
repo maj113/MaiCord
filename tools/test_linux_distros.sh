@@ -214,8 +214,16 @@ for distro in "${selected[@]}"; do
     name="maicord-$distro-$$"
     # io_uring is the network loop's only backend and the engines' default seccomp profiles refuse it (Docker EPERM,
     # Podman ENOSYS), so the containers run without the profile.
+    # A registry that refuses a pull now and then (rate limit, outage) gets two more tries.
+    pull_image() {
+        for wait in 15 45 0; do
+            "$engine" pull -q "$image" >/dev/null && return 0
+            [ "$wait" -eq 0 ] || sleep "$wait"
+        done
+        return 1
+    }
     {
-        "$engine" pull -q "$image" >/dev/null &&
+        pull_image &&
         "$engine" run -d --name "$name" --network=host --security-opt seccomp=unconfined -v "$work:/mc/bundle" -v "$repository:/mc/src:ro" "$image" sleep 3600 >/dev/null &&
         echo "image $("$engine" image inspect "$image" --format '{{.Id}}')" &&
         "$engine" exec "$name" sh -c "$(install_of "$distro")"
@@ -240,6 +248,7 @@ for distro in "${selected[@]}"; do
     else
         outcome=99
         echo "setup failed (exit $prepared); see $log" >&2
+        tail -n 20 "$log" | sed 's/^/   /' >&2
     fi
     "$engine" rm -f "$name" >/dev/null 2>&1
     grep -E "^(host:|image |PASS|SKIP|FAIL|[0-9]+ passed|libc ABI|screenshot|window:|idle )" "$log" | grep -vE "^PASS" | sed 's/^/   /'
