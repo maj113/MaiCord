@@ -1,5 +1,6 @@
 #if defined(MAICORD_TOUCH_SHELL)
 #include "channel_details.hpp"
+#include "channel_topic.hpp"
 #include "messages/interaction.hpp"
 #include "messages/pinned_messages.hpp"
 #include "search/touch_search.hpp"
@@ -71,7 +72,8 @@ UiRect application_channel_details_update(UiRect members) noexcept {
         application_pinned_messages_available(),
         application_thread_browser_available(id),
         channel && channel->guild_id && guild_context_invite_channel(state, channel->guild_id, id),
-        g_tab};
+        g_tab,
+        g_app.account_ui->navigation_view.channel_topic};
     if (!channel || !ui_channel_details_update(&g_details, in, state, &g_app.account_ui->user_store,
                                                &g_app.account_ui->text_measure_cache)) {
         g_tab = UiChannelDetailsTab::members;
@@ -127,7 +129,10 @@ bool application_channel_details_tap(float x, float y, bool* chat) noexcept {
         want();
         return (synchronize_shell_layout() && refresh_account_frame()) || true;
     }
-    default: return application_touch_search_details_tap(x, y);
+    default:
+        // The topic's links and mentions act as in the header; the rest of it is text.
+        if (ui_rect_contains(g_details.topic, x, y)) return application_channel_topic_tap(x, y) || true;
+        return application_touch_search_details_tap(x, y);
     }
 }
 

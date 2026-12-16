@@ -6,6 +6,7 @@
 
 namespace maicord {
 struct ChatStateStore;
+struct UiChannelTopicText;
 struct MemberListScene;
 struct UiTextMeasureCache;
 struct UiTextOutput;
@@ -16,16 +17,20 @@ struct UserStore;
 // (Edit Channel); the channel's identity tile (glyph, name, kind); then the tabs Members, Media, Pins, Threads, Links
 // and Files. Members shows the member list's MemberListScene::details as cards, led by an Invite Members card where
 // the server takes invites; Media, Links and Files show the channel's search results on that tab (touch_search.hpp:
-// the search scene's touch_details). Pins and Threads open their panels over the chat. MaiCord keeps no channel
-// topics, so no topic line shows.
+// the search scene's touch_details). Pins and Threads open their panels over the chat. A channel with a topic shows it
+// under its identity, wrapped in its markdown styles, at most kUiChannelDetailsTopicLines lines (then an ellipsis).
 enum class UiChannelDetailsTarget : u8 { none, search, notifications, settings, members, media, pins, threads, links,
                                          files, invite };
 enum class UiChannelDetailsTab : u8 { members, media, pins, threads, links, files, count };
 // The Invite Members card and the gap above it, which lead the members.
 inline constexpr float kUiChannelDetailsInviteLead = kUiTouchCardGap + kUiTouchRowHeight;
+inline constexpr u32 kUiChannelDetailsTopicLines = 5;
 struct UiChannelDetails {
     UiRect search, notifications, settings; // the header's buttons; settings is empty without Manage Channel
     UiRect tile, name, kind;
+    // The topic under the identity (empty without one) and the text it shows (borrowed from the input).
+    UiRect topic;
+    const UiChannelTopicText* topic_text;
     // The tabs on screen, the row scrolled by tabs_scroll; a tab the channel lacks is empty. The row (tab_row, the
     // page's width from the tabs' top to the hairline's bottom) clips the labels and the accent's line.
     UiRect tabs[static_cast<u32>(UiChannelDetailsTab::count)];
@@ -49,6 +54,7 @@ struct UiChannelDetailsInput {
     // What the channel offers: search also offers Media, Links and Files (the channel's search on those tabs).
     bool search, settings, pins, threads, invite;
     UiChannelDetailsTab selected; // Members, Media, Links or Files; a tab not offered selects Members
+    const UiChannelTopicText* topic; // the selected channel's topic, or null
 };
 // Lays the page out for the channel (its name copied); false when the channel is unknown. The tabs keep 24 DIPs between
 // them, closer down to 16 when the six need it; when they do not fit at 16 the row scrolls (tabs_scroll). The row keeps

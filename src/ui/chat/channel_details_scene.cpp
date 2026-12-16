@@ -10,6 +10,7 @@
 #include "maicord/ui/theme/foreground_color.hpp"
 #include "maicord/ui/text/presentation.hpp"
 #include "maicord/ui/widgets/icon.hpp"
+#include "maicord/ui/shell/channel_topic.hpp"
 
 namespace maicord {
 namespace {
@@ -18,7 +19,7 @@ namespace {
 // scrolls. A label draws in its measured width and 8 more (kLabelRoom): a screen's pixel grid can draw it a little
 // wider than measured, which would otherwise shorten it to an ellipsis.
 constexpr float kButton = 48, kTile = 40, kTileTop = 4, kNameLine = 22, kTabGap = 24, kTabGapMinimum = 16,
-                kLabelRoom = 8, kTabRow = 42, kUnderline = 2;
+                kLabelRoom = 8, kTabRow = 42, kUnderline = 2, kTopicLine = 18;
 static_assert(kLabelRoom <= kTabGapMinimum && kLabelRoom <= kUiTouchCardMargin);
 constexpr u32 kNameStyle = text_style_heading_3 | text_style_bold, kTabStyle = kTextStyleSizeCodeSm | text_style_bold;
 constexpr Utf8View kTabLabels[]{utf8_literal("Members"), utf8_literal("Media"), utf8_literal("Pins"),
@@ -56,6 +57,25 @@ float tab_width(UiTextMeasureCache* measure, u32 index) noexcept {
                           .ok()
                ? measured.size.width
                : static_cast<float>(label.bytes) * 8.f;
+}
+
+// The topic's wrapped height at `width` in its spans (text-sm), at most kUiChannelDetailsTopicLines lines.
+float topic_height(UiTextMeasureCache* measure, const UiChannelTopicText& topic, float width) noexcept {
+    const float most = kTopicLine * kUiChannelDetailsTopicLines;
+    u64 key = hash64_words(kHash64Seed, topic.text.data, topic.text.bytes);
+    key = hash64_words(key, topic.styles.data, topic.styles.count * u32{sizeof(TextStyleSpan)});
+    UiTextMeasureValue measured{};
+    return measure && ui_text_measure_cache_measure(measure,
+                                                    {{0x544f5049, key, 0, 0, 0},
+                                                     topic.text,
+                                                     topic.styles,
+                                                     {width, most},
+                                                     false,
+                                                     UiTextFace::normal},
+                                                    &measured)
+                          .ok()
+               ? minimum(most, measured.size.height)
+               : most;
 }
 
 // Invite Members' chevron: its glyph box centred in the square at the row's end (ui_touch_row_inset).
@@ -100,7 +120,17 @@ bool ui_channel_details_update(UiChannelDetails* details, const UiChannelDetails
     details->name = {details->tile.right + kUiTouchRowPadding, details->tile.top, right - kUiTouchCardMargin,
                      details->tile.top + kNameLine};
     details->kind = {details->name.left, details->name.bottom, details->name.right, details->tile.bottom};
-    const float top = details->tile.bottom + kUiTouchCardMargin;
+    // The topic under the identity, across the page's margins.
+    const bool topic = in.topic && in.topic->channel_id == in.channel_id && in.topic->text.bytes;
+    details->topic_text = topic ? in.topic : nullptr;
+    details->topic = {};
+    if (details->topic_text) {
+        const float topic_top = details->tile.bottom + kUiTouchRowPadding;
+        const float width = right - left - 2 * kUiTouchCardMargin;
+        details->topic = {left + kUiTouchCardMargin, topic_top, right - kUiTouchCardMargin,
+                          topic_top + topic_height(measure, *details->topic_text, width)};
+    }
+    const float top = (details->topic_text ? details->topic.bottom : details->tile.bottom) + kUiTouchCardMargin;
     constexpr u32 kTabs = static_cast<u32>(UiChannelDetailsTab::count);
     const bool offered[kTabs]{true, in.search, in.pins, in.threads, in.search, in.search};
     float widths[kTabs]{}, labels = 0;
@@ -257,6 +287,16 @@ bool ui_channel_details_text_output(const UiChannelDetails& d, float scroll, con
     if (!push(out, manager, owner, {d.name_text, d.name_bytes}, d.name, name_clip, theme.text_primary, kNameStyle) ||
         !push(out, manager, owner, d.kind_label, d.kind, d.kind, colors.muted, kTextStyleSizeCodeSm))
         return false;
+    // The topic in its markdown styles; the renderer gives its links, mentions and custom emoji their semantics.
+    if (d.topic_text) {
+        UiTextEffect themed{};
+        themed.themed_styles = true;
+        if (!ui_text_output_push(out, {d.topic_text->text, {&manager, owner}, d.topic, d.topic, colors.label,
+                                       text_style_none, UiTextAlignment::start, UiTextAlignment::start,
+                                       TextWrapping::wrap, TextOverflow::ellipsis, UiTextFace::normal, themed,
+                                       d.topic_text->styles}))
+            return false;
+    }
     for (u32 i = 0; i < static_cast<u32>(UiChannelDetailsTab::count); ++i) {
         const UiRect label = ui_channel_details_label(d, i), clip = ui_rect_intersection(label, d.tab_row);
         if (ui_rect_has_area(clip) &&
