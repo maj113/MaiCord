@@ -9,7 +9,12 @@ made up; the server answers from it instead of its built-in QA guild. world.json
     users               key -> {id, username, global_name, avatar, banner, accent_color, bio, pronouns, theme_colors, bot,
                           display_name_styles: {font_id, effect_id, colors}, primary_guild: {identity_guild_id,
                           identity_enabled, tag, badge} (the badge under cdn/clan-badges/<guild>/<badge>.png), system (the
-                          official Discord account), nameplate: {sku_id, asset, palette} (its collectibles.nameplate),
+                          official Discord account), nameplate: {sku_id, asset, palette} (its collectibles.nameplate;
+                          the still under cdn/media/v1/collectibles-shop/<sku_id>/static.png), decoration (an avatar
+                          decoration's asset hash: its avatar_decoration_data, the picture under
+                          cdn/avatar-decoration-presets/<hash>.png), profile_effect: {sku_id, items} (the profile's
+                          effect: GET /collectibles-products/<sku_id> answers {sku_id, items}, the layers' src naming
+                          files of the CDN),
                           webhook (a webhook author: bot, discriminator 0000, its messages carry webhook_id, and like
                           any ID that is not a user its profile answers 404 Unknown User), profile_status (403 or 404:
                           the profile GET fails that way), widgets: [{type (favorite_games, played_games, current_games,
@@ -128,7 +133,9 @@ class World:
         u = self.users[key]
         discriminator = "0000" if u.get("webhook") else "1337" if u.get("bot") else "0"
         return {"id": u["id"], "username": u["username"], "discriminator": discriminator,
-                "global_name": u["global_name"], "avatar": u["avatar"], "avatar_decoration_data": None,
+                "global_name": u["global_name"], "avatar": u["avatar"],
+                "avatar_decoration_data": {"asset": u["decoration"], "sku_id": None, "expires_at": None}
+                if u.get("decoration") else None,
                 "banner": u.get("banner"), "accent_color": u.get("accent_color"),
                 "bot": bool(u.get("bot") or u.get("webhook")),
                 "system": bool(u.get("system")), "flags": 0, "public_flags": 0, "premium_type": 2 if u.get("theme_colors") else 0,
@@ -432,6 +439,11 @@ class World:
         match = re.fullmatch(r"/guilds/(\d+)/profile", path)
         if match and method == "GET":
             return self.guild_profile(self.guild(match.group(1)))
+        match = re.fullmatch(r"/collectibles-products/(\d+)", path)
+        effect = next((u["profile_effect"] for u in self.users.values()
+                       if match and str((u.get("profile_effect") or {}).get("sku_id")) == match.group(1)), None)
+        if effect and method == "GET":
+            return 200, rest(effect)
         # A note on a user: Discord answers 404 Unknown User when there is none (and for an ID that is not a user).
         match = re.fullmatch(r"/users/@me/notes/(\d+)", path)
         if match and method == "GET":
@@ -495,6 +507,8 @@ class World:
         profile = {"bio": u.get("bio", ""), "pronouns": u.get("pronouns", ""), "banner": u.get("banner"),
                    "accent_color": u.get("accent_color"), "theme_colors": u.get("theme_colors"), "profile_effect": None,
                    "emoji": None, "popout_animation_particle_type": None}
+        if u.get("profile_effect"):
+            profile["collectibles"] = [{"type": 1, "sku_id": u["profile_effect"]["sku_id"]}]
         mutual = [g for g in self.guilds if any(m["user"] == key for m in g["members"])]
         result = {"user": user, "user_profile": profile, "badges": [], "guild_badges": [],
                   "connected_accounts": u.get("connections", []),
