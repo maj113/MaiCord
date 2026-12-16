@@ -68,8 +68,9 @@ static_assert(sizeof(PluginLoadResult) == 8);
 
 // The plugins directory, pinned once with every ancestor (Windows: no reparse points, no replacement while open;
 // Linux: each ancestor opened without following a link and held, owned by root or the user and not writable by
-// others, and the directory itself the user's alone). Zero-initialized, caller-owned, stable address. On Linux the
-// ancestors are descriptors plus one.
+// others, and the directory itself the user's alone; a link of root or the user in such an ancestor is followed).
+// Zero-initialized, caller-owned, stable address. On Linux the ancestors are descriptors plus one, and utf8 is the
+// path with its links resolved.
 inline constexpr u32 kPluginPathCapacity = 1024;
 inline constexpr u32 kPluginPathMaximumAncestors = 64;
 struct PluginDirectory {

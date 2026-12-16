@@ -394,12 +394,28 @@ void test_directory_policy(Place& place) noexcept {
     join(real, place.root.base, L"real");
     join(by_link, place.root.base, L"by-link");
     check(make_directory(real, 0700) && link_to(L"real", by_link), "a directory and a link to it are made");
-    refused(by_link, "a link to the directory is refused");
+    check(open(by_link).ok() && plugin_directory_close(&pinned).ok(), "a link of the user's in a trusted directory is followed");
     join(child, by_link, L"sub");
     wchar_t sub[MAX_PATH];
     join(sub, real, L"sub");
     check(make_directory(sub, 0700), "a directory inside the real one is made");
-    refused(child, "a directory below a linked ancestor is refused");
+    check(open(child).ok() && plugin_directory_close(&pinned).ok(), "a directory below a linked ancestor is pinned");
+
+    // Issue 54: on Fedora Atomic systems /home is a link to var/home. A plugin loads through an absolute link to an
+    // ancestor: the pin keeps the resolved path, which the system reports for the file opened in it.
+    wchar_t alias[MAX_PATH], aliased[MAX_PATH];
+    join(alias, place.root.base, L"alias");
+    join(aliased, alias, L"plugins");
+    check(link_to(place.root.base, alias) && open(aliased).ok() && pinned.path_characters == length(aliased),
+          "a plugins directory below an absolute link is pinned");
+    check(plugin_image_load(&image, pinned, leaf(L"ok.so"), kPermissions).ok() && plugin_image_unload(&image).ok(),
+          "a plugin loads through the linked ancestor");
+    plugin_directory_close(&pinned);
+    wchar_t loop[MAX_PATH], back[MAX_PATH];
+    join(loop, place.root.base, L"loop");
+    join(back, place.root.base, L"back");
+    check(link_to(L"back", loop) && link_to(L"loop", back), "two links to each other are made");
+    refused(loop, "a loop of links is refused");
 
     check(set_mode(place.root.plugins, 0770), "the plugins directory is made group-writable");
     refused(place.root.plugins, "a plugins directory the group can write is refused");
@@ -416,6 +432,10 @@ void test_directory_policy(Place& place) noexcept {
     check(make_directory(open_ancestor, 0700) && make_directory(below, 0700), "an ancestor and a plugins directory are made");
     check(set_mode(open_ancestor, 0777), "the ancestor is made world-writable");
     refused(below, "a plugins directory below an ancestor everyone can write is refused");
+    wchar_t open_link[MAX_PATH];
+    join(open_link, open_ancestor, L"link");
+    check(link_to(real, open_link), "a link in the ancestor everyone can write is made");
+    refused(open_link, "a link in a directory everyone can write is not followed");
     check(set_mode(open_ancestor, 01777) && open(below).ok() && plugin_directory_close(&pinned).ok(),
           "a sticky world-writable ancestor, as /tmp is, is accepted");
     check(set_mode(open_ancestor, 0770) && open(below).ok() && plugin_directory_close(&pinned).ok(),

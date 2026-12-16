@@ -12,7 +12,9 @@ notification's Reply and Mark as read (`pipeline_host.cpp`) stay. Settings has n
 ## Linux loader
 
 - `plugin_directory_open` pins every ancestor with `O_PATH|O_DIRECTORY|O_NOFOLLOW`: owned by root or the user, not writable by
-  others unless sticky; the plugins directory the user's alone.
+  others unless sticky; the plugins directory the user's alone. A link (Fedora Atomic's `/home`, a link to `var/home`) is
+  followed only when root or the user owns it and its directory passed that check, at most 40 in all; its target may not
+  contain `.` or `..`. The pin keeps the resolved path.
 - `plugin_image_load` opens the leaf relative to the pin with `O_NOFOLLOW` (a regular file of the user that nobody else can write,
   whose `/proc/self/fd` path is the pinned path and name), moves it into a sealed `memfd` with `sendfile`, maps the copy, hashes
   and checks the ELF on that mapping and `dlopen`s `/proc/self/fd/N` of the copy with `RTLD_NOW|RTLD_LOCAL`: what was hashed and

@@ -83,10 +83,14 @@ inline long sys_access(const char* path, int mode) noexcept {
     return syscall3(kSysFaccessat, kAtCurrentDirectory, reinterpret_cast<long>(path), mode);
 }
 
-// The length of the link target written to `buffer` (not NUL terminated), or a negated errno.
-inline long sys_readlink(const char* path, char* buffer, usize bytes) noexcept {
-    return syscall4(kSysReadlinkat, kAtCurrentDirectory, reinterpret_cast<long>(path), reinterpret_cast<long>(buffer),
+// The length of the target of the link `path` relative to `directory` (with an empty path, of the link the O_PATH
+// descriptor `directory` holds) written to `buffer` (not NUL terminated), or a negated errno.
+inline long sys_readlinkat(int directory, const char* path, char* buffer, usize bytes) noexcept {
+    return syscall4(kSysReadlinkat, directory, reinterpret_cast<long>(path), reinterpret_cast<long>(buffer),
                     static_cast<long>(bytes));
+}
+inline long sys_readlink(const char* path, char* buffer, usize bytes) noexcept {
+    return sys_readlinkat(kAtCurrentDirectory, path, buffer, bytes);
 }
 
 // statx(2) of `path` relative to `directory`; with kAtEmptyPath and an empty path, of the descriptor `directory`.

@@ -619,23 +619,63 @@ bool directory_release(PluginDirectory* directory, i32* error) noexcept {
     reset_value(directory);
     return true;
 }
+// The components still to open, at the end of a buffer of this size, so that a link's target can take its place.
+constexpr u32 kPendingBytes = sizeof(PluginDirectory::utf8);
+// Puts the target of the link `name` in the trusted directory `parent` in front of the pending components (*start
+// moves back to it), when root or the user owns the link: nobody else can have made it or change it. An absolute
+// target goes in without its '/' and sets *absolute.
+bool link_splice(int parent, const char* name, char* pending, u32* start, bool* absolute, i32* error) noexcept {
+    constexpr u32 kNeeded = kStatxType | kStatxUser;
+    const long link = sys_openat(parent, name, kOpenPath | kOpenNoFollow | kOpenCloseOnExec);
+    if (link < 0) {
+        *error = static_cast<i32>(-link);
+        return false;
+    }
+    Statx stat;
+    char target[kPendingBytes];
+    long result = sys_statx(static_cast<int>(link), "", kAtEmptyPath, kNeeded, &stat);
+    if (result >= 0 && ((stat.mask & kNeeded) != kNeeded || (stat.mode & kModeTypeMask) != kModeLink))
+        result = -kErrorNotDirectory;
+    else if (result >= 0 && stat.user != 0 && stat.user != static_cast<u32>(sys_geteuid()))
+        result = -kErrorAccess;
+    else if (result >= 0) result = sys_readlinkat(static_cast<int>(link), "", target, sizeof(target));
+    sys_close(static_cast<int>(link));
+    if (result < 0) {
+        *error = static_cast<i32>(-result);
+        return false;
+    }
+    *error = kErrorInvalid;
+    if (!result || static_cast<u32>(result) == sizeof(target)) return false;
+    *absolute = target[0] == '/';
+    const u32 skip = *absolute ? 1 : 0, count = static_cast<u32>(result) - skip;
+    const u32 at = *start < kPendingBytes ? *start : kPendingBytes;
+    const u32 rest = at < kPendingBytes && count ? 1 : 0; // a '/' between the target and the rest
+    if (count + rest > at) return false;
+    *start = at - count - rest;
+    copy_bytes(pending + *start, target + skip, count);
+    if (rest) pending[at - 1] = '/';
+    return true;
+}
 // Every component is opened without following a link, relative to the one before it, and held while descendants are
 // opened: a checked ancestor cannot be swapped for another directory between the hash and the load, and the file is
-// opened relative to the last of them.
+// opened relative to the last of them. A link (on Fedora Atomic systems /home is one, to var/home) is followed only
+// when it lies in a directory that passed directory_trusted and root or the user owns it; its target is opened the
+// same way, from "/" when absolute, else from the link's directory, with at most kLinksMaximum links in all. utf8 is
+// the path with every link resolved: the one the system reports for a file opened in the directory.
 bool directory_pin(PluginDirectory* directory, ConstSlice<wchar_t> path, i32* error) noexcept {
     constexpr int kFlags = kOpenPath | kOpenDirectory | kOpenNoFollow | kOpenCloseOnExec;
+    constexpr u32 kLinksMaximum = 40; // the kernel's limit for one lookup
     *error = kErrorInvalid;
     if (!path.data || path.count >= kPluginPathCapacity || path_root(path) != PathRoot::rooted || !path_plain(path)) return false;
-    const u32 bytes = utf16_to_utf8(path.data, path.count, directory->utf8, sizeof(directory->utf8) - 1, true);
+    char pending[kPendingBytes];
+    const u32 bytes = utf16_to_utf8(path.data, path.count, pending, kPendingBytes, true);
     if (!bytes) return false;
-    directory->utf8[bytes] = 0;
-    directory->utf8_bytes = bytes;
-    copy_bytes(directory->path, path.data, path.count * 2u);
-    directory->path[path.count] = 0;
-    directory->path_characters = path.count;
+    u32 start = kPendingBytes - bytes + 1; // after the first '/'
+    copy_bytes(pending + start - 1, pending, bytes);
+    directory->utf8[0] = '/';
+    directory->utf8_bytes = 1;
     long descriptor = sys_openat(kAtCurrentDirectory, "/", kFlags);
-    u32 start = 1;
-    for (bool more = true; more;) {
+    for (u32 links = 0;;) {
         if (descriptor < 0) {
             *error = static_cast<i32>(-descriptor);
             return false;
@@ -645,23 +685,51 @@ bool directory_pin(PluginDirectory* directory, ConstSlice<wchar_t> path, i32* er
             return false;
         }
         directory->ancestors[directory->ancestor_count++] = descriptor_token(static_cast<int>(descriptor));
-        more = start < bytes;
-        if (!directory_trusted(static_cast<int>(descriptor), !more, error)) return false;
-        if (!more) break;
-        u32 end = start;
-        while (end < bytes && directory->utf8[end] != '/') ++end;
-        const u32 length = end - start;
-        if (!length || length > 255 || (length == 1 && directory->utf8[start] == '.') ||
-            (length == 2 && directory->utf8[start] == '.' && directory->utf8[start + 1] == '.') ||
-            (end + 1 == bytes && directory->utf8[end] == '/'))
-            return false;
-        char name[256];
-        copy_bytes(name, directory->utf8 + start, length);
-        name[length] = 0;
-        descriptor = sys_openat(static_cast<int>(descriptor), name, kFlags);
-        start = end + 1;
+        if (!directory_trusted(static_cast<int>(descriptor), start >= kPendingBytes, error)) return false;
+        // The next component; a relative link's target starts again from the same directory.
+        for (bool link = true; link;) {
+            if (start >= kPendingBytes) {
+                copy_bytes(directory->path, path.data, path.count * 2u);
+                directory->path[path.count] = 0;
+                directory->path_characters = path.count;
+                return true;
+            }
+            u32 end = start;
+            while (end < kPendingBytes && pending[end] != '/') ++end;
+            const u32 length = end - start;
+            u32& resolved = directory->utf8_bytes;
+            if (!length || length > 255 || (length == 1 && pending[start] == '.') ||
+                (length == 2 && pending[start] == '.' && pending[start + 1] == '.') || end + 1 == kPendingBytes ||
+                resolved + 1 + length > sizeof(directory->utf8))
+                return false;
+            char name[256];
+            copy_bytes(name, pending + start, length);
+            name[length] = 0;
+            start = end + 1;
+            const int parent = token_descriptor(directory->ancestors[directory->ancestor_count - 1]);
+            descriptor = sys_openat(parent, name, kFlags);
+            link = descriptor == -kErrorNotDirectory;
+            if (!link) {
+                if (resolved > 1) directory->utf8[resolved++] = '/';
+                copy_bytes(directory->utf8 + resolved, name, length);
+                resolved += length;
+                continue;
+            }
+            bool absolute = false;
+            if (++links > kLinksMaximum) {
+                *error = kErrorLoop;
+                return false;
+            }
+            if (!link_splice(parent, name, pending, &start, &absolute, error)) return false;
+            if (absolute) {
+                if (!directory_release(directory, error)) return false;
+                directory->utf8[0] = '/';
+                directory->utf8_bytes = 1;
+                descriptor = sys_openat(kAtCurrentDirectory, "/", kFlags);
+                link = false;
+            }
+        }
     }
-    return true;
 }
 
 // A file opened beside the pinned directory, and the sealed copy of its bytes (file_view).
