@@ -60,7 +60,7 @@ number is not wrong, but a release should not ship one that is already stale.
   `MaiCord-<X.Y.Z>-android-arm64.apk` (`maicord_release.py android`, level 19): the content size in the frame header,
   the content checksum, no dictionary and a window of at most 8 MiB, which the client's decoder needs
   (`include/maicord/media/compression/zstd.hpp`). The APK stays as built (the library stored for the system to map);
-  only the download is compressed, about 6.9 MB to 3.8 MB. The client decompresses it and gives the APK to the package
+  only the download is compressed, about 5.5 MB to 3.4 MB (0.9.1). The client decompresses it and gives the APK to the package
   installer, which installs it only over an APK signed with the same key. `validate_apk` checks the APK (the manifest,
   the dex, the stored library and an APK Signing Block) and `validate_android_package` the frame header. The APK's
   `versionName` is the version and its `versionCode` the version number below (`rules/android.txt`), so
