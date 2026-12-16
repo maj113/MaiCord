@@ -325,6 +325,24 @@ void android_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     application_notifications_release(&g_app);
 }
 
+// Issue #42: each server counts its own settings version, so a USER_GUILD_SETTINGS_UPDATE of one server carries a
+// version below another server's. The official client applies every update; the owner did not apply one older than
+// the highest version READY held, so a mute made in another client while MaiCord ran never showed.
+void live_settings_regressions(void(*check)(bool,const char*) noexcept) noexcept {
+    using namespace notification_application_probe;
+    constexpr auto versions = utf8_literal(
+        R"({"entries":[{"guild_id":"10","message_notifications":0,"muted":false,"version":50,"channel_overrides":[]},)"
+        R"({"guild_id":"11","message_notifications":0,"muted":false,"version":900,"channel_overrides":[]}],)"
+        R"("partial":false,"version":900})");
+    check(initialize() && hydrate(ready,10,false,versions) &&
+              !message_notifications_override_muted(settings_store(),10,21,1000) &&
+              settings(utf8_literal(R"({"guild_id":"10","message_notifications":0,"muted":false,"version":51,)"
+                                    R"("channel_overrides":[{"channel_id":"21","muted":true,"mute_config":null}]})")) &&
+              message_notifications_override_muted(settings_store(),10,21,1000),
+          "live settings: a server's update below another server's version applies its channel mute");
+    application_notifications_release(&g_app);
+}
+
 // A session resumed from the account image (Android's start within 180 s of the image's sequence) brings no READY:
 // the image keeps the settings the owner read (application_notifications_image), the start restores them, and that
 // session's RESUMED arms the owner with them. A later READY replaces them.
@@ -410,6 +428,7 @@ void test_application_notifications(void (*check)(bool, const char*) noexcept) n
     application_notifications_release(&g_app);
     image_resume_regressions(check);
     android_regressions(check);
+    live_settings_regressions(check);
 }
 } // namespace maicord
 

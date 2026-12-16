@@ -885,7 +885,6 @@ struct GatewayClientMemberListUpdate {
 enum GatewayClientNotificationFlag : u32 {
     gateway_notification_partial = 1,
     gateway_notification_incomplete = 2,
-    gateway_notification_version_known = 4,
     gateway_notification_account_flags_known = 8,
     gateway_notification_guild_default_known = 16,
     gateway_notification_guild_default_mentions = 32,
@@ -899,7 +898,7 @@ enum GatewayClientNotificationFlag : u32 {
 // policy metadata for the copied event's scope; ordinary apply remains valid.
 inline constexpr u32 kGatewayNotificationMetadataIncomplete = ~u32{0};
 struct GatewayClientNotificationProjection {
-    u64 guild_id, version;
+    u64 guild_id;
     u32 override_count, flags, account_flags;
     // What the user guild settings lost, counts only (the client logs them): the dropped entries (a dropped USER_GUILD_
     // SETTINGS_UPDATE's notification_incomplete, READY's snapshot_complete), malformed overrides and ignored malformed

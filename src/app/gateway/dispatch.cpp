@@ -981,16 +981,10 @@ GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
     s.incomplete |= !valid;
     auto begin = gateway_dispatch_event(GatewayClientDispatchKind::notification_snapshot_begin, s.sequence,
                                         s.now);
-    begin.notification = {0,
-                          f.version,
-                          0,
+    begin.notification = {0, 0,
                           (f.partial ? gateway_notification_partial : 0u) |
-                              (f.version_known ? gateway_notification_version_known : 0u) |
                               (s.incomplete ? gateway_notification_incomplete : 0u),
-                          0,
-                          0,
-                          0,
-                          0};
+                          0, 0, 0, 0};
     if (!publish(context, begin, {})) return route_error(GatewayClientDispatchRouteError::payload_capacity);
     if (valid && !json_visit_indexed_array(doc, f.entries, 64, snapshot_entry, &s).ok()) {
         if (s.interrupted) return route_error(GatewayClientDispatchRouteError::payload_capacity);

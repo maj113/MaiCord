@@ -77,10 +77,6 @@ bool notification_fields(void* opaque, JsonString name, JsonValue v) noexcept {
     case 16:
         ok = json_value_to_bool(v, &f.partial);
         break;
-    case 32:
-        ok = json_value_to_u64(v, &f.version);
-        f.version_known = ok;
-        break;
     case 64:
         f.proto = v;
         break;
@@ -216,14 +212,14 @@ bool restriction_inactive(const JsonIndexedDocument& doc, const NotificationFiel
 }
 void notification_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload, u64 guild) noexcept {
     e->dispatch_kind = GatewayClientDispatchKind::notification_incomplete;
-    e->notification = {guild, 0, 0, gateway_notification_incomplete, 0, 0, 0, 0};
+    e->notification = {guild, 0, gateway_notification_incomplete, 0, 0, 0, 0};
     e->dispatch_payload_bytes = 0;
     reset_value(payload);
 }
 
 static void notification_global_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload) noexcept {
     e->dispatch_kind = GatewayClientDispatchKind::notification_global;
-    e->notification = {0, 0, 0, gateway_notification_incomplete, 0, 0, 0, 0};
+    e->notification = {0, 0, gateway_notification_incomplete, 0, 0, 0, 0};
     e->dispatch_payload_bytes = 0;
     reset_value(payload);
 }
@@ -267,14 +263,7 @@ void notification_entry(const JsonIndexedDocument& doc, JsonValue source, u64 gu
     const u32 bytes =
         static_cast<u32>(sizeof(guild)) + packet.override_count * static_cast<u32>(sizeof(*overrides));
     e->dispatch_kind = GatewayClientDispatchKind::notification_settings_entry;
-    e->notification = {guild.guild_id,
-                       packet.version,
-                       packet.override_count,
-                       packet.version_known ? gateway_notification_version_known : 0u,
-                       0,
-                       0,
-                       packet.dropped,
-                       packet.ignored};
+    e->notification = {guild.guild_id, packet.override_count, 0, 0, 0, packet.dropped, packet.ignored};
     e->dispatch_payload_bytes = bytes;
     *payload = {reinterpret_cast<const u8*>(start), bytes};
 }
@@ -334,7 +323,7 @@ void notification_route(const GatewayEnvelope& env, Slice<u32> scratch, Slice<ch
     }
     copy_bytes(storage.data, &global, sizeof(global));
     e->dispatch_kind = GatewayClientDispatchKind::notification_global;
-    e->notification = {0, 0, 0, flags, account_flags, 0, 0, 0};
+    e->notification = {0, 0, flags, account_flags, 0, 0, 0};
     e->dispatch_payload_bytes = sizeof(global);
     *payload = {reinterpret_cast<const u8*>(storage.data), sizeof(global)};
 }

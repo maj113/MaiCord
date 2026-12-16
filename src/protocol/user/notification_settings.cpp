@@ -12,10 +12,10 @@ using E=NotificationSettingsDecodeError;
 struct Parse {
     const JsonIndexedDocument* doc;
     MessageNotificationSetting setting;
-    u64 guild,id,version;
+    u64 guild,id;
     JsonValue overrides;
     u32 seen,ignored;
-    bool guild_seen,id_seen,overrides_seen,version_known;
+    bool guild_seen,id_seen,overrides_seen;
     E error;
 };
 bool mark(Parse&p,u32 bit) noexcept {if(p.seen&bit){p.error=E::duplicate;return false;}p.seen|=bit;return true;}
@@ -42,8 +42,8 @@ bool member(void*opaque,JsonString name,JsonValue v) noexcept {
     case 1:case 2:if(!mark(p,1u<<9))return false;p.id_seen=true;return identity(p,v,&p.id);
     case 3:if(!mark(p,1u<<10))return false;
         if(v.kind==JsonValueKind::array){p.overrides_seen=true;p.overrides=v;}else p.ignored+=!null;return true;
-    case 4:if(!mark(p,1u<<12))return false;p.version_known=json_value_to_u64(v,&p.version);
-        p.ignored+=!null&&!p.version_known;return true;
+    // The version counts this server's changes only; the official client ignores it, and so does the store.
+    case 4:return mark(p,1u<<12);
     case 5:if(!mark(p,notification_level))return false;
         // A null level inherits (the documented NULL setting, 3).
         if(null||(json_value_to_u64(v,&n)&&n<=3)){p.setting.level=null?MessageNotificationLevel::inherit:
@@ -94,7 +94,6 @@ bool guild_item(Batch&b,JsonValue v) noexcept {
     if(!p.guild_seen){b.error=E::field;return false;}
     if(!b.g.count){b.error=E::capacity;return false;}
     b.g[0]={p.guild,p.setting};b.guild=p.guild;b.packet.ignored=p.ignored;
-    if(p.version_known){b.packet.version=p.version;b.packet.version_known=true;}
     if(p.overrides_seen&&!json_visit_indexed_array(*b.doc,p.overrides,64,override_item,&b).ok()){
         if(b.error==E::none)b.error=E::json;return false;}return true;
 }

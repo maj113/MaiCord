@@ -140,7 +140,7 @@ void mute_queries(Check check) noexcept {
                                                MessageNotificationLevel::all, true}};
     MessageNotificationOverride channel{10, 20, {9000, 0, notification_muted | notification_mute_end,
                                                  MessageNotificationLevel::inherit, true}};
-    check(message_notifications_apply_settings(&store, {&entry, 1}, {&channel, 1}, true, 0) ==
+    check(message_notifications_apply_settings(&store, {&entry, 1}, {&channel, 1}, true) ==
               MessageNotificationApplyError::none,
           "mute queries: timed guild and channel mutes apply");
     check(message_notifications_guild_muted(store, 10, 4000) && !message_notifications_guild_muted(store, 10, 5001) &&
@@ -319,13 +319,12 @@ void test_notification_settings_wire(void(*check)(bool,const char*)noexcept) noe
                               "{\"channel_id\":21,\"muted\":true,\"mute_config\":{\"end_time\":\"soon\"}}]}"),{g,3},{o,4},&packet)==E::none&&
           g[0].guild_id==10&&!(g[0].setting.fields&(notification_muted|notification_flags|notification_level|
                                                     notification_suppress_everyone))&&
-          (g[0].setting.fields&notification_mute_end)&&!packet.version_known&&packet.override_count==2&&
+          (g[0].setting.fields&notification_mute_end)&&packet.override_count==2&&
           o[0].channel_id==20&&o[0].setting.muted&&o[0].setting.flags==4096&&o[1].channel_id==21&&o[1].setting.muted&&
           !(o[1].setting.fields&notification_mute_end)&&packet.dropped==3&&packet.ignored==3,
           "tolerant entry: nulls, wrong types and malformed overrides drop alone");
     check(decode(utf8_literal("{\"guild_id\":\"10\",\"channel_overrides\":[{\"channel_id\":\"20\"}]}"),{g,3},{nullptr,0},&packet)==E::capacity,"bounded override staging capacity");
     check(decode(utf8_literal("{\"guild_id\":\"10\",\"message_notifications\":null,\"mute_config\":{}}"),{g,3},{o,4},&packet)==E::none&&g[0].setting.level==MessageNotificationLevel::inherit&&!(g[0].setting.fields&notification_mute_end),"null setting inherits and absent mute end preserves");
-    check(decode(utf8_literal("{\"guild_id\":\"10\",\"version\":17}"),{g,3},{o,4},&packet)==E::none&&packet.version_known&&packet.version==17,"full entry carries its update version");
     check(decode(utf8_literal("{\"guild_id\":\"10\",\"hide_muted_channels\":true,\"flags\":16384,\"channel_overrides\":[{\"channel_id\":\"20\",\"flags\":4096}]}"),{g,3},{o,4},&packet)==E::none&&
           (g[0].setting.fields&notification_hide_muted)&&g[0].setting.hide_muted_channels&&g[0].setting.flags==16384&&
           (o[0].setting.fields&notification_flags)&&o[0].setting.flags==4096,

@@ -73,9 +73,8 @@ const MessageNotificationThreadSetting* message_notifications_thread(const Messa
     for(u32 i=0;i<s.thread_count;++i)if(s.threads[i].thread_id==id)return &s.threads[i];return nullptr;
 }
 MessageNotificationApplyError message_notifications_apply_settings(MessageNotificationStore*s,
-    ConstSlice<MessageNotificationGuildSetting>g,ConstSlice<MessageNotificationOverride>o,bool partial,u64 version) noexcept {
+    ConstSlice<MessageNotificationGuildSetting>g,ConstSlice<MessageNotificationOverride>o,bool partial) noexcept {
     using E=MessageNotificationApplyError;
-    if(version<s->version)return E::stale;
     for(u32 i=0;i<g.count;++i){if(!valid(g[i].setting))return E::input;
         for(u32 j=0;j<i;++j)if(g[j].guild_id==g[i].guild_id)return E::duplicate;}
     for(u32 i=0;i<o.count;++i){if(!o[i].channel_id||!valid(o[i].setting)||!has_guild(g,o[i].guild_id))return E::input;
@@ -98,7 +97,7 @@ MessageNotificationApplyError message_notifications_apply_settings(MessageNotifi
         return a.guild_id<b.guild_id;});
     heap_sort_shared(s->overrides.data,s->override_count,[](const MessageNotificationOverride& a,const MessageNotificationOverride& b) noexcept {
         return override_before(a,b.guild_id,b.channel_id);});
-    s->version=version;s->complete=s->complete||!partial;++s->revision;return E::none;
+    s->complete=s->complete||!partial;++s->revision;return E::none;
 }
 MessageNotificationApplyError message_notifications_upsert_thread(MessageNotificationStore*s,const MessageNotificationThreadSetting&t) noexcept {
     using E=MessageNotificationApplyError;if(!t.thread_id||!t.guild_id||!valid(t.setting))return E::input;
@@ -115,7 +114,7 @@ void message_notifications_remove_guild(MessageNotificationStore*s,u64 id) noexc
     n=0;for(u32 i=0;i<s->override_count;++i)if(s->overrides[i].guild_id!=id)s->overrides[n++]=s->overrides[i];s->override_count=n;
     n=0;for(u32 i=0;i<s->thread_count;++i)if(s->threads[i].guild_id!=id)s->threads[n++]=s->threads[i];s->thread_count=n;++s->revision;
 }
-void message_notifications_clear(MessageNotificationStore*s) noexcept {s->guild_count=s->override_count=s->thread_count=0;s->complete=false;s->version=0;++s->revision;}
+void message_notifications_clear(MessageNotificationStore*s) noexcept {s->guild_count=s->override_count=s->thread_count=0;s->complete=false;++s->revision;}
 void message_notifications_mark_incomplete(MessageNotificationStore*s,u64 id) noexcept {
     for(u32 n=0;n<s->guild_count;++n)if(s->guilds[n].guild_id==id){s->guilds[n].incomplete=true;++s->revision;return;}
     s->complete=false;++s->revision;

@@ -792,7 +792,7 @@ bool application_notifications_project(Application* a,u64 guild,u64 channel,cons
     const auto* current=message_notifications_guild(store,guild);
     MessageNotificationGuildSetting entry{guild,current?current->setting:MessageNotificationSetting{}};
     if(!channel) entry.setting=value;
-    if(message_notifications_apply_settings(&store,{&entry,1},{rows,used},true,store.version)!=MessageNotificationApplyError::none)
+    if(message_notifications_apply_settings(&store,{&entry,1},{rows,used},true)!=MessageNotificationApplyError::none)
         return false;
     purge_display(*n);
     return true;
@@ -1090,7 +1090,7 @@ void application_notifications_keep_shown(Application* a) noexcept {
 namespace {
 // The image's bytes: this head, then the settings' guild, override and thread rows, then the guild and channel scopes.
 struct NotificationImageHead {
-    u64 layout, version;
+    u64 layout;
     MessageNotificationGlobal global;
     u32 guilds, overrides, threads, guild_scopes, channel_scopes, global_known_gates, global_gates;
     bool complete, mention_on_all, unread_settings;
@@ -1124,7 +1124,7 @@ void arm_restored(Application& a,ApplicationNotifications& n) noexcept {
 u32 application_notifications_image(const Application* a,u8* output) noexcept {
     auto* n=a->notifications;
     if(!n || !n->ready || n->snapshot || !n->profile || n->profile!=a->account.status.profile_id) return 0;
-    NotificationImageHead head{kNotificationImageLayout,n->settings.version,n->global,n->settings.guild_count,
+    NotificationImageHead head{kNotificationImageLayout,n->global,n->settings.guild_count,
         n->settings.override_count,n->settings.thread_count,n->guild_scope_count,n->channel_scope_count,
         n->global_known_gates,n->global_gates,n->settings.complete,n->mention_on_all,n->unread_settings};
     ImageRows rows[5];
@@ -1162,7 +1162,7 @@ bool application_notifications_restore_image(Application* a,u64 profile,ConstSli
     }
     auto& s=n->settings;
     s.guild_count=head.guilds; s.override_count=head.overrides; s.thread_count=head.threads;
-    s.version=head.version; s.complete=head.complete; ++s.revision;
+    s.complete=head.complete; ++s.revision;
     n->guild_scope_count=head.guild_scopes; n->channel_scope_count=head.channel_scopes;
     n->global=head.global; n->global_known_gates=head.global_known_gates; n->global_gates=head.global_gates;
     n->mention_on_all=head.mention_on_all; n->unread_settings=head.unread_settings;
@@ -1347,15 +1347,8 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
         auto* rows=stable_storage_data<MessageNotificationOverride>(n->staging);
         for(u32 i=0;valid && i<event.notification.override_count;++i)
             valid=gateway_client_notification_override_at(payload,i,rows+i);
-        const u64 version=(event.notification.flags&gateway_notification_version_known)?event.notification.version:n->settings.version;
-        // Snapshot entries come from one server-confirmed packet, whose per-guild
-        // versions may differ. Accept every entry before advancing the stored
-        // maximum; ordinary live updates still obey the stale-version guard.
-        const auto applied=valid?message_notifications_apply_settings(&n->settings,{&guild,1},{rows,event.notification.override_count},true,
-            n->snapshot?n->settings.version:version):MessageNotificationApplyError::input;
-        if(n->snapshot && applied==MessageNotificationApplyError::none)
-            n->settings.version=maximum(n->settings.version,version);
-        const bool rejected=applied!=MessageNotificationApplyError::none && applied!=MessageNotificationApplyError::stale;
+        const bool rejected=!valid || message_notifications_apply_settings(&n->settings,{&guild,1},
+            {rows,event.notification.override_count},true)!=MessageNotificationApplyError::none;
         if(rejected) {
             message_notifications_mark_incomplete(&n->settings,event.notification.guild_id); n->snapshot_failed|=n->snapshot;
         }
@@ -1365,8 +1358,6 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
         log_lost(lost.dropped_entries+n->snapshot_lost,lost.dropped_overrides,lost.ignored_values);
         n->snapshot_failed|=(event.notification.flags&gateway_notification_incomplete)!=0;
         if(!n->snapshot_partial) n->settings.complete=!n->snapshot_failed;
-        if(!n->snapshot_failed && (event.notification.flags&gateway_notification_version_known))
-            n->settings.version=maximum(n->settings.version,event.notification.version);
         n->snapshot=false;
     } else if(kind==GatewayClientDispatchKind::notification_global) {
         if(event.notification.flags&gateway_notification_account_flags_known) {

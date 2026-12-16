@@ -19,9 +19,9 @@ bool append_message_metadata(Slice<char> output, const GatewayMessageEvent& mess
 
 struct NotificationFields {
     JsonValue entries, proto, settings, threads, member, added, removed, members, schedule, rules, channels;
-    u64 id, guild, user, version;
+    u64 id, guild, user;
     u32 seen, flags, type;
-    bool partial, version_known, bad, unavailable, default_mentions, request, spam, nsfw;
+    bool partial, bad, unavailable, default_mentions, request, spam, nsfw;
     u8 nsfw_level, owner_content_level;
     u32 known_gates, gates;
 };

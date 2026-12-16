@@ -35,20 +35,20 @@ struct MessageNotificationStore {
     Slice<MessageNotificationOverride> overrides;
     Slice<MessageNotificationThreadSetting> threads;
     StableStorage* banks; // guilds, overrides, threads: backs the slices on demand; null: fully writable
-    u64 version;
     u32 guild_count, override_count, thread_count, revision;
     bool complete;
 };
-enum class MessageNotificationApplyError : u8 { none, input, duplicate, capacity, stale };
+enum class MessageNotificationApplyError : u8 { none, input, duplicate, capacity };
 void message_notifications_initialize(MessageNotificationStore*,
     Slice<MessageNotificationGuildSetting>, Slice<MessageNotificationOverride>,
     Slice<MessageNotificationThreadSetting>, StableStorage* banks = nullptr) noexcept;
 // Source slices must be immutable and disjoint from active store memory. All
 // admission/reservation completes before publication. Full entries replace
 // their override set; partial READY preserves entries omitted from the packet.
+// Every entry applies, as the official client applies each USER_GUILD_SETTINGS_UPDATE: an entry's version counts its
+// own server's changes only, so no version orders entries of different servers.
 MessageNotificationApplyError message_notifications_apply_settings(MessageNotificationStore*,
-    ConstSlice<MessageNotificationGuildSetting>, ConstSlice<MessageNotificationOverride>,
-    bool partial, u64 version) noexcept;
+    ConstSlice<MessageNotificationGuildSetting>, ConstSlice<MessageNotificationOverride>, bool partial) noexcept;
 MessageNotificationApplyError message_notifications_upsert_thread(MessageNotificationStore*,
     const MessageNotificationThreadSetting&) noexcept;
 void message_notifications_remove_thread(MessageNotificationStore*, u64 thread_id) noexcept;

@@ -1056,7 +1056,7 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     const auto entry_text=utf8_literal(R"({"guild_id":"8","version":5,"hide_muted_channels":true,"channel_overrides":[{"channel_id":"20","message_notifications":1}]})");
     envelope.data={entry_text,0,JsonValueKind::object};GatewayClientEvent setting{};ConstSlice<u8>setting_payload{};
     check(gateway_client_route_dispatch(envelope,{records,16384},64,{payload,sizeof(payload)},{},1,&setting,&setting_payload, gateway_test_message_scratch()).ok()&&
-        setting.dispatch_kind==GatewayClientDispatchKind::notification_settings_entry&&setting.notification.version==5,"live full notification entry projection");
+        setting.dispatch_kind==GatewayClientDispatchKind::notification_settings_entry,"live full notification entry projection");
     MessageNotificationGuildSetting guild_setting{};MessageNotificationOverride channel_setting{};
     check(gateway_client_notification_entry(setting,setting_payload,&guild_setting)&&gateway_client_notification_override_at(setting_payload,0,&channel_setting)&&
         guild_setting.guild_id==8&&guild_setting.setting.hide_muted_channels&&(guild_setting.setting.fields&notification_hide_muted)&&
