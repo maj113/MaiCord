@@ -1520,7 +1520,10 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
                                                       renderer->background_phase_seconds, renderer->width,
                                                       renderer->height, renderer->dpi,
                                                       renderer->effect.selected));
-    renderer->text_effect_next_ms = frame_ms + 42;
+    // A whole frame draws the name effects at this time, so their next tick (renderer_note_text_effect_damage) is 42 ms
+    // on. A partial frame (a GIF's next frame) need not cover them: their tick stays, or each such frame put it off and
+    // the effects showed only where other damage happened to repaint them.
+    if (!damage || !renderer->text_effect_animated) renderer->text_effect_next_ms = frame_ms + 42;
     d3d11_renderer_caption_begin_scrim(renderer);
     renderer->draw_calls_last_frame = 0;
     renderer->media_draws_last_frame = 0;
