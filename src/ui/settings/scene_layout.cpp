@@ -701,11 +701,16 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         // The chevron's glyph box is centred in a square as tall as the row at its end (ui_touch_row_inset). A hit's
         // label and place keep a line each (the place is a breadcrumb); elsewhere the texts wrap in the width the
         // value leaves, and the row grows by the lines they add.
+        // A disclosure's detail (an update's dev.N tag or version) is its chip before the chevron, as the desktop's
+        // tag. A plain line (a commit of the update's notes) opens nothing: it has no chevron, its chip at the end.
         const bool link = c.kind == UiSettingsControlKind::disclosure;
         const bool below = link && c.description.bytes;
+        const bool plain = link && (look.more & ui_settings_more_plain);
         const float pad = m.card_inset, row = below ? kUiTouchRowTallHeight : kUiTouchRowHeight;
-        const float end = left + width - ui_touch_row_inset(row, kUiTouchRowIconGlyph);
-        const float text_right = end - kUiTouchRowIconGlyph - kUiTouchRowChevronGap;
+        const float end = plain ? left + width - pad : left + width - ui_touch_row_inset(row, kUiTouchRowIconGlyph);
+        const float tag = link && c.detail.bytes ? ui_chip_width(ui_kit_text_width(measure, c.detail, kUiKitTextSmall)) : 0;
+        const float tag_right = plain ? end : end - kUiTouchRowIconGlyph - kUiTouchRowChevronGap;
+        const float text_right = tag > 0 ? tag_right - tag - kUiTouchRowChevronGap : tag_right;
         const Utf8View shown = link ? Utf8View{} : touch_choice_value(c);
         const float value =
             shown.bytes ? minimum(ui_kit_text_width(measure, shown, kUiKitTextLabel), width * .45f) : 0.f;
@@ -725,8 +730,11 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         top += above;
         r.row = r.control = {left, top, left + width, top + height};
         const float middle = top + height * .5f, text_top = middle - (label + sub) * .5f;
-        r.lead = {end - kUiTouchRowIconGlyph, middle - kUiTouchRowIconGlyph * .5f, end,
-                  middle + kUiTouchRowIconGlyph * .5f};
+        if (!plain)
+            r.lead = {end - kUiTouchRowIconGlyph, middle - kUiTouchRowIconGlyph * .5f, end,
+                      middle + kUiTouchRowIconGlyph * .5f};
+        if (tag > 0)
+            r.tag = {tag_right - tag, middle - kUiKitChipHeight * .5f, tag_right, middle + kUiKitChipHeight * .5f};
         r.label = {left + pad, text_top, label_right, text_top + label};
         if (below) r.description = {left + pad, r.label.bottom, label_right, r.label.bottom + sub};
         // The value is drawn at the end of its box and a pixel grid can draw it wider than measured: the box keeps the

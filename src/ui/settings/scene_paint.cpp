@@ -477,9 +477,13 @@ bool paint_row(const UiSettingsScene& scene, const Theme& theme, const UiSetting
     }
     if (!p) return false;
 #if defined(MAICORD_TOUCH_SHELL)
-    // The touch shell's table rows (row_layout): a search hit, a link or a choice ends with its chevron.
+    // The touch shell's table rows (row_layout): a search hit, a link or a choice ends with its chevron, an open
+    // disclosure's pointing down; a disclosure's tag is its chip, a plain line's at the end without a chevron.
     if (touch_table_row(c, context, card)) {
-        p.icon(UiIcon::chevron_right, r.lead, ui_settings_color_alpha(tc.text_subtle, c.enabled ? 1.f : t.disabled_alpha));
+        if (ui_rect_has_area(r.tag)) p.use<ui_chip_paint>(t, r.tag, tag_tone(look.variant));
+        if (ui_rect_has_area(r.lead))
+            p.icon(c.checked && c.kind == UiSettingsControlKind::disclosure ? UiIcon::chevron_down : UiIcon::chevron_right,
+                   r.lead, ui_settings_color_alpha(tc.text_subtle, c.enabled ? 1.f : t.disabled_alpha));
         return p.ok();
     }
     if (touch_danger_row(c, look.variant, context, card)) {
@@ -1284,6 +1288,8 @@ __declspec(noinline) void row_text(UiTextPen<>& pen, UiTextOutput* output, const
             text.dimmed(c.description, r.description, tc.text_subtle, dim,
                         kUiKitTextLabel, context.results ? 0u : ui_text_wrap);
         else text.dimmed(touch_choice_value(c), r.value, tc.text_subtle, dim, kUiKitTextLabel, ui_text_end);
+        if (ui_rect_has_area(r.tag))
+            text(c.detail, ui_chip_label_rect(r.tag), ui_chip_ink(t, tag_tone(look.variant)), text_description);
         return;
     }
     if (touch_danger_row(c, look.variant, context, (card_edges(scene.content, index, context) & card_member) != 0)) {
