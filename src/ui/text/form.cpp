@@ -880,7 +880,9 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
                          color,
                          text_style(element),
                          button ? UiTextAlignment::center : UiTextAlignment::start,
-                         UiTextAlignment::start,
+                         // A button's label sits in the middle of the button, however tall the theme or a touch page
+                         // makes it.
+                         button ? UiTextAlignment::center : UiTextAlignment::start,
                          button || (element == TextFormElement::edit && scene.content.single_line)
                              ? TextWrapping::no_wrap
                              : TextWrapping::wrap,
