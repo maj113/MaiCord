@@ -6,6 +6,7 @@
 #include "overlay_input.hpp"
 #include "../media/video.hpp"
 #include "../chat/private_channel.hpp"
+#include "../chat/channel_topic.hpp"
 #include "quick_switcher.hpp"
 #include "../settings/settings.hpp"
 #include "../account/friends.hpp"
@@ -226,7 +227,7 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
         renderer_message_emoji_hit_test(g_app.renderer, x, y).kind != MessageEmojiHitKind::none)
         return true;
     if (application_voice_hand_cursor(x, y)) return true;
-    if (application_private_channel_title_hit(x, y)) return true;
+    if (application_private_channel_title_hit(x, y) || application_channel_topic_hit(x, y)) return true;
     // Shell buttons declare themselves; the footer is a button only over the
     // account identity and voice disconnect targets.
     const auto shell_hit = ui_widget_manager_hit_test(g_app.shell_scene.widgets, x, y);
@@ -358,6 +359,7 @@ bool handle_shell_click(const WindowEvent& event) noexcept {
         return application_private_channel_call(g_app.account_ui->chat_state.selected_channel_id);
     if (application_private_channel_title_hit(x, y))
         return application_private_channel_rename(g_app.account_ui->chat_state.selected_channel_id);
+    if (application_channel_topic_click(x, y)) return true;
     if (widget && widget->id == static_cast<u32>(UiSemantic::friends_button) + 1u)
         return application_friends_show();
     if (widget && widget->id == static_cast<u32>(UiSemantic::threads_toggle) + 1u)

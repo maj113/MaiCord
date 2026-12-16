@@ -8,6 +8,7 @@
 #include "maicord/render/text/glyph_quad_bounds.hpp"
 #include "maicord/ui/shell/text_presentation.hpp"
 #include "maicord/ui/text/inline_flag_projection.hpp"
+#include "maicord/ui/shell/channel_topic.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/log_event.hpp"
 
@@ -488,6 +489,13 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
     auto bio_semantics =
         bio ? ConstSlice<MessageMarkdownSemantic>{profile->bio_semantics, profile->bio_semantic_count}
             : ConstSlice<MessageMarkdownSemantic>{};
+    // The channel topic's line (the desktop header) or text (the touch details page) hits and draws its links,
+    // mentions and custom emoji as a bio does.
+    if (const UiChannelTopicText* topic = renderer->channel_topic;
+        topic && command.text.bytes && (command.text.data == topic->line.data || command.text.data == topic->text.data)) {
+        bio_semantics = topic->semantics;
+        renderer->channel_topic_clip = command.clip;
+    }
     MessageMarkdownSemantic composer_roles[kMessageComposerProjectionSpanCapacity];
     u32 composer_role_count = 0;
     for (u32 index = 0; composer_edit && composer->projection_spans && index < composer->projection_span_count &&

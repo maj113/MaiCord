@@ -5,6 +5,7 @@
 #include "maicord/ui/chat/messages/mention_badge.hpp"
 #include "maicord/ui/widgets/presence.hpp"
 #include "maicord/ui/shell/presentation.hpp"
+#include "maicord/ui/shell/channel_topic.hpp"
 #include "maicord/ui/shell/touch_stack.hpp"
 #include "maicord/ui/shell/notice_band.hpp"
 #include "maicord/ui/layout/surface_geometry.hpp"
@@ -470,6 +471,43 @@ float shell_touch_active_scroll_limit(const UiRect& strip, const NavigationActiv
     return maximum(0.f, last.card.right + kShellTouchActiveInset - strip.right);
 }
 #endif
+
+ShellChannelTopicGeometry shell_channel_topic_geometry(const UiRect& line, float name_width, float gap) noexcept {
+    const float middle = (line.top + line.bottom) * .5f, divider = line.left + maximum(0.f, name_width) + gap;
+    const float left = divider + 1.f + gap;
+    if (line.right - left < kShellChannelTopicMinimum) return {};
+    return {{divider, middle - kShellChannelTopicDivider * .5f, divider + 1.f, middle + kShellChannelTopicDivider * .5f},
+            {left, line.top, line.right, line.bottom}};
+}
+
+bool shell_header_topic(const UiScene& scene, const NavigationView& navigation, u64 visual_selected_channel_id,
+                        const ChatStateStore& state, UiTextMeasureCache* measure, float gap,
+                        ShellHeaderTopic* out) noexcept {
+    reset_value(out);
+    const UiChannelTopicText* topic = navigation.channel_topic;
+    const u64 shown = visual_selected_channel_id ? visual_selected_channel_id : navigation.selected_channel_id;
+    if (!topic || topic->channel_id != shown || (scene.layout_flags & ui_shell_layout_touch) ||
+        scene.view == UiShellView::friends || (state.restore_channel_id && !visual_selected_channel_id))
+        return false;
+    const UiLayoutNode* label = ui_scene_node(scene, UiSemantic::title_label);
+    const UiLayoutNode* title = ui_scene_node(scene, UiSemantic::title_bar);
+    const ChannelRecord* channel = chat_state_store_find_channel(state, shown);
+    if (!label || !title || !channel || channel_is_private(channel->type)) return false;
+    // The title's own line (text_presentation.cpp): the label across the bar, short of a plugin's header badge.
+    UiRect line{label->rectangle.left, title->rectangle.top, label->rectangle.right, title->rectangle.bottom};
+    UiPluginSlotBadge slot{};
+    if (ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, ui_scene_widget(scene, UiSemantic::title_label), line,
+                                  nullptr, &slot))
+        line.right = slot.badge.rectangle.left - 8;
+    out->line = line;
+    out->name_width = shell_text_width(measure, channel->id, kShellMeasureTitleName,
+                                       chat_state_store_channel_name(state, *channel), text_style_none,
+                                       ui_rect_width(line));
+    out->geometry = shell_channel_topic_geometry(line, out->name_width, gap);
+    if (!ui_rect_has_area(out->geometry.topic)) return false;
+    out->topic = topic;
+    return true;
+}
 
 ShellGuildHeaderGeometry shell_guild_header_geometry(const UiRect& menu, float name_width, bool badge) noexcept {
     const float lead = menu.left + 8.f, middle = (menu.top + menu.bottom) * .5f;
@@ -1039,6 +1077,13 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
         UiPluginSlotBadge header{};
         if (ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, ui_scene_widget(scene, UiSemantic::title_label), line, nullptr, &header) &&
             !ui_plugin_slot_badge_paint(header, scene.widgets, theme, stream))
+            return false;
+        // The divider between the name and the channel's topic (text_presentation.cpp writes the topic).
+        ShellHeaderTopic topic{};
+        if (navigation && measure.state &&
+            shell_header_topic(scene, *navigation, visual_selected_channel_id, *measure.state, measure.cache,
+                               theme.scale.space_4, &topic) &&
+            !paint_stream_push(stream, topic.geometry.divider, theme.tokens.border.strong))
             return false;
         // A content page's row glyph leads its name, as in the official client's header.
         const float middle = (line.top + line.bottom) * .5f;

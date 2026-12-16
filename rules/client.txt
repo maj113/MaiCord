@@ -117,6 +117,7 @@ set client_sources
     voice/soundboard voice/application_voice_message voice/voice voice/settings voice/settings_binding voice/call
     voice/stage voice/channels chat/messages/components chat/application_channel_memory shell/startup_history
     shell/application_startup_shell guild/invite_cards voice/stream voice/go_live account/profile_card
+    chat/channel_topic
 set client_libs maicord_core maicord_text maicord_ui maicord_model maicord_client_preferences maicord_packages
     maicord_notification_sound_assets maicord_plugin_catalog maicord_plugin_runtime maicord_ui_input
     maicord_message_runtime maicord_message_media maicord_account_paths maicord_account_host maicord_render_core

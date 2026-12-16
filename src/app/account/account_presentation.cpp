@@ -33,6 +33,7 @@
 #include "../shell/touch_layout.hpp"
 #endif
 #include "../chat/channel_details.hpp"
+#include "../chat/channel_topic.hpp"
 #include "../chat/threads/forum_form.hpp"
 #include "../settings/theme_editor.hpp"
 #include "../chat/composer/text_input.hpp"
@@ -95,6 +96,7 @@ bool synchronize_navigation_view() noexcept {
     const StageInstanceStore* stages = application_stage_instances();
     ui.navigation_view.stage_instances = stages;
     ui.navigation_view.voice_extras = &application_voice_channels_extras();
+    application_channel_topic_navigation(&ui.navigation_view);
     application_guild_community_navigation(&ui.navigation_view);
     application_guild_hub_navigation(&ui.navigation_view);
     application_guild_guide_navigation(&ui.navigation_view);

@@ -183,6 +183,9 @@ struct NavigationView {
     u32 source_stage_revision;
     // Borrowed voice channel statuses, timers and the invite row; may be null.
     const struct UiVoiceChannelExtras* voice_extras;
+    // Borrowed topic of the selected channel (ui/shell/channel_topic.hpp); null without one. The host bumps revision
+    // when it changes.
+    const struct UiChannelTopicText* channel_topic;
     u32 source_extras_revision;
     // Host-set (home): the Friends view owns the content pane, so no
     // conversation row shows as selected. Bump requests_revision on change.

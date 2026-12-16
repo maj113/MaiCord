@@ -3,6 +3,7 @@
 #include "maicord/core/time.hpp"
 #include "../account/profile_editor.hpp"
 #include "../guild/card.hpp"
+#include "../chat/channel_topic.hpp"
 #include "expression_card.hpp"
 #include "../guild/banner.hpp"
 #include "../guild/settings/settings.hpp"
@@ -990,6 +991,11 @@ bool ApplicationMediaPump::request_stream_previews(bool* stop) noexcept {
             continue;
         if (!request_visible_static_media(trait_emoji[i], stop, force, true)) return false;
     }
+    // The channel topic's custom emoji (the header, the touch details page), their static frames.
+    MediaAssetKey topic_emoji[16];
+    const u32 topic_emoji_count = application_channel_topic_emoji_media(topic_emoji, 16);
+    for (u32 i = 0; i < topic_emoji_count && !*stop; ++i)
+        if (!request_visible_static_media(topic_emoji[i], stop, false, true)) return false;
     MediaAssetKey expressions[1 + kUiExpressionCardPreviews];
     const u32 expression_count = application_expression_card_media(expressions, 1 + kUiExpressionCardPreviews);
     for (u32 i = 0; i < expression_count && !*stop; ++i)

@@ -22,6 +22,7 @@
 #include "maicord/ui/plugins/slot_surfaces.hpp"
 #include "maicord/ui/chat/private_channel_rows.hpp"
 #include "maicord/ui/shell/presentation.hpp"
+#include "maicord/ui/shell/channel_topic.hpp"
 #include "maicord/ui/shell/notice_band.hpp"
 #include "maicord/model/guild/member_store.hpp"
 #include "maicord/model/guild/member_list.hpp"
@@ -161,7 +162,7 @@ static __declspec(noinline) bool title_output(const UiScene& scene, const ChatSt
                                               const NavigationView& navigation, const Theme& theme,
                                               UiTextOutput* stream, const UserStore* users,
                                               u64 visual_selected_channel_id, const UiLayoutNode* title,
-                                              const UiLayoutNode* title_label) noexcept {
+                                              const UiLayoutNode* title_label, UiTextMeasureCache* measure) noexcept {
     // The Friends page draws its title and tabs in this header itself.
     if (scene.view == UiShellView::friends && !visual_selected_channel_id) return true;
     Utf8View title_text = state.home_selected ? utf8_literal("Direct messages") : utf8_literal("MaiCord");
@@ -235,9 +236,25 @@ static __declspec(noinline) bool title_output(const UiScene& scene, const ChatSt
         title_look.style_flags = kShellTouchTitleStyle;
     }
 #endif
+    // A server channel's topic follows its name on the desktop header, after a divider (presentation.cpp), on one line
+    // with an ellipsis; the name keeps its measured width.
+    ShellHeaderTopic topic{};
+    if (title_label && shell_header_topic(scene, navigation, visual_selected_channel_id, state, measure,
+                                          theme.scale.space_4, &topic))
+        title_text_rectangle.right = minimum(title_text_rectangle.right, topic.line.left + topic.name_width + 1.f);
     if (!append_command(scene.widgets, ui_scene_widget(scene, title_label ? UiSemantic::title_label : UiSemantic::title_bar), title_text, title_text_rectangle,
                         title_text_owner->rectangle, theme.text_primary, stream, title_look))
         return reject(stream);
+    if (topic.topic) {
+        UiTextEffect themed{};
+        themed.themed_styles = true;
+        if (!ui_text_output_push(stream, {topic.topic->line, {&scene.widgets, ui_scene_widget(scene, UiSemantic::title_label)},
+                                          topic.geometry.topic, topic.geometry.topic, theme.text_secondary,
+                                          text_style_none, UiTextAlignment::start, UiTextAlignment::center,
+                                          TextWrapping::no_wrap, TextOverflow::ellipsis, UiTextFace::normal, themed,
+                                          topic.topic->styles}))
+            return reject(stream);
+    }
 #if defined(MAICORD_TOUCH_SHELL)
     char online[24];
     if (thread) {
@@ -568,7 +585,8 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
     const UiLayoutNode* channel_navigation = ui_scene_node(scene, UiSemantic::channel_navigation);
     if (!title) return reject(stream);
 
-    if (!title_output(scene, state, navigation, theme, stream, users, visual_selected_channel_id, title, title_label))
+    if (!title_output(scene, state, navigation, theme, stream, users, visual_selected_channel_id, title, title_label,
+                      measure))
         return false;
     char private_title[512];
 

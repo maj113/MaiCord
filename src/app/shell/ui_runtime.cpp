@@ -14,6 +14,7 @@
 #include "../voice/channels.hpp"
 #include "../voice/soundboard.hpp"
 #include "../chat/inbox.hpp"
+#include "../chat/channel_topic.hpp"
 #include "../media/downloads.hpp"
 #include "../chat/channel_snapshots.hpp"
 #include "startup_history.hpp"
@@ -337,6 +338,7 @@ void application_release_account_ui(Application& application) noexcept {
     private_channel_store_release(&application.account_ui->private_channel_store);
     user_store_release(&application.account_ui->user_store);
     guild_member_store_release(&application.account_ui->guild_member_store);
+    application_channel_topic_release();
     channel_topic_store_clear(&application.account_ui->channel_topics);
     voice_state_store_release(&application.account_ui->voice_states);
     stable_storage_release(&application.account_ui->thread_member_banks[0]);

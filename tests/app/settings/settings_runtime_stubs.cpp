@@ -1,5 +1,6 @@
 #include "plugins/plugins.hpp"
 #include "chat/composer/text_form.hpp"
+#include "chat/channel_topic.hpp"
 #include "settings/custom_theme.hpp"
 #include "maicord/ui/chat/messages/author.hpp"
 #include "shell/state.hpp"
@@ -262,6 +263,8 @@ bool application_quick_switcher_open() noexcept { return false; }
 bool application_private_channel_call(u64) noexcept { return false; }
 bool application_private_channel_rename(u64) noexcept { return false; }
 bool application_private_channel_title_hit(float, float) noexcept { return false; }
+bool application_channel_topic_hit(float, float) noexcept { return false; }
+bool application_channel_topic_click(float, float) noexcept { return false; }
 UiRect application_viewport_dips() noexcept { return {0, 0, 1000, 700}; }
 bool synchronize_shell_layout() noexcept { return true; }
 bool synchronize_navigation_view() noexcept { return true; }

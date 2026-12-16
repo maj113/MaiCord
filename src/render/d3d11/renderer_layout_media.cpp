@@ -2,6 +2,7 @@
 #include "maicord/ui/chat/messages/author.hpp"
 #include "maicord/ui/chat/messages/component_media.hpp"
 #include "maicord/ui/chat/game_media.hpp"
+#include "maicord/ui/shell/channel_topic.hpp"
 #include "renderer_layout.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
@@ -440,7 +441,8 @@ bool queue_text_emoji(D3D11Renderer* renderer, bool search) noexcept {
             continue;
         const UiRect clip = search ? ui_search_scene_content_clip(*renderer->search_scene,
                                                                   {region.left, region.top, region.right, region.bottom})
-                                   : renderer->message_scene->viewport;
+                            : (semantic.reserved & kUiChannelTopicSemanticFlag) ? renderer->channel_topic_clip
+                                                                                : renderer->message_scene->viewport;
         if (search && !ui_rect_has_area(clip)) continue;
         const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, emoji_key(semantic));
         if (!allocation.ok() || renderer->media_quad_count >= kRendererMediaQuadCapacity) continue;

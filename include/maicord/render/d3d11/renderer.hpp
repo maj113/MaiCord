@@ -68,6 +68,7 @@ struct UiDownloadScene;
 struct UiFriendsScene;
 struct UiGuildBannerView;
 struct UiGuildCardScene;
+struct UiChannelTopicText;
 struct UiImageViewer;
 struct UiInboxScene;
 struct UiGoLiveScene;
@@ -636,6 +637,10 @@ struct D3D11Renderer {
     // The Server Profile settings page's live preview: a guild card pinned in the page's aside, drawn in the
     // profile preview's slot (with the marks over the page's grid cells).
     const UiGuildCardScene* settings_guild_preview;
+    // The selected channel's topic (ui/shell/channel_topic.hpp): a text command of its text or line takes its
+    // semantics, and its custom emoji draw within that command's clip (channel_topic_clip, set as it lays out).
+    const UiChannelTopicText* channel_topic;
+    UiRect channel_topic_clip;
     u32 settings_preview_paint_first_batch, settings_preview_foreground_first_batch,
         settings_preview_paint_end_batch;
     u32 settings_preview_media_first_batch, settings_preview_effect_media_first_batch,
@@ -824,7 +829,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32) && !defined(MAICORD_TOUCH_SHELL)
-static_assert(sizeof(D3D11Renderer) == 128232);
+static_assert(sizeof(D3D11Renderer) == 128256);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process

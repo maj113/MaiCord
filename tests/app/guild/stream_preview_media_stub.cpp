@@ -8,6 +8,7 @@
 #include "../../../src/app/chat/composer/game_search.hpp"
 #include "../../../src/app/shell/content_page.hpp"
 #include "../../../src/app/account/friends.hpp"
+#include "../../../src/app/chat/channel_topic.hpp"
 
 namespace maicord::app_detail {
 bool application_stream_preview_key_current(const MediaAssetKey&) noexcept { return false; }
@@ -19,6 +20,8 @@ bool application_guild_card_key_current(MediaAssetKey) noexcept { return false; 
 void application_guild_card_media_failed(MediaAssetKey, const AccountMediaRequestResult&) noexcept {}
 // Nor the emoji/sticker popout.
 u32 application_expression_card_media(MediaAssetKey*, u32) noexcept { return 0; }
+// Nor a channel topic's custom emoji.
+u32 application_channel_topic_emoji_media(MediaAssetKey*, u32) noexcept { return 0; }
 const GuildRecord* application_expression_card_guild() noexcept { return nullptr; }
 // Nor a server banner over the channel list.
 u32 application_guild_banner_media(GuildBannerMedia*, u32) noexcept { return 0; }
