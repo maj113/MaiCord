@@ -76,7 +76,7 @@ void store_first(GpuDevice& device, GpuContext& context, u32 texture) noexcept {
         }
         device.store_first_program = program;
     }
-    flush_barriers();
+    flush_dispatch_barriers();
     gl.glUseProgram(device.store_first_program);
     context.applied_program = device.store_first_program;
     gl.glBindImageTexture(0, texture, 0, gl::kFalse, 0, gl::kReadWrite, gl::kRgba8);

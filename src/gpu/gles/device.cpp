@@ -265,6 +265,17 @@ void flush_barriers() noexcept {
         g_device.gl.glMemoryBarrier(c.pending_barriers);
         c.pending_barriers = 0;
     }
+    // The next dispatch may store where this operation reads or writes: a frame's first animation dispatch writes the
+    // canvas the previous frame's draws still sample (on a tiler, their binned fragments run late).
+    c.dispatch_barriers = gl::kShaderImageAccessBarrierBit | gl::kShaderStorageBarrierBit;
+}
+
+void flush_dispatch_barriers() noexcept {
+    GpuContext& c = g_context;
+    if (const u32 barriers = c.pending_barriers | c.dispatch_barriers) {
+        g_device.gl.glMemoryBarrier(barriers);
+        c.pending_barriers = c.dispatch_barriers = 0;
+    }
 }
 
 void reserve_zero_uniforms(GpuDevice& device, u32 program) noexcept {

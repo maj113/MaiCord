@@ -286,7 +286,7 @@ void gpu_draw_instanced(GpuContext* context, u32 vertices, u32 instances, u32 fi
 void gpu_dispatch(GpuContext* context, u32 x, u32 y, u32 z) {
     if (!context->compute_shader) return;
     gl::Api& gl = api();
-    flush_barriers();
+    flush_dispatch_barriers();
     const u32 program = context->compute_shader->name;
     if (context->applied_program != program) {
         gl.glUseProgram(program);
@@ -294,7 +294,8 @@ void gpu_dispatch(GpuContext* context, u32 x, u32 y, u32 z) {
     }
     bind_resources(*context, *context->compute_shader, kComputeStage);
     gl.glDispatchCompute(x, y, z);
-    // D3D11 makes a dispatch's writes visible by itself; here the next draw, dispatch, copy or readback pays.
+    // D3D11 orders a dispatch's writes by itself; here the next draw, dispatch, copy or readback pays to see them, and
+    // the next dispatch pays to wait for the operations between (flush_dispatch_barriers).
     context->pending_barriers = gl::kAllBarrierBits;
 }
 

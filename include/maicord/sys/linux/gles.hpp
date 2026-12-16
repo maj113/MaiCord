@@ -111,6 +111,8 @@ inline constexpr Enum kConstantColor = 0x8001;
 inline constexpr Enum kConstantAlpha = 0x8003;
 inline constexpr Enum kSrc1Color = 0x88F9; // GL_SRC1_COLOR_EXT (EXT_blend_func_extended)
 
+inline constexpr Bitfield kShaderImageAccessBarrierBit = 0x00000020u;
+inline constexpr Bitfield kShaderStorageBarrierBit = 0x00002000u;
 inline constexpr Bitfield kAllBarrierBits = 0xFFFFFFFFu;
 
 // The functions the backend loads from libGLESv2.so.2 by name (ES 3.1; glCopyImageSubData is 3.2 or an

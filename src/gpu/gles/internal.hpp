@@ -203,7 +203,11 @@ struct GpuContext {
     u32 applied_unit_sampler[kGlesUnits];
     u32 applied_uniform_buffer[kGlesUniformBindings * 2];
     u32 applied_storage_buffer[kGlesStorageBindings * 2];
+    // Before any operation: the barrier that makes the stores of the dispatches before it visible.
     u32 pending_barriers;
+    // Before a dispatch only: the barrier that holds its stores until the draws, clears, copies and blits before it
+    // are done with the memory (ES 3.1 7.11.2: shader stores are not ordered after earlier operations by themselves).
+    u32 dispatch_barriers;
     bool logged_incomplete_draw;
 };
 
@@ -373,7 +377,10 @@ GpuStatus check_reset(const char* where) noexcept;
 
 void reserve_zero_uniforms(GpuDevice& device, u32 program) noexcept;
 
+// Before a draw, clear, copy, blit, upload, readback or present: issues pending_barriers, and arms dispatch_barriers.
 void flush_barriers() noexcept;
+// Before a dispatch: issues pending_barriers and dispatch_barriers.
+void flush_dispatch_barriers() noexcept;
 
 struct FormatInfo {
     gl::Enum internal;

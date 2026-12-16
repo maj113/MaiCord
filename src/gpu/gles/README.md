@@ -60,6 +60,12 @@ draw or dispatch happens.
   `max_compute_invocations` and `max_shared_bytes`, the media pump tells the account module (`media_vp8_cpu`), and on a
   smaller device lossy WebP stills and animation frames decode on the CPU into RGBA8
   (`src/app/media/cdn_media_pipeline.cpp`) without a VP8 shader ever being compiled (`maicord_vp8_cpu_route`).
+- Direct3D 11 orders a dispatch's stores against the operations around it; here `glMemoryBarrier` does, both ways (ES 3.1
+  7.11.2). After a dispatch, the next operation of any kind issues every bit first (`pending_barriers`). After a draw,
+  clear, copy, blit, upload, readback or present, the next dispatch issues the shader image access and shader storage
+  bits first (`dispatch_barriers`): its stores then wait until the operations before it are done with the memory, as when
+  an animation frame is composed in place into the canvas that the previous frame's draws sampled (on a tiler their
+  binned fragments run late). A run of dispatches, or of other operations, issues no more barriers.
 - R8 with unordered access is stored as RGBA8 (ES 3.1 has no 8-bit single-channel storage image), four bytes for each
   byte of coverage. On Android the glyph and icon atlases are therefore R8 and sampled only: a raster dispatch writes an
   RGBA8 band of rows, which `gpu_blit_region` fills from the page first and copies back after (`GlyphAtlasGpu::scratch`).
