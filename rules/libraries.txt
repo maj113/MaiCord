@@ -216,7 +216,7 @@ library maicord_model
     windows:voice/dave/connection_dave windows:voice/dave/connection_decrypt voice/log voice/log_record src/model/
     notifications/desktop_notification_queue notifications/sound_policy notifications/sound_admission
     guild/permission_grid guild/settings_model guild/channel_settings_model guild/detail_store guild/member_search
-    guild/server_tag guild/community_settings voice/channel_info_store
+    guild/server_tag guild/community_settings voice/channel_info_store chat/channel_topic_store
 library maicord_atlas_gpu src/ windows:gpu/d3d11/video_frame windows:${generated}/video_frame_cs.hpp
     render/text/glyph_atlas_gpu render/media/atlas_gpu render/media/atlas_gpu_animation render/media/atlas_gpu_dispatch
     render/media/atlas_gpu_operations render/media/atlas_gpu_validation render/media/atlas_gpu_vp8

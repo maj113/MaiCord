@@ -3,6 +3,7 @@
 #include "maicord/core/byte_order.hpp"
 #include "state_payload.hpp"
 #include "maicord/protocol/messages/thread_actions.hpp"
+#include "maicord/model/chat/channel_topic_store.hpp"
 
 namespace maicord {
 namespace {
@@ -35,6 +36,28 @@ bool append_name(PayloadWriter* writer, JsonString source, u16* bytes) noexcept 
 
 bool append_icon(PayloadWriter* writer, JsonString source, u8* bytes) noexcept {
     return append_text(writer, source, kGatewayGuildIconHashMaximumBytes, bytes);
+}
+
+bool append_topic(PayloadWriter* writer, const StateObjectContext& object, u32* topic) noexcept {
+    *topic = 0;
+    const auto& m = object.mutation;
+    // Threads and private channels have no topic.
+    if (!object.topic_seen || channel_is_thread(m.type) || channel_is_private(m.type)) return true;
+    // An obfuscated (hidden) channel's topic reads "___hidden___": the channel shows none.
+    if ((m.fields & gateway_client_state_field_flags) && (m.flags & kChannelObfuscatedFlag)) {
+        *topic = 1;
+        return true;
+    }
+    u32 bytes = 0;
+    const u32 mark = writer->used;
+    if (object.topic_seen == kTopicText && !append_text(writer, object.topic, kChannelTopicMaximumBytes, &bytes)) {
+        if (writer->overflow) return false;
+        // An undecodable or oversized topic leaves the stored one.
+        writer->used = mark;
+        return true;
+    }
+    *topic = bytes + 1;
+    return true;
 }
 
 // An oversized guild routes again into 256 KiB, then double that, up to the guild record capacity.
@@ -475,7 +498,8 @@ GatewayEventDecodeResult append_channel_record(PayloadWriter* writer, StateObjec
     const u32 header_offset = writer->used;
     const bool has_name = (mutation.fields & gateway_client_state_field_name) != 0;
     if (!gateway_payload_append(writer, &mutation, sizeof(mutation)) ||
-        (has_name && !append_name(writer, object->name, &mutation.name_bytes)))
+        (has_name && !append_name(writer, object->name, &mutation.name_bytes)) ||
+        !append_topic(writer, *object, &mutation.topic))
         return decode_failure(GatewayEventDecodeError::invalid_data);
     if (object->permission_overwrites_seen) {
         const GatewayEventDecodeResult appended = append_overwrite_array(
@@ -484,6 +508,7 @@ GatewayEventDecodeResult append_channel_record(PayloadWriter* writer, StateObjec
     }
     copy_bytes(writer->output.data + header_offset, &mutation, sizeof(mutation));
     object->mutation.name_bytes = mutation.name_bytes;
+    object->mutation.topic = mutation.topic;
     object->mutation.overwrite_count = mutation.overwrite_count;
     return decode_failure(GatewayEventDecodeError::none);
 }

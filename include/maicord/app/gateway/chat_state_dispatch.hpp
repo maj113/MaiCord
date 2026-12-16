@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/model/chat/channel_topic_store.hpp"
 #include "maicord/model/guild/detail_store.hpp"
 
 namespace maicord {
@@ -55,5 +56,10 @@ bool chat_state_ready_as_diff() noexcept;
 // store. True when the store changed.
 bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatStateStore& state,
                                             const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept;
+// Channel topics of an event the chat state accepted: a guild create replaces its guild's, a channel create or update
+// that carried a topic sets it (null or empty clears it), a channel delete, a guild delete or an outage drops them,
+// and READY clears the store.
+void channel_topic_store_apply_gateway_event(ChannelTopicStore* store, const GatewayClientEvent& event,
+                                             ConstSlice<u8> payload) noexcept;
 
 }

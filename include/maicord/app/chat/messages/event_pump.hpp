@@ -158,6 +158,8 @@ struct MessageEventPump {
     ChatStateStore* state;
     // Guild create/update details follow the state store.
     GuildDetailStore* guild_details;
+    // Channel topics follow the state store too.
+    ChannelTopicStore* channel_topics;
     UserStore* users;
     GuildMemberStore* members;
     ThreadMemberStore* thread_members;

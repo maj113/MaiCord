@@ -234,7 +234,7 @@ void indexed_channel_records(void (*check)(bool, const char*) noexcept) noexcept
         bool exact = scan.ok() && read.ok() && routed.ok() && event.state.record_count == 2 && event.state.overwrite_count == 400;
         for (u32 channel = 0; exact && channel < 2; ++channel) {
             GatewayClientGuildChannelRecord record;
-            const auto& [mutation, name, permissions] = record;
+            const auto& [mutation, name, topic, permissions] = record;
             exact = gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &record) &&
                 mutation.id == channel + 20 && mutation.guild_id == 8 && mutation.overwrite_count == 200 &&
                 name.bytes == 4 && bytes_equal(name.data, "tail", 4);
@@ -509,7 +509,7 @@ void tolerant_guild_records(void (*check)(bool, const char*) noexcept) noexcept 
         &event, &copied, gateway_test_message_scratch());
     u32 cursor = 0, index = 0;
     GatewayClientGuildChannelRecord record;
-    const auto& [channel, name, permissions] = record;
+    const auto& [channel, name, topic, permissions] = record;
     GatewayClientPermissionOverwriteMutation role{}, member{};
     const bool exact = routed.ok() && event.state.record_count == 2 && event.state.overwrite_count == 2 &&
         !event.state.emojis_known &&

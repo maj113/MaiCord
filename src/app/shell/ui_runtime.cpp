@@ -337,6 +337,7 @@ void application_release_account_ui(Application& application) noexcept {
     private_channel_store_release(&application.account_ui->private_channel_store);
     user_store_release(&application.account_ui->user_store);
     guild_member_store_release(&application.account_ui->guild_member_store);
+    channel_topic_store_clear(&application.account_ui->channel_topics);
     voice_state_store_release(&application.account_ui->voice_states);
     stable_storage_release(&application.account_ui->thread_member_banks[0]);
     stable_storage_release(&application.account_ui->thread_member_banks[1]);
@@ -493,6 +494,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
     pump.voice_states = &runtime->voice_states;
     pump.outbox = &runtime->message_composer_controller;
     pump.guild_details = &runtime->guild_details;
+    pump.channel_topics = &runtime->channel_topics;
     application.account_ui = runtime;
     runtime->message_poll_binding = {
         &runtime->message_poll_store,

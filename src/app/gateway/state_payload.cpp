@@ -113,6 +113,11 @@ bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, Co
         return false;
     record->name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), channel.name_bytes};
     *cursor += channel.name_bytes;
+    // append_topic (state_dispatch_records.cpp) writes a whole decoded topic: UTF-8.
+    const u32 topic_bytes = gateway_client_channel_topic_bytes(channel);
+    if (topic_bytes > payload.count - *cursor) return false;
+    record->topic = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), topic_bytes};
+    *cursor += topic_bytes;
     const u64 overwrite_bytes =
         static_cast<u64>(channel.overwrite_count) * sizeof(GatewayClientPermissionOverwriteMutation);
     if (overwrite_bytes > payload.count - *cursor) return false;
@@ -199,12 +204,28 @@ bool gateway_client_event_channel_overwrites(const GatewayClientEvent& event, Co
         (event.dispatch_kind != GatewayClientDispatchKind::channel_create &&
          event.dispatch_kind != GatewayClientDispatchKind::channel_update) ||
         (event.state.fields & gateway_client_state_field_permission_overwrites) == 0 ||
-        event.dispatch_payload_bytes != payload.count || event.state.name_bytes > payload.count)
+        event.dispatch_payload_bytes != payload.count || event.state.name_bytes > payload.count ||
+        gateway_client_channel_topic_bytes(event.state) > payload.count - event.state.name_bytes)
         return false;
+    const u32 begin = event.state.name_bytes + gateway_client_channel_topic_bytes(event.state);
     const u64 bytes =
         static_cast<u64>(event.state.overwrite_count) * sizeof(GatewayClientPermissionOverwriteMutation);
-    if (bytes != payload.count - event.state.name_bytes) return false;
-    *overwrite_payload = ConstSlice<u8>{payload.data + event.state.name_bytes, static_cast<u32>(bytes)};
+    if (bytes != payload.count - begin) return false;
+    *overwrite_payload = ConstSlice<u8>{payload.data + begin, static_cast<u32>(bytes)};
+    return true;
+}
+
+bool gateway_client_event_channel_topic(const GatewayClientEvent& event, ConstSlice<u8> payload,
+                                        Utf8View* topic) noexcept {
+    if (event.kind != GatewayClientEventKind::dispatch ||
+        (event.dispatch_kind != GatewayClientDispatchKind::channel_create &&
+         event.dispatch_kind != GatewayClientDispatchKind::channel_update) ||
+        !event.state.topic || event.dispatch_payload_bytes != payload.count || event.state.name_bytes > payload.count ||
+        gateway_client_channel_topic_bytes(event.state) > payload.count - event.state.name_bytes)
+        return false;
+    // append_topic (state_dispatch_records.cpp) writes a whole decoded topic: UTF-8.
+    *topic = Utf8View{reinterpret_cast<const char*>(payload.data) + event.state.name_bytes,
+                      gateway_client_channel_topic_bytes(event.state)};
     return true;
 }
 

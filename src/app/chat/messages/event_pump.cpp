@@ -42,6 +42,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             return result;
         }
         guild_detail_store_apply_gateway_event(pump->guild_details, *pump->state, event, payload);
+        if (pump->channel_topics) channel_topic_store_apply_gateway_event(pump->channel_topics, event, payload);
         if (pump->members) {
             guild_member_store_reset_lists(pump->members);
             guild_member_store_retire_role_authority(pump->members);
@@ -387,6 +388,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                                     event.dispatch_kind == GatewayClientDispatchKind::guild_update ||
                                     event.dispatch_kind == GatewayClientDispatchKind::guild_delete))
             guild_detail_store_apply_gateway_event(pump->guild_details, *pump->state, event, payload);
+        if (pump->channel_topics) channel_topic_store_apply_gateway_event(pump->channel_topics, event, payload);
         result.kind = MessageEventPumpConsumeKind::state_applied;
         result.repaint = true;
         if (!message_event_pump_synchronize_thread_scope(pump))

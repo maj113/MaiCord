@@ -606,7 +606,13 @@ struct GatewayClientStateMutation {
     u32 member_role_count;
     u32 overwrite_count;
     u32 emoji_count;
-    u32 emoji_role_count;
+    union {
+        u32 emoji_role_count;
+        // Guild channel records (guild create) and channel create/update of a guild channel that is no thread: 0 when
+        // the object carried no "topic" key, else 1 plus the bytes of the topic that follows the name (1: null or
+        // empty). See gateway_client_channel_topic.
+        u32 topic;
+    };
     u16 name_bytes;
     u16 fields;
     u8 type;

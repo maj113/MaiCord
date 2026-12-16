@@ -179,7 +179,7 @@ bool visit_guild_setting(StateObjectContext* context, u32 index, JsonValue value
 
 // The state keys, then the guild setting keys (visit_guild_setting), then the guild detail keys
 // (gateway_guild_detail_visit), in one lookup.
-constexpr u32 kStateKeys = 52, kSettingKeys = 9, kDetailKeys = 17;
+constexpr u32 kStateKeys = 53, kSettingKeys = 9, kDetailKeys = 17;
 
 bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<StateObjectContext*>(opaque);
@@ -194,7 +194,7 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         "deny", "rate_limit_per_user", "nsfw", "nsfw_level", "member", "thread_metadata", "newly_created",
         "member_list_id", "animated", "available", "require_colons", "joined_at", "unavailable", "role", "nicks",
         "recipients", "recipient_ids", "properties", "is_message_request", "is_spam", "safety_warnings",
-        "default_auto_archive_duration", "user_limit",
+        "default_auto_archive_duration", "user_limit", "topic",
         "pending", "mfa_level", "verification_level", "default_message_notifications", "explicit_content_filter",
         "system_channel_id", "afk_channel_id", "afk_timeout", "communication_disabled_until",
         "premium_tier", "premium_subscription_count", "system_channel_flags", "rules_channel_id",
@@ -417,6 +417,13 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
             context->mutation.user_limit = static_cast<u32>(limit + 1);
         return true;
     }
+    case 52:
+        // Presentation only: the first string or null counts, any other value leaves the stored topic.
+        if (!context->topic_seen) {
+            if (value.kind == JsonValueKind::null_value) context->topic_seen = kTopicNull;
+            else if (json_value_as_string(value, &context->topic)) context->topic_seen = kTopicText;
+        }
+        return true;
     default: return true;
     }
     return gateway_keep_member(&context->error, kept.seen, kept.slot, value, kept.shape);

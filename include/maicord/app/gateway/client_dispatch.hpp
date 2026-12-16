@@ -219,6 +219,13 @@ bool gateway_client_event_state_name(const GatewayClientEvent& event, ConstSlice
                                      Utf8View* name) noexcept;
 bool gateway_client_event_guild_icon(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                      Utf8View* icon_hash) noexcept;
+// The bytes of a channel's topic, which follows its name (GatewayClientStateMutation::topic).
+constexpr u32 gateway_client_channel_topic_bytes(const GatewayClientStateMutation& state) noexcept {
+    return state.topic ? state.topic - 1u : 0u;
+}
+// A channel create or update's topic (empty for a null or empty one); false when the event carried no topic.
+bool gateway_client_event_channel_topic(const GatewayClientEvent& event, ConstSlice<u8> payload,
+                                        Utf8View* topic) noexcept;
 // Guild create/update payloads lead with the name, icon and banner strings.
 constexpr u32 gateway_client_guild_banner_bytes(const GatewayClientStateMutation& state) noexcept {
     return state.guild_banner ? state.guild_banner - 1u : 0u;
@@ -242,6 +249,8 @@ bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSl
 struct GatewayClientGuildChannelRecord {
     GatewayClientStateMutation channel;
     Utf8View name;
+    // Empty unless channel.topic says the record carried one.
+    Utf8View topic;
     ConstSlice<u8> overwrites;
 };
 bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, ConstSlice<u8> payload, u32* cursor,

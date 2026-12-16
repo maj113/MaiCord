@@ -4,7 +4,7 @@
 
 namespace maicord {
 
-static_assert(sizeof(MessageEventPump) == 304 + sizeof(ReservedBytes));
+static_assert(sizeof(MessageEventPump) == 312 + sizeof(ReservedBytes));
 
 namespace event_pump_detail {
 

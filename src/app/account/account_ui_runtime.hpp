@@ -137,6 +137,7 @@ struct AccountUiRuntime {
     PrivateConversationRequest private_conversation;
     ChatStateStore chat_state;
     GuildDetailStore guild_details;
+    ChannelTopicStore channel_topics;
     ReadStateStore read_state_store;
     StableStorage read_state_bank;
     StableStorage role_storage;

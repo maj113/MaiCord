@@ -182,8 +182,8 @@ program MaiCordNativeExtensionTests TEST src/app/chat/polls/ account_message_pol
     content_text_retention edit_layout tests/app/account/login/ browser_sign_in_receiver continuations tests/app/chat/
     bulk_read_ack_controller tests/app/chat/composer/ message_composer_controller tests/app/chat/ link_trust
     read_ack_controller tests/app/chat/search/ recent tests/app/chat/ visible_author_hydration tests/app/gateway/
-    channel_content_policy forwarded_message_snapshots ready_projection relationship_sync thread_subscriptions
-    tests/app/net/ https_file_download tests/app/settings/ client_preferences client_preferences_writer
+    channel_content_policy channel_topics forwarded_message_snapshots ready_projection relationship_sync
+    thread_subscriptions tests/app/net/ https_file_download tests/app/settings/ client_preferences client_preferences_writer
     client_theme_document client_theme_storage tests/app/update/ acceptance artifact manifest package tests/media/audio/
     mp3_stream opus_decoder wave_pcm tests/media/containers/ ogg_opus tests/media/video/ hevc video_frame_bounds
     tests/model/chat/ message_search read_state_wire tests/ native_extensions tests/platform/audio/ media_audio

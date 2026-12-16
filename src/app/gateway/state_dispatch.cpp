@@ -73,6 +73,8 @@ static GatewayClientDispatchRouteResult route_channel_object(const StateObjectCo
     if ((object.mutation.fields & gateway_client_state_field_name) != 0 && !object.name_null &&
         !append_name(&writer, object.name, &event->state.name_bytes))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
+    if (!channel_delete && !append_topic(&writer, object, &event->state.topic))
+        return route_error(GatewayClientDispatchRouteError::payload_capacity);
     if (private_channel && !channel_delete) {
         const auto parts = route_private_channel_parts(object, maximum_depth, writer, event);
         if (!parts.ok()) return parts;

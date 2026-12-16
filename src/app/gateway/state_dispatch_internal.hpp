@@ -33,6 +33,8 @@ struct StateObjectContext {
     JsonIndexedDocument own;
     GatewayClientStateMutation mutation;
     JsonString name;
+    // The channel topic, when topic_seen is kTopicText (kTopicNull: null).
+    JsonString topic;
     JsonString icon;
     // Guild banner hash; banner_seen with an empty value is a null banner.
     JsonString banner;
@@ -98,7 +100,10 @@ struct StateObjectContext {
     bool joined_at_seen, joined;
     u32 joined_seconds;
     bool newly_created_seen, newly_created;
+    u8 topic_seen;
 };
+// StateObjectContext::topic_seen: absent (zero), null or a string.
+inline constexpr u8 kTopicNull = 1, kTopicText = 2;
 
 using PayloadWriter = GatewayPayloadWriter;
 
@@ -151,6 +156,9 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
 bool merge_guild_properties(StateObjectContext* object, const StateObjectContext& properties) noexcept;
 bool append_name(PayloadWriter* writer, JsonString source, u16* bytes) noexcept;
 bool append_icon(PayloadWriter* writer, JsonString source, u8* bytes) noexcept;
+// The channel's topic after its name (GatewayClientStateMutation::topic into *topic); false only when the writer is
+// full.
+bool append_topic(PayloadWriter* writer, const StateObjectContext& object, u32* topic) noexcept;
 u32 grown_record_capacity(u32 capacity) noexcept;
 u8 role_flags(const StateObjectContext& object) noexcept;
 // The array appends read the array through `document`, which holds it (READY's document, or the index of the

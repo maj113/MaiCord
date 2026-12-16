@@ -172,6 +172,7 @@ bool validate_channel_state(const GatewayClientStateMutation& state) noexcept {
         !(state.content_policy & ~kChannelContentAgeRestricted) &&
         (!state.thread_archived_known || channel_is_thread(state.type)) &&
         (!(state.thread_locked_known || state.thread_self_joined_known) || channel_is_thread(state.type)) &&
+        (!state.topic || (!channel_is_thread(state.type) && !private_channel)) &&
         (private_channel ? state.guild_id == 0 && state.parent_id == 0 &&
             !(state.fields & gateway_client_state_field_permission_overwrites) : state.guild_id != 0);
 }
@@ -204,7 +205,7 @@ void read_checked_channel(ConstSlice<u8> payload, u32* cursor, GatewayClientStat
     copy_bytes(channel, payload.data + *cursor, sizeof(*channel));
     *cursor += sizeof(*channel);
     *name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), channel->name_bytes};
-    *cursor += channel->name_bytes;
+    *cursor += channel->name_bytes + gateway_client_channel_topic_bytes(*channel);
     const u32 overwrite_bytes = channel->overwrite_count * u32{sizeof(GatewayClientPermissionOverwriteMutation)};
     *overwrites = ConstSlice<u8>{payload.data + *cursor, overwrite_bytes};
     *cursor += overwrite_bytes;
@@ -1132,6 +1133,59 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
 
     result.selection_changed = selection_revision != store->selection_revision;
     return result;
+}
+
+namespace {
+// A guild create's channel topics in record order; the store reads them from index zero, twice.
+struct GuildTopicContext {
+    const GatewayClientEvent* event;
+    ConstSlice<u8> payload;
+    mutable u32 cursor, index;
+};
+bool read_guild_topic(const void* opaque, u32 index, ChannelTopicInput* output) noexcept {
+    const auto& context = *static_cast<const GuildTopicContext*>(opaque);
+    if (index == 0) context.cursor = context.index = 0;
+    GatewayClientGuildChannelRecord record;
+    if (index != context.index ||
+        !gateway_client_event_next_guild_channel(*context.event, context.payload, &context.cursor, &context.index,
+                                                 &record))
+        return false;
+    *output = {record.channel.id, record.topic};
+    return true;
+}
+} // namespace
+
+// Called after chat_state_apply_gateway_event accepted the same event and payload.
+void channel_topic_store_apply_gateway_event(ChannelTopicStore* store, const GatewayClientEvent& event,
+                                             ConstSlice<u8> payload) noexcept {
+    if (event.kind == GatewayClientEventKind::ready) {
+        channel_topic_store_clear(store);
+        return;
+    }
+    if (event.kind != GatewayClientEventKind::dispatch) return;
+    switch (event.dispatch_kind) {
+    case GatewayClientDispatchKind::guild_create: {
+        if (event.state.unavailable) {
+            channel_topic_store_remove_guild(store, event.state.id);
+            return;
+        }
+        const GuildTopicContext context{&event, payload, 0, 0};
+        channel_topic_store_replace_guild(store, event.state.id, event.state.record_count, read_guild_topic, &context);
+        return;
+    }
+    case GatewayClientDispatchKind::guild_delete: channel_topic_store_remove_guild(store, event.state.id); return;
+    case GatewayClientDispatchKind::channel_delete:
+        channel_topic_store_set(store, event.state.guild_id, event.state.id, {});
+        return;
+    case GatewayClientDispatchKind::channel_create:
+    case GatewayClientDispatchKind::channel_update: {
+        Utf8View topic{};
+        if (gateway_client_event_channel_topic(event, payload, &topic))
+            channel_topic_store_set(store, event.state.guild_id, event.state.id, topic);
+        return;
+    }
+    default: return;
+    }
 }
 
 bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatStateStore& state,

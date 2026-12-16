@@ -44,6 +44,7 @@ namespace maicord {
     X(test_staged_file) \
     X(test_channel_overview) \
     X(test_channel_content_policy) \
+    X(test_channel_topics) \
     X(test_gif_favorites) \
     X(test_emoji_preferences) \
     X(test_thread_starter) \
