@@ -46,6 +46,9 @@ UID, OTHER = 100000000000000001, 100000000000000002
 GID, CID, MEDIA, CAT = 200000000000000001, 300000000000000001, 300000000000000002, 300000000000000003
 EMOJI_ID = 400000000000000001
 VOICE_CHANNEL, STAGE_CHANNEL = 300000000000000004, 300000000000000005  # a voice channel (DAVE) and a stage (transport-only)
+# MAICORD_FAKE_QUIET=1 adds "quiet", a text channel without a topic (sorted among the text channels, so the voice and
+# stage rows move down a row).
+QUIET = 300000000000000006 if os.environ.get("MAICORD_FAKE_QUIET") else None
 VOICE_HOST = "us-qa.discord.media"  # the voice server's name; the harness points it at this server
 VOICE_UDP_PORT, VOICE_SSRC, VOICE_REMOTE_SSRC = 0, 4242, 4343  # the port is bound at start (main)
 # Discord's detectable lists as the client fetches them (game detection: src/app/account/detectable_list.cpp): the
@@ -338,15 +341,24 @@ def guild_object() -> dict:
     everyone = {"id": GID, "name": "@everyone", "description": None, "permissions": 1071698660929, "position": 0,
                 "color": 0, "hoist": False, "managed": False, "mentionable": False, "icon": None, "unicode_emoji": None,
                 "flags": 0}
+    # Channel topics: a short one with a link, a mention, a channel, a custom emoji and bold text; a long one that the
+    # header cuts and the popup scrolls; none for "quiet" and the voice and stage channels.
+    topics = {CID: f"**Say hi** to <@{OTHER}> <:blobwave:{EMOJI_ID}> \u2014 rules at https://example.com/rules, "
+                   f"pictures in <#{MEDIA}>",
+              MEDIA: "Pictures, clips and screenshots only. " + " ".join(
+                  f"Rule {n}: keep posts on topic, credit the artist, mark spoilers with ||bars|| and use "
+                  f"*one* thread per series." for n in range(1, 9))}
     def channel(identifier, kind, name, position, parent, last):
         return {"id": identifier, "type": kind, "name": name, "position": position, "flags": 0, "parent_id": parent,
-                "permission_overwrites": [], "nsfw": False, "topic": "Fake channel" if kind == 0 else None,
+                "permission_overwrites": [], "nsfw": False, "topic": topics.get(identifier),
                 "rate_limit_per_user": 0, "last_message_id": last}
     channels = [channel(CAT, 4, "Text", 0, None, None),
                 channel(CID, 0, "general", 0, CAT, MESSAGES[CID][-1]["id"]),
                 channel(MEDIA, 0, "media", 1, CAT, MESSAGES[MEDIA][-1]["id"]),
                 dict(channel(VOICE_CHANNEL, 2, "Voice", 2, CAT, None), bitrate=64000, user_limit=0, rtc_region=None),
                 dict(channel(STAGE_CHANNEL, 13, "Stage", 3, CAT, None), bitrate=64000, user_limit=0, rtc_region=None)]
+    if QUIET:
+        channels.append(channel(QUIET, 0, "quiet", 4, CAT, None))
     emojis = [{"id": EMOJI_ID, "name": "blobwave", "animated": False, "available": True, "managed": False,
                "require_colons": True, "roles": []}]
     return {"id": GID, "name": "QA Guild", "icon": None, "splash": None, "banner": None, "description": None,

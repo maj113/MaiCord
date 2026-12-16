@@ -96,6 +96,7 @@ verification code `424242`. The server answers only what the client reads: an un
 | `MAICORD_FAKE_GAME_FRIEND=1`, `MAICORD_FAKE_MESSAGE_REQUEST=1` | The other user is a friend playing a game; a stranger's DM waits as a message request |
 | `MAICORD_FAKE_SERVER_HUB=1` or `empty` | A published Server Hub and a Boost Goal (header of `fake_discord_server.py`); `empty` answers the hub with 404 |
 | `MAICORD_FAKE_NITRO=1`, `MAICORD_FAKE_ROLE=1` | The account has Nitro; the guild has the "QA Role" |
+| `MAICORD_FAKE_QUIET=1` | The guild has "quiet", a text channel without a topic (the voice and stage rows move down a row) |
 | `MAICORD_FAKE_STREAM_CODEC` | The Go Live codec |
 
 On Linux `test_discord_wayland.sh` points the client at the server with a private hosts file and `SSL_CERT_FILE`. On Windows
