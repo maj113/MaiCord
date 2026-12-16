@@ -7,6 +7,7 @@
 namespace maicord::app_detail {
 inline constexpr u32 kApplicationTextFormBytes = 4096;
 inline constexpr u32 kApplicationTextFormDetailBytes = 2048;
+inline constexpr u32 kApplicationTextFormDetailStyles = 128;
 // A secret field's longest text, and its bullets (U+2022, three bytes each) as the scene shows them.
 inline constexpr u32 kApplicationTextFormSecretCodepoints = 128;
 struct ApplicationTextForm {
@@ -53,6 +54,7 @@ struct ApplicationTextForm {
     char mask[3 * kApplicationTextFormSecretCodepoints];
     char labels[2048];
     char detail[kApplicationTextFormDetailBytes];
+    TextStyleSpan detail_styles[kApplicationTextFormDetailStyles];
     // A colour picker's state: the colour as HSV, its suggested swatches, the part a pointer drag moves (the square
     // or the hue bar; count when none), and whether the picker itself wrote the field (so the check does not
     // recompute the hue from the text) or the eyedropper is picking.

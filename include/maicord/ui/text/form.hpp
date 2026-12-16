@@ -111,8 +111,10 @@ struct TextFormContent {
     bool error = false;
     bool swatch = false;
     u32 swatch_rgba = 0;
-    // Confirmations: read-only text shown under `label` (see detail above).
+    // Confirmations: read-only text shown under `label` (see detail above), and its style spans (a markdown text in the
+    // theme's styles, measured with them); empty spans draw it plain.
     Utf8View detail;
+    ConstSlice<TextStyleSpan> detail_styles;
     // One footer button: Accept is the only action and Cancel is absent
     // (`cancel` may be empty); can_cancel still lets Escape dismiss.
     bool single_action = false;

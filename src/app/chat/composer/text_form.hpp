@@ -4,6 +4,7 @@
 #include "../threads/forum_post.hpp"
 #include "maicord/platform/window/event.hpp"
 #include "maicord/ui/widgets/qr_code.hpp"
+#include "maicord/ui/text/style.hpp"
 
 namespace maicord::app_detail {
 struct TextFormOwnerKey {
@@ -87,8 +88,10 @@ struct ApplicationTextFormRequest {
     QrCodeModules qr;
     Utf8View qr_caption;
     // Confirmations only: read-only text under `label` (static and wrapping,
-    // never editable or focused), up to kApplicationTextFormDetailBytes.
+    // never editable or focused), up to kApplicationTextFormDetailBytes, and its style spans (sorted, within it, at
+    // most kApplicationTextFormDetailStyles; copied like the text).
     Utf8View detail;
+    ConstSlice<TextStyleSpan> detail_styles;
     // Confirmations only: Accept is the only button; Escape and a click
     // outside still dismiss the form.
     bool single_action;

@@ -157,17 +157,22 @@ constexpr float kUiTouchSheetField = 120;
 bool measure_text(TextFormScene* scene, TextFormElement element, UiSize constraint,
                   UiTextMeasureValue* value) noexcept {
     const auto text = label(scene->content, element);
-    const u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
+    u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
 #if defined(MAICORD_TOUCH_SHELL)
     const TextStyleSpan style{0, text.bytes, text_style(scene->content, element)};
 #else
     const TextStyleSpan style{0, text.bytes, text_style(element)};
 #endif
+    // A styled detail measures with its spans, as it draws (text_form_text_output).
+    const ConstSlice<TextStyleSpan> detail = element == TextFormElement::detail ? scene->content.detail_styles
+                                                                                 : ConstSlice<TextStyleSpan>{};
+    if (detail.count)
+        signature = hash64_words(signature, detail.data, detail.count * u32{sizeof(TextStyleSpan)});
     return ui_text_measure_cache_measure(
                scene->measure,
                {{0x54455854464F524Dull, signature, 1, static_cast<u16>(element), scene->measure_revision},
                 text,
-                {&style, style.flags ? 1u : 0u},
+                detail.count ? detail : ConstSlice<TextStyleSpan>{&style, style.flags ? 1u : 0u},
                 constraint,
                 action(element)},
                value)
@@ -952,6 +957,9 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
         // A sheet's context (the file the description is for) is its subtitle, muted.
         if (scene.content.sheet && element == TextFormElement::context) color = theme.text_secondary;
 #endif
+        UiTextEffect effect{};
+        const bool styled = element == TextFormElement::detail && scene.content.detail_styles.count;
+        effect.themed_styles = styled;
         if (!ui_text_output_push(
                 stream, {text,
                          {&scene.widgets, scene.elements[i]},
@@ -970,7 +978,10 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
                          button || (element == TextFormElement::edit && scene.content.single_line)
                              ? TextWrapping::no_wrap
                              : TextWrapping::wrap,
-                         button ? TextOverflow::ellipsis : TextOverflow::clip}))
+                         button ? TextOverflow::ellipsis : TextOverflow::clip,
+                         UiTextFace::normal,
+                         effect,
+                         styled ? scene.content.detail_styles : ConstSlice<TextStyleSpan>{}}))
             return false;
     }
 #if defined(MAICORD_TOUCH_SHELL)

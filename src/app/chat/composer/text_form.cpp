@@ -199,6 +199,7 @@ bool project(ApplicationTextForm* form) noexcept {
         content.option = request.option;
         content.option_checked = form->option_checked;
         content.detail = request.detail;
+        content.detail_styles = request.detail_styles;
         content.single_action = request.single_action;
     } else {
         content.choices_label = request.choices_label;
@@ -657,6 +658,8 @@ bool application_text_form_open(const ApplicationTextFormRequest& request) noexc
         ((request.check || request.swatch) && request.confirmation_only) || (request.swatch && !request.check) ||
         ((request.detail.bytes || request.single_action) && !request.confirmation_only) ||
         request.detail.bytes > kApplicationTextFormDetailBytes || !utf8_validate(request.detail).valid ||
+        request.detail_styles.count > kApplicationTextFormDetailStyles ||
+        (request.detail_styles.count && !request.confirmation_only) ||
         (request.secret && (request.confirmation_only || !request.single_line || request.check ||
                             request.maximum_codepoints - 1 >= kApplicationTextFormSecretCodepoints)) ||
         (request.picker && (!request.swatch || !request.check || request.secret ||
@@ -728,6 +731,9 @@ bool application_text_form_open(const ApplicationTextFormRequest& request) noexc
     form->request.select_options = {form->options, request.select_options.count};
     copy_bytes(form->detail, request.detail.data, request.detail.bytes);
     form->request.detail = {form->detail, request.detail.bytes};
+    copy_bytes(form->detail_styles, request.detail_styles.data,
+               request.detail_styles.count * u32{sizeof(TextStyleSpan)});
+    form->request.detail_styles = {form->detail_styles, request.detail_styles.count};
     form->choice_selected = request.choice_start && request.choice_start <= request.choices.count
                                 ? request.choice_start - 1
                                 : ~0u;
