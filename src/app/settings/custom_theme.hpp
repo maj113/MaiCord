@@ -34,6 +34,13 @@ bool application_theme_transition_active() noexcept;
 void application_theme_schedule_tick(u64 now_ms, bool frame) noexcept;
 bool application_custom_theme_initialize() noexcept;
 HANDLE application_custom_theme_notification() noexcept;
+// The installed themes folder is watched while a custom theme is applied (Windows and Linux): when the applied theme's
+// file changes (a theme generator such as Matugen writes it), the poll reads it again and applies it. The watch's
+// notification (null when none) joins the loop's wait set; the loop passes each notification its wait saw set to
+// application_custom_theme_watch_signaled, and wakes when a change settles (application_custom_theme_wait_timeout).
+HANDLE application_custom_theme_watch_notification() noexcept;
+void application_custom_theme_watch_signaled(HANDLE notification) noexcept;
+u32 application_custom_theme_wait_timeout(u64 now_ms) noexcept;
 void application_custom_theme_poll() noexcept;
 bool application_custom_theme_synchronize() noexcept;
 bool application_custom_theme_release(u32 timeout_ms = 0) noexcept;

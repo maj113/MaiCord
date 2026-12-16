@@ -3,17 +3,27 @@
 #include "settings.hpp"
 #include "theme_editor.hpp"
 #include "../account/application_account_logout.hpp"
+#include "../plugins/dev_watch.hpp"
 #include "maicord/platform/desktop/file_picker.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/decimal.hpp"
+#include "maicord/core/log.hpp"
+#include "maicord/core/time.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
 
 namespace maicord::app_detail {
 namespace {
+// Theme generators (Matugen and the like) write into the installed themes folder on Windows and Linux; Android's is
+// private to the app.
+#if defined(__ANDROID__)
+constexpr bool kWatchThemes = false;
+#else
+constexpr bool kWatchThemes = true;
+#endif
 struct CustomThemeOwner {
     ClientThemeStorageSnapshot applied, effective, candidate, save_request;
     ClientThemeIo* io;
@@ -42,6 +52,14 @@ struct CustomThemeOwner {
     ClientThemeCatalog* scan;
     u64 catalog_generation, catalog_lifetime;
     bool catalog_scanning, catalog_wanted;
+    // The installed themes folder is watched while a custom theme is applied (watch_on: wanted at the last poll). A
+    // settled change (watch_due) rescans it (watch_scan), and a changed file of the applied theme is read again and
+    // applied (refreshing). watched: that file's entry when it was last read, refresh_index: the one being read.
+    DevWatch watch;
+    ClientThemeCatalogEntry watched;
+    u64 refresh_generation;
+    u32 refresh_index;
+    bool watch_on, watch_due, watch_scan, refreshing;
 };
 CustomThemeOwner* owner;
 // A snapshot's fields after its document (gradient, effect profiles, built-in theme, present and active) lie
@@ -78,7 +96,7 @@ bool io_ready(CustomThemeOwner& o) noexcept { return o.io || client_theme_io_cre
 // The IO owner replaces a queued request, so a scan only starts when no
 // load, import or save is outstanding; otherwise it waits for the next poll.
 void submit_catalog(CustomThemeOwner& o) noexcept {
-    if (o.loading || o.importing || o.saving || o.catalog_scanning) {
+    if (o.loading || o.importing || o.saving || o.catalog_scanning || (kWatchThemes && o.refreshing)) {
         o.catalog_wanted = !o.catalog_scanning;
         return;
     }
@@ -87,11 +105,16 @@ void submit_catalog(CustomThemeOwner& o) noexcept {
     o.catalog_scanning =
         o.scan && io_ready(o) && client_theme_io_submit_catalog(o.io, o.scan, &o.catalog_generation);
 }
-// A load, import or save replaces a scan still queued: it scans again once that one is done.
+// A load, import or save replaces a scan or a theme file refresh still queued: it scans (and checks the file) again
+// once that one is done.
 void displace_catalog(CustomThemeOwner& o) noexcept {
     if (o.catalog_scanning) {
         o.catalog_scanning = false;
         o.catalog_wanted = true;
+    }
+    if (kWatchThemes && o.refreshing) {
+        o.refreshing = false;
+        o.watch_due = true;
     }
 }
 bool interaction_current(const CustomThemeOwner& o) noexcept {
@@ -313,6 +336,96 @@ void cancel(CustomThemeOwner& o) noexcept {
     o.status = utf8_literal("Your applied theme is unchanged.");
     changed(o);
 }
+bool same_file(const ClientThemeCatalogEntry& a, const ClientThemeCatalogEntry& b) noexcept {
+    return a.file_units == b.file_units && bytes_equal(a.file, b.file, a.file_units * sizeof(wchar_t));
+}
+// The applied theme's file is not read again while the user chooses, previews or edits a theme, or while other theme
+// work is outstanding (a submission replaces a queued request).
+bool refresh_blocked(const CustomThemeOwner& o) noexcept {
+    return o.releasing || o.loading || o.selecting || o.importing || o.saving || o.catalog_scanning || o.refreshing ||
+           o.previewing || o.candidate_ready || !o.applied.custom_active || application_theme_editor_active();
+}
+// After the scan of a settled change: reads the applied theme's file again when it changed since it was last read.
+// Its file is the one read last while the applied theme still has that file's name, else the entry of its name. A
+// file that is gone, renamed or not (yet) a valid theme (a generator may still be writing it) leaves the theme as it is.
+void refresh_check(CustomThemeOwner& o) noexcept {
+    if (refresh_blocked(o)) {
+        o.watch_due = true;
+        return;
+    }
+    const auto& active = o.applied.custom;
+    const bool known = o.watched.file_units && same_name(o.watched, active);
+    u32 found = ~0u;
+    for (u32 i = 0; i < o.catalog.count; ++i) {
+        if (known && same_file(o.catalog.entries[i], o.watched)) {
+            found = i;
+            break;
+        }
+        if (found == ~0u && same_name(o.catalog.entries[i], active)) found = i;
+    }
+    if (found == ~0u) {
+        if (known) log_write(LogLevel::warning, "theme", "custom_theme_file_unavailable");
+        return;
+    }
+    const auto& entry = o.catalog.entries[found];
+    if (known && same_file(entry, o.watched) && entry.identity.bytes == o.watched.identity.bytes &&
+        file_identity_equal(entry.identity.identity, o.watched.identity.identity))
+        return;
+    wchar_t directory[kClientThemeIoMaximumPathUnits], path[kClientThemeIoMaximumPathUnits];
+    u32 units = 0;
+    o.refreshing = client_theme_catalog_directory({directory, kClientThemeIoMaximumPathUnits}).ok() &&
+                   client_theme_catalog_path(directory, entry, {path, kClientThemeIoMaximumPathUnits}, &units) &&
+                   io_ready(o) &&
+                   client_theme_io_submit_import(o.io, {path, units}, entry.identity, o.applied, false,
+                                                 &o.refresh_generation);
+    o.refresh_index = found;
+}
+// Applies the file read again, as Apply would but without a status for a failure: nobody asked for this read, and the
+// next change reads the file again.
+void refresh_complete(CustomThemeOwner& o, const ClientThemeIoCompletion& completion) noexcept {
+    o.refreshing = false;
+    if (!completion.result.ok()) {
+        log_u64(LogLevel::warning, "theme", "custom_theme_refresh_failed", static_cast<u64>(completion.result.error));
+        return;
+    }
+    if (refresh_blocked(o)) {
+        o.watch_due = true;
+        return;
+    }
+    o.watched = o.catalog.entries[o.refresh_index];
+    auto next = o.applied;
+    next.custom = completion.snapshot.custom;
+    next.custom_present = true;
+    activate_document(next);
+    if (same(next, o.applied)) return;
+    if (!publish(o, next)) {
+        log_write(LogLevel::warning, "theme", "custom_theme_refresh_publish_failed");
+        return;
+    }
+    o.applied = o.effective;
+    o.storage_dirty = true;
+    o.fork_dirty = false;
+    save(o);
+}
+// Opens the watch when a custom theme is applied and closes it when none is, and turns a settled change into a scan.
+void watch_poll(CustomThemeOwner& o) noexcept {
+    if (!kWatchThemes) return;
+    if (o.watch_on != o.applied.custom_active) {
+        o.watch_on = o.applied.custom_active;
+        o.watch_due = false;
+        dev_watch_close(&o.watch);
+        wchar_t directory[kClientThemeIoMaximumPathUnits];
+        if (o.watch_on && client_theme_catalog_directory({directory, kClientThemeIoMaximumPathUnits}).ok())
+            dev_watch_open(&o.watch, directory);
+    }
+    if ((o.watch.signaled || o.watch.settle_at_ms) && dev_watch_settled(&o.watch, clock_monotonic_milliseconds()))
+        o.watch_due = true;
+    if (o.watch_due && !refresh_blocked(o)) {
+        o.watch_due = false;
+        o.watch_scan = true;
+        submit_catalog(o);
+    }
+}
 }
 
 bool application_custom_theme_initialize() noexcept {
@@ -327,6 +440,15 @@ HANDLE application_custom_theme_notification() noexcept {
     if (!o) return nullptr;
     if (o->picker.runtime) return o->picker_consumed ? o->picker.thread : o->picker.notification;
     return client_theme_io_completion_event(o->io);
+}
+HANDLE application_custom_theme_watch_notification() noexcept {
+    return kWatchThemes && owner ? owner->watch.handle : nullptr;
+}
+void application_custom_theme_watch_signaled(HANDLE notification) noexcept {
+    if (kWatchThemes && owner && notification == owner->watch.handle) owner->watch.signaled = true;
+}
+u32 application_custom_theme_wait_timeout(u64 now_ms) noexcept {
+    return kWatchThemes && owner ? dev_watch_timeout(owner->watch, now_ms) : INFINITE;
 }
 const ClientThemeDocument* application_custom_theme_document() noexcept {
     return owner && owner->effective.custom_active ? &owner->effective.custom : nullptr;
@@ -561,10 +683,20 @@ __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
                         : utf8_literal("Couldn't read the theme file. Try again or choose another file.");
         }
         changed(*o);
+    } else if (kWatchThemes && completion.operation == ClientThemeIoOperation::import_document &&
+               completion.generation == o->refresh_generation && o->refreshing) {
+        refresh_complete(*o, completion);
     } else if (completion.operation == ClientThemeIoOperation::catalog &&
                completion.generation == o->catalog_generation && o->catalog_scanning) {
         o->catalog_scanning = false;
         if (completion.result.ok()) o->catalog = *o->scan;
+        if (kWatchThemes) {
+            // An import may have made the themes folder: a watch that couldn't open opens at the next poll.
+            if (!o->watch.handle) o->watch_on = false;
+            const bool check = o->watch_scan && completion.result.ok();
+            o->watch_scan = false;
+            if (check) refresh_check(*o);
+        }
         changed(*o);
     } else if (completion.operation == ClientThemeIoOperation::save &&
                completion.generation == o->save_generation && o->saving) {
@@ -617,6 +749,7 @@ void application_custom_theme_poll() noexcept {
         if (o->picker_consumed) native_file_picker_release(&o->picker, 0);
     }
     if (o->io && client_theme_io_completion_pending(o->io)) complete_io(o);
+    watch_poll(*o);
 }
 bool application_custom_theme_synchronize() noexcept {
     auto* o = owner;
@@ -649,6 +782,7 @@ bool application_custom_theme_release(u32 timeout_ms) noexcept {
     hold_import_content(*o, {});
 #endif
     owner = nullptr;
+    if (kWatchThemes) dev_watch_close(&o->watch);
     if (o->scan) pages_release(o->scan);
     pages_release(o);
     return true;

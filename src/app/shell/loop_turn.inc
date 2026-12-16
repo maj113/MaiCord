@@ -19,12 +19,15 @@
         window_request_close(g_app.window);
     }
     u64 restart_now_ms = clock_monotonic_milliseconds();
+    // A watched folder is read only when this wait saw its notification set (the notification stays set until then).
+    for (u32 i = dev_handle_index; i < quit_handle_index; ++i) {
+        if (!wait_ready(waited, i)) continue;
+        application_catalog_dev_signaled(wait_handles[i]);
+        application_custom_theme_watch_signaled(wait_handles[i]);
+    }
     application_preferences_poll();
     application_custom_theme_poll();
     application_plugins_poll();
-    // A dev folder's watch is read only when this wait saw its notification set (the notification stays set until then).
-    for (u32 i = dev_handle_index; i < quit_handle_index; ++i)
-        if (wait_ready(waited, i)) application_catalog_dev_signaled(wait_handles[i]);
     poll_catalog();
     application_packages_poll();
     application_downloads_pump();
