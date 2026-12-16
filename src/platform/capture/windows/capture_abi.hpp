@@ -4,8 +4,7 @@
 // loopback) call, declared here instead of through the SDK projection headers, the way the toast path does
 // (src/platform/desktop/toast_abi.hpp, whose object and call helpers this reuses): objects are opaque and called by
 // vtable slot. The process loopback declarations are the SDK's from Windows 10 2004 on, newer than the
-// _WIN32_WINNT the build targets, so they live here too. tests/platform/sdk_abi.cpp checks every IID, slot, class
-// name, constant and layout against the SDK.
+// _WIN32_WINNT the build targets, so they live here too.
 #include "../../desktop/toast_abi.hpp"
 #include "maicord/sys/ole.hpp"
 

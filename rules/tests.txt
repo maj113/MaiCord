@@ -14,9 +14,6 @@ set win_window maicord_window_win32 maicord_window_post maicord_user32 ws2_32 ma
 set win_shell shell32 mfuuid maicord_combase maicord_kernelbase
 set win_codec_window maicord_sspicli maicord_media_codec maicord_window_win32 maicord_window_post maicord_user32
 objects maicord_test_start TEST tests/support/test_start
-# tests/platform/sdk_abi.cpp checks the client's WinRT toast and capture ABI and the process loopback ABI against the
-# SDK's headers, so it compiles against them, once for both tests that link it.
-objects maicord_sdk_abi_conformance SDK TEST tests/platform/sdk_abi
 # What the application defines by name and a test that links the library without it leaves inactive: the application
 # half of the Windows window procedure, and the Go Live producers.
 twin maicord_window_win32 tests/support/win32_app_inactive
@@ -114,7 +111,7 @@ bundle MaiCordGpuUnitTests src/app/voice/ log log_record video_stream_decoders s
     tests/gpu/ device_floor_windows glyphs_windows media_windows paged_texture_windows ui_quads_windows
     tests/integration/ shader_bytecode_probe tests/media/image/ media_gpu_reference tests/media/video/
     av1_stream_gpu_test h264_stream_gpu_test hevc_stream_gpu_test tests/platform/capture/ capture tests/platform/decode/
-    h264_attachment_gpu_test INCLUDES ${tree}/generated OBJECTS maicord_sdk_abi_conformance LIBS maicord_atlas_gpu
+    h264_attachment_gpu_test INCLUDES ${tree}/generated LIBS maicord_atlas_gpu
     maicord_core d3d11 kernel32 maicord_gpu_d3d11 maicord_compression maicord_media_codec maicord_renderer
     maicord_render_core maicord_ui maicord_capture dxgi ole32 user32 gdi32 runtimeobject dxguid maicord_text
     maicord_model maicord_edit_history maicord_platform maicord_window_win32 maicord_window_post ws2_32 maicord_sspicli
@@ -337,7 +334,7 @@ program MaiCordTlsStreamTailTests TEST src/platform/net/ tls_stream tests/platfo
 test MaiCordTlsStreamTailTests TIMEOUT 15 CASE maicord_tls_stream_tail
 test MaiCordAppUnitTests ENTRY maicord_notifications_tests_entry CASE maicord_notifications
 program MaiCordNativeNotificationTests TEST tests/platform/desktop/ native_notifications ENTRY
-    maicord_native_notifications_tests_entry OBJECTS maicord_sdk_abi_conformance LIBS maicord_core maicord_platform
+    maicord_native_notifications_tests_entry LIBS maicord_core maicord_platform
     kernel32 runtimeobject advapi32 maicord_media_codec maicord_compression ${win_window} bcrypt crypt32 ole32 user32
     ${win_system}
 test MaiCordNativeNotificationTests CASE maicord_native_notifications

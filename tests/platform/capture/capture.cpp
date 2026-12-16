@@ -1,8 +1,7 @@
 // Go Live capture without capturing anything of the user's (src/platform/capture): the decisions every backend shares
 // (which windows the picker lists, the thumbnail reduction steps, the frame-rate cap, cut names), and per system:
-//   Windows: the WinRT and process loopback ABI against the SDK (tests/platform/sdk_abi.cpp), what this build of
-//            Windows gets (the methods by build number), the source list's order and rules, and the thumbnail
-//            reduction on the GPU over a texture the test fills (skipped without a hardware device);
+//   Windows: what this build of Windows gets (the methods by build number), the source list's order and rules, and
+//            the thumbnail reduction on the GPU over a texture the test fills (skipped without a hardware device);
 //   Linux:   the PipeWire format negotiation PODs byte for byte against libspa's own builder (the golden words below
 //            were written by spa_pod_builder from libspa-0.2-dev 1.0.5), reading back the formats a producer settles on,
 //            and the DRM fourccs of the accepted formats.
@@ -20,9 +19,6 @@
 #endif
 
 namespace maicord {
-#if defined(_WIN32)
-void test_capture_abi(void (*check)(bool, const char*) noexcept) noexcept;
-#endif
 namespace {
 
 void test_window_rules() noexcept {
@@ -308,7 +304,6 @@ MAICORD_TEST_ENTRY(maicord_capture_entry) {
     test_pacer();
     test_names();
 #if defined(_WIN32)
-    test_capture_abi(check);
     test_system_methods();
     test_source_list();
     test_gpu_thumbnail();

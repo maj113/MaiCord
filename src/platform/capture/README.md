@@ -135,11 +135,10 @@ renderer's read fence.
 
 ## Tests
 
-- `maicord_capture` (both): the picker, thumbnail, frame-cap and name rules. Windows: the WGC and process loopback ABI
-  against the SDK (`tests/platform/sdk_abi.cpp`, SDK includes: IIDs, slots, class names, constants, the
-  activation parameters' layout), the methods per build, the real source list's order (read, never captured or printed),
-  and the GPU thumbnail of a synthetic texture. Linux: the negotiation PODs and the audio format byte for byte against
-  libspa's builder, the format reader against hostile input, the fourccs, and the stream audio routing rules.
+- `maicord_capture` (both): the picker, thumbnail, frame-cap and name rules. Windows: the methods per build, the real
+  source list's order (read, never captured or printed), and the GPU thumbnail of a synthetic texture. Linux: the
+  negotiation PODs and the audio format byte for byte against libspa's builder, the format reader against hostile
+  input, the fourccs, and the stream audio routing rules.
 - `maicord_capture_portal` (Linux, `tools/test_dbus.sh`): the portal flow against the ScreenCast mock of
   `tests/platform/dbus/mock_services.py` (the options of each request, the cancel, a remote without PipeWire, the
   session closed every time, a stop during the dialog); `_bare`: no portal, unsupported.

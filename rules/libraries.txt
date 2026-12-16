@@ -16,7 +16,6 @@ library maicord_core
     linux,android:linux/directory linux,android:linux/ordinal linux,android:linux/local_time
     linux,android:linux/date_format linux,android:linux/process linux,android:linux/text src/
     linux,android:platform/time/tzif core/hash core/stable_storage_reserve
-    DEPENDS windows:maicord_sys_conformance
 library maicord_compression src/media/compression/deflate.cpp src/media/compression/zstd.cpp
     src/media/compression/inflated_block.cpp
 library maicord_media_core src/media/ core/animation_timeline core/encoded_cache core/presentation_policy

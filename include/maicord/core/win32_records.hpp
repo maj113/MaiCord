@@ -5,9 +5,8 @@
 
 namespace maicord {
 
-// MaiCord's stand-ins for Win32 records: the SDK's layout and member names
-// (src/core/win32_sdk_conformance.cpp checks them); native() passes them to
-// Win32.
+// MaiCord's stand-ins for Win32 records: the SDK's layout and member names;
+// native() passes them to Win32.
 
 // SRWLOCK (RTL_SRWLOCK), unlocked when zero-initialized. Like a mutex, it
 // locks through const objects.

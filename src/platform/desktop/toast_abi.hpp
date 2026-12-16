@@ -4,8 +4,6 @@
 // instead of through the SDK projection headers (more than a second of
 // front-end time each): objects are opaque and called by vtable slot, and
 // strings go in as HSTRING references held in caller storage.
-// tests/platform/sdk_abi.cpp checks every IID, slot and class name against the SDK
-// and the reference layout against combase.
 #include "maicord/core/base.hpp"
 #include "maicord/sys/winrt.hpp"
 

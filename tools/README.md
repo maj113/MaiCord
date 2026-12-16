@@ -10,7 +10,7 @@ describes the build and test runs. [`perf/`](perf/README.md) and [`release/`](re
 | `check_android_apk.py APK`, `check_android_abi.py [--ndk DIR]`, `check_jni_natives.py` | The APK's budget and layout and the Android declarations against the NDK's headers (CI), and the Java natives that must wake the loop (the source rules) |
 | `android_startup_trace.cpp`, `android_startup_order.py` | Write `rules/android_startup.order` from a trace of an Android start (`--option startup_trace`) |
 | `llvm_toolchain.json` | The pinned toolchain ([below](#the-llvm-toolchain)) |
-| The scripts that `../rules` runs | Generated inputs: packed data (`pack_*.py`, `optimal_deflate.py`, `deflate_cache.txt`, `embed_fixture.py`), the shader packs, the icon pack, regional flags, the emoji catalog, Wayland bindings and the SDK conformance unit |
+| The scripts that `../rules` runs | Generated inputs: packed data (`pack_*.py`, `optimal_deflate.py`, `deflate_cache.txt`, `embed_fixture.py`), the shader packs, the icon pack, regional flags, the emoji catalog and Wayland bindings |
 | `test_deflate_cache_writers.py` | A registered test: builds that update `deflate_cache.txt` at the same time keep each other's streams |
 | `audit_image.py [--no-test-hooks] [--processor-entry-map MAP]` | The PE and ELF audit that every client link runs |
 | `check_processor_entry.py` | The audit's check that the client runs only first x86-64 instructions until its processor check decides; alone, its self-test |

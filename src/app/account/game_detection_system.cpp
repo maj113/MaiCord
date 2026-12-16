@@ -56,8 +56,8 @@ void add_process(GameScan* scan, u32* used, u32 pid, Utf8View path, Utf8View com
 constexpr u32 kProcessCommandLineInformation = 60; // PROCESSINFOCLASS; a UNICODE_STRING and its text follow.
 constexpr u32 kCommandLineQueryLimit = 65536 + 16;
 // The fields of SYSTEM_PROCESS_INFORMATION (winternl.h) that a scan reads. This is not the SDK struct: the SDK
-// renamed a later field between generations, so no mirror of the whole record passes the conformance unit with each
-// SDK. The three offsets read here (0, 56 and 80) are the same in all of them.
+// renamed a later field between generations, so no mirror of the whole record matches every SDK. The three offsets
+// read here (0, 56 and 80) are the same in all of them.
 struct ProcessEntry {
     ULONG next_entry_offset, thread_count;
     u8 reserved[48];

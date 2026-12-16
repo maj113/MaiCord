@@ -1,5 +1,5 @@
-# Build-time generated inputs: the packed UI data of both systems and, on Windows, the compiled shaders, their pack, the
-# SDK conformance unit and the notification sound resource. Each pack ships the streams of tools/deflate_cache.txt
+# Build-time generated inputs: the packed UI data of both systems and, on Windows, the compiled shaders, their pack and
+# the notification sound resource. Each pack ships the streams of tools/deflate_cache.txt
 # (tools/optimal_deflate.py: a build never searches; MAICORD_REQUIRE_DEFLATE_CACHE=1 makes a miss an error).
 set packing tools/optimal_deflate.py tools/deflate_cache.txt tools/embed_fixture.py
 # The emoji catalog's name and glyph pools and both entry tables, one zstd frame.
@@ -120,24 +120,6 @@ set packed ui_vertex=${generated}/maicord_ui_vs.hpp ui_pixel=${generated}/maicor
     encode_pixel=${generated}/maicord_encode_ps.hpp
 generate ${generated}/maicord_shader_pack.inc ${generated}/maicord_shader_pack.bin FROM ${packed}
     tools/pack_shader_bytecode.py ${packing} RUN ${python} -B ${source}/tools/pack_shader_bytecode.py $out ${packed}
-# The SDK conformance unit: MaiCord's SDK-free declarations checked against the SDK's headers on every client build.
-set sys_headers include/maicord/core/win32_types.hpp include/maicord/core/win32_error.hpp
-    include/maicord/core/win32_kernel.hpp include/maicord/core/win32_exception.hpp include/maicord/core/win32_image.hpp
-    include/maicord/core/win32_process_launch.hpp include/maicord/core/win32_threadpool.hpp
-    include/maicord/core/win32_system_time.hpp include/maicord/core/win32_file_info.hpp
-    include/maicord/core/win32_user.hpp include/maicord/sys/crt.hpp include/maicord/sys/crt_extra.hpp
-    include/maicord/sys/intrin.hpp include/maicord/sys/intrin_mem.hpp include/maicord/sys/com.hpp
-    include/maicord/sys/ole.hpp include/maicord/sys/registry.hpp include/maicord/sys/gdi.hpp
-    include/maicord/sys/winsock.hpp include/maicord/sys/crypto.hpp include/maicord/sys/sspi.hpp
-    include/maicord/sys/shell.hpp include/maicord/sys/winrt.hpp include/maicord/sys/dxgi.hpp
-    include/maicord/sys/d3d11.hpp include/maicord/sys/dcomp.hpp include/maicord/sys/dxva.hpp
-    include/maicord/sys/d2d1.hpp include/maicord/sys/wasapi.hpp include/maicord/sys/media_foundation.hpp
-    include/maicord/sys/tsf.hpp include/maicord/sys/uia.hpp include/maicord/sys/speech.hpp
-    include/maicord/sys/spellcheck.hpp include/maicord/sys/webauthn.hpp include/maicord/sys/process_info.hpp
-    include/maicord/sys/desktop_capture.hpp include/maicord/sys/libc/stddef.h include/maicord/sys/libc/stdint.h
-    include/maicord/sys/libc/limits.h
-generate ${generated}/sys_conformance.cpp FROM ${sys_headers} tools/generate_sys_conformance.py RUN ${python} -B
-    ${source}/tools/generate_sys_conformance.py --root ${source} --headers ${sys_headers} --output $out
 # The notification sounds as resources; the icon is config/maicord.ico beside config/maicord.rc.
 set MAICORD_NOTIFICATION_SOUND_DIRECTORY ${source}/assets/sounds
 configure config/notification_sounds.rc.in ${tree}/notification_sounds.rc

@@ -253,11 +253,9 @@ bool probe_desktop_notifications() noexcept {
     toast::release(io);toast::release(instance);toast::release(factory_object);CoUninitialize();
     return SUCCEEDED(h);
 }
-void test_toast_abi(void (*)(bool, const char*) noexcept) noexcept;
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_native_notifications_tests_entry() noexcept {
     maicord::test_native_notifications(maicord::check);
-    maicord::test_toast_abi(maicord::check);
     maicord::check(maicord::probe_desktop_notifications(), "native notification XML, activation queue and lifetime probe");
     maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

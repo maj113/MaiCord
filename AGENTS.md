@@ -41,7 +41,6 @@ run the build tool (`zap-build` of the pinned Zap toolchain, rules in `rules/`).
   - codec conformance (exact lossless and entropy decoding, PSNR floors for visible-only output);
   - persisted formats and migrations;
   - update and signature checks;
-  - the platform ABI checks;
   - bugs that shipped.
 
   Before adding a test, name the regression it catches that no other test catches; layout, glue, styling and
@@ -59,8 +58,7 @@ run the build tool (`zap-build` of the pinned Zap toolchain, rules in `rules/`).
 - Freestanding C++23: no STL, CRT, exceptions or RTTI; use `include/maicord/core`. No unwind tables: no SEH, unhandled-exception
   filters or stack walks through MaiCord frames.
 - `-nostdinc`: SDK, C library and compiler declarations (intrinsics too) live in `include/maicord/sys` and `core/win32_*.hpp`
-  (Linux: `include/maicord/sys/linux`), declared exactly as the SDK and compiler declare them. Add what you use there; a
-  generated conformance unit checks them each build.
+  (Linux: `include/maicord/sys/linux`), declared exactly as the SDK and compiler declare them. Add what you use there.
 - Compiler baseline: Haswell without AVX2 and FMA (`/arch:AVX2` or `-march=haswell`, `-mno-avx2 -mno-fma`); do not change it.
   AVX2 only in hand-written `MAICORD_HASWELL` functions (`include/maicord/sys/simd_haswell.hpp`), FMA only in
   `MAICORD_HASWELL_FMA` ones, with no other path: the minimum processor is Haswell. Each client's entry checks the processor

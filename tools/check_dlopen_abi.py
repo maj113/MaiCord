@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the declarations of a library that the Linux build resolves with dlsym against the installed headers: the
-Linux analogue of the sys-header conformance unit of the Windows build.
+"""Checks the declarations of a library that the Linux build resolves with dlsym against the installed headers.
 
     check_dlopen_abi.py LIBRARY [--compiler CC]
 

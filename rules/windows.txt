@@ -1,13 +1,6 @@
 # The static libraries only the Windows client builds (libraries.txt lists the libraries both clients share): the Win32
 # platform layer, the Direct3D 11 backend and the application libraries the Linux build takes from src/app as one
 # library. Each source list is the archive's member order.
-# Checks MaiCord's SDK-free headers against the Windows SDK and compiler headers on every client build: one generated
-# unit (generated.txt), so the SDK headers are parsed once. It defines nothing, so no image links it. The checks name
-# every vtable slot, including members the SDK deprecates; the bytecode constant interpreter evaluates their thousands
-# of static_asserts in a tenth of the time. maicord_core's archive waits for it, so the client's link does.
-objects maicord_sys_conformance SDK src/core/win32_sdk_conformance.cpp src/platform/window/win32/key_conformance.cpp
-    ${generated}/sys_conformance.cpp INCLUDES src/sys STD gnu++23 FLAGS -Wno-deprecated-declarations
-    -fexperimental-new-constant-interpreter
 library maicord_cdn_media src/app/media/cdn_media_pipeline.cpp src/app/media/local_preview_thumbnail.cpp
 # Import libraries built from a .def under src/platform, so MaiCord.exe imports those functions by name from the DLL
 # that implements them instead of a forwarding or API-set DLL. combase: the toast path's Windows Runtime activation

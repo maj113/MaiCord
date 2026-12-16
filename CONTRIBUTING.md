@@ -291,8 +291,7 @@ the Java adapter (file picker, capture, speech) reports unavailable.
 
 - **System declarations.** Everything compiles with `-nostdinc` and without unwind tables. Intrinsics go
   in `include/maicord/sys/simd.hpp` as clang defines them, and the AVX2 ones of `MAICORD_HASWELL` functions in
-  `include/maicord/sys/simd_haswell.hpp`; only the conformance units use the SDK headers (`MAICORD_SDK_INCLUDES`). New
-  Win32 imports need a reason.
+  `include/maicord/sys/simd_haswell.hpp`. New Win32 imports need a reason.
 - **Compiler baseline.** Every unit compiles for Haswell without AVX2 and FMA (`/arch:AVX2` or `-march=haswell`, with
   `-mno-avx2 -mno-fma`): BMI1, BMI2, LZCNT, MOVBE and F16C need no attribute, and `__builtin_ctzll` and the like become
   one instruction. AVX2 goes in `MAICORD_HASWELL` functions. The baseline leaves FMA off, as it changes rounding: FMA
