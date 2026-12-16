@@ -81,11 +81,11 @@ flags -nostdinc -fno-builtin-strlen -fno-builtin-wcslen -mno-outline cxx:-fno-ex
     cxx:-Wno-misleading-indentation cxx:-Wno-logical-op-parentheses cxx:-Wno-missing-braces
     cxx:-Wno-bitwise-instead-of-logical !windows:cxx:-Wno-c23-extensions !windows:cxx:-Wno-c++26-extensions
 # The tests skip LTO and cover the touch shell, the account image and camera sending, which Android compiles everywhere;
-# a Linux or Android test build defines MAICORD_TEST_HOOKS everywhere.
+# a Linux or Android test build defines MAICORD_TEST_HOOKS everywhere, a Windows -TestHooks build (option hooks) too.
 flags windows:test:-DMAICORD_TOUCH_SHELL=1 windows:test:-DMAICORD_ACCOUNT_IMAGE=1 windows:test:-DMAICORD_CAMERA_SEND=1
 defines linux:test:MAICORD_ACCOUNT_IMAGE=1 linux:test:MAICORD_CAMERA_SEND=1 linux:test:MAICORD_TOUCH_SHELL=1
     android:MAICORD_ACCOUNT_IMAGE=1 android:MAICORD_CAMERA_SEND=1 android:MAICORD_TOUCH_SHELL=1
-    !windows:testing:MAICORD_TEST_HOOKS=1
+    !windows:testing:MAICORD_TEST_HOOKS=1 windows:hooks:MAICORD_TEST_HOOKS=1
 # The processor baseline of the C sources: the C++ one without -maes.
 set c_processor !android:-march=haswell !android:-mtune=generic !android:-mno-avx2 !android:-mno-fma
     android:-march=armv8-a+crc+aes
