@@ -313,6 +313,13 @@ bool video_plane_realize(const void* object) noexcept {
     return ok;
 }
 
+#if !defined(__ANDROID__)
+bool video_plane_dmabuf(const void* object) noexcept {
+    const VideoPlane* plane = plane_of(object);
+    return plane && plane->kind == plane_dmabuf;
+}
+#endif
+
 #if defined(__ANDROID__)
 bool video_plane_external(const void* object) noexcept {
     const VideoPlane* plane = plane_of(object);

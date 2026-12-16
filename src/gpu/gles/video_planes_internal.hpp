@@ -12,6 +12,12 @@ bool video_plane_release(const void* object) noexcept;
 // False when the plane cannot be made current (no dma-buf support, a GL error).
 bool video_plane_realize(const void* object) noexcept;
 
+#if !defined(__ANDROID__)
+// True for a plane imported from a dma-buf (a texture or a view of it): the decoder's memory, which its next picture
+// may overwrite once the caller hands the picture back.
+bool video_plane_dmabuf(const void* object) noexcept;
+#endif
+
 #if defined(__ANDROID__)
 // True for a plane of gpu_video_plane_import_hardware_buffer (a texture or a view of it): its GL texture is on
 // GL_TEXTURE_EXTERNAL_OES.

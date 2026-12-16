@@ -50,6 +50,10 @@ the tier; `MAICORD_VAAPI_DEVICE` names the render node. The render node is the o
   the picture instead of the decode thread. `session_destroy` waits for a picture nobody waited for. Reads by GL rely on the
   driver's implicit dma-buf fences after that wait; there is no explicit sync-file use (`DMA_BUF_IOCTL_EXPORT_SYNC_FILE`
   would be wrong on nvidia-vaapi-driver, whose fences are not in the dma-buf, and the CPU wait is already before the export).
+  The other direction too: the implicit fences order work in the order it is submitted, and a picture's surface may take the
+  next picture as soon as the renderer acknowledges it, so the renderer submits its conversion (`glFlush`,
+  `src/gpu/gles/video_frame.cpp`) before it acknowledges. Left in the GL context until the frame's swap, the conversion would
+  run after that decode and show the later picture (a B picture's surface goes back to the free list at once).
 - **Export**: `vaExportSurfaceHandle(DRM_PRIME_2, READ_ONLY | SEPARATE_LAYERS)`: one layer per plane (R8 and GR88, R16 and
   GR1616), because the conversion is a compute shader that fetches texels and cannot sample the external-only image a
   composed NV12 layer gives. A layer's second plane is the compression metadata of a tiled modifier (Intel media

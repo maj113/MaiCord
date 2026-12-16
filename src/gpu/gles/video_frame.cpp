@@ -51,7 +51,13 @@ GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device, GpuCont
     return converted;
 #else
     if (!gles::video_plane_realize(frame.luma) || !gles::video_plane_realize(frame.chroma)) return kGpuFail;
-    return video_frame_convert(gpu, context, frame, destination, x, y, step);
+    const GpuStatus converted = video_frame_convert(gpu, context, frame, destination, x, y, step);
+    // A dma-buf picture goes back to its decoder right after this call, and the decoder's next picture may go into the
+    // same surface at once. The driver orders the decoder's work and GL's by the dma-buf's implicit fences, in the order
+    // the work is submitted, so the read is submitted here: left in the context until the frame's swap, it would run
+    // after that decode and convert the later picture.
+    if (gpu_ok(converted) && gles::video_plane_dmabuf(luma)) device->gl.glFlush();
+    return converted;
 #endif
 }
 
