@@ -149,14 +149,16 @@ void release_window(GpuDevice* device, GlesSurface* s) noexcept {
 #endif
 }
 
-// The frame permit is the flag that tells gpu_frame_try_acquire there is one to take. The compositor's frame callback
-// runs on the loop's own thread, and the window service then keeps the loop from sleeping (Wayland: window_wait; Android:
-// window_android's frame_done), so the flag alone grants it. The clock's eventfd is set only where no window ticks
-// the loop: at the creation of a desktop surface (the first frame) and by an offscreen present (`clock_signaled`).
+// The frame permit is the flag that tells gpu_frame_try_acquire there is one to take. On Android the flag alone grants it:
+// a loop that waits for the clock asks for a vsync callback (app/android/entry.cpp), which runs a turn. On the desktop
+// the compositor answers each present with one frame callback, often before the next frame is wanted (a video's next
+// picture comes after it), so every permit also sets the clock's eventfd, as Direct3D's waitable stays signaled until a
+// wait takes it: the loop's next wait for a frame returns at once instead of sleeping until some other wake or the
+// watchdog. The surface's creation (the first frame) and an offscreen present set it too. A wait that took the signal
+// leaves the flag set, and the take after it finds the descriptor empty.
 #if !defined(__ANDROID__)
 void set_clock(GlesSurface* s) noexcept {
     event_set(s->clock);
-    s->clock_signaled = true;
     s->clock_set = true;
 }
 #endif
@@ -561,7 +563,6 @@ GpuStatus gpu_surface_create(GpuDevice* device, const GpuSurfaceDesc& desc, GpuS
 #else
     // Set: the loop's first wait for a frame returns at once.
     s.clock = event_create(false, true);
-    s.clock_signaled = true;
 #endif
     s.clock_set = true;
     s.swap_interval = -1;
@@ -774,20 +775,17 @@ Waitable gpu_frame_clock_waitable(const GpuSurface* surface) {
     return surface->impl ? surface->impl->clock : nullptr;
 }
 
-// Taking the permit is the flag alone while nothing set the eventfd (every frame callback). After a set (the first
-// frame, an offscreen present) the take reads the eventfd: a wait on the waitable itself may have taken the signal,
-// and the take then finds the descriptor empty.
+// Taking the permit: the flag alone on Android. On the desktop the take also reads the eventfd: a wait on the waitable
+// itself may have taken the signal, and the take then finds the descriptor empty.
 bool gpu_frame_try_acquire(GpuSurface* surface) {
     GlesSurface& s = *surface->impl;
     if (!s.clock_set) return false;
     s.clock_set = false;
-#if !defined(__ANDROID__)
-    if (s.clock_signaled) {
-        s.clock_signaled = false;
-        return wait_one(s.clock, 0) == WAIT_OBJECT_0;
-    }
-#endif
+#if defined(__ANDROID__)
     return true;
+#else
+    return wait_one(s.clock, 0) == WAIT_OBJECT_0;
+#endif
 }
 
 // A Wayland surface has no queue of swap slots to exhaust: the swap never blocks, so a present that comes without a
@@ -797,17 +795,14 @@ bool gpu_frame_wait(GpuSurface* surface, u32) {
     return true;
 }
 
-// No system call: the window service that delivers the callback keeps its loop from sleeping. An eventfd signal still
-// pending (the first frame's) is drained, or it would wake every later wait on the waitable.
+// One permit per callback; one that nobody took yet stays one (an eventfd that is set already only counts higher, and
+// one read takes it all).
 void gpu_surface_frame_callback(GpuSurface* surface) {
-    GlesSurface& s = *surface->impl;
-#if !defined(__ANDROID__)
-    if (s.clock_signaled) {
-        s.clock_signaled = false;
-        (void)wait_one(s.clock, 0);
-    }
+#if defined(__ANDROID__)
+    surface->impl->clock_set = true;
+#else
+    set_clock(surface->impl);
 #endif
-    s.clock_set = true;
 }
 
 void gpu_surface_set_frame_request(GpuFrameRequest request) noexcept { g_frame_request = request; }

@@ -2,8 +2,8 @@
 // continuation runs on the worker, the main thread adopts the device and takes the context over), views that keep
 // their texture alive after its handle is released, shared references (gpu_retain), GPU timers
 // (GL_EXT_disjoint_timer_query, where the driver has it; else the create must fail the way a device without timers
-// does) and fences (GL sync objects waking an event). MAICORD_TEST_PRESTART=0 skips the prestart half so the second
-// case covers the plain creation of the same checks.
+// does), fences (GL sync objects waking an event) and a surface's frame clock. MAICORD_TEST_PRESTART=0 skips the
+// prestart half so the second case covers the plain creation of the same checks.
 #include "maicord/core/log.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/os/thread.hpp"
@@ -141,6 +141,26 @@ void test_fence(GpuDevice* device, GpuContext* context) noexcept {
     gpu_release(signaller);
 }
 
+// The frame clock (issue #53): a frame callback that comes while the loop waits for something else (an inline video's
+// next picture comes after the callback) signals the clock's waitable, so the loop's next wait for a frame returns at
+// once, as Direct3D's frame-latency waitable does. The permit counted only as a flag, and that wait slept until another
+// wake or the 100 ms watchdog: pictures were skipped and held. The permit is granted once, by the wait or by a take.
+void test_frame_clock(GpuDevice* device) noexcept {
+    GpuSurface surface{};
+    check(gpu_ok(gpu_surface_create(device, {nullptr, 64, 64, 96}, &surface)), "an offscreen surface is created");
+    if (!gpu_surface_valid(&surface)) return;
+    const Waitable clock = gpu_frame_clock_waitable(&surface);
+    check(gpu_frame_try_acquire(&surface) && !gpu_frame_try_acquire(&surface), "the first frame's permit is taken once");
+    check(wait_one(clock, 0) == WAIT_TIMEOUT, "without a permit the clock is not signaled");
+    gpu_surface_frame_callback(&surface);
+    check(wait_one(clock, 0) == WAIT_OBJECT_0, "a frame callback nobody took signals the clock for the next wait");
+    check(!gpu_frame_try_acquire(&surface), "the wait took the permit");
+    gpu_surface_frame_callback(&surface);
+    check(gpu_frame_try_acquire(&surface) && wait_one(clock, 0) == WAIT_TIMEOUT && !gpu_frame_try_acquire(&surface),
+          "a take after a callback takes the permit once");
+    gpu_surface_release(&surface);
+}
+
 // A prestart nobody adopts (the window could not be made, so the renderer never started): the worker's objects are
 // released before the device that finish destroys, which used to call a GL function of a device already gone.
 void test_prestart_cancel() noexcept {
@@ -189,6 +209,7 @@ void run() noexcept {
     test_views_keep_textures(device, context);
     test_timer(device, context);
     test_fence(device, context);
+    test_frame_clock(device);
     gpu_device_destroy(&device, &context);
     if (prestart) test_prestart_cancel();
 }

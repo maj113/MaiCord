@@ -47,8 +47,8 @@ struct GpuSurface {
 // Call before gpu_device_create: the window system connection surfaces will be created on (wl_display* on Wayland).
 // EGL makes the display from it, so a context made without it cannot present to a window.
 void gpu_device_set_native_display(void* native_display);
-// The window service forwards the compositor's frame callback here (window_set_frame_listener), on the thread of its loop,
-// and keeps that loop from sleeping: the permit is a flag (no system call per frame).
+// The window service forwards the compositor's frame callback here (window_set_frame_listener), on the thread of its loop:
+// one frame permit, which signals the frame clock's waitable until it is taken (gpu_frame_clock_waitable).
 void gpu_surface_frame_callback(GpuSurface* surface);
 
 // What a window surface asks of the window service before each swap: a frame callback on the surface, which the window

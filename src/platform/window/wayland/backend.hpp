@@ -282,9 +282,6 @@ struct Backend {
     bool window_exists;
 
     bool quit;
-    // The frame listener ran since the last window_wait: the frame permit is a flag (gpu_surface_frame_callback), so
-    // the next wait must not sleep.
-    bool frame_ticked;
     int exit_code;
     u32 wake_pending;  // atomic: window_wake was called since the last pump
     u32 input_serial;  // the serial of the latest key or button press: what selections and activation ask for

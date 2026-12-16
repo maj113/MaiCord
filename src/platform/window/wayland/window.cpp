@@ -190,9 +190,8 @@ void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noex
 const xdg_toplevel_listener kToplevelListener = {on_toplevel_configure, on_toplevel_close,
                                                  on_toplevel_configure_bounds, on_toplevel_wm_capabilities};
 
-// The frame clock's tick: the listener grants the next frame, and the loop's next wait does not sleep (frame_ticked).
+// The frame clock's tick: the listener grants the next frame (it signals the frame clock the loop waits on).
 void frame_tick(u32 time_ms) noexcept {
-    g.frame_ticked = true;
     if (g.window.frame_listener) g.window.frame_listener(time_ms);
 }
 

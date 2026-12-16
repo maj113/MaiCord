@@ -199,11 +199,10 @@ WindowWaitResult window_wait(const Waitable* set, u32 count, u32 timeout_ms, u32
     const bool flush_pending = window_wait_begin();
     const u64 now = clock_monotonic_milliseconds();
     const u32 repeat_ms = keyboard_repeat_wait_ms(now);
-    // A frame tick since the last wait (the permit is a flag, gpu_surface_frame_callback), something already queued, or
-    // a repeat due: do not sleep. Whoever else read our events (or a listener that just ran) left work in the ring.
-    if (g.frame_ticked || work_pending() || repeat_ms == 0) {
+    // Something already queued, or a repeat due: do not sleep. Whoever else read our events (or a listener that just ran)
+    // left work in the ring.
+    if (work_pending() || repeat_ms == 0) {
         window_wait_end(false);
-        g.frame_ticked = false;
         result.window_input = true;
         return result;
     }
@@ -243,8 +242,6 @@ WindowWaitResult window_wait(const Waitable* set, u32 count, u32 timeout_ms, u32
     const WaitManyResult waited = wait_many(all, total, timeout_ms, tolerance_ms);
     const bool display_ready = (waited.ready_mask >> display_bit) & 1;
     window_wait_end(display_ready);
-    // A tick read by this wait is taken by the loop's turn after it (gpu_frame_try_acquire).
-    g.frame_ticked = false;
     if (!waited.failed) {
         g_polled.polled = true;
         g_polled.idle_count = 0;

@@ -183,7 +183,8 @@ void run() noexcept {
                 previous_x = -1.0f;
                 ++resizes;
             }
-            // The permit as the client's loop takes it: the waitable, or the flag a frame callback set.
+            // The permit as the client's loop takes it: the waitable, or a take after a wait whose own read of the
+            // display ran the frame callback.
             if (!(waited.ready_mask & 1) && !gpu_frame_try_acquire(&g_surface) && presented > 0) continue;
             const u32 dpi = window_metrics(g_window).dpi;
             const float x = 8.0f + static_cast<float>((presented * 7) % 380);

@@ -16,9 +16,9 @@ AT-SPI host).
   `desktop_launch_arguments` (`platform/desktop/integration.hpp`).
 - `platform_window.cpp`: the window through the Wayland backend; `application_platform_window_prepare` connects the compositor
   before the renderer's device start, which EGL needs. `application_platform_window_create` makes `window_set_frame_listener` feed
-  `gpu_surface_frame_callback` (a flag on the loop's thread; `window_wait` does not sleep after a tick, so a frame costs no system
-  call), and `gpu_surface_set_frame_request` has every windowed `gpu_surface_present` ask the window for the next callback before
-  the swap commits. On Wayland `gpu_frame_wait` never blocks.
+  `gpu_surface_frame_callback` (the permit sets the frame clock's eventfd, so a loop that wants a frame only after the callback
+  came, as for a video's next picture, still finds it), and `gpu_surface_set_frame_request` has every windowed
+  `gpu_surface_present` ask the window for the next callback before the swap commits. On Wayland `gpu_frame_wait` never blocks.
 - The renderer is whatever Mesa's environment chooses; the client sets no driver itself. On WSL, `GALLIUM_DRIVER=d3d12` selects the
   GPU instead of llvmpipe. Measured on WSLg (Mesa 25.2.8, RX 9070 XT): scroll 61 fps on both renderers, 136% CPU on llvmpipe against
   28% on d3d12; first frame with cold caches 1.0 s of CPU on llvmpipe (shader JIT) against 0.4 s on d3d12 (the AMD d3d12 driver keeps
