@@ -848,7 +848,9 @@ void header_geometry(ProfileScene* s, const UiRect& banner, float avatar_left, f
 void header_parts(ProfileScene* s, ProfileAction avatar_action) noexcept {
     blank(s, s->panel, s->banner)->media = ProfileMediaKind::banner;
     blank(s, s->panel, s->avatar, avatar_action)->media = ProfileMediaKind::avatar;
-    if (profile_display(*s->profile).decoration.bytes)
+    // Profile Decorations off leaves the avatar bare, as on a profile without one; the editor's preview keeps it.
+    if ((!s->decorations_hidden || s->presentation == ProfilePresentation::preview) &&
+        profile_display(*s->profile).decoration.bytes)
         blank(s, s->panel, s->decoration)->media = ProfileMediaKind::decoration;
 }
 void resolve_theme(ProfileScene* s) noexcept {

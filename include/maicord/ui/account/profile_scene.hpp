@@ -302,7 +302,8 @@ struct ProfileScene {
     UiTextMeasureCache* measure;
     const ProfileEffect* effect;
     u64 effect_started_ms, name_started_ms;
-    bool reduced_motion, banner_compatibility;
+    // decorations_hidden: g_ui_profile_decorations_off at the last layout (a change lays the scene out again).
+    bool reduced_motion, banner_compatibility, decorations_hidden;
     // The display's DPI, for the pixel size the card's CDN images are requested at (0: 96).
     u16 media_dpi;
     UiPresence presence;

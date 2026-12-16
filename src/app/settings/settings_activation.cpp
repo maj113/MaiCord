@@ -448,7 +448,7 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
         (binding == SettingBinding::show_hidden_channels || binding == SettingBinding::role_colors_everywhere ||
          binding == SettingBinding::role_style || binding == SettingBinding::desaturate_user_colors ||
          binding == SettingBinding::saturation || binding == SettingBinding::underline_links ||
-         binding == SettingBinding::display_name_styles))
+         binding == SettingBinding::display_name_styles || binding == SettingBinding::profile_decorations))
         (void)(synchronize_navigation_view() && refresh_account_text(true));
     if (save) persist();
     project(*settings);

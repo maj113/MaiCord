@@ -235,8 +235,9 @@ bool profile_scene_layout(ProfileScene* s, const UiRect& viewport_view, bool for
     if (!force && ui_rect_equal(s->viewport, viewport) && s->users_revision == (s->users ? s->users->revision : 0) &&
         s->activity_revision == (s->users ? s->users->activities.revision : 0) &&
         s->permission_revision == (s->state ? s->state->permission_mutations : 0) &&
-        s->voice_revision == voice_revision)
+        s->voice_revision == voice_revision && s->decorations_hidden == g_ui_profile_decorations_off)
         return true;
+    s->decorations_hidden = g_ui_profile_decorations_off;
     s->users_revision = s->users ? s->users->revision : 0;
     s->activity_revision = s->users ? s->users->activities.revision : 0;
     s->permission_revision = s->state ? s->state->permission_mutations : 0;

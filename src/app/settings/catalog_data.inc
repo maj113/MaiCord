@@ -264,6 +264,10 @@ constexpr UiSettingsSchemaNode accessibility[]{
          utf8_literal("Enable display name styles \xE2\x80\x94 including font, effect, and color \xE2\x80\x94 across "
                       "MaiCord."),
          utf8_literal("display name styles font effect nameplate"), SettingBinding::display_name_styles),
+    node(utf8_literal("accessibility.profile_decorations"), K::toggle, utf8_literal("Profile Decorations"),
+         utf8_literal("Show avatar decorations, nameplates and profile effects across MaiCord."),
+         utf8_literal("avatar decorations frames nameplates profile effects collectibles"),
+         SettingBinding::profile_decorations),
     node(utf8_literal("accessibility.density"), K::category, utf8_literal("Visual Density"), {}, {}),
     node(utf8_literal("accessibility.ui_density"), K::segments, utf8_literal("UI Density"),
          utf8_literal("Adjust the space between server, channel and member lists."),

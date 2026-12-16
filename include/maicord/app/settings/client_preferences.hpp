@@ -95,6 +95,10 @@ struct ClientPreferences {
     // Accessibility > Text Readability > Display Name Styles: names show their style's font and effect (the
     // official client's displayNameStylesEnabled). On by default (client_preferences_defaults).
     bool display_name_styles;
+    // Accessibility > Text Readability > Profile Decorations, right below Display Name Styles: avatar decorations,
+    // nameplates and profile effects are drawn and fetched (the official client always shows them). On by default
+    // (client_preferences_defaults); the profile editor's preview shows them either way.
+    bool profile_decorations;
     // Streamer Mode: on, turned on while a streaming tool runs (opt-in: it scans running programs every 20 seconds,
     // like game detection), and what it hides or silences.
     bool streamer_mode = false;
@@ -120,10 +124,10 @@ struct ClientPreferences {
     // Tab over MaiCord; src/platform/desktop/android/link_open.hpp).
     bool external_browser = false;
     // Zero. With them every byte is a member.
-    u8 reserved[3] = {};
+    u8 reserved[2] = {};
 #else
     // Zero. With them every byte is a member.
-    u8 reserved[6] = {};
+    u8 reserved[5] = {};
 #endif
     // Developer > Application Test Mode: the application in test mode (0 for none), kept across restarts.
     u64 test_mode_application = 0;
@@ -204,7 +208,7 @@ constexpr ClientPreferences client_preferences_defaults() noexcept {
     preferences.image_zoom_size = kClientPreferencesDefaultZoomSize;
     preferences.zoom = 100;
     preferences.speech_rate = kClientPreferencesSpeechRateDefault;
-    preferences.reduced_motion_sync = preferences.display_name_styles = true;
+    preferences.reduced_motion_sync = preferences.display_name_styles = preferences.profile_decorations = true;
     preferences.streamer_hide_personal = preferences.streamer_hide_invites = true;
     preferences.streamer_disable_sounds = preferences.streamer_disable_notifications = true;
 #if defined(MAICORD_TOUCH_SHELL)
@@ -232,7 +236,8 @@ bool client_preferences_valid(const ClientPreferences& preferences) noexcept;
 // records written before they existed, which restores the theme defaults).
 // Bytes 72..77: chat text size, desaturation, zoom, speech rate, then flags:
 // byte 76 bits 0 reduced motion follows the system, 1 saturation applies to user
-// colours, 2 links underlined, 3..4 role style, 5 display name styles off; byte 77 bits 0 Streamer Mode, 1
+// colours, 2 links underlined, 3..4 role style, 5 display name styles off, 6 profile decorations off (records written
+// before it existed have it clear, which keeps them shown); byte 77 bits 0 Streamer Mode, 1
 // automatic, 2 hide personal information, 3 hide invite links, 4 disable sounds,
 // 5 disable notifications, 6 hide the window from capture. Byte 78 is Speak all messages out loud
 // (ClientSpeakMessages), 79 bit 0 shows the title bar's channel tabs and on a touch screen bit 1 turns double tap to

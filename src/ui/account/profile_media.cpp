@@ -168,7 +168,7 @@ bool user_guild_badge_media(const UserAppearanceRecord& appearance, const UiRect
 }
 bool user_nameplate_media(const UserAppearanceRecord& appearance, bool animated, const UiRect& rectangle,
                           const UiRect& clip, ProfileMedia* out) noexcept {
-    if (!appearance.nameplate_sku) return false;
+    if (!appearance.nameplate_sku || g_ui_profile_decorations_off) return false;
     ProfileMedia& result = start(out);
     cdn_root(&result.url);
     if (!nameplate_path(&result.url, appearance.nameplate_sku, animated)) return false;
@@ -481,7 +481,7 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         ui_widget_manager_resolve(s.widgets, s.widgets.hovered) && !s.system_animation_off;
     if (layer == MemberMedia::nameplate || layer == MemberMedia::nameplate_still) {
         const auto* a = guild && (guild->fields & appearance_nameplate) ? guild : global;
-        if (!a || !a->nameplate_sku) return false;
+        if (!a || !a->nameplate_sku || g_ui_profile_decorations_off) return false;
         animated = row_hovered;
         // The still behind a hovered row's animation: drawn while the animated variant is not
         // resident (so the nameplate never blinks out on hover) and kept pinned with it.
@@ -514,7 +514,7 @@ bool member_layer_media(const MemberListScene& s, u32 index, const MemberRowMedi
         result.rectangle = ui_badge_geometry(*badge, s.widgets).icon;
     } else if (layer == MemberMedia::decoration || layer == MemberMedia::decoration_still) {
         const auto* a = guild && (guild->fields & appearance_decoration) ? guild : global;
-        if (!a || !asset(a->decoration.view())) return false;
+        if (!a || g_ui_profile_decorations_off || !asset(a->decoration.view())) return false;
         // Like the nameplate: a still at the drawn size at rest, the animation only under the pointer
         // (the CDN returns an animated preset at its native 288 px whatever `size` says).
         animated = ui_guild_banner_animated_hash(a->decoration.view()) && row_hovered;

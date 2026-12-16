@@ -633,10 +633,10 @@ u64 member_media_stamp(const MemberListScene& s) noexcept {
     h = hash64_mix(h, (static_cast<u64>(s.users->compactions) << 32) | s.users->evictions);
     // An activity status line moves the badge onto the name line.
     h = hash64_mix(h, (static_cast<u64>(s.users->activities.revision) << 32) | s.members->revision);
-    // The requested ornament size follows the DPI. A role dot moves the badge after the name, and Display Name
-    // Styles changes the face the name is measured in.
-    h = hash64_mix(h, (static_cast<u64>(s.measure ? s.measure->generation : 0) << 32) | s.media_dpi << 3 |
-                          s.role_style << 1 | g_ui_display_name_styles_off);
+    // The requested ornament size follows the DPI. A role dot moves the badge after the name, Display Name Styles
+    // changes the face the name is measured in, and Profile Decorations whether the nameplate and decoration show.
+    h = hash64_mix(h, (static_cast<u64>(s.measure ? s.measure->generation : 0) << 32) | s.media_dpi << 4 |
+                          g_ui_profile_decorations_off << 3 | s.role_style << 1 | g_ui_display_name_styles_off);
     return h | 1;
 }
 

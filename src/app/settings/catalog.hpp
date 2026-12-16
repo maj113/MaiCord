@@ -174,6 +174,7 @@ enum class SettingBinding : u16 {
     chat_font_size,
     underline_links,
     display_name_styles,
+    profile_decorations,
     zoom,
     saturation,
     desaturate_user_colors,

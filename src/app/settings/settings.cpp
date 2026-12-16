@@ -177,6 +177,7 @@ void application_preferences_apply() noexcept {
     application_theme_follow_preferences();
     g_app.member_pane_visible = g_app.preferences.member_pane_visible;
     g_ui_display_name_styles_off = !g_app.preferences.display_name_styles;
+    g_ui_profile_decorations_off = !g_app.preferences.profile_decorations;
     application_user_settings_apply_display();
     if (g_app.renderer.reduced_motion != g_app.preferences.reduced_motion)
         content_text_retention_invalidate(&g_app.renderer.content_text_retention);

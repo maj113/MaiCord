@@ -44,6 +44,7 @@
 #include "../settings/catalog.hpp"
 #include "../settings/streamer_mode.hpp"
 #include "maicord/model/user/profile_connection.hpp"
+#include "maicord/ui/account/profile_appearance.hpp"
 #if defined(MAICORD_TOUCH_SHELL)
 #include "../shell/touch_layout.hpp"
 #endif
@@ -100,6 +101,8 @@ bool sync_games(ApplicationProfile& p) noexcept {
 }
 // Visible: the window is shown and not minimized (tests run without one).
 bool window_shown() noexcept { return !g_app.window || application_window_shown(); }
+// The profile effect's request goes out only while Profile Decorations is on; off, it waits (no network, no wakes).
+bool effect_due(const ApplicationProfile& p) noexcept { return p.effect_pending && !g_ui_profile_decorations_off; }
 bool submit_activity_request(ApplicationProfile& p, u64 now) noexcept {
     const bool metadata = p.metadata_pending;
     if (!metadata && !profile_application_missing(p.applications, p.scene)) return false;
@@ -640,7 +643,8 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
         p->pending = true;
         p->retry_at = 0;
     } else p->scene.phase = ProfilePhase::ready;
-    p->scene.effect = &p->effect;
+    // Profile Decorations off: no effect drawn (application_profile_submit leaves its request for when it is on).
+    p->scene.effect = g_ui_profile_decorations_off ? nullptr : &p->effect;
     p->scene.effect_started_ms = 0;
     // The profile GET goes out first: its bio and mutuals fill the card, the note only its Note field.
     load_note(*p, !p->pending);
@@ -1071,7 +1075,7 @@ static void fail_pending_request(ApplicationProfile& p) noexcept {
 bool application_profile_submit(u64 now) noexcept {
     auto* p = g_app.profile;
     if (!p || !p->scene.active || p->retry_at > now) return false;
-    if (!p->pending && !p->effect_pending) return submit_activity_request(*p, now);
+    if (!p->pending && !effect_due(*p)) return submit_activity_request(*p, now);
     auto& host = g_app.account;
     auto& ui = *g_app.account_ui;
     const bool roles = p->mutation != ProfileRoleChange::none;
@@ -1080,7 +1084,7 @@ bool application_profile_submit(u64 now) noexcept {
         return true;
     }
     if (++ui.message_history_request_id == 0) ++ui.message_history_request_id;
-    const bool effect = p->effect_pending && !p->pending;
+    const bool effect = effect_due(*p) && !p->pending;
     const auto effect_id =
         p->data.guild_effect_sku_id ? p->data.guild_effect_sku_id : p->data.effect_sku_id;
     RestClientSubmitResult result{RestClientSubmitError::invalid_input};
@@ -1207,7 +1211,7 @@ u64 application_profile_next_wake() noexcept {
     const auto blink = g_app.profile && g_app.profile->scene.active ? g_app.profile->message_blink_at : 0;
     const auto network = g_app.details_request_owner == MessageHistoryRequestOwner::none &&
                                  g_app.profile && g_app.profile->scene.active &&
-                                 (g_app.profile->pending || g_app.profile->effect_pending ||
+                                 (g_app.profile->pending || effect_due(*g_app.profile) ||
                                   g_app.profile->metadata_pending ||
                                   profile_application_missing(g_app.profile->applications, g_app.profile->scene))
                              ? maximum<u64>(1, g_app.profile->retry_at)

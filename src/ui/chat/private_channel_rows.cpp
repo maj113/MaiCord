@@ -674,7 +674,7 @@ bool ui_private_rows_overlay_paint(const ShellNavigationScene& scene, const UiRe
         const auto* appearance = row.view.type == 1
                                      ? user_appearance_find(source.users->appearance, private_row.peer)
                                      : nullptr;
-        const bool plate = appearance && appearance->nameplate_sku &&
+        const bool plate = appearance && appearance->nameplate_sku && !g_ui_profile_decorations_off &&
                            ui_private_row_plate(selected, over, false, ui_private_row_menu_channel(source) == row.view.id).shown;
         ok = decorations(stream, source, private_row, row.view.type, icon->rectangle,
                          theme.base_lower, (selected || over) && !plate ? &highlight : nullptr, theme, true);
