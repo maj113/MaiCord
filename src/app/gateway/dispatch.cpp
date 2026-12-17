@@ -1,4 +1,5 @@
 #include "dispatch_internal.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/model/user/activity.hpp"
 #include "maicord/app/chat/messages/event_scratch.hpp"
 #include "dispatch_common.hpp"
@@ -909,6 +910,8 @@ struct NotificationSnapshot {
     bool incomplete, interrupted;
     const JsonIndexedDocument* doc;
     JsonValue entries;
+    // READY's servers: their IDs as the READY event's payload holds them (gateway_client_event_as_ready_guilds).
+    ConstSlice<u8> guilds;
     // An entry needs the visit of the entries before it to be complete: the whole array visits (entries_walk), and
     // none named the same guild. prior_guilds has a bit for each guild an earlier entry named (a hash of the ID).
     // Only an entry whose bit is set visits the earlier entries again to compare the IDs, so the snapshot is not
@@ -931,12 +934,21 @@ bool notification_prior(void* opaque, u32 index, JsonValue value) noexcept {
     return true;
 }
 u32 prior_guild_bit(u64 guild) noexcept { return static_cast<u32>((guild * 0x9E3779B97F4A7C15ull) >> 52); }
+bool ready_guild(ConstSlice<u8> guilds, u64 id) noexcept {
+    for (u32 at = 0; at + 8 <= guilds.count; at += 8)
+        if (byte_load_le64(guilds.data + at) == id) return true;
+    return false;
+}
 bool snapshot_entry(void* opaque, u32 index, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSnapshot*>(opaque);
+    const u64 guild = notification_entry_guild(*s.doc, value);
+    // The entries also hold the settings of every server the user left, without a bound on their number. Only the
+    // private channels' entry (no server) and those of READY's servers are published: an entry of a server joined
+    // again later in the session is not known until the next READY.
+    if (guild && !ready_guild(s.guilds, guild)) return true;
     auto e = gateway_dispatch_event(GatewayClientDispatchKind::notification_settings_entry, s.sequence,
                                     s.now);
     ConstSlice<u8> payload{};
-    const u64 guild = notification_entry_guild(*s.doc, value);
     notification_entry(*s.doc, value, guild, s.storage, &e, &payload);
     const u32 bit = prior_guild_bit(guild);
     if (e.dispatch_kind == GatewayClientDispatchKind::notification_settings_entry) {
@@ -965,11 +977,11 @@ bool snapshot_entry(void* opaque, u32 index, JsonValue value) noexcept {
 }
 
 GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
-    const GatewayReady& ready, Slice<u32> arrays, Slice<u32> objects, Slice<char> storage, u64 sequence,
-    u64 now, bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept,
+    const GatewayReady& ready, ConstSlice<u8> guilds, Slice<u32> arrays, Slice<u32> objects, Slice<char> storage,
+    u64 sequence, u64 now, bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept,
     void* context, const JsonIndexedDocument* document) noexcept {
     NotificationSnapshot s{storage, publish, context, sequence, now, ready.notification_policy_invalid,
-                           false,   nullptr, {}};
+                           false,   nullptr, {}, guilds};
     NotificationFields f{};
     JsonIndexedDocument doc = document ? *document : JsonIndexedDocument{};
     const bool valid = ready.user_guild_settings.source.data &&

@@ -212,15 +212,6 @@ bool hydrate(Utf8View input = ready, u64 sequence = 10, bool hold = false,
     const bool valid = result.ok() && chat_state_store_select_channel(&f.ui.chat_state, 20).ok();
     return valid;
 }
-bool snapshot(Utf8View settings_json) noexcept {
-    auto& f = fixture;
-    GatewayReady decoded{};
-    if (!decode_ready(ready, &decoded)) return false;
-    decoded.user_guild_settings = {settings_json, 0, JsonValueKind::object};
-    const auto result = gateway_client_publish_notification_snapshot(decoded, {f.arrays, 4096}, {f.records, 4096},
-        {f.payload, sizeof(f.payload)}, 10, 1000, publish, nullptr);
-    return result.ok();
-}
 bool dispatch(Utf8View name, Utf8View json, u64 sequence = 20) noexcept {
     auto& f = fixture;
     GatewayEnvelope envelope{};
@@ -343,6 +334,39 @@ void live_settings_regressions(void(*check)(bool,const char*) noexcept) noexcept
     application_notifications_release(&g_app);
 }
 
+// Issue #42: READY's user_guild_settings also holds the entries of every server the account left, which can be more
+// than the store holds (one row for each server the account can be in, and one for its private channels). The owner
+// applied them in READY's order, so a server listed after the store filled lost its channel mutes, and a mute made
+// later in that server (MaiCord's own and the server's echo) found no room either. The refused entries also left the
+// settings incomplete, so no message notified at all.
+void left_server_regressions(void(*check)(bool,const char*) noexcept) noexcept {
+    using namespace notification_application_probe;
+    static char text[8192];
+    ProtocolWriter writer{{reinterpret_cast<u8*>(text), sizeof(text)}, 0};
+    bool written = protocol_writer_append_literal(&writer, R"({"entries":[)");
+    for (u64 left = 1000; written && left < 1300; ++left)
+        written = protocol_writer_append_literal(&writer, R"({"guild_id":")") &&
+                  protocol_writer_append_u64(&writer, left) && protocol_writer_append_literal(&writer, R"("},)");
+    written = written && protocol_writer_append_literal(&writer,
+        R"({"guild_id":"10","message_notifications":0,"muted":false,)"
+        R"("channel_overrides":[{"channel_id":"21","muted":true,"mute_config":null}]}],"partial":false})");
+    check(written && initialize() && hydrate(ready,10,false,{text,writer.used}) &&
+              message_notifications_override_muted(settings_store(),10,21,1000) &&
+              message(800,11,20) && fixture.delivered==1 && message(801,12,21) && fixture.delivered==1,
+          "left servers: READY keeps the channel mutes of a server listed after 300 entries of servers the account left");
+    MessageNotificationSetting muted{};
+    muted.fields = notification_muted; muted.muted = true;
+    check(application_notifications_project(&g_app,10,20,muted) &&
+              message_notifications_override_muted(settings_store(),10,20,1000) &&
+              settings(utf8_literal(R"({"guild_id":"10","message_notifications":0,"muted":false,"channel_overrides":[)"
+                                    R"({"channel_id":"20","muted":true,"mute_config":null},)"
+                                    R"({"channel_id":"21","muted":false,"mute_config":null}]})")) &&
+              message_notifications_override_muted(settings_store(),10,20,1000) &&
+              !message_notifications_override_muted(settings_store(),10,21,1000),
+          "left servers: a mute made in MaiCord and the server's settings update apply");
+    application_notifications_release(&g_app);
+}
+
 // A session resumed from the account image (Android's start within 180 s of the image's sequence) brings no READY:
 // the image keeps the settings the owner read (application_notifications_image), the start restores them, and that
 // session's RESUMED arms the owner with them. A later READY replaces them.
@@ -429,6 +453,7 @@ void test_application_notifications(void (*check)(bool, const char*) noexcept) n
     image_resume_regressions(check);
     android_regressions(check);
     live_settings_regressions(check);
+    left_server_regressions(check);
 }
 } // namespace maicord
 

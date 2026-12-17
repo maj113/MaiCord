@@ -281,7 +281,8 @@ bool run(Pass& pass) noexcept {
     if (!records(pass, ready.user, RecordKind::user, GatewayClientFailureStage::ready_user_route)) return false;
     if (ready.users.kind == JsonValueKind::array &&
         !records(pass, ready.users, RecordKind::user, GatewayClientFailureStage::ready_user_route)) return false;
-    pass.result.route=gateway_client_publish_notification_snapshot(ready,pass.scratch.arrays,
+    // `payload` still holds READY's guild IDs: the users went through the payload scratch, not the header's.
+    pass.result.route=gateway_client_publish_notification_snapshot(ready,payload,pass.scratch.arrays,
         pass.scratch.records,pass.scratch.payload,pass.sequence,pass.now_ms,relay,&pass,pass.scratch.document);
     if(!pass.result.route.ok()||pass.result.interrupted)return false;
     // The folder layout is ancillary: a malformed group never fails READY.

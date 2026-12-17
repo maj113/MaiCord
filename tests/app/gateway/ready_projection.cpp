@@ -1048,7 +1048,7 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     check(!exhausted.ok() && !exhausted.completed && !capacity.complete,
         "typed output exhaustion stops READY without a completion checkpoint");
     Probe incomplete_policy{};
-    const auto policy_result=project(utf8_literal(R"({"v":9,"user":{"id":"1","username":"self"},"session_id":"projection","resume_gateway_url":"wss://gateway.discord.gg","guilds":[],"user_guild_settings":{"entries":[{"guild_id":"8"},{"guild_id":"8"}]},"notification_settings":{"flags":0},"user_settings_proto":""})"),&incomplete_policy);
+    const auto policy_result=project(utf8_literal(R"({"v":9,"user":{"id":"1","username":"self"},"session_id":"projection","resume_gateway_url":"wss://gateway.discord.gg","guilds":[{"id":"8","unavailable":true}],"user_guild_settings":{"entries":[{"guild_id":"8"},{"guild_id":"8"}]},"notification_settings":{"flags":0},"user_settings_proto":""})"),&incomplete_policy);
     check(policy_result.ok()&&incomplete_policy.complete==1&&incomplete_policy.notification_complete==1&&incomplete_policy.notification_incomplete==1,
         "duplicate notification READY authority is typed incomplete without terminating otherwise valid Gateway");
     GatewayEnvelope envelope{};envelope.opcode=0;envelope.has_event_name=true;

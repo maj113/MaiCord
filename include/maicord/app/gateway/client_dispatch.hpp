@@ -25,11 +25,13 @@ bool gateway_client_notification_trim(const GatewayClientEvent&, ConstSlice<u8>,
 struct GatewayClientDispatchRouteResult;
 // Same two-pass READY producer used by the outer preflight. Policy
 // failure emits incomplete plus nonarming completion, never transport failure.
+// `guilds`: the READY event's payload (its servers' IDs); the entries of other servers are not published.
 // `document`: null, or READY's document (its index lies outside both scratches).
 GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
-    const GatewayReady&, Slice<u32> array_scratch, Slice<u32> object_scratch, Slice<char> payload_scratch,
-    u64 sequence, u64 now_ms, bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept,
-    void* context, const JsonIndexedDocument* document = nullptr) noexcept;
+    const GatewayReady&, ConstSlice<u8> guilds, Slice<u32> array_scratch, Slice<u32> object_scratch,
+    Slice<char> payload_scratch, u64 sequence, u64 now_ms,
+    bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept, void* context,
+    const JsonIndexedDocument* document = nullptr) noexcept;
 
 struct GatewayClientDispatchRouteResult {
     GatewayEventDecodeError event_error;

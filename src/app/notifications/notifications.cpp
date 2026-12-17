@@ -56,6 +56,8 @@ namespace {
 constexpr wchar_t app_id[] = L"MaiCord.Desktop";
 constexpr wchar_t identity_nonce[] = L"MaiCordDesktopIdentityV1";
 constexpr GUID activator_id{0x92c1a487,0x6a5e,0x4a7c,{0x9c,0xcb,0x72,0xcf,0xee,0xa8,0x26,0x38}};
+// A row for each server the account can be in and one for its private channels: READY publishes the settings of its
+// servers only (gateway_client_publish_notification_snapshot), not those of the servers the account left.
 constexpr u32 guild_capacity = kChatStateGuildCapacity + 1;
 constexpr u32 channel_capacity = kChatStateChannelCapacity;
 struct Scope { u64 id, guild; u32 flags, known_gates, gates; };
@@ -278,10 +280,11 @@ void reset_ingress(ApplicationNotifications& n) noexcept {
 Waker wake_target(const Application& a) noexcept {
     return a.window?Waker{window_surface_native(a.window),wake_notifications}:Waker{};
 }
-void log_lost(u32 entries,u32 overrides,u32 values) noexcept {
-    if(!(entries|overrides|values)) return;
+// entries: malformed entries the Gateway dropped. refused: entries the settings store did not take (its capacity).
+void log_lost(u32 entries,u32 refused,u32 overrides,u32 values) noexcept {
+    if(!(entries|refused|overrides|values)) return;
     LogEvent line("user_guild_settings_dropped");
-    line.field("entries",entries).field("overrides",overrides).field("values",values);
+    line.field("entries",entries).field("refused",refused).field("overrides",overrides).field("values",values);
     log_write(LogLevel::warning,"notifications",line.text);
 }
 void post_continuation(Application& a,ApplicationNotifications& n) noexcept {
@@ -1382,10 +1385,10 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
         if(rejected) {
             message_notifications_mark_incomplete(&n->settings,event.notification.guild_id); n->snapshot_failed|=n->snapshot;
         }
-        if(n->snapshot) n->snapshot_lost+=rejected; else log_lost(rejected,lost.dropped_overrides,lost.ignored_values);
+        if(n->snapshot) n->snapshot_lost+=rejected; else log_lost(0,rejected,lost.dropped_overrides,lost.ignored_values);
     } else if(kind==GatewayClientDispatchKind::notification_snapshot_complete) {
         if(!n->snapshot) return;
-        log_lost(lost.dropped_entries+n->snapshot_lost,lost.dropped_overrides,lost.ignored_values);
+        log_lost(lost.dropped_entries,n->snapshot_lost,lost.dropped_overrides,lost.ignored_values);
         n->snapshot_failed|=(event.notification.flags&gateway_notification_incomplete)!=0;
         if(!n->snapshot_partial) n->settings.complete=!n->snapshot_failed;
         n->snapshot=false;
@@ -1422,7 +1425,7 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
     } else if(kind==GatewayClientDispatchKind::notification_incomplete) {
         message_notifications_mark_incomplete(&n->settings,event.notification.guild_id);
         n->snapshot_failed|=n->snapshot;
-        if(!n->snapshot) log_lost(lost.dropped_entries,0,0);
+        if(!n->snapshot) log_lost(lost.dropped_entries,0,0,0);
     } else if(kind==GatewayClientDispatchKind::ready_state_complete) {
         n->ready=!n->snapshot && !n->snapshot_failed; application_notifications_wake(a);
     } else if(kind==GatewayClientDispatchKind::message_ack) {
