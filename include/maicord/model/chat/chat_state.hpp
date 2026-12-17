@@ -279,7 +279,7 @@ struct ChannelRecord {
     bool thread_listing_synced : 1;
     // Effective notification mute (own, category or guild): the guild aggregate counts it only with a mention.
     bool notification_muted : 1;
-    // Own or category mute, drawn dimmed in channel lists.
+    // Own mute (a thread's own, a category's own on its row), drawn dimmed in channel lists.
     bool notification_dimmed : 1;
     // The channel, its category or (for a thread) its parent is opted in
     // (channel override flags OPT_IN_ENABLED); read while the guild has
@@ -683,7 +683,7 @@ u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept;
 bool chat_state_store_channel_unread(const ChatStateStore& store,
                                         const ChannelRecord& channel) noexcept;
 // Whether the channel's own row (channel list, tab) shows it unread. A muted server's channels still show theirs, as
-// in the official client; only the channel's own or category mute (notification_dimmed) hides it.
+// in the official client; only the channel's own mute (notification_dimmed) hides it.
 bool chat_state_store_channel_listed_unread(const ChatStateStore& store, const ChannelRecord& channel) noexcept;
 bool chat_state_store_self_has_role(const ChatStateStore& store, u64 guild_id, u64 role_id) noexcept;
 const CustomEmojiRecord* chat_state_store_find_emoji(const ChatStateStore& store,
@@ -712,7 +712,7 @@ void chat_state_store_remove_guild_emojis(ChatStateStore* store, u64 guild_id) n
 // Host projection of notification mutes. A muted channel (`muted`: own,
 // category or guild) and one whose unread setting is `mentions_only` keep
 // their mention count but count toward the guild aggregate only with a
-// mention; the row shows no unread while `dimmed` (own or category mute) or
+// mention; the row shows no unread while `dimmed` (the channel's own mute) or
 // `mentions_only`. Returns true when anything changed.
 bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bool muted, bool dimmed,
                                           bool mentions_only = false) noexcept;

@@ -77,9 +77,9 @@ constexpr u32 kGuildResourceChannelFlag = 1u << 7;
 // mention. Without an ACK a joined thread reads from 5 s before the join,
 // another server channel from the current member's join
 // (ReadState.getAckTimestamp), and a private channel from its creation.
-// `listed`: the channel's own row, where a muted server leaves its channels'
-// unread showing and only their own or category mute (notification_dimmed)
-// hides it.
+// `listed`: the channel's own row, where a muted server or category leaves its
+// channels' unread showing and only their own mute (notification_dimmed) hides
+// it.
 bool channel_activity_visible(const ChatStateStore& store, const ChannelRecord& channel, bool listed) noexcept {
     if (!chat_state_store_channel_visible(store, channel)) return false;
     const bool thread = channel_is_thread(channel.type);
@@ -295,7 +295,7 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
     GuildRecord* guild = mutable_guild(store, channel->guild_id);
     if (!guild && !channel_is_private(channel->type)) return false;
     const ChannelActivity old = channel_activity(*store, *channel);
-    // A channel muted only by its server changes its own row without the aggregate.
+    // A channel muted only by its server or category changes its own row without the aggregate.
     const bool row_only = channel->notification_muted && !channel->notification_dimmed;
     const bool old_listed = row_only && chat_state_store_channel_listed_unread(*store, *channel);
     channel->last_message_id = message_id;

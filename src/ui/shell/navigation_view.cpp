@@ -151,12 +151,12 @@ u16 category_slot(const ChatStateStore& state, SlotMemo* memo, const ChannelReco
 // its last message (or its creation) within its auto-archive time of now. The open thread always stays. A thread
 // listed only for being active lowers *active_until to the second that ends.
 bool thread_listed(const ChatStateStore& state, const ChannelRecord& thread, const ChannelRecord& parent,
-                   bool category_collapsed, u64 open_thread_parent_id, u32 now, u32* active_until) noexcept {
+                   bool category_folded, u64 open_thread_parent_id, u32 now, u32* active_until) noexcept {
     if (thread.id == state.selected_channel_id) return true;
     if (!thread.thread_self_joined_known || !thread.thread_self_joined) return false;
     if (thread.mention_count > 0 || chat_state_store_channel_listed_unread(state, thread)) return true;
     const bool open = parent.id == state.selected_channel_id || parent.id == open_thread_parent_id;
-    if (!open && (category_collapsed || parent.notification_dimmed)) return false;
+    if (!open && (category_folded || parent.notification_dimmed)) return false;
     if (thread.flags & kThreadBrowserPinnedFlag) return true;
     const u64 last = thread.last_message_id ? thread.last_message_id : thread.id;
     const u64 until = minimum<u64>(((last >> 22) + kSnowflakeEpochMilliseconds) / 1000 +
@@ -168,13 +168,14 @@ bool thread_listed(const ChatStateStore& state, const ChannelRecord& thread, con
 }
 
 // A channel in a collapsed category: mentions, the open or connected channel and
-// unread unmuted text channels stay; voice, muted and read text channels fold away.
-bool collapsed_keeps(const ChatStateStore& state, const ChannelRecord& channel, u8 flags,
-                     u64 connected_voice_id) noexcept {
+// unread unmuted text channels stay; voice, muted and read text channels fold away,
+// and in a muted category every unread one does too.
+bool collapsed_keeps(const ChatStateStore& state, const ChannelRecord& channel, const ChannelRecord& category,
+                     u8 flags, u64 connected_voice_id) noexcept {
     if (channel.id == state.selected_channel_id || channel.id == connected_voice_id ||
         channel.mention_count > 0 || (flags & kHasThreadRow) != 0)
         return true;
-    return !channel.notification_dimmed && channel.type != 2 && channel.type != 13 &&
+    return !channel.notification_dimmed && !category.notification_dimmed && channel.type != 2 && channel.type != 13 &&
            (!channel_is_thread_parent(channel.type) || chat_state_store_channel_listed_unread(state, channel));
 }
 #if defined(MAICORD_TOUCH_SHELL)
@@ -459,7 +460,10 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
             const u16 parent = find_slot(state, &memo, channel.parent_id);
             if (parent == 0xFFFF) return;
             owner = category_slot(state, &memo, channel);
-            if (thread_listed(state, channel, state.channels[parent], owner != 0xFFFF && state.channels[owner].collapsed,
+            // A collapsed or muted category lists only the threads that matter now.
+            if (thread_listed(state, channel, state.channels[parent],
+                              owner != 0xFFFF && (state.channels[owner].collapsed ||
+                                                  state.channels[owner].notification_dimmed),
                               open_thread_parent, view->now_seconds, &view->thread_active_until)) {
                 flags[slot] |= kListed;
                 flags[parent] |= kHasThreadRow;
@@ -488,7 +492,7 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
             return;
         const u16 owner = category_slot(state, &memo, channel);
         if (owner == 0xFFFF || !state.channels[owner].collapsed ||
-            collapsed_keeps(state, channel, flags[slot], view->connected_voice_channel_id)) {
+            collapsed_keeps(state, channel, state.channels[owner], flags[slot], view->connected_voice_channel_id)) {
             flags[slot] |= kListed;
             if (owner != 0xFFFF) flags[owner] |= kHasListedChild;
         } else {

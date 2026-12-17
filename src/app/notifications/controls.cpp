@@ -301,7 +301,8 @@ void project_channel(const MessageNotificationStore& store, ChatStateStore& s, c
                                                                               : MessageNotificationLevel::all);
         }
     }
-    chat_state_store_set_channel_mute(&s, c.id, guild || own || inherited, own || inherited, mentions_only);
+    // As in the official client, only the channel's own mute dims its row; a category's mute dims the category row.
+    chat_state_store_set_channel_mute(&s, c.id, guild || own || inherited, own, mentions_only);
     chat_state_store_set_channel_opted_in(&s, c.id, opted);
 }
 void project_all(u64 unix_now) noexcept {

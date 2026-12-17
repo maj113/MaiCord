@@ -334,9 +334,9 @@ void join_baseline_gateway() noexcept {
           "join baseline: only the channel written after the join is unread");
 }
 
-// Issue #42: a muted channel (its own mute or its category's) is dimmed and never unread, in its row or toward its
-// server, while a mention still counts. A muted server's channels keep their rows' unread but none counts toward the
-// server; a channel whose unread setting is mentions only shows none either.
+// Issue #42: a channel's own mute dims it and hides its unread, in its row and toward its server, while a mention
+// still counts. A muted category's or server's channels keep their rows' unread, as in the official client, but none
+// counts toward the server; a channel whose unread setting is mentions only shows none either.
 Wire g_muted{};
 void muted_unread() noexcept {
     auto& w = g_muted;
@@ -360,9 +360,9 @@ void muted_unread() noexcept {
     };
     check(guild && guild->unread_channels == 3 && row(11) && row(12) && row(13), "muted unread: all three unread");
     chat_state_store_set_channel_mute(&w.store, 12, true, true);
-    chat_state_store_set_channel_mute(&w.store, 11, true, true);
-    check(guild->unread_channels == 1 && !row(11) && !row(12) && row(13),
-          "muted unread: own and category mutes leave the row and the server");
+    chat_state_store_set_channel_mute(&w.store, 11, true, false);
+    check(guild->unread_channels == 1 && row(11) && !row(12) && row(13),
+          "muted unread: an own mute leaves the row and the server, a category mute only the server");
     check(chat_state_store_note_message(&w.store, 12, 1456074695639040001ull, 2, true, false) &&
               guild->unread_channels == 2 && guild->mention_count == 1,
           "muted unread: a mention in a muted channel counts toward the server");
