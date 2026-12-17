@@ -1,0 +1,28 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Wed, 16 Dec 2026 13:31:48 +0000
+Description: MaiCord, an unofficial native Discord client
+Label: MaiCord
+Origin: MaiCord
+Suite: stable
+MD5Sum:
+ e96a823f9fc070421ea09e729bf0c4f2             1966 Release
+ db29ff0cdbd675488f36830121e20658             4117 main/binary-amd64/Packages
+ 656b29b6554871c4a91929d8afaba450             1277 main/binary-amd64/Packages.gz
+ c0f67a22205d00dfb8aba20a4f3b3109             1292 main/binary-amd64/Packages.xz
+SHA1:
+ 7c7a14691c1a5d77dea4c5ca338f11cb993948b7             1966 Release
+ ab67aa80b5f5044ac181662712a3922b2232bf00             4117 main/binary-amd64/Packages
+ 108bb508f0bc4477a22f0883a7fe8f71ede3f89d             1277 main/binary-amd64/Packages.gz
+ 6c16fe4e4a4744d4c7b7c4cca2f8245dfb685021             1292 main/binary-amd64/Packages.xz
+SHA256:
+ dd59ffd8d6afe380b417a52f5de57a5ee8b89d819e099f3107bb16bfc1bf1104             1966 Release
+ 7710566ae8f03d06b7c4ec443ca4152c9bdd039e58a1cc48153a63d0a95d250f             4117 main/binary-amd64/Packages
+ 9c586a3f73f131f87a92f89ddab34f6ae7a0ad9460b021f03f61ffb835c3c05b             1277 main/binary-amd64/Packages.gz
+ 4c38aac9f26f1b2a174f713ad3685c771b4b7ccb9490ed5c66f5119cc92a80a9             1292 main/binary-amd64/Packages.xz
+SHA512:
+ 991d5b38719e7268abde49aca21933bcc9c976920e7b4a356b648a231c788ed305e5d1105c9d62a20d882e7434fc32957abd2c767a9bbd4e67c5ca9cead6eba4             1966 Release
+ eec1bdedfd3477a92c223a712adeaf5fa362d405995ffa2c274c4fe5110ac315bddb7f7cdfae5e376baeea35ec6f80b0bb9cf980c2ec97d6820d9ea821797428             4117 main/binary-amd64/Packages
+ a5fba96e5cb53785f903691e1026b486e674d9e352ba633aa595f69c738db66b743104c7201612ed6d9ac0b617119080bf078f9c54425ebc3a90d023f56c79f2             1277 main/binary-amd64/Packages.gz
+ 7bbdc58223d889e52e08a8133fda5fbf7be1cf6f1e08beae02f991b33e0e9fe33a8ec36ae32f6143c4751562483d1ee997c4e74bef87bc8807c8bd78a05deab1             1292 main/binary-amd64/Packages.xz
