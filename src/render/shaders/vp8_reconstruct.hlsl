@@ -42,11 +42,16 @@ uint2 pack_residual(int4 value) {
                  (uint(bounded.z) & 65535u) | (uint(bounded.w) << 16u));
 }
 
-// Exact floor(value * factor / 65536), including negative values. The
-// low-word product is unsigned; a full signed product would overflow in pass 2.
+// Exact floor(value * factor / 65536) for a factor below 65536, including
+// negative values; a full signed product would overflow in pass 2. The low word
+// multiplies half the factor (and the odd part halved), then shifts by 15: the
+// sum stays below 2^31, so a signed and an unsigned shift agree. The Adreno 730
+// compiler of driver V@0615 narrows the low-word product to mul.u24 and shifts
+// it with ashr; a product at or above 2^31 (low word * 35468) was 65536 too small.
 int multiply_shift16(int value, uint factor) {
+    const uint low = uint(value) & 65535u;
     return (value >> 16) * int(factor) +
-           int(((uint(value) & 65535u) * factor) >> 16u);
+           int((low * (factor >> 1u) + ((low * (factor & 1u)) >> 1u)) >> 15u);
 }
 
 int4 inverse_dct_row(int4 value) {

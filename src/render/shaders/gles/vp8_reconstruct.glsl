@@ -1,4 +1,4 @@
-// twin: src/render/shaders/vp8_reconstruct.hlsl a875fab014663f36
+// twin: src/render/shaders/vp8_reconstruct.hlsl 9545c4f58461983c
 // vp8_inverse_dct (STAGE_CS): the residual inverse DCT pass for vp8_predict.glsl. Residuals are stored per
 // macroblock in raster order, two 16-bit samples to a word: luma rows of 16 (8 words), then the U and the V rows of 8
 // (4 words); 192 words a macroblock.
@@ -26,10 +26,14 @@ ivec4 load_coefficient_row(uint address) {
     return ivec4(int(halves.x << 16u) >> 16, int(halves.x) >> 16, int(halves.y << 16u) >> 16, int(halves.y) >> 16);
 }
 
-// Exact floor(value * factor / 65536), including negative values. The low-word product is unsigned; a full signed
-// product would overflow in pass 2.
+// Exact floor(value * factor / 65536) for a factor below 65536, including negative values; a full signed product
+// would overflow in pass 2. The low word multiplies half the factor (and the odd part halved), then shifts by 15:
+// the sum stays below 2^31, so a signed and an unsigned shift agree. The Adreno 730 compiler of driver V@0615
+// narrows the low-word product to mul.u24 and shifts it with ashr; a product at or above 2^31 (low word * 35468)
+// was 65536 too small.
 int multiply_shift16(int value, uint factor) {
-    return (value >> 16) * int(factor) + int(((uint(value) & 65535u) * factor) >> 16u);
+    uint low = uint(value) & 65535u;
+    return (value >> 16) * int(factor) + int((low * (factor >> 1u) + ((low * (factor & 1u)) >> 1u)) >> 15u);
 }
 
 ivec4 inverse_dct_row(ivec4 value) {
