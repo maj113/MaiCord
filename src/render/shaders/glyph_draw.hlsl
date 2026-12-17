@@ -157,8 +157,10 @@ float3 toon_color(TextEffectMaterial effect,float t) {
     const uint indices[10]={7,2,1,0,2,0,7,2,1,0};
     float3 a=effect.colors[0].rgb,b=a;float blend=0;
     [unroll]for(uint i=0;i<9;i++)if(t>=stops[i]&&t<=stops[i+1]) {
-        a=indices[i]==7?float3(1,1,1):effect.colors[indices[i]].rgb;
-        b=indices[i+1]==7?float3(1,1,1):effect.colors[indices[i+1]].rgb;
+        // The GLSL twin reads each palette index into a variable first (issue #56: Adreno 630 V@0502.0).
+        const uint first=indices[i],second=indices[i+1];
+        a=first==7?float3(1,1,1):effect.colors[first].rgb;
+        b=second==7?float3(1,1,1):effect.colors[second].rgb;
         blend=saturate((t-stops[i])/(stops[i+1]-stops[i]));
     }
     return lerp(a,b,blend);

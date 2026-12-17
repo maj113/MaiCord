@@ -1,4 +1,4 @@
-// twin: src/render/shaders/glyph_draw.hlsl ca744d181ef977d2
+// twin: src/render/shaders/glyph_draw.hlsl 553a1d8412be9a69
 // Text quads and text effects: glyph_vertex (STAGE_VS) and glyph_pixel (STAGE_PS). The atlases are paged surfaces
 // (see media_draw.glsl): each draw binds the page its quads sample, and their v is in that page's rows.
 
@@ -173,8 +173,11 @@ vec3 toon_color(uint index, float t) {
     float blend = 0.0;
     for (uint i = 0u; i < 9u; i++)
         if (t >= kToonStops[i] && t <= kToonStops[i + 1u]) {
-            a = kToonIndices[i] == 7u ? vec3(1.0) : text_fx.effects[index].colors[kToonIndices[i]].rgb;
-            b = kToonIndices[i + 1u] == 7u ? vec3(1.0) : text_fx.effects[index].colors[kToonIndices[i + 1u]].rgb;
+            // The Adreno 630 compiler of driver V@0502.0 crashes on an array indexed by an element of a const array
+            // (issue #56): each palette index goes through a variable.
+            uint first = kToonIndices[i], second = kToonIndices[i + 1u];
+            a = first == 7u ? vec3(1.0) : text_fx.effects[index].colors[first].rgb;
+            b = second == 7u ? vec3(1.0) : text_fx.effects[index].colors[second].rgb;
             blend = clamp((t - kToonStops[i]) / (kToonStops[i + 1u] - kToonStops[i]), 0.0, 1.0);
         }
     return mix(a, b, blend);
