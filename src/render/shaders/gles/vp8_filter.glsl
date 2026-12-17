@@ -1,4 +1,4 @@
-// twin: src/render/shaders/vp8_filter.hlsl 1e4b4a16455d8024
+// twin: src/render/shaders/vp8_filter.hlsl 88785ebbfc4192cd
 // vp8_filter (STAGE_CS): the VP8 loop filter over the reconstructed planes, the vertical edges and then the horizontal.
 layout(local_size_x = 16, local_size_y = 32) in;
 
@@ -100,7 +100,10 @@ int macroblock_level(uint macroblock, out uint luma_mode) {
 
 // What the filter needs of a macroblock, a word of macroblock_info: the macroblock edge's limit + 1 (bits 0-7; 0 when
 // the macroblock is not filtered), the inner edges' limit + 1 (bits 8-15; 0 without them), the interior limit (bits
-// 16-21) and the high edge variance threshold (bits 22-23).
+// 16-21), the high edge variance threshold (bits 22-23) and the simple filter (bit 24). The simple filter is in the word
+// and not read from the constants where filter_lines needs it: the Adreno 730 compiler of driver V@0615 reloads such a
+// flag from the constants as a 32-bit move to rN and a 16-bit compare of hrN, which with merged registers is half of
+// another register: the move overwrites a live register and the compare reads an unrelated value.
 uint macroblock_word(uint macroblock) {
     uint luma_mode;
     int level = macroblock_level(macroblock, luma_mode);
@@ -116,14 +119,13 @@ uint macroblock_word(uint macroblock) {
         luma_mode == 10u || (vp8_coefficients[(macroblock * coefficient_record_bytes + 768u) >> 2u] & 255u) != 0u;
     uint limit = uint(2 * level + interior_limit) + 1u;
     return (limit + 4u) | (inner ? limit << 8 : 0u) | (uint(interior_limit) << 16) |
-           (level >= 40 ? 2u << 22 : level >= 15 ? 1u << 22 : 0u);
+           (level >= 40 ? 2u << 22 : level >= 15 ? 1u << 22 : 0u) | (simple_filter != 0u ? 1u << 24 : 0u);
 }
 
 // One luma line and one chroma line through `count` macroblocks: each macroblock's edge with the one before, then its
 // inner edges. luma and chroma are the lines' first samples, and each step the distance to the next sample; the
 // macroblocks' words are at first, first + next, ... A sample goes to memory when no later edge of the line moves it.
-void filter_lines(uint luma, uint luma_step, uint chroma, uint chroma_step, uint first, uint next, uint count,
-                  bool simple) {
+void filter_lines(uint luma, uint luma_step, uint chroma, uint chroma_step, uint first, uint next, uint count) {
     // Word indices: four samples of luma (l4) or chroma (c4) a run.
     uint l = luma, c = chroma;
     uint l4 = 4u * luma_step, c4 = 4u * chroma_step;
@@ -133,6 +135,7 @@ void filter_lines(uint luma, uint luma_step, uint chroma, uint chroma_step, uint
         int edge_limit = k != 0u ? int(word & 255u) - 1 : -1;
         int subblock_limit = int((word >> 8) & 255u) - 1;
         int interior_limit = int((word >> 16) & 63u), hev_threshold = int((word >> 22) & 3u);
+        bool simple = (word >> 24) != 0u;
         ivec4 b = load_run(l, luma_step), lc = load_run(l + l4, luma_step);
         ivec4 d = load_run(l + 2u * l4, luma_step), e = load_run(l + 3u * l4, luma_step);
         ivec4 cb = load_run(c, chroma_step), cc = load_run(c + c4, chroma_step);
@@ -172,7 +175,6 @@ void main() {
     barrier();
 
     uint lane = gl_LocalInvocationID.x, stripe = gl_LocalInvocationID.y;
-    bool simple = simple_filter != 0u;
     uint plane = lane < 8u ? u_plane_offset : v_plane_offset, chroma_line = lane & 7u;
     // Step 0 filters rows (the vertical edges), step 1 columns: a pitch from one line to the next, a step along one.
     for (uint direction = 0u; direction < 2u; ++direction) {
@@ -182,7 +184,7 @@ void main() {
             filter_lines((stripe * 16u + lane) * luma_pitch, rows ? 1u : luma_stride,
                          plane + (stripe * 8u + chroma_line) * chroma_pitch, rows ? 1u : chroma_stride,
                          rows ? stripe * macroblock_columns : stripe, rows ? 1u : macroblock_columns,
-                         rows ? macroblock_columns : macroblock_rows, simple);
+                         rows ? macroblock_columns : macroblock_rows);
         }
         memoryBarrierBuffer();
         barrier();
