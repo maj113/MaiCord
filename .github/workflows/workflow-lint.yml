@@ -46,7 +46,7 @@ jobs:
       # The action runs the zizmor release its own commit pins (a wheel checked against SHA-256 hashes). Findings go to
       # code scanning, which shows them on the commit or pull request. Pull requests from forks get a read-only token
       # and cannot upload, so they get annotations instead.
-      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         if: ${{ !cancelled() }}
         with:
           inputs: .github
