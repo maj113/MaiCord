@@ -1,3 +1,5 @@
+# **ON HOLIDAYS TILL JAN 4TH!!!**
+
 <div align="center">
 
 <img src=".github/assets/banner.svg" alt="MaiCord, a lightweight native Discord client for Windows, Linux and Android" width="100%">
